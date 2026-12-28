@@ -8,8 +8,8 @@
 |---|---|
 | `List[T]` | Growable contiguous ownership. Length and capacity count elements. `push` adds an owner and `pop` returns the last one, if any. |
 | `Deque[T]` | Growable ring buffer with ownership at both ends. |
-| `Span[T]` | Shared dependent view over initialized elements. Copying the view keeps the same backing dependency. |
-| `MutSpan[T]` | Exclusive dependent view over initialized elements. Moving it transfers the access. |
+| `view [T]` | Shared dependent view over initialized elements. Copying the view keeps the same backing dependency. |
+| `view mut [T]` | Exclusive dependent view over initialized elements. Moving it transfers the access. |
 | `Map[K, V]` | Owns keys and values. Lookup uses `Equal` and `Hash`. Entry access yields the stored place. |
 | `Set[T]` | Owns unique elements under the same equality and hashing rules. |
 
@@ -34,14 +34,14 @@ fn main() {
 }
 ```
 
-For a whole buffer, calls at independently known span parameters can
-[form these views automatically](../spec/02-ownership-and-borrowing.md#call-site-span-views),
+A whole array or list passed to `buf: [T]` or `mut buf: [T]` can
+[form these views automatically](../spec/02-ownership-and-borrowing.md#range-parameters-and-views),
 with `mut` for exclusive access. Both forms preserve the backing
 dependency and allocate no storage.
 
-On a `MutSpan[T]`, `buf[..]` reborrows the same range for reading. Passing a mutable span directly to a
-read `Span[T]` parameter makes that same shared reborrow. In either form
-the loan excludes overlapping writes until the shared view's last use. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int` and
+On a `view mut [T]`, `buf[..]` reborrows the same range for reading. Passing an exclusive view directly to a
+read `[T]` parameter makes that same shared reborrow. In either form
+the loan excludes overlapping writes until the shared view's last use. `view [T]` and `view mut [T]` also provide `len(self) -> int` and
 `is_empty(self) -> bool`, plus `contains(self, target: T) -> bool` when
 `T: Equal` (linear scan, short-circuiting on the first match, zero
 allocation). `Array[T, N]` and `List[T]` expose the same `contains`
@@ -49,12 +49,12 @@ method when `T: Equal`. Length counts elements, and a span covers only
 initialized elements. Both spans provide
 `fn get(self, index: int) -> Option[T]` for `T: Copy` and
 `accessor inspect(self, index: int) -> read T` for any `T`. On a hit, `get`
-copies the element and `inspect` yields a read place. `MutSpan[T]` also
+copies the element and `inspect` yields a read place. `view mut [T]` also
 provides `accessor entry(mut self, index: int) -> mut T`, yielding an
 exclusive place. When `index < 0` or `index >= len()`, `get` returns
 `None` and the accessors skip their body.
 
-`List[T]`, `Span[T]`, and `MutSpan[T]` share these queries:
+`List[T]`, `view [T]`, and `view mut [T]` share these queries:
 
 ```vero
 fn first(self) -> T?                        # T: Copy
@@ -67,9 +67,9 @@ an empty sequence. On input sorted in ascending order, `binary_search`
 returns `Ok(index)` for a match or `Err(insertion_index)` on a miss.
 
 Both spans provide `position(self, pred: (T) -> bool) -> int?`, which
-returns the first matching index or `None`. For `T: Copy`, `MutSpan[T]`
+returns the first matching index or `None`. For `T: Copy`, `view mut [T]`
 also provides `fill(mut self, value: T) -> void` to overwrite every element
-and `copy_from(mut self, src: Span[T]) -> void` to copy elements in order.
+and `copy_from(mut self, src: [T]) -> void` to copy elements in order.
 `copy_from` traps if the lengths differ.
 
 ### Recoverable slices and disjoint halves
@@ -79,10 +79,10 @@ cannot grant exclusive access. All results borrow the original storage.
 
 | Expression | Result |
 |---|---|
-| `xs.try_slice(r)` | `Span[T] ! SliceError` |
-| `mut xs.try_slice(r)` | `MutSpan[T] ! SliceError` |
-| `xs.split_at(i)` | `(Span[T], Span[T])` |
-| `mut xs.split_at(i)` | `(MutSpan[T], MutSpan[T])` |
+| `xs.try_slice(r)` | `view [T] ! SliceError` |
+| `mut xs.try_slice(r)` | `view mut [T] ! SliceError` |
+| `xs.split_at(i)` | `(view [T], view [T])` |
+| `mut xs.split_at(i)` | `(view mut [T], view mut [T])` |
 
 `try_slice` uses the [same bounds](../spec/07-numerics-and-text.md#slicing)
 as brackets but reports invalid bounds instead of trapping. Write
@@ -102,17 +102,18 @@ fn main() {
 }
 ```
 
-### Span groups
+### Range groups
 
 ```vero
-# Span[T]
-fn chunks(self, size: int) -> opaque Each[Span[T]] from self
-fn windows(self, size: int) -> opaque Each[Span[T]] from self
-fn simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
-
-# MutSpan[T]
-fn simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
+fn chunks(self, size: int) -> opaque Cursor[view [T]] from self
+fn windows(self, size: int) -> opaque Cursor[view [T]] from self
 ```
+
+`xs.simd_chunks.[N]()` returns a pair: a built-in traversal of complete
+`Simd[T, N]` groups and a view of the remaining elements. The shared form
+lends read access and returns a `view [T]` tail. Exclusive traversal lends
+writable groups and returns a disjoint `view mut [T]` tail. These groups
+are storage projections, not a promise of a user-callable `next`.
 
 `chunks` visits consecutive nonoverlapping groups, including a shorter
 final group if needed. `windows` visits only full groups, advancing one
@@ -134,15 +135,15 @@ collection can hold without allocating more storage. It counts entries
 for maps, rows for tables, and usable slots for pools. The query takes
 constant time.
 
-- `List[int].new()` starts empty without allocating element storage.
-- `List[int].with_capacity(n)?` starts empty with room for at least `n` items.
+- `List.[int].new()` starts empty without allocating element storage.
+- `List.[int].with_capacity(n)?` starts empty with room for at least `n` items.
 - `items.reserve(k)?` makes room for at least `k` **additional** items
   without changing the contents. Reserving within capacity does not allocate.
 
 Neither storage request requires `Copy`. Negative counts trap. Size overflow
 and allocation refusal return `AllocationError.Refused` and leave an
 existing collection unchanged. Growth may relocate all items. Reserve before borrowing an
-entry, element, or column, not while that borrow is live.
+entry, element, or column, not during the borrow.
 
 ### List
 
@@ -174,8 +175,8 @@ For `T: Copy`, a list can repeat an element or copy a span:
 ```vero
 fn filled(n: int, value: T) -> List[T] ! AllocationError
 fn resize(mut self, n: int, value: T) -> void ! AllocationError
-fn extend(mut self, items: Span[T]) -> void ! AllocationError
-fn extend_reserved(mut self, items: Span[T]) -> void
+fn extend(mut self, items: [T]) -> void ! AllocationError
+fn extend_reserved(mut self, items: [T]) -> void
 ```
 
 Spare slots are not accessible. `filled(n, value)`
@@ -220,15 +221,9 @@ lists must be distinct places and both are exclusively borrowed.
 `left.append(mut right)?` prepares capacity before moving any item.
 On refusal both lists are unchanged, ready for retry.
 
-`std.collections` exports `Control`, `Each`, `EachMut`, `EachTake`,
-and `Pull`. Arrays, lists, and spans implement the applicable stable
-[iteration traits](../spec/05-generics-and-traits.md#scoped-iteration).
-Lists, maps, and sets also implement `EachTake`. Maps and sets implement
-`Each` (see [Map entries](#map-entries) and
-[Set membership](#set-membership)). A stable lookup can yield a read or
-mutable place via an accessor, or return `Option[View] from self`
-when it produces a view. Growth or transfer that would invalidate a
-loan requires that loan to end.
+`Cursor` is the protocol for advancing state. Arrays, lists, maps and
+sets have direct traversal over storage. Read with `for x in xs`, update
+with `for x in mut xs` where permitted, or consume with `for x in take xs`.
 
 ### Deque
 
@@ -261,9 +256,9 @@ copy it instead; the read accessors borrow it for the body of `if let`
 and skip the body when the deque is empty. An active loan prevents
 structural changes. Queries, pops, and end access take O(1) time.
 
-`Deque[T]` implements `Each[T]`, `EachMut[T]`, and `EachTake[T]` in
+`Deque[T]` supports shared, exclusive and consuming traversal in
 front-to-back order with no intermediate collection. Taking traversal
-transfers each visited item, destroys any unvisited suffix on `.Stop`,
+transfers each visited item, destroys any unvisited suffix on early exit,
 and releases the buffer. `clear` and destruction drop live items from
 back to front. `clear` keeps the buffer for reuse.
 
@@ -285,7 +280,7 @@ A table owns one contiguous column per eligible row field. The table
 and both range views count rows with `len()` and test for zero rows with
 `is_empty()`. Use `table.span()` for a shared `TableSpan[T]` and
 `mut table.span()` for a `MutTableSpan[T]`. A visible field `f: F`
-projects to a shared `Span[F]` with `rows.f`. Use `mut rows.f` to lend
+projects to a shared `view [F]` with `rows.f`. Use `mut rows.f` to lend
 a writable column. Distinct columns can be used concurrently. Shape
 changes require affected loans to end.
 
@@ -306,7 +301,7 @@ still-owned fields in reverse declaration order within each row.
 
 ### Reordering
 
-`MutSpan[T]`, `List[T]`, and `Array[T, N]` provide:
+`view mut [T]`, `List[T]`, and `Array[T, N]` provide:
 
 ```vero
 fn swap(mut self, i: int, j: int) -> void
@@ -337,7 +332,7 @@ without copying or dropping them, including affine elements.
 
 ### List and map constructors
 
-`List.from[T: Copy](items: Span[T]) -> List[T] ! AllocationError`
+`List.from[T: Copy](items: [T]) -> List[T] ! AllocationError`
 copies a span or array in order. It takes linear time and leaves the
 input intact on refusal. For a fixed batch of `Copy` values, prefer
 `List.from([1, 2, 3])?`: it knows the length before allocating. `List.of`
@@ -354,124 +349,17 @@ Earlier argument effects stand. Use separate `push_recover` or
 `insert_recover` calls to keep a rejected input or a partial collection.
 
 The argument types or expected collection type supply the element types.
-You can also write `List[T].of(...)`, `Map[K, V].of(...)` or
-`Set[T].of(...)`. With zero arguments and known types, `of()` always
+You can also write `List.[T].of(...)`, `Map.[K, V].of(...)` or
+`Set.[T].of(...)`. With zero arguments and known types, `of()` always
 succeeds. Prefer `new()` for an empty collection.
 
 ### Traversal search
 
-`Range[int]` implements `Each[int]`, not `EachMut` or `EachTake`.
-It generates [successive integers](../spec/07-numerics-and-text.md#ranges)
-in constant space without allocating or computing the range length.
-An open range can stop at the first match just like a bounded one.
-
-`Each[Item, E]` and `Pull[Item, E]` offer two lazy adapters:
-
-```vero
-fn filter(self, pred: (Item) -> bool) -> opaque Each[Item, E] from self, pred
-fn map[Out](self, f: (Item) -> Out) -> opaque Each[Out, E] from self, f
-
-fn filter(mut self, pred: (Item) -> bool) -> opaque Pull[Item, E] from self, pred
-fn map[Out](mut self, f: (Item) -> Out from value item) -> opaque Pull[Out, E] from self, f
-```
-
-Construction does not visit any items. A traversal calls `pred` once per
-input and forwards only matches. `map` calls `f` once per forwarded item
-and, on `Each`, lends its result for the downstream visit. On `Pull`,
-`next` drops `item` before returning `Out`. The mapper can forward backing
-carried by the value but cannot borrow the item slot. Adapters retain source and
-callback loans. A temporary or explicitly moved source lives in the adapter
-itself: `(take xs).map(f)` consumes `xs` but keeps any loans it carries.
-An adapter that borrows a scoped callback cannot escape the call, even
-with a `from` clause.
-
-An `Each` chain starts a new traversal on each use. A `Pull`
-chain advances the same cursor. Bind it with `var` to resume it. This
-prints the first warning only if it occurs again:
-
-```vero
-import std.io.stdin
-
-fn main() {
-    var lines = stdin().lines()
-    var warnings = lines.filter(|s| s.starts_with("W ")).map(|s| s.slice(2..))
-    let Some(saved) = warnings.find_map(|s| Some(text(s)))? else { return }
-    let first = (take saved)?
-    if warnings.any(|s| s == first.str())? {
-        print(first.str())?
-    }
-}
-```
-
-Finish using the chain before advancing `lines` directly. The mapped
-slice still borrows the line buffer. On a fresh adapter chain such as
-`c.filter(pred).find(test)`, the match traces to `c`, so `pred`'s
-captures are released when the call returns.
-
-For example, `xs.filter(|x| x > 0).map(|x| x * 2).fold(0, |s, x| s + x)`
-sums twice the positive items. A `for` loop over the same adapters can
-`break` without requesting another input. `Each` forwards `.Stop`; `Pull`
-requests no further steps. Both forward producer errors unchanged. Statically dispatched chains use no heap
-iterator, intermediate collection or indirect callback dispatch.
-
-`Each[Item, E]` provides the following search helpers using a shared
-receiver.
-
-```vero
-fn any(self, pred: (Item) -> bool) -> bool ! E
-fn all(self, pred: (Item) -> bool) -> bool ! E
-fn find(self, pred: (Item) -> bool, visit_match: (Item) -> void) -> bool ! E
-fn find_map[U](self, project: (Item) -> Option[U]) -> Option[U] ! E
-```
-
-`any` stops at the first true predicate and returns false on empty input.
-`all` stops at the first false predicate and returns true on empty input.
-Each calls the predicate once per visited item, without collecting items.
-A stream resumes after the deciding item. An error before a decision
-propagates; neither method requests another item after deciding.
-
-`Pull[Item, E]` advances the cursor and can lend the match directly:
-
-```vero
-fn any(mut self, pred: (Item) -> bool) -> bool ! E
-fn all(mut self, pred: (Item) -> bool) -> bool ! E
-fn find(mut self, pred: (Item) -> bool) -> Item? ! E from self
-fn find_map[U](mut self, project: (Item) -> U?) -> U? ! E
-fn fold[Acc](mut self, take init: Acc, step: (take Acc, Item) -> Acc) -> Acc ! E
-fn try_fold[Acc, F](mut self, take init: Acc, step: (take Acc, Item) -> Result[Acc, F]) -> Result[Acc, F] ! E
-```
-
-`Each.find` calls `visit_match` on the first match within the visit and
-returns whether it found one. `find_map` returns the first independent
-owned projection. Neither helper allows a visit loan to escape.
-On `Pull` a match stops with the cursor immediately past that
-item and unread buffered input intact for a subsequent search.
-Traversal failure propagates unchanged. For a fallible projection,
-`Some(Err(e))` is a match: the search stops, and the caller handles
-`e` separately from a read error. Neither the success nor the error
-can borrow the visited line. `Pull.find`
-lends the match until the next exclusive access.
-
-For fallible `Pull`, the producer error of `any`, `all`, `find_map`, `fold`
-and `try_fold` retains its dependency on `self`. The success of `fold` and
-both branches of `try_fold`'s inner result inherit the backing of `init`.
-
-For infallible `Each` traversals:
-
-```vero
-fn fold[Acc](self, take init: Acc, step: (take acc: Acc, item: Item) -> Acc from value acc) -> Acc from value init
-fn try_fold[Acc, F](self, take init: Acc, step: (take acc: Acc, item: Item) -> Result[Acc, F] from value acc) -> Acc ! F from value init
-```
-
-Each step takes the previous accumulator and borrows the next item. An
-empty traversal returns `init`, so the result can retain the initial
-accumulator’s backing, not a loan of the traversal. A step may pass
-that backing on in its result (including a step error), but cannot borrow
-its own accumulator slot or the visited item.
-`try_fold` stops at the first step error.
-For fallible traversals, the traversal error `E` stays outermost: `fold`
-returns `Result[Acc, E]` and `try_fold` returns `Result[Result[Acc, F], E]`. A step
-failure is `Ok(Err(f))`, distinct from a traversal failure `Err(e)`.
+`Range[int]` supplies integers in increasing order. For a cursor, use
+`for item in mut scan { if matches(item) { break } }` to stop at the first
+match without collecting or requesting another item. To accumulate a
+result, keep the accumulator outside the body. For fallible items, handle
+`Err` explicitly before updating it. See [scoped iteration](../spec/05-generics-and-traits.md#scoped-iteration).
 
 ### Map entries
 
@@ -505,8 +393,6 @@ accessor always entry_or_insert(mut self, take key: K, take default: V) -> mut V
 accessor always entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V ! AllocationError
 fn remove(mut self, key: K) -> Option[V]
 fn retain(mut self, keep: (K, V) -> bool) -> void
-fn keys(self) -> opaque Each[K] from self
-fn values(self) -> opaque Each[V] from self
 fn each_entry(mut self, visit: (K, mut V) -> Control) -> void
 ```
 
@@ -554,18 +440,12 @@ reports `AllocationError.Refused`; `insert_recover` returns both for retry.
 `contains` tests for a hit. `remove` destroys the stored key and returns
 the stored value by ownership, or returns `None` on a miss.
 
-`Map[K, V]` implements `Each[(K, V)]` (borrowing each live entry without
-copying or moving, even when `K` or `V` is affine) and `EachTake[(K, V)]`
-(consuming the map, transferring each visited pair by ownership, and
-destroying any unvisited entries once on `.Stop`). `keys` and `values`
-return zero-allocation scoped traversals borrowing `self`. To update values,
-write `for mut v in map.values() { ... }`. The loop requests exclusive
-access. To name that traversal, use `var values = mut map.values()`
-(`opaque EachMut[V] from self`). Use `map.each_entry(|key, mut value| ...)`
-when the update also needs the key. Both keep keys read-only and exclude
-structural changes. `Map[K, V]`
-does not implement `EachMut[(K, V)]`, because mutating keys in place would
-violate [resident key stability](#resident-key-stability).
+`for (k, v) in map` borrows live entries without copying keys or values.
+`for (k, v) in take map` transfers each visited pair and destroys unvisited
+entries on early exit. `map.keys()` and `map.values()` are built-in storage traversals that borrow the map without allocating.
+Use `for v in mut map.values()` to update values, or `map.each_entry` when
+the update needs the key too. Neither permits structural changes or key
+mutation; see [resident key stability](#resident-key-stability).
 
 ### Set membership
 
@@ -599,9 +479,9 @@ Insertion returns `true` for a new element. On an equal hit it replaces
 and destroys the displaced element and returns `false`. On allocation
 refusal, both methods preserve the set. `insert` drops the new element;
 `insert_recover` returns it. `remove` returns the stored element by ownership or
-`None` on a miss. `Set[T]` implements `Each[T]` (borrowing each live
-element) and `EachTake[T]` (consuming the set and destroying unvisited
-elements on `.Stop`). `Set[T]` does not implement `EachMut[T]`.
+`None` on a miss. A set lends elements for reading or transfers them
+on consuming traversal, dropping unvisited elements on early exit. It
+never lends writable keys.
 
 For both maps and sets, `capacity()` counts live entries, not raw hash
 slots. Removal can reduce this guarantee because a deleted slot may not
@@ -611,7 +491,7 @@ using stored hashes without calling user `Hash` or `Equal` methods.
 
 ### Resident key stability
 
-A key's `Equal` and `Hash` results must stay invariant while it resides in
+A key's `Equal` and `Hash` results must stay invariant throughout its stay in
 a `Map` or `Set`, where the set element is the key. For example, comparison
 and hashing must exclude mutable interior state reached through an
 `Atomic` or `Mutex`. Violating this requirement can cause logical lookup

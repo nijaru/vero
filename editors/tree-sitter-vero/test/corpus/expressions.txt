@@ -23,13 +23,13 @@ fn flow() {
     } else {
         None
     }
-    'outer: while let Some(x) = next()
+    'outer: for let Some(next_item) = next()
         and ready() {
         if x == 0 { continue 'outer }
         for item in take items { defer close(item) }
-        loop { break 'outer x }
+        for { break 'outer }
     }
-    while next() catch _ => break { tick() }
+    for next() catch _ => break { tick() }
     for rest in start.. { stop(rest) }
     return
     (x,)
@@ -49,7 +49,7 @@ fn flow() {
           (identifier))
         alias: (identifier))
       (for_expression
-        (let_condition
+        condition: (let_condition
           pattern: (constructor_pattern
             constructor: (identifier)
             (binding_pattern
@@ -146,7 +146,7 @@ fn flow() {
             (identifier))))
       (labeled_loop
         label: (label)
-        (while_expression
+        (for_expression
           condition: (let_condition
             pattern: (constructor_pattern
               constructor: (identifier)
@@ -178,12 +178,11 @@ fn flow() {
                     function: (identifier)
                     arguments: (arguments
                       (identifier))))))
-            (loop_expression
+            (for_expression
               body: (block
                 (transfer_expression
-                  label: (label)
-                  value: (identifier)))))))
-      (while_expression
+                  label: (label)))))))
+      (for_expression
         condition: (catch_expression
           value: (call_expression
             function: (identifier)
@@ -233,7 +232,7 @@ fn ops() -> int? ! Error {
     let value = scan() catch .Bad(e) => fallback(e) + 1
     if head() != tail() { return .Ready }
     let spread = make(...items)
-    Ok(result)
+    return Some(result)
 }
 
 --------------------------------------------------------------------------------
@@ -457,10 +456,11 @@ fn ops() -> int? ! Error {
           arguments: (arguments
             (spread_expression
               value: (identifier)))))
-      (call_expression
-        function: (identifier)
-        arguments: (arguments
-          (identifier))))))
+      (transfer_expression
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (identifier)))))))
 
 ================================================================================
 Closures, pack expansion, compile-time control, and scopes
@@ -471,8 +471,8 @@ fn run[...T: Display](values: ...T) {
     else comptime if Enabled { noop() }
     comptime for value in values { report(value) }
     let a = |x, y| x + y * 2
-    let check = take(values) |item| -> int ! Fault { checked(item)? }
-    let b = own once |take x: Text,| -> int { x.len() }
+    let check = take(values) |item| -> int ! Fault { return checked(item)? }
+    let b = own once |take x: Text,| -> int { return x.len() }
     let c = mut || { bump() }
     let d = | | a(1, 2)
     scope workers(deadline: deadline) {
@@ -554,11 +554,12 @@ fn run[...T: Display](values: ...T) {
             error: (named_type
               name: (type_identifier)))
           body: (block
-            (propagation_expression
-              value: (call_expression
-                function: (identifier)
-                arguments: (arguments
-                  (identifier)))))))
+            (transfer_expression
+              value: (propagation_expression
+                value: (call_expression
+                  function: (identifier)
+                  arguments: (arguments
+                    (identifier))))))))
       (binding
         pattern: (binding_pattern
           (identifier))
@@ -572,11 +573,12 @@ fn run[...T: Display](values: ...T) {
                 name: (type_identifier))))
           result: (primitive_type)
           body: (block
-            (call_expression
-              function: (field_expression
-                object: (identifier)
-                member: (identifier))
-              arguments: (arguments)))))
+            (transfer_expression
+              value: (call_expression
+                function: (field_expression
+                  object: (identifier)
+                  member: (identifier))
+                arguments: (arguments))))))
       (binding
         pattern: (binding_pattern
           (identifier))

@@ -16,7 +16,7 @@ view enum Record {
 
 fn parse(line: Str) -> Record from line {
     let (name, value) = line.split_once("=") ?? return .Invalid
-    .Reading(Field { name: name, value: value })
+    return .Reading(Field { name: name, value: value })
 }
 
 fn remember(mut last: Str <= name, name: Str) {
@@ -61,18 +61,20 @@ Copying a `Str` alone would keep the dependency.
 
 ## Change the caller's data
 
-`Span[T]` reads contiguous elements. `MutSpan[T]` grants exclusive access.
+A parameter `samples: [T]` borrows elements for reading. `mut samples: [T]`
+lends writable elements. To store or return a range, use `view [T]` for
+shared access or `view mut [T]` for an exclusive, noncopyable view.
 Here the parameter types let the caller pass an array directly.
 
 ```vero
-fn calibrate(mut samples: MutSpan[int], offset: int) {
-    for mut sample in samples {
+fn calibrate(mut samples: [int], offset: int) {
+    for sample in mut samples {
         sample += offset
     }
 }
 
-fn first(samples: Span[int]) -> int? {
-    if samples.len() == 0 {
+fn first(samples: [int]) -> int? {
+    return if samples.len() == 0 {
         None
     } else {
         Some(samples[0])
@@ -98,7 +100,7 @@ depends on `data[0]`, read it into a local before passing `mut data`.
 ## Lend a place for one block
 
 A method can expose a field for the duration of its caller's block. Here
-a meter has a reading and a limit. Keep the limit visible while updating
+a meter has a reading and a limit. Read the limit as you update
 the reading.
 
 ```vero

@@ -54,7 +54,7 @@ The structural update conflicts with the projection still needed by `n`.
 Each task borrows one line at a time and keeps at most two map entries.
 `Tally.add` uses [`entry_or_insert`](../../../docs/stdlib/collections.md#map-entries)
 to look up the level once and start a missing count at zero. If growth
-fails, the `?` after the block propagates `.Allocation(.Refused)`.
+fails, `catch e => fail .Allocation(e)` wraps the allocation error.
 The `?` inside the block propagates an invalid count. No partial totals
 are printed.
 

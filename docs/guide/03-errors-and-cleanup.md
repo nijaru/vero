@@ -5,8 +5,8 @@ bad field, tell the caller why, and log how far the parser got.
 
 ```vero
 enum BatchError {
-    @from Invalid(ParseIntError),
-    @from Overflow(NumericError),
+    Invalid(ParseIntError),
+    Overflow(NumericError),
     Negative,
 }
 
@@ -31,14 +31,14 @@ fn total(line: Str) -> int ! BatchError {
     }
     var sum = 0
     for field in line.split(",") {
-        let n = int.parse(field)?
+        let n = int.parse(field) catch e => fail .Invalid(e)
         if n < 0 {
             fail .Negative
         }
-        sum = sum.try_add(n)?
+        sum = sum.try_add(n) catch e => fail .Overflow(e)
         count += 1
     }
-    sum
+    return sum
 }
 
 fn main() {
@@ -58,13 +58,12 @@ accepted 2
 invalid number
 ```
 
-`?` propagates the same error type by default. Here it wraps a
-`ParseIntError` in `.Invalid` because that variant declares `@from`.
-`fail` constructs a failure explicitly. Try `-1` in place of `broken`:
+`?` propagates the same error type. Here `catch` names each cause and
+`fail` wraps it in the corresponding `BatchError` variant.
+Try `-1` in place of `broken`:
 the cleanup trace stays the same, but the last line changes.
 
-Use `@from` for a cause that means the same thing everywhere. When
-reading and writing can both fail with `IoError`, name the stage at the
+When reading and writing can both fail with `IoError`, name the stage at the
 call: `out.flush().map_err(CliError.Output)?`. The [constructor](../spec/06-callables-and-erasure.md#callables-and-function-values)
 wraps only the error. Use `catch` when the diagnostic also needs the file
 name, line number or other local context.
@@ -85,7 +84,7 @@ without unwinding. That's why the example uses `try_add` rather than
 `sum += n`: overflow takes the typed `.Overflow` path and runs cleanup.
 
 `Drop` cannot fail or suspend. Call operations such as `flush` explicitly
-while you can still handle errors. A `Result` cannot be silently discarded.
+before leaving the scope so you can handle errors. A `Result` cannot be silently discarded.
 Use `@must_use` on a function or type to require the same attention for
 other values.
 
@@ -106,7 +105,7 @@ fn enqueue(mut queue: List[Text], take item: Text, limit: int) -> Receipt ! Text
         fail item
     }
     queue.push_recover(take item) catch (_, rejected) => fail rejected
-    Receipt { position: queue.len() }
+    return Receipt { position: queue.len() }
 }
 
 fn main() {

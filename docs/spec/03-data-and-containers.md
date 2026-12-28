@@ -61,7 +61,7 @@ same number of fields.
 
 For result elements, combine the `Ok` payloads separately from the
 `Err` payloads, as for branch results. In `[Ok(7u8), Err(2), Ok(0)]`,
-the last zero takes type `u8`, while the error code defaults to `int`.
+the last zero takes type `u8`, and the error code defaults to `int`.
 The array has type `Array[Result[u8, int], 3]`.
 
 Apply the same rule recursively to nested array literals. A row of
@@ -107,10 +107,10 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
 ## Ordinary containers and views
 
 - `List[T]` owns contiguous, growable storage. A span borrows initialized
-  elements. `Span[T]` permits reads and `MutSpan[T]` permits in-place
-  mutation. While an element or view is lent, conflicting element access
+  elements. `view [T]` permits reads and `view mut [T]` permits in-place
+  mutation. During an element or view loan, conflicting element access
   and operations that invalidate storage are forbidden.
-  Arrays and lists support [call-site span views](02-ownership-and-borrowing.md#call-site-span-views).
+  Arrays and lists support [range parameters and views](02-ownership-and-borrowing.md#range-parameters-and-views).
   `xs.split_at(i)` lends two shared views. `mut xs.split_at(i)` lends
   two disjoint exclusive views. Both check the cut.
 - `Map[K, V]` and `Set[T]` own their entries. Lookup borrows its query
@@ -139,7 +139,7 @@ option, result, or tuple does not make it eligible. See
 argument before evaluating the next. On refusal they destroy the rejected
 input and partial collection and return `AllocationError` without evaluating
 later arguments. An exit from an argument still targets its enclosing
-function or loop. See [constructor contracts](../stdlib/collections.md#list-and-map-constructors).
+function or traversal. See [constructor contracts](../stdlib/collections.md#list-and-map-constructors).
 
 ## Scoped `Arena`
 
@@ -238,7 +238,7 @@ fn advance(mut p: MutTableSpan[Particle], dt: f32) {
 }
 
 fn example() -> ! AllocationError {
-    var particles = Table[Particle].new()
+    var particles = Table.[Particle].new()
     particles.push(Particle { x: 0.0, vx: 2.0 })?
     var rows = mut particles.span()
     advance(mut rows, 0.5)
@@ -252,7 +252,7 @@ range and carry table loans. Distinct columns are known disjoint.
 Use `p.split_at(i)` for shared row views or `mut p.split_at(i)` for
 disjoint exclusive halves. See the [table API](../stdlib/collections.md#table).
 An operation that invalidates a column loan, such as a `push` that
-can grow the table, is blocked while the column view is live. Reading
+can grow the table, is blocked for the lifetime of the column view. Reading
 a `Copy` scalar with `let v = p.x[i]` leaves no continuing loan.
 Use columns and indices, such as `for i in 0..p.len()`, to traverse
 the data. A logical row spans separate columns and cannot be lent as a
@@ -262,7 +262,7 @@ Unit-stride columns and known disjointness let CPU code auto-vectorize
 and accelerator lanes access consecutive rows with coalesced loads
 and stores. The type supplies the layout without hand-maintained
 parallel arrays. Vectorization and coalescing still depend on the
-loop's accesses and the target.
+traversal's accesses and the target.
 
 ## Allocation and storage
 
@@ -330,7 +330,7 @@ callbacks or a retry.
 `Shared[T]` and `Weak[T]` are affine worker-local handles with neither
 `Send` nor `Share`. `.share()` explicitly acquires another counted
 handle. A weak handle does not keep the payload alive. Upgrading a
-weak handle returns a strong handle only while the payload is alive.
+weak handle returns a strong handle only if the payload is alive.
 The last strong drop destroys the payload. A strong handle's
 `inspect` yields a shared read place even with exclusive access to the
 handle. Keep the strong handle alive for every read derived from it.

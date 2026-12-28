@@ -78,7 +78,7 @@ line without a terminator.
   consumes both inputs and `(take summary).report()?` consumes the summary
   even on failure. On success the report owns a sorted `List[ServiceRow]`
   with the original service names.
-- [output](src/output/lib.vro) borrows a `Span[ServiceRow]` for either format.
+- [output](src/output/lib.vro) borrows a `view [ServiceRow]` for either format.
   Pass the whole list or a slice for a preview. The table folds over just
   those rows to size the service column, then streams aligned cells
   to a buffered writer without building a string per row. `write_json`

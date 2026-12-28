@@ -11,7 +11,7 @@ fn reading(field: Str) -> int? ! ParseIntError {
     if field.is_empty() {
         return None
     }
-    Some(int.parse(field)?)
+    return Some(int.parse(field)?)
 }
 
 fn collect(mut values: List[int], line: Str) -> ! IoError {
@@ -39,7 +39,7 @@ fn report(take values: List[int]) -> ! IoError {
 }
 
 fn main() {
-    var values = List[int].new()
+    var values = List.[int].new()
     collect(mut values, "10,,bad,12,20")?
     report(take values)?
 }
@@ -61,7 +61,7 @@ bad reading: bad
 Start at `fn main()`. `var` creates a writable binding. `let` fixes a
 binding, as in `let count = values.len()`. The compiler infers both types.
 `List[int]` owns a growable sequence of integers. `Str` reads UTF-8 bytes;
-`split` lets the loop visit each field without copying those bytes.
+`split` lets `for` visit each field without copying those bytes.
 
 Read `int? ! ParseIntError` from the outside in. The outer type is
 `Result[Option[int], ParseIntError]`. Writing `!` lets `reading` return
@@ -84,17 +84,17 @@ fail, so `print(...)?` propagates an output error just like a parse error.
 `collect` gets exclusive access with `mut` and appends in place. If the list
 cannot grow, it reports `IoError.Allocation`. On return, `main` still owns
 the list. `report` takes that owner and gives it
-to the loop. That's why it reads the count **before** the loop. A plain
+to the traversal. That's why it reads the count **before** `for`. A plain
 `for value in values` would only read the list.
 
-For a loop that stops on a condition, try this second program. It counts
+Try a `for` with a boolean condition. It counts
 how many times a batch must double to fit 17 readings.
 
 ```vero
 fn main() {
     var capacity = 4
     var steps = 0
-    while capacity < 17 {
+    for capacity < 17 {
         capacity *= 2
         steps += 1
     }

@@ -11,7 +11,7 @@ no name for the body, argument labels or dependency clauses. Discarding
 a parameter name does not change argument evaluation, passing intent,
 borrowing or cleanup. Names such as `_count` are ordinary identifiers.
 
-Contextual keywords (`where`, `from`, `value`, `read`, `test`, `accessor`, `always`,
+Contextual keywords (`where`, `from`, `lends`, `value`, `read`, `test`, `accessor`, `always`,
 `with`, `yield`, `pure`, `via` and `requires`) have special meaning only in their
 grammatical positions. For example, `from` introduces a dependency clause
 after a return type. In a `from` or `<=` clause, `value` followed by a
@@ -30,7 +30,7 @@ digits, as in `1e-5`. A single `_` may separate adjacent digits within
 a digit sequence. An optional suffix names an integer or float scalar
 type of the corresponding kind, as in `0u32` or `1.0f32`.
 
-`"..."` is a UTF-8 `Str` literal. `b"..."` is a `Span[u8]` literal and
+`"..."` is a UTF-8 `Str` literal. `b"..."` is a `view [u8]` literal and
 `b'P'` is a `u8` literal whose contents must decode to exactly one byte.
 The two view literals use program-long storage. Byte literals allow
 unescaped ASCII characters. Escape the closing quote and backslash in
@@ -56,13 +56,15 @@ for evaluation and allocation.
 A newline or semicolon separates statements. A newline continues a statement
 when the parser still needs part of it, such as an operand after a trailing
 operator or a closing delimiter in a parenthesized expression. A newline
-before `and` or `or` continues an `if`, `while`, or `requires` head, or
+before `and` or `or` continues an `if`, `for`, or `requires` head, or
 an expression in parentheses. Outside such a context it does not join
 statements in a block. A newline before `else` continues a `let ... else`
 declaration. Apostrophe-prefixed
-identifiers name loop labels in declarations and labeled transfers.
+identifiers name `for` labels in declarations and labeled transfers.
 
-A final expression without a terminating semicolon gives its block that
+A function or block-bodied closure must explicitly `return` a non-unit
+result on every successful path. A single-expression closure returns its
+expression directly. In a block used as an expression, a final expression without a terminating semicolon gives its block that
 value, even when `}` is on the next line. A semicolon discards the expression
 value subject to unused-value checks. A block without a tail expression has
 value `()` on fallthrough. Formatting that preserves tokens and statement
@@ -72,8 +74,7 @@ Attributes precede the declaration's visibility modifier if present. The
 attribute set is closed. `@derive(...)` requests [structural implementations](05-generics-and-traits.md#closed-structural-derives).
 [`@must_use`](04-control-and-errors.md#discarding-values) marks a struct,
 enum, function or method, including a trait requirement. [`@repr(C)`](09-representation-and-tooling.md#foreign-interfaces)
-selects C layout for an ordinary struct. [`@from`](04-control-and-errors.md#result-first-error-handling)
-precedes an eligible enum variant. Unknown, duplicate, malformed and
+selects C layout for an ordinary struct. Unknown, duplicate, malformed and
 misplaced attributes are errors.
 
 ## Operator precedence
@@ -82,7 +83,7 @@ The highest precedence is first.
 
 | Level | Operators and forms |
 | --- | --- |
-| Postfix | Call `f(...)`, field `.name`, tuple element `.0`, index `[i]`, [range projection](07-numerics-and-text.md#slicing) `[a..b]`, propagation `?` |
+| Postfix | Call `f(...)`, field `.name`, tuple element `.0`, index `[i]`, specialization `f.[T]`, [range projection](07-numerics-and-text.md#slicing) `[a..b]`, propagation `?` |
 | Prefix | `-`, `~`, `mut`, `take` |
 | Multiplicative | `*`, `/`, `%` |
 | Additive | `+`, `-` |
@@ -90,11 +91,11 @@ The highest precedence is first.
 | Bitwise AND | `&` |
 | Bitwise XOR | `^` |
 | Bitwise OR | `\|` |
+| Range | `..`, `..=` |
 | Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
 | Logical negation | `not` |
 | Short-circuit conjunction | `and` |
 | Short-circuit disjunction | `or` |
-| Range | `..`, `..=` |
 | Option coalescing | `??` |
 | Recovery | `expr catch pat => handler` |
 
@@ -113,14 +114,17 @@ only on `None`, under the [equivalent match rules](04-control-and-errors.md#opti
 A `catch` handler takes a full expression or block after `=>`, like a
 match arm. For example, `inspect(bytes) catch _ => 0` supplies a fallback.
 Parenthesize the whole recovery expression to apply a following operator
-to its result.
+to its result. A nested `catch` needs parentheses or a block boundary.
 
 ## Bindings and declarations
 
 `let x = expr` creates an immutable binding. `var x = expr` creates a
-mutable binding. Both require an initializer. A shadowing declaration
-evaluates its initializer in the previous scope and creates a new binding.
-The shadowed binding keeps its original cleanup position. The module has
+mutable binding. Both require an initializer. A local declaration or pattern
+cannot reuse a binding visible in the same or an enclosing lexical scope,
+including a parameter. A closure starts a fresh callable scope; it may
+name its own parameters independently, but cannot redeclare one in its
+body. Use assignment or a distinct name for updates. Sibling scopes
+can use the same name independently. The module has
 no mutable globals or executable top-level initializers.
 
 Both forms accept irrefutable tuple and struct patterns. `var (a, b) = expr`
@@ -343,19 +347,18 @@ named affine place. Callers may carry
 inferred values of private nominal types and use their public interfaces.
 Naming and construction still require the relevant visibility.
 
-At an independently known span parameter, `f(array)` and `f(list)` can
-pass a `Span[T]`, and `f(mut array)` and `f(mut list)` can pass a
-`MutSpan[T]`. See [call-site span views](02-ownership-and-borrowing.md#call-site-span-views)
-for access and dependency rules.
+At a borrowed range parameter, `f(array)` and `f(list)` can supply `[T]`;
+`f(mut array)` and `f(mut list)` can supply `mut xs: [T]`. See
+[range parameters](02-ownership-and-borrowing.md#range-parameters-and-views).
 
 ### Shadowable prelude
 
-- Traits and ordering: `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`,
+- Traits and ordering: `Real`, `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`,
   `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`, `Order`,
   `Ordering`, `Hash`, `Debug`, `Display`, `TextSink`.
-- Iteration: `Each`, `EachMut`, `EachTake`, `Pull`, `Control`.
+- Traversal: `Cursor`, `Control`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
-  `Array`, `Box`, `List`, `Span`, `MutSpan`, `Range`, `Index`, `Map`, `Set`,
+  `Array`, `Box`, `List`, `Range`, `Index`, `Map`, `Set`,
   `Arena`, `ArenaVal`, `Pool`, `PoolView`, `Id`, `Table`, `TableSpan`,
   `MutTableSpan`.
 - Sharing and tasks: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`, `Scope`,
@@ -369,11 +372,5 @@ for access and dependency rules.
 Use the prelude constructors `Some(x)`, `None`, `Ok(x)`, and `Err(e)`
 directly in expressions and patterns. Dotted forms such as `.Ok(x)`
 require a known contextual type.
-
-The iteration trait names are available in bounds without an import.
-For a direct call such as `items.each(visit)` on an array or list, the
-current compiler requires `import std.collections.Each`. A `for` loop and
-the helpers `any`, `all`, `find`, `find_map`, `fold`, `try_fold`, `map` and
-`filter` need no such import.
 
 See [standard library APIs and conventions](../stdlib/README.md).

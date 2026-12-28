@@ -25,7 +25,8 @@ enum TokenType {
   GROUP_END,
   SOFT_BREAK,
   BLOCK_CLOSE,
-  GROUP_CLOSE
+  GROUP_CLOSE,
+  CAPTURE_TAKE
 };
 
 void *tree_sitter_vero_external_scanner_create(void) { return NULL; }
@@ -123,8 +124,8 @@ static bool reserved_name(const char *word) {
   static const char *const reserved[] = {
       "as", "break", "comptime", "const", "continue", "defer", "dyn", "else",
       "enum", "extern", "fail", "false", "fn", "for", "impl", "import", "in",
-      "kernel", "loop", "match", "opaque", "portable", "pub", "region", "return",
-      "scope", "some", "struct", "trait", "true", "type", "unsafe", "while"};
+      "kernel", "match", "opaque", "portable", "pub", "region", "return",
+      "scope", "some", "struct", "trait", "true", "type", "unsafe"};
   for (unsigned i = 0; i < sizeof reserved / sizeof *reserved; i++)
     if (!strcmp(word, reserved[i]))
       return true;
@@ -629,6 +630,15 @@ bool tree_sitter_vero_external_scanner_scan(void *payload, TSLexer *lexer,
     lexer->mark_end(lexer);
     return emit(lexer, LINE_BREAK);
   }
+  // Parentheses after `take` always open a capture list. Keep the
+  // intervening trivia outside the token, including across a line break.
+  if (valid[CAPTURE_TAKE] && next == 't') {
+    if (!keyword(lexer, "take"))
+      return false;
+    lexer->mark_end(lexer);
+    trivia(lexer);
+    return lexer->lookahead == '(' && emit(lexer, CAPTURE_TAKE);
+  }
   // A newline at a fence is not trivia. Leave it for the enclosing list
   // so recovery can insert the missing closer without eating a sibling.
   if (valid[BLOCK_CLOSE] || valid[GROUP_CLOSE]) {
@@ -687,8 +697,13 @@ bool tree_sitter_vero_external_scanner_scan(void *payload, TSLexer *lexer,
   }
   if (valid[EQUALS_GAP] && identifier_byte(next))
     return emit(lexer, EQUALS_GAP);
-  if (valid[IN_GAP] && identifier_byte(next))
-    return !keyword(lexer, "in") && emit(lexer, IN_GAP);
+  if (valid[IN_GAP] && identifier_byte(next)) {
+    // A condition can continue after a name without a missing `in`.
+    Cursor p = {.l = lexer};
+    next_token(&p);
+    return p.token != OP && p.token != CATCH &&
+           (p.token != NAME || p.role == TYPE_NAME) && emit(lexer, IN_GAP);
+  }
   if (valid[RECORD_END] && next == 'i')
     return keyword(lexer, "in") && emit(lexer, RECORD_END);
   if (valid[IMPL_TAIL] && next == 'f' && keyword(lexer, "fn")) {
@@ -725,7 +740,8 @@ bool tree_sitter_vero_external_scanner_scan(void *payload, TSLexer *lexer,
       return true;
     }
     if (valid[SIGNATURE_LINE] &&
-        (next == '{' || (next == 'f' && keyword(lexer, "from")) ||
+        (next == '{' || (next == 'l' && keyword(lexer, "lends")) ||
+         (next == 'f' && keyword(lexer, "from")) ||
          (next == 'w' && keyword(lexer, "where")) ||
          (next == 'v' && keyword(lexer, "via")) ||
          (next == 'r' && keyword(lexer, "requires")) ||

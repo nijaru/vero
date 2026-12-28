@@ -6,7 +6,7 @@
 
 ```vero
 @derive(Debug)
-pub enum JsonError { Argument, Syntax(int), Depth(int), Nodes(int), @from Allocation(AllocationError) }
+pub enum JsonError { Argument, Syntax(int), Depth(int), Nodes(int), Allocation(AllocationError) }
 
 fn validate(input: Str, max_depth: int = 64) -> void ! JsonError
 fn parse(input: Str, max_depth: int = 64, max_nodes: int = 65536) -> Document ! JsonError from input
@@ -73,8 +73,8 @@ for example `f64.parse(value.raw())` after checking `value.kind() == .Number`.
 string form; it decodes escapes and can report allocation refusal. A
 non-string returns `None`.
 
-`Items` implements `Pull[Value]`; `Members` implements
-`Pull[(Value, Value)]`. A `for (key, value) in mut members` loop and explicit
+`Items` implements `Cursor[Value]`; `Members` implements
+`Cursor[(Value, Value)]`. A `for (key, value) in mut members` traversal and explicit
 `next()` calls advance the same cursor. Breaking leaves it just past the
 item that was visited.
 
@@ -83,19 +83,19 @@ each indexed subtree without rescanning it. Member visits return the string
 key and value; repeated names remain visible. Once exhausted, a cursor stays
 at EOF. Advancing changes only the position. For `Items`, `Members` and `Fields`, the inherent `next` takes precedence
 and returns `from value self`, so results can coexist across steps.
-Generic `Pull` callers see the trait's `from self` instead.
-Keep the document and source live while reading their dependent views; copy or
+Generic `Cursor` callers see the trait's `from self` instead.
+Keep the document and source live as you read their dependent views; copy or
 decode the pieces that must outlive them.
 
 ### Reading a closed set of object fields
 
 ```vero
-pub enum FieldsError { NotObject(int), Unknown(int), Duplicate(int), Schema(int), @from Allocation(AllocationError) }
+pub enum FieldsError { NotObject(int), Unknown(int), Duplicate(int), Schema(int), Allocation(AllocationError) }
 fn Value.fields[K: Copy, const N: int](self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema)
 # Schema[K: Copy, const N: int]
 fn Schema.new(take entries: Array[(Str, K), N]) -> Schema[K, N] ! FieldsError from entries
 fn Value.fields_with[K: Copy, const N: int](self, index: Schema[K, N]) -> Fields[K, N] ! FieldsError from (self, value index)
-# Fields[K, N] implements Pull[(K, Value), FieldsError].
+# Fields[K, N] implements Cursor[Result[(K, Value), FieldsError]].
 ```
 
 `fields` accepts wire names paired with caller-chosen tags. For example, a
@@ -104,8 +104,8 @@ explicit `null` without allocating a table of object members:
 
 ```vero
 var fields = object.fields([("title", Key.Title), ("labels", Key.Labels)])?
-for pair? in mut fields {
-    let (key, value) = pair
+for pair in mut fields {
+    let (key, value) = pair?
     match key {
         .Title => { title = if value.kind() == .Null { .Clear } else { .Replace(read_text(value)?) } },
         .Labels => { labels = if value.kind() == .Null { .Clear } else { .Replace(read_labels(value)?) } },

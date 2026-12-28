@@ -21,7 +21,7 @@ tests requires the native tools.
 1. [A tour of Vero](01-tour.md) — parse readings, skip missing values and print a report.
 2. [Ownership and views](02-ownership-and-views.md) — lend a field without copying it and update a disjoint part of its owner.
 3. [Errors and cleanup](03-errors-and-cleanup.md) — trace an early exit and retry with a refused item.
-4. [Generics, traits and iteration](04-generics-traits-and-iteration.md) — use the same algorithm on lists, spans and ranges.
+4. [Generics, traits and iteration](04-generics-traits-and-iteration.md) — borrow a range and resume a cursor.
 5. [Modules and projects](05-modules-and-projects.md) — publish a small API, test it and inspect what callers see.
 6. [Fast code and concurrency](06-fast-code-and-concurrency.md) — control allocation, scan a column with SIMD, buffer I/O and move work between tasks.
 

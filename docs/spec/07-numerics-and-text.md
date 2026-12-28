@@ -23,12 +23,12 @@ The `wrapping_` variants reduce the result modulo `2^width`, where `width`
 is the type width in bits. The `saturating_` variants clamp to the nearest
 endpoint. shift counts and population counts. See [numeric methods](../stdlib/core.md#numeric-methods).
 
-`Index[N].new(i: int) -> Index[N] ! NumericError` requires `0 <= i < N`
+`Index.[N].new(i: int) -> Index[N] ! NumericError` requires `0 <= i < N`
 for success and returns `NumericError` otherwise. A nonpositive bound admits
 no values. The expected type can supply the bound, including through `?` or
 `.or_trap()`, as in `v.extract(Index.new(i).or_trap())`.
 An `Index[N]` widens losslessly to `int` in integer arithmetic and ranges
-(as in `by * side + r`), or explicitly via `r.widen[int]()` / `r.widen[i64]()`.
+(as in `by * side + r`), or explicitly via `r.widen.[int]()` / `r.widen.[i64]()`.
 Two `Index` operands in ordinary integer arithmetic compute an `int`
 result. Arithmetic still uses the usual checked `int` rules.
 `Tile` indexing uses the original `Index[R]` and `Index[C]` types.
@@ -37,7 +37,7 @@ All other numeric value conversions use three shape-preserving methods
 uniform across scalars (`Simd[T, 1] == T`) and `Simd[T, N]`, each taking an
 explicit destination lane type `[D]`:
 
-- `x.widen[D]() -> Simd[D, N]` evaluates `x` once and preserves its value
+- `x.widen.[D]() -> Simd[D, N]` evaluates `x` once and preserves its value
   without a runtime check or rounding. `D` must be distinct from the source
   type and contain the entire source range on every supported target (both
   32-bit and 64-bit native `int`/`uint`):
@@ -49,12 +49,12 @@ explicit destination lane type `[D]`:
   - float to float: `f32 -> f64`.
   A generic definition must establish the rule without specialization;
   `T: SimdLane` alone is insufficient.
-- `x.exact[D]() -> Simd[D, N] ! NumericError` succeeds iff every lane converts
+- `x.exact.[D]() -> Simd[D, N] ! NumericError` succeeds iff every lane converts
   with exact mathematical value (in range, finite, non-NaN, no fractional part,
   no rounding loss). Compose `trunc()`, `floor()`, `ceil()`, or `round()` before
-  `exact[D]()` for explicit float-to-integer rounding (e.g., `x.trunc().exact[i32]()?`),
+  `exact.[D]()` for explicit float-to-integer rounding (e.g., `x.trunc().exact.[i32]()?`),
   and use `.or_trap()` when a failure violates an established invariant.
-- `x.round_to[D]() -> Simd[D, N]` converts any integer or float source to `f32`
+- `x.round_to.[D]() -> Simd[D, N]` converts any integer or float source to `f32`
   or `f64` using IEEE 754 round-to-nearest, ties-to-even; precision loss and
   overflow to infinity are permitted.
 
@@ -169,7 +169,7 @@ lend a `Str` with `.str()` or through the
 forwards the [slicing and other view operations](../stdlib/text.md#stdtext)
 to `Str` without copying, preserving the backing loan.
 
-`Bytes` is `List[u8]`. `Span[u8]` and `MutSpan[u8]` give shared and
+`Bytes` is `List[u8]`. `view [u8]` and `view mut [u8]` give shared and
 exclusive byte access. Validating a shared byte span yields a `Str`
 view into the same storage on success. `.bytes()` on `Str` or `Text`
 is O(1) and preserves that dependency. `Str.len()` returns the byte length as an
@@ -179,8 +179,8 @@ time. Counting scalars requires a scan.
 ### Slicing
 
 On an array, list, or span, `xs[i]` selects an element for an integer
-index. A `Range[int]` selects a view: `xs[a..b]` lends a shared `Span[T]`,
-even if `xs` is a `MutSpan[T]`. `mut xs[a..b]` lends a `MutSpan[T]`
+index. A `Range[int]` selects a view: `xs[a..b]` lends a shared `view [T]`,
+even if `xs` is a `view mut [T]`. `mut xs[a..b]` lends a `view mut [T]`
 from a writable array, list or exclusive span. A shared span cannot grant
 exclusive access. Neither `var` nor a parameter type makes a shared range
 exclusive. The receiver is acquired once before evaluating the bounds
@@ -188,8 +188,8 @@ from left to right. Omitted starts mean zero; `xs[..]` spans all elements.
 A named range works the same way as a range literal.
 
 For recoverable bounds errors, `xs.try_slice(r)` returns
-`Span[T] ! SliceError` and `mut xs.try_slice(r)` returns
-`MutSpan[T] ! SliceError`. In `mut xs.try_slice(r)?` the exclusive
+`view [T] ! SliceError` and `mut xs.try_slice(r)` returns
+`view mut [T] ! SliceError`. In `mut xs.try_slice(r)?` the exclusive
 projection is selected before propagating a failure.
 
 `Str.slice(range) -> Str from self` and

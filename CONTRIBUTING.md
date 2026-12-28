@@ -48,6 +48,10 @@ and GPU qualification details.
 
 ## Documentation checks
 
+Keep declarations, call sites and editor fixtures in sync. For example,
+a generic declaration uses `fn load[T]`, but a call uses `load.[u8](bytes)`.
+Check complete programs, not just isolated signatures.
+
 After editing documentation or examples, verify both links and executable code
 blocks:
 

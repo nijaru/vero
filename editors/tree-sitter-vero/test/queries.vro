@@ -7,6 +7,8 @@ fn main() {
     import lib as dep
     import dep.read
     let row = dep.read()
-    let convert = take(row) |n| -> int ! Fault { parse.[int](n)? }
+    let convert = take(row) |n| -> int ! Fault { return parse.[int](n)? }
     print(row.amount)
 }
+
+fn advance[C: Cursor[Real]](mut q: C lends(next.Some from value q)) {}

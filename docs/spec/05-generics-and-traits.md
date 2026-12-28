@@ -2,6 +2,15 @@
 
 ## Check-once generics, inference, and defaults
 
+Declarations and types use brackets: `fn id[T](x: T)` and `Array[u8, N]`.
+In an expression, specialize with a dot: `id.[int](3)` or `List.[int].new()`.
+`xs[i]` is indexing, even before a call. Inside a generic argument list,
+`A[B]` is type application. A bare name can denote a type or constant;
+literals need no marker. Prefix a computed argument with `const` to enter
+expression grammar: `F.[const xs[0]]` or `Array[u8, const N + 1]`.
+The expression must still satisfy constant evaluation and the parameter's
+type. Parsing never consults a declaration to choose the bracket grammar.
+
 Functions, types, traits, and implementations can bind types and compile-time
 constants, as in `[T: Equal, const N: int = 16]`. Check each generic body once
 using its declared bounds and signature well-formedness constraints,
@@ -20,7 +29,7 @@ dependencies. Normalize aliases and apply the public well-formedness
 requirements of signature types. For example, `mut xs: List[T]` entails
 `T: Storable`, as does returning `List[T]`. A generic nominal declaration
 exports the requirements imposed by independent fields without exposing
-their names. A local `List[T].new()` cannot impose a requirement on callers:
+their names. A local `List.[T].new()` cannot impose a requirement on callers:
 write `T: Storable` if the signature does not already entail it. Check
 these obligations at calls. An implementation cannot strengthen the
 requirements of a trait method. Associated types may declare bounds,
@@ -53,7 +62,7 @@ when the callee invokes it.
 
 ```vero
 fn accepts(line: Str, where: (Str) -> bool = |_| true) -> bool {
-    where(line)
+    return where(line)
 }
 
 fn main() {
@@ -75,7 +84,7 @@ the closure determines the type of `8`.
 A later callback can supply types for an earlier one. Use the signature
 of a named non-generic function or a local callable, or the written
 parameter and result types of a closure. For example, if `send` takes
-`(T) -> void` and `() -> T`, `send(|n| { let _ = print(n) }, || -> u8 { 3 })` gives
+`(T) -> void` and `() -> T`, `send(|n| { let _ = print(n) }, || -> u8 { return 3 })` gives
 `n` the type `u8`. With `|| 3u8` instead, the checker would have to inspect
 a later body to infer `n`. Annotate `n` or bind the second closure to a
 local before the call.
@@ -99,59 +108,23 @@ type parameter. Arguments are still checked and acquired in written order,
 including any expressions in range bounds.
 
 ```vero
-fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
-fn widen(x: u8) -> int { x.widen[int]() }
+fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { return project(x) }
+fn widen(x: u8) -> int { return x.widen.[int]() }
 
 fn main() {
     let first = apply(widen, 7)
-    let second = apply(|x: u8| x.widen[int](), 8)
+    let second = apply(|x: u8| x.widen.[int](), 8)
     let byte: u8 = 9
-    let third = apply(|x| x.widen[int](), byte)
+    let third = apply(|x| x.widen.[int](), byte)
     assert(first + second + third == 24)
-    assert(apply(|x| x.widen[int](), 9u8) == third)
-    assert(apply(|xs| xs[1].widen[int](), [0, byte, 2]) == third)
+    assert(apply(|x| x.widen.[int](), 9u8) == third)
+    assert(apply(|xs| xs[1].widen.[int](), [0, byte, 2]) == third)
 }
 ```
 
-A known source type can supply item and error types through a
-[scoped iteration](#scoped-iteration) bound. This works with or without
-a callback:
-
-```vero
-import std.collections.Each
-
-fn count[T](xs: some Each[T], p: (T) -> bool) -> int {
-    var total = 0
-    for x in xs { if p(x) { total += 1 } }
-    total
-}
-
-fn cells[T, Row: Each[T]](rows: some Each[Row]) -> int {
-    var total = 0
-    for row in rows { for _ in row { total += 1 } }
-    total
-}
-
-fn main() {
-    assert(count(1..5, |x| x > 2) == 2)
-    assert(count(p: |x| x > 2, xs: 1..5) == 2)
-    assert(cells([[1, 2], [3, 4]]) == 4)
-}
-```
-
-In `cells`, the outer array determines `Row`, then the row determines
-`T`. Before checking each argument and before applying defaults, match
-iteration bounds against the known sources' published implementations
-or declared bounds. A unique compatible match can fill missing types.
-Repeat while new types become known. Deductions from different sources
-must agree.
-
-In the second `count` call, the range supplies `Range[int]` before the
-checker reaches its bounds. A later function call is not checked early
-to provide context. If a source
-offers both `Each[int]` and `Each[bool]`, a caller can select one with
-a type argument or an annotated callback. The checker never chooses
-between them by trying the callback body.
+A generic traversal can require `C: Cursor[Item]`. Check its body against
+that bound; neither the provider's representation nor a particular
+specialization supplies extra methods or stronger lending guarantees.
 
 ### Variadic packs
 
@@ -179,7 +152,7 @@ Evaluate and acquire arguments left to right in written order. If preparation
 exits early, ordinary call cleanup releases earlier acquisitions.
 Forward the pack to another pack parameter with `other(...values)`,
 expanding its elements in order at that argument position, or visit
-them with `comptime for v in values { ... }`. Such a loop checks the
+them with `comptime for v in values { ... }`. This form checks the
 element against the pack bounds and visits each element in order, with
 zero visits for an empty pack. A pack is not a first-class value and
 requires no runtime container or erasure. Fixed parameters after the
@@ -230,166 +203,45 @@ guarantees when its own body establishes them.
 
 ## Scoped iteration
 
-The core loop rules use `Each` as the name of the scoped visitation
-protocol. The loop head selects exactly one trait requirement.
+The single user-defined traversal protocol is:
 
 ```vero
-pub enum Control { More, Stop }
-
-pub trait Each[Item, E = never] {
-    fn each(self, visit: (Item) -> Control) -> void ! E
-}
-
-pub trait Pull[Item, E = never] {
-    fn next(mut self) -> Item? ! E from self
-}
-
-pub trait EachMut[Item, E = never] {
-    fn each_mut(mut self, visit: (mut Item) -> Control) -> void ! E
-}
-
-pub trait EachTake[Item, E = never] {
-    fn each_take(take self, visit: (take Item) -> Control) -> void ! E
+pub trait Cursor[Item] {
+    fn next(mut self) -> Item? from self
 }
 ```
 
-| Loop | Required trait | Access and traversal |
-|---|---|---|
-| `for x in xs` | `Each` | Borrow a stable source and read its items. |
-| `for x in mut cursor` | `Pull[Item]` | Read successive items with `next()`. |
-| `for x? in mut cursor` | `Pull[Item, E]` | Read with `next()?`, propagating step errors. |
-| `for mut x in xs` | `EachMut` | Borrow a stable source exclusively and update each yielded place in situ. |
-| `for x in take xs` | `EachTake` | Acquire the source and transfer ownership of each visited item. |
+A concrete source can expose a compatible inherent `next`; generic and
+`dyn Cursor[Item]` consumers use the declared requirement. A visitor
+method is an ordinary call, not a traversal implementation. Built-in
+storage and range traversal need no cursor implementation.
 
-For a concrete cursor, both `c.next()` and a pull loop use an inherent
-`next` first, otherwise the `Pull` implementation. With `E = never`,
-`next` returns `Item?`. An inherent method can specify a more precise
-loan than the trait, as [JSON cursors](../stdlib/json.md) do.
+Advance once per step until `None`. `Some(item)` enters the body. With
+`Cursor[Result[T, E]]`, even `Some(Err(e))` is an item: use `let x = item?`
+to propagate or match it to recover. The producer specifies whether an
+error advances. A method returning `Item? ! E` instead needs an explicit
+head such as `for let Some(x) = scan.next()? { ... }`.
 
-For visiting loops the checker rejects a missing or ambiguous witness for the selected trait.
-Traversal never copies or acquires a source to supply a missing entry.
-In a consuming loop, `break` preserves items already transferred out of
-the body. Body cleanup disposes of any item still owned there, and the
-producer destroys the unvisited suffix exactly once.
-
-Each visit finishes before another begins. A dependent item such as
-`Str`, `Span[u8]`, or a `view struct` carries a fresh scoped loan.
-The visitor may read, reborrow, or project during the visit and may save
-an independent owned value. Any value that still depends on the visit
-must die before control returns to the producer. The producer may then
-reuse its buffer.
-
-The loop prepares its source once, before starting traversal. A
-`break` or `continue` in the source targets an enclosing loop under
-the [loop rules](04-control-and-errors.md#loops-and-scoped-iteration).
-In a visiting loop, body fallthrough and local `continue` yield
-`.More`. A `break` yields `.Stop`. A `return`, `fail`, failing `?`, or
-transfer to an outer loop saves any outgoing payload and yields `.Stop`.
-The outgoing value cannot depend on the visit. A terminating path may
-move an enclosing owner or return an unrelated view. A loop body is not
-a callback capture boundary. After any required cancellation, visit cleanup runs before
-producer cleanup, then the saved transfer resumes. A directly supplied
-visitor closure has its own return boundary.
-
-The checker requires the producer to handle every result from `visit`
-before another invocation or a fallible step. After `.Stop`, the only
-permitted path is immediate successful termination with registered cleanup,
-or forwarding the stop through a checked traversal helper. A reachable
-subsequent visit, failure, or other traversal work on that path rejects,
-including through helpers and deferred cleanup. During stop-sensitive
-cleanup, the checker rejects recognized stream advancement and unresolved
-callbacks or trait dispatch. A helper receiving `visit` must preserve this
-contract in its checked interface.
-
-A pull loop stops by not calling `next` again. The deciding item has
-already been consumed. Effect checking tracks `Pull.next` and JSON cursor
-steps (`json_cursors`) so a visiting producer cannot advance a cursor
-in stop-sensitive cleanup.
-
-A function that consumes a loop without forwarding a visitor can run an
-ordinary callback in its enclosing `defer`. At that point the producer has
-finished cleanup. The same callback in a forwarding helper’s stop-sensitive
-cleanup requires a proven non-advancing target. A scalar argument alone
-is not proof: the callback can capture a stream.
-
-For example, a filter can skip an item with `.More` and otherwise
-forward the visitor's decision unchanged:
+A step loan from `self` must end before another advance and cannot escape
+the traversal. A stronger [lending guarantee](02-ownership-and-borrowing.md#lending-clauses)
+can tie an item to independent backing. A named cursor advanced with
+`mut` remains positioned after the last requested item on `break`.
 
 ```vero
-fn positives(xs: some Each[int], visit: (int) -> Control) {
-    xs.each(|n| if n > 0 { visit(n) } else { .More })
-}
-```
-
-Both the adapter and the receiving helper must preserve the stop
-contract. A parameter of type `(int) -> R` does not establish that
-contract just because one caller chooses `R = Control`. A helper that
-returns successful `void` can hide a stop, so the caller cannot assume
-it may resume traversal after the call.
-
-### Fallible loops
-
-Pull loops yield `void`. The `?` on the binding propagates errors from
-individual steps, including the final check for EOF.
-
-For visiting loops the selected trait determines the loop's result type.
-With `E` known to be `never`, the loop yields `()`. Otherwise it yields `Result[void, E]`,
-preserving the producer's result after cleanup. Apply `?` or `catch` to
-the completed loop expression to propagate or handle its error. A `?`
-on the source expression extracts the source before traversal begins.
-An outgoing transfer from inside the body resumes after producer
-cleanup, before either operator can act on a loop result.
-
-```vero
-import std.fs.File
-import std.io.IoError
-
-fn print_lines(mut file: File) -> ! IoError {
-    for line? in file.lines() {
-        print(line)?
+struct Counter { pos: int }
+impl Cursor[int] for Counter {
+    fn next(mut self) -> int? {
+        if self.pos >= 3 { return None }
+        self.pos += 1
+        return Some(self.pos)
     }
 }
+fn main() {
+    var scan = Counter { pos: 0 }
+    for n in mut scan { assert(n == 1); break }
+    assert(scan.next() == Some(2))
+}
 ```
-
-### Traversal helpers
-
-- On `Each` and `Pull`, `any(pred)` stops at the first true result
-  and `all(pred)` at the first false result. On exhaustion they return
-  false and true respectively. Producer errors propagate. A stopped
-  stream resumes after the deciding item.
-- `Each.find(pred, visit_match)` calls the continuation during the first
-  matching visit. `Pull.find(pred)` returns the match borrowed from the
-  cursor. On both traits `find_map(project)` stops at the first `Some` and
-  returns that independently owned result. Both distinguish absence
-  from a producer error. On `Pull`, either helper leaves the cursor
-  immediately after the matched item. Unread buffered input stays intact
-  for the next traversal.
-- A stable collection can offer a yielding read or mutable `accessor`
-  for an arbitrary element type. The place is available only within
-  the accessor body. An API returning an actual view may instead use
-  `Option[View] from self`. A pull cursor can offer
-  `next(mut self) -> Option[Item]` for lookahead, resumption, and `zip`.
-  A refillable cursor uses `from self` and must wait for the loan to end.
-  A stable cursor may use `from value self` to forward shared backing
-  without borrowing its position. Exclusive reborrows still exclude
-  conflicting access. A consuming cursor can instead return the item
-  and a successor together.
-- `fold` passes the owned accumulator and a borrowed item to each step.
-  `try_fold` also permits typed step failure. If both the producer and the
-  step can fail, `Result[Result[Acc, F], E]` distinguishes a producer error `E`
-  from a step error `F`. The first failure stops traversal and preserves
-  completed effects. See the [collection APIs](../stdlib/collections.md#stdcollections).
-
-Statically dispatched traversal adapters specialize into the producer’s
-loop. A `filter`–`map`–`fold` chain must not require a heap iterator,
-clone, intermediate collection or virtual call. An `Each` map lends its result during the visit.
-`Pull.map` requires `from value item`: `next` drops the item slot before
-returning the mapped value. Both `Each` and `Pull` provide
-[lazy `filter` and `map`](../stdlib/collections.md#traversal-search), `fold` and
-`try_fold`. Adapters preserve the source's traversal mode. A stream
-adapter borrows a named source exclusively or owns a fresh or explicitly
-transferred source. Stopping it consumes the deciding item, not the
-remaining input.
 
 ## Closed structural derives
 
@@ -466,7 +318,7 @@ endpoints. An omitted start is zero. Evaluate the endpoints in order
 for each expansion, including when they depend on an enclosing compile-time
 induction binding. Expand in increasing order, with no iterations if
 `L >= N`. The checker checks the body once with `L <= i < N` and an
-inductive invariant on loop-carried ownership, initialization, and loans.
+inductive invariant on ownership across iterations, initialization, and loans.
 The invariant holds at entry and on every back edge, including `continue`.
 The continuation accounts for every exit, including zero iterations.
 

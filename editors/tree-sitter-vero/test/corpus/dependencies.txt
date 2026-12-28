@@ -3,14 +3,14 @@ Independent callback and component results
 ================================================================================
 
 pub fn label(s: Str) -> Str from () {
-    if s.is_empty() { "empty" } else { "present" }
+    return if s.is_empty() { "empty" } else { "present" }
 }
-pub fn labels(s: Str) -> (Str from value s, Str from ()) { (s, "present") }
+pub fn labels(s: Str) -> (Str from value s, Str from ()) { return (s, "present") }
 pub fn decode(s: Str) -> (Str from value s) ! (Str from ()) {
     if s.is_empty() { fail "empty" }
-    s
+    return s
 }
-pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
+pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { return f(s) }
 
 --------------------------------------------------------------------------------
 
@@ -26,18 +26,19 @@ pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
       (type_identifier))
     (from_clause)
     (block
-      (if_expression
-        (call_expression
-          (field_expression
-            (identifier)
-            (identifier))
-          (arguments))
-        (block
-          (string_literal
-            (string_content)))
-        (block
-          (string_literal
-            (string_content))))))
+      (transfer_expression
+        (if_expression
+          (call_expression
+            (field_expression
+              (identifier)
+              (identifier))
+            (arguments))
+          (block
+            (string_literal
+              (string_content)))
+          (block
+            (string_literal
+              (string_content)))))))
   (function_declaration
     (identifier)
     (parameters
@@ -56,10 +57,11 @@ pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
           (type_identifier))
         (component_clause)))
     (block
-      (tuple_expression
-        (identifier)
-        (string_literal
-          (string_content)))))
+      (transfer_expression
+        (tuple_expression
+          (identifier)
+          (string_literal
+            (string_content))))))
   (function_declaration
     (identifier)
     (parameters
@@ -90,7 +92,8 @@ pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
           (transfer_expression
             (string_literal
               (string_content)))))
-      (identifier)))
+      (transfer_expression
+        (identifier))))
   (function_declaration
     (identifier)
     (parameters
@@ -113,20 +116,21 @@ pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
       (type_identifier))
     (from_clause)
     (block
-      (call_expression
-        (identifier)
-        (arguments
-          (identifier))))))
+      (transfer_expression
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)))))))
 
 ================================================================================
 Inherited sources, selectors, and a parameter named value
 ================================================================================
 
-fn label(value: Str) -> Str from value { value }
-fn first(xs: Span[Str]) -> Str from value xs[*] { xs[0] }
+fn label(value: Str) -> Str from value { return value }
+fn first(xs: view [Str]) -> Str from value xs[*] { return xs[0] }
 fn save(mut dst: Str <= value pair.0, pair: (Str, Str)) { dst = pair.0 }
 impl Cursor {
-    pub fn next(mut self) -> Value? from value self { None }
+    pub fn next(mut self) -> Value? from value self { return None }
 }
 
 --------------------------------------------------------------------------------
@@ -144,26 +148,27 @@ impl Cursor {
     (from_clause
       (identifier))
     (block
-      (identifier)))
+      (transfer_expression
+        (identifier))))
   (function_declaration
     (identifier)
     (parameters
       (parameter
         (identifier)
-        (named_type
-          (identifier)
-          (type_arguments
-            (identifier)))))
+        (range_type
+          (named_type
+            (type_identifier)))))
     (named_type
       (type_identifier))
     (from_clause
       (identifier)
       (dependency_selector))
     (block
-      (bracket_expression
-        (identifier)
-        (bracket_arguments
-          (integer_literal)))))
+      (transfer_expression
+        (bracket_expression
+          (identifier)
+          (bracket_arguments
+            (integer_literal))))))
   (function_declaration
     (identifier)
     (parameters
@@ -205,15 +210,16 @@ impl Cursor {
             (type_identifier)))
         (from_clause)
         (block
-          (identifier))))))
+          (transfer_expression
+            (identifier)))))))
 
 ================================================================================
 View struct field result sources
 ================================================================================
 
 pub view struct Row { pub key: Str, pub value: Str }
-pub fn row(a: Str, b: Str) -> Row(key from value a, inner.value from ()) { Row { key: a, value: b } }
-impl Row { fn copy(self, a: Str) -> Self(key from value a) { Row { key: a, value: "" } } }
+pub fn row(a: Str, b: Str) -> Row(key from value a, inner.value from ()) { return Row { key: a, value: b } }
+impl Row { fn copy(self, a: Str) -> Self(key from value a) { return Row { key: a, value: "" } } }
 
 --------------------------------------------------------------------------------
 
@@ -255,15 +261,16 @@ impl Row { fn copy(self, a: Str) -> Self(key from value a) { Row { key: a, value
             (identifier))
           (component_clause))))
     (block
-      (record_expression
-        (identifier)
-        (record_fields
-          (record_field
-            (identifier)
-            (identifier))
-          (record_field
-            (identifier)
-            (identifier))))))
+      (transfer_expression
+        (record_expression
+          (identifier)
+          (record_fields
+            (record_field
+              (identifier)
+              (identifier))
+            (record_field
+              (identifier)
+              (identifier)))))))
   (impl_declaration
     (named_type
       (type_identifier))
@@ -284,12 +291,13 @@ impl Row { fn copy(self, a: Str) -> Self(key from value a) { Row { key: a, value
               (component_clause
                 (identifier)))))
         (block
-          (record_expression
-            (identifier)
-            (record_fields
-              (record_field
-                (identifier)
-                (identifier))
-              (record_field
-                (identifier)
-                (string_literal)))))))))
+          (transfer_expression
+            (record_expression
+              (identifier)
+              (record_fields
+                (record_field
+                  (identifier)
+                  (identifier))
+                (record_field
+                  (identifier)
+                  (string_literal))))))))))

@@ -8,8 +8,8 @@ OS? Change one cost at a time and measure on representative input.
 
 ```vero
 fn main() {
-    var samples = List[int].with_capacity(3)?
-    var totals = Map[Text, int].with_capacity(2)?
+    var samples = List.[int].with_capacity(3)?
+    var totals = Map.[Text, int].with_capacity(2)?
     for (name, value) in [("west", 10), ("east", 12), ("west", 20)] {
         samples.push(value)?
         if let mut sum = totals.entry(name) {
@@ -52,12 +52,12 @@ struct Reading {
 }
 
 fn main() {
-    var rows = Table[Reading].with_capacity(3)?
+    var rows = Table.[Reading].with_capacity(3)?
     rows.push(Reading { station: 1, value: 10 })?
     rows.push(Reading { station: 2, value: 12 })?
     rows.push(Reading { station: 1, value: 20 })?
     let values = rows.value
-    let lanes = Simd[i32, 4].load_or(values, 0, 0)
+    let lanes = Simd.[i32, 4].load_or(values, 0, 0)
     print((lanes > 11).select(lanes, 0).reduce_sum())?
 }
 ```
@@ -70,7 +70,7 @@ fn main() {
 also fails the threshold test. `select` keeps 12 and 20. End column loans
 before pushing more rows. SIMD describes lane behavior, not a guarantee of
 one machine instruction. Checked sums can still trap on intermediate
-overflow. Compare against a scalar loop before choosing a lane width.
+overflow. Compare against scalar code before choosing a lane width.
 
 A zero fill works for that sum, but what if you want to **count zeros**?
 Use `load_partial` and exclude the padding from the comparison result.
@@ -80,7 +80,7 @@ import std.simd.Simd
 
 fn main() {
     let readings = [10i32, 0, 20]
-    let (lanes, active) = Simd[i32, 4].load_partial(readings, 0, 0)
+    let (lanes, active) = Simd.[i32, 4].load_partial(readings, 0, 0)
     print(((lanes == 0) & active).count())?
 }
 ```
@@ -108,7 +108,7 @@ struct Sample {
 fn main() {
     var scratch = Arena.new(256)?
     let sample = scratch.alloc(Sample { value: 42 })?
-    var saved = Pool[int].new()
+    var saved = Pool.[int].new()
     let id = saved.insert(sample.value) catch _ => return
     scratch.reset()
     print(saved.remove(id) ?? 0)?
@@ -178,7 +178,7 @@ and transfers it to the caller, which computes the total.
 import std.sync.Channel
 
 fn main() {
-    var (tx, rx) = Channel[List[int]].bounded(1) catch _ => return
+    var (tx, rx) = Channel.[List[int]].bounded(1) catch _ => return
     scope work {
         work.spawn(own || {
             let batch = List.of(10, 12, 20) catch _ => return
@@ -216,13 +216,13 @@ a new scope or keep it for later.
 
 ```vero
 fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
-    scope jobs {
+    return scope jobs {
         let worker = jobs.spawn_with(take batch, |values| {
             var sum = 0
             for n in values {
                 sum += n
             }
-            sum
+            return sum
         })?
         (take worker).join()
     }
@@ -258,7 +258,7 @@ extern "C" fn strlen(s: Ptr[CChar]) -> CSize
 fn main() {
     let name = b"west\0"
     let n = unsafe {
-        strlen(name.as_ptr().cast[CChar]())
+        strlen(name.as_ptr().cast.[CChar]())
     }
     print(n)?
 }

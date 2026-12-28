@@ -23,19 +23,19 @@ Add this declaration at module scope.
 ```vero
 fn escape() -> Page ! PageError {
     let local: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
-    decode(local)?
+    return decode(local)?
 }
 ```
 
-The implicit span, the result wrapper, and propagation all preserve the
+The borrowed range, the result wrapper, and propagation all preserve the
 success payload's dependency on the local array. Returning it would
 outlive that array.
 
 ## Cost and lowering
 
 The caller supplies inline storage. Decoding performs bounded scalar work
-and constructs a span in constant time, with zero heap allocation and
+and constructs a range view in constant time, with zero heap allocation and
 zero payload copies. A checked big-endian read decodes the length, and the
-size and payload checks establish the slice bounds. The array coerces to
-a shared span at the call to `inspect`. The program needs no hosted I/O
+size and payload checks establish the slice bounds. `inspect` borrows the array
+through its `[u8]` parameter. The program needs no hosted I/O
 or scheduler. [Dependent views](../../../docs/spec/02-ownership-and-borrowing.md#dependent-views)

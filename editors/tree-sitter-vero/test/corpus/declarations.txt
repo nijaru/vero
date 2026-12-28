@@ -20,11 +20,11 @@ pub struct Pair[T = int] {
 }
 
 @must_use
-view struct Window { data: Span[u8] }
+view struct Window { data: view [u8] }
 
 enum Err {
     Empty
-    @from Io(IoError)
+    Io(IoError)
     At { position: int, message: Str }
 }
 
@@ -100,17 +100,14 @@ enum Err {
     body: (struct_body
       (field_declaration
         name: (identifier)
-        type: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier))))))
+        type: (range_type
+          element: (primitive_type)))))
   (enum_declaration
     name: (identifier)
     body: (enum_body
       (enum_variant
         name: (identifier))
       (enum_variant
-        (from_attribute)
         name: (identifier)
         (tuple_payload
           (named_type
@@ -133,17 +130,17 @@ Traits, associated types, where predicates, and explicit const arguments
 trait Reader[T]: Base + Display {
     type Error: Debug
     fn visit(mut self, max_bytes: int = 64) -> T ! Self.Error
-    fn status(self) -> int { 0 }
+    fn status(self) -> int { return 0 }
 }
 
 impl[T: Debug, const N: int = 4] Reader[Array[T, N]] for Holder[T]
 where T: Copy + Display, {
     type Error = never
-    fn visit(self, max_bytes) { data }
+    fn visit(self, max_bytes) { return data }
 }
 
 impl[T] Holder[T] {
-    fn into(take self) -> T { take self.value }
+    fn into(take self) -> T { return take self.value }
 }
 
 type ErrorFor[T] = type[T as Reader[int]].Error
@@ -151,12 +148,12 @@ type Buffer[T] = Array[T, const N + 1]
 type Special = Table[Key = Str, Value = dyn Display]
 type Mixed = Box[std.types.Outer[int].Inner[const 1 << 8]]
 const DEFAULT: int = 64
-const fn make() -> int { DEFAULT }
-portable fn tile(x: int) -> int { x * 2 }
-pub pure fn improves(x: int) -> bool { x > 1 }
+const fn make() -> int { return DEFAULT }
+portable fn tile(x: int) -> int { return x * 2 }
+pub pure fn improves(x: int) -> bool { return x > 1 }
 fn act(f: (int) -> void) via f { f(1) }
-fn apply(x: int, f: pure (int) -> int) -> int { f(x) }
-fn scale(n: int) -> (pure (int) -> int) + Send ! Error { own |x| x * n }
+fn apply(x: int, f: pure (int) -> int) -> int { return f(x) }
+fn scale(n: int) -> (pure (int) -> int) + Send ! Error { return own |x| x * n }
 unsafe fn unchecked() {}
 
 --------------------------------------------------------------------------------
@@ -200,7 +197,8 @@ unsafe fn unchecked() {}
           (parameter))
         result: (primitive_type)
         body: (block
-          (integer_literal)))))
+          (transfer_expression
+            value: (integer_literal))))))
   (impl_declaration
     generics: (generic_parameters
       (generic_parameter
@@ -245,7 +243,8 @@ unsafe fn unchecked() {}
           (parameter
             name: (identifier)))
         body: (block
-          (identifier)))))
+          (transfer_expression
+            value: (identifier))))))
   (impl_declaration
     generics: (generic_parameters
       (generic_parameter
@@ -264,9 +263,10 @@ unsafe fn unchecked() {}
         result: (named_type
           name: (type_identifier))
         body: (block
-          (unary_expression
-            operand: (field_expression
-              member: (identifier)))))))
+          (transfer_expression
+            value: (unary_expression
+              operand: (field_expression
+                member: (identifier))))))))
   (type_declaration
     name: (identifier)
     generics: (generic_parameters
@@ -335,7 +335,8 @@ unsafe fn unchecked() {}
     parameters: (parameters)
     result: (primitive_type)
     body: (block
-      (identifier)))
+      (transfer_expression
+        value: (identifier))))
   (function_declaration
     name: (identifier)
     parameters: (parameters
@@ -344,9 +345,10 @@ unsafe fn unchecked() {}
         type: (primitive_type)))
     result: (primitive_type)
     body: (block
-      (binary_expression
-        left: (identifier)
-        right: (integer_literal))))
+      (transfer_expression
+        value: (binary_expression
+          left: (identifier)
+          right: (integer_literal)))))
   (function_declaration
     name: (identifier)
     parameters: (parameters
@@ -355,9 +357,10 @@ unsafe fn unchecked() {}
         type: (primitive_type)))
     result: (primitive_type)
     body: (block
-      (comparison_expression
-        left: (identifier)
-        right: (integer_literal))))
+      (transfer_expression
+        value: (comparison_expression
+          left: (identifier)
+          right: (integer_literal)))))
   (function_declaration
     name: (identifier)
     parameters: (parameters
@@ -388,10 +391,11 @@ unsafe fn unchecked() {}
           result: (primitive_type))))
     result: (primitive_type)
     body: (block
-      (call_expression
-        function: (identifier)
-        arguments: (arguments
-          (identifier)))))
+      (transfer_expression
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (identifier))))))
   (function_declaration
     name: (identifier)
     parameters: (parameters
@@ -410,14 +414,15 @@ unsafe fn unchecked() {}
       (named_type
         name: (type_identifier)))
     body: (block
-      (closure_expression
-        mode: (callable_mode)
-        parameters: (closure_parameters
-          (closure_parameter
-            name: (identifier)))
-        body: (binary_expression
-          left: (identifier)
-          right: (identifier)))))
+      (transfer_expression
+        value: (closure_expression
+          mode: (callable_mode)
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier)))
+          body: (binary_expression
+            left: (identifier)
+            right: (identifier))))))
   (function_declaration
     name: (identifier)
     parameters: (parameters)
@@ -428,36 +433,36 @@ Dependent views, callable types, accessors, and contextual identifier spellings
 ================================================================================
 
 fn views(
-    read(source) a: Span[u8],
-    mut b: Span[u8] <= a,
-    mut c: Span[u8] <= (a, b),
-) -> (Span[u8], Span[u8])
-    from (a, b) { (a, b) }
+    read(source) a: view [u8],
+    mut b: view [u8] <= a,
+    mut c: view [u8] <= (a, b),
+) -> (view [u8], view [u8])
+    from (a, b) { return (a, b) }
 
-fn left(a: Span[u8], b: Span[u8]) -> Span[u8] from a,
+fn left(a: view [u8], b: view [u8]) -> view [u8] from a,
     b
-{ a }
+{ return a }
 fn with_options(read from: int, requires: int, accessor: int, yield: int) {
-    let from = from + requires
-    let yield = yield + accessor
-    from
-    yield
+    let total = from + requires
+    let delta = yield + accessor
+    total
+    delta
 }
 
 impl Window {
     fn update(mut(payload <= (value a, value b)) mut(meta <= value c) self, a: Str, b: Str, c: Str) {}
-    accessor data(mut(payload) read(meta) self) -> mut Span[u8] from self {
+    accessor data(mut(payload) read(meta) self) -> mut view [u8] from self {
         yield mut self.data
     }
 }
 
-fn opt_result() -> int? ! Error {}
-fn paren_result() -> (int) -> Result[int, Error] {}
+fn opt_result() -> int? ! Error { return None }
+fn paren_result() -> (int) -> Result[int, Error] { return |x| Ok(x) }
 fn no_value() -> ! Error {}
 type Callback = own once (read int, take Text) -> bool
 type Handler = (mut (int) -> int, fn () -> void) -> never
 type Dynamic = Box[dyn Debug + Display]
-fn open(store: some Store[Row]) -> opaque Display { store }
+fn open(store: some Store[Row]) -> opaque Display { return store }
 
 --------------------------------------------------------------------------------
 
@@ -470,71 +475,57 @@ fn open(store: some Store[Row]) -> opaque Display { store }
           (intent)
           (identifier))
         name: (identifier)
-        type: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier))))
+        type: (range_type
+          element: (primitive_type)))
       (parameter
         (parameter_access
           (intent))
         name: (identifier)
-        type: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier)))
+        type: (range_type
+          element: (primitive_type))
         (writeback_clause
           origin: (identifier)))
       (parameter
         (parameter_access
           (intent))
         name: (identifier)
-        type: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier)))
+        type: (range_type
+          element: (primitive_type))
         (writeback_clause
           origin: (identifier)
           origin: (identifier))))
     result: (tuple_type
-      (named_type
-        name: (identifier)
-        (type_arguments
-          (identifier)))
-      (named_type
-        name: (identifier)
-        (type_arguments
-          (identifier))))
+      (range_type
+        element: (primitive_type))
+      (range_type
+        element: (primitive_type)))
     (from_clause
       origin: (identifier)
       origin: (identifier))
     body: (block
-      (tuple_expression
-        (identifier)
-        (identifier))))
+      (transfer_expression
+        value: (tuple_expression
+          (identifier)
+          (identifier)))))
   (function_declaration
     name: (identifier)
     parameters: (parameters
       (parameter
         name: (identifier)
-        type: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier))))
+        type: (range_type
+          element: (primitive_type)))
       (parameter
         name: (identifier)
-        type: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier)))))
-    result: (named_type
-      name: (identifier)
-      (type_arguments
-        (identifier)))
+        type: (range_type
+          element: (primitive_type))))
+    result: (range_type
+      element: (primitive_type))
     (from_clause
       origin: (identifier)
       origin: (identifier))
     body: (block
-      (identifier)))
+      (transfer_expression
+        value: (identifier))))
   (function_declaration
     name: (identifier)
     parameters: (parameters
@@ -610,10 +601,8 @@ fn open(store: some Store[Row]) -> opaque Display { store }
               (intent)
               (identifier))))
         (intent)
-        result: (named_type
-          name: (identifier)
-          (type_arguments
-            (identifier)))
+        result: (range_type
+          element: (primitive_type))
         (from_clause)
         body: (block
           (yield_statement
@@ -628,7 +617,9 @@ fn open(store: some Store[Row]) -> opaque Display { store }
         value: (primitive_type))
       error: (named_type
         name: (type_identifier)))
-    body: (block))
+    body: (block
+      (transfer_expression
+        value: (identifier))))
   (function_declaration
     name: (identifier)
     parameters: (parameters)
@@ -640,7 +631,16 @@ fn open(store: some Store[Row]) -> opaque Display { store }
         (type_arguments
           (identifier)
           (identifier))))
-    body: (block))
+    body: (block
+      (transfer_expression
+        value: (closure_expression
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier)))
+          body: (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (identifier)))))))
   (function_declaration
     name: (identifier)
     parameters: (parameters)
@@ -699,7 +699,8 @@ fn open(store: some Store[Row]) -> opaque Display { store }
       (named_type
         name: (type_identifier)))
     body: (block
-      (identifier))))
+      (transfer_expression
+        value: (identifier)))))
 
 ================================================================================
 Foreign signatures, multiline kernel requirements, and tests
@@ -707,7 +708,7 @@ Foreign signatures, multiline kernel requirements, and tests
 
 extern "C" fn native(p: Ptr[u8])
     -> i32
-extern "C" fn exported(x: i32) -> i32 { x }
+extern "C" fn exported(x: i32) -> i32 { return x }
 type CCall = extern "C" fn (int) -> int
 type UnsafeCall = unsafe fn (int) -> int
 
@@ -748,7 +749,8 @@ test "empty" {}
         type: (primitive_type)))
     result: (primitive_type)
     body: (block
-      (identifier)))
+      (transfer_expression
+        value: (identifier))))
   (type_declaration
     name: (identifier)
     value: (callable_type

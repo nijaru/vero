@@ -105,73 +105,27 @@ discriminator.
 
 ## Loops and scoped iteration
 
-`loop` repeats its block. `while condition` retests its condition
-before each iteration. `while let Pat = expr` re-evaluates its head,
-binding the successful pattern for that iteration and stopping
-on mismatch.
+`for { ... }` repeats unconditionally. `for cond { ... }` tests a boolean
+before each iteration. `for let Pat = expr { ... }` reevaluates `expr`,
+enters with fresh bindings on a match and stops on a mismatch. No failure
+is implicitly propagated. For a fallible head use, for example,
+`for let Some(x) = read()? { consume(x) }`.
 
-`for x in mut cursor` calls `cursor.next()` until it returns `None`.
-It accepts irrefutable patterns such as `for (k, v) in mut h.cursor`.
-If `next` can fail, the unmarked binding rejects. Use `for x? in mut cursor`
-to propagate or `while let Some(x) = cursor.next() catch e => ...` to recover.
+`for pat in source { ... }` evaluates the source once and requires an
+irrefutable item pattern. A built-in collection can lend elements for
+reading, lend writable places (`for x in mut xs`) or transfer elements
+(`for x in take xs`) where the storage supports that access. A fresh
+cursor is owned by the traversal; `for item in mut scan` instead advances
+a named cursor in place. See [cursor dispatch](05-generics-and-traits.md#scoped-iteration).
 
-`for line? in mut cursor { ... }` checks the same
-step as `while let Some(line) = cursor.next()? { ... }`. The method
-must take just a mutable receiver and return `T? ! E`. The binding's
-`?` follows [ordinary propagation](#result-first-error-handling), including
-a unique `@from` wrapper in a typed function. It applies only to
-`next()`, never to the body. Use an explicit read for recovery or to
-add context such as a file path. Only the outer option signals EOF:
-an optional item is still an item. Bind one name or `_`.
-
-A named cursor requires `mut`. A fresh call such as `stdin().lines()`
-is evaluated once and its cursor is dropped on loop exit. A break,
-return or failure does not request another item. Loans from the cursor
-cannot remain live across the next exclusive access. The loop itself
-returns `void`; it does not use a visitor or require a trailing `?`.
-
-A fresh cursor call also works without a named place, as in `for x? in open()`.
-
-| Loop head | Requirement | Access |
-| --- | --- | --- |
-| `for x in xs` | `Each` | Borrow the source for reading and bind an item for reading |
-| `for mut x in xs` | `EachMut` | Borrow the source exclusively and bind each yielded mutable place |
-| `for x in take xs` | `EachTake` | Transfer the source to the loop and bind owned items |
-| `for x in mut cursor` | `Pull[Item]` | Advance an infallible cursor exclusively |
-| `for x? in mut cursor` | `Pull[Item, E]` | Propagate each step's error, including on the check for EOF |
-
-Each loop head selects a [scoped iteration trait](05-generics-and-traits.md#scoped-iteration).
-The selected form determines source access and item acquisition. The source is prepared once. An
-iteration step may stop or yield one item to the loop body. For the three visiting forms, `Control`
-represents continuation or exit when the body hands control back to
-the iteration protocol. A yielded place or dependent view is scoped
-to the current step. The cursor can resume or reuse its buffer only
-after the body, its cleanup, and its item loans have finished. An
-owned item can be transferred out. On loop exit, iteration cleanup
-finishes before the enclosing block continues or exits. A consuming
-loop disposes of any owned elements it still holds.
-
-`break` leaves a loop. `continue` starts its next iteration. A
-label names the loop to the transfer, as in `'outer: loop { ... }`
-and `break 'outer`. A `loop` expression can yield a value from
-`break value` or `break 'outer value`. A `while` or infallible `for`
-has type `void` and yields `()` on completion.
-While a `for` source expression is being evaluated, a `break` or
-`continue` can target only an enclosing loop. It rejects if there is
-no enclosing loop or if its label names the not-yet-entered `for`.
-
-For a visiting loop, when the selected trait's `E` is known to be `never`, the loop is
-infallible. Otherwise the `for` expression has type `Result[void, E]`.
-Exhaustion or a local `break` yields `Ok(())`. A producer failure yields
-`Err(e)` after iteration cleanup. Use postfix `?` to propagate the error
-or `catch` to recover or map it.
-
-```vero
-var cursor = file.lines()
-while let Some(line) = cursor.next() catch e => fail .File(e) {
-    inspect(line)
-}
-```
+`continue` runs iteration cleanup before the next test or step. `break`
+stops without requesting another item. Only unconditional repetition can
+yield a `break value`; the other forms complete with `()`. Labels such as
+`'outer: for { ... }` select the destination of `continue 'outer` or
+`break 'outer value`. During source evaluation only enclosing repetitions
+are eligible targets. An exit protects outgoing values, cleans up crossed
+iterations and drops owned sources, including unvisited elements. The body
+is not a callback: `return`, `fail` and `?` retain their enclosing target.
 
 ### Recursion and stack bounds
 
@@ -182,9 +136,9 @@ acquisition, live backing storage, the outgoing result and all crossed
 cleanup. In particular, `return step(...)` does not run the caller's
 `defer` before `step` or drop its remaining owners early.
 
-Use `loop` or `while` when repetition must not accumulate call frames:
-control returns to the loop head after iteration cleanup. The bound is on
-loop control, not on calls made by the body or condition, storage the
+Use `for` when repetition must not accumulate call frames:
+control returns to the `for` head after iteration cleanup. The bound is on
+iteration control, not on calls made by the body or condition, storage the
 program retains, or the implementation of a user-defined traversal.
 
 ## Result-first error handling
@@ -194,7 +148,7 @@ be stored when its payloads permit storage, passed to a function,
 matched, propagated with `?`, or recovered with `catch`.
 
 When a function, closure, or test writes `-> T ! E`, a normal `return x`
-or tail expression supplies a `T` and produces `Ok(x)`. `fail e`
+supplies a `T` and produces `Ok(x)`. `fail e`
 supplies an `E` and produces `Err(e)`. `-> ! E` abbreviates
 `-> void ! E`. A void success signature permits bare `return` and
 fallthrough, both yielding `Ok(())`.
@@ -210,14 +164,14 @@ in `-> Result[A, B] ! C`, returning `Err(b)` produces `Ok(Err(b))`.
 
 `fail e` exits with the outer error whenever the enclosing function,
 closure or test has a known result type `Result[T, E]`. It checks `e`
-against `E`, without applying `@from`. It never infers a result type
+directly against `E`. It never infers a result type
 or targets a caller across a closure boundary. An unconstrained
 `-> T` does not qualify even if a caller chooses a result for `T`.
 An option signature uses explicit construction with `Some` or `None`.
 
 ```vero
 fn id[T](take x: T) -> T {
-    x
+    return take x
 }
 
 enum PortError {
@@ -230,7 +184,7 @@ fn port(s: Str) -> int ! PortError {
     if n == 0 {
         fail .ZeroPort
     }
-    n
+    return n
 }
 ```
 
@@ -254,31 +208,11 @@ Propagation uses the outermost wrapper and bypasses success wrapping.
 For `Result[T, never]`, `?` extracts `T` in any function, closure, or test
 because an error payload cannot exist.
 
-An enum can opt into wrapping a different error type with `@from`:
-
-```vero
-import std.io.IoError
-
-enum ConfigError {
-    @from File(IoError),
-    @from Number(ParseIntError),
-    Empty,
-}
-```
-
-Only a tuple variant with exactly one unnamed field may carry `@from`.
-Reject two marked payloads at the enum declaration if their normalized
-types can coincide under any allowed substitution. If disjointness cannot
-be proved, mark at most one and wrap the other explicitly. For example,
-`@from Dynamic(T)` and `@from Fixed(int)` overlap at `T = int`. When `F` differs from `E` and
-is not `never`, `?` can propagate `F` to a named enum `E` if exactly one
-marked variant's payload type, after substituting the enum arguments and
-normalizing, equals `F`. The error payload moves into that variant before
-exit cleanup. Wrapping takes constant time, allocates nothing, and cannot
-trap or suspend. The checker selects it once in the generic definition;
-it never looks for a conversion on an abstract error parameter, and it
-rejects ambiguous matches after substitution. This is not a general
-conversion rule: `fail`, `return`, and `catch` do not apply it.
+There is no conversion search. For different error types, write the
+mapping at the call, for example `int.parse(s) catch e => fail .Number(e)`.
+Group nested recovery explicitly: `a() catch _ => (b() catch _ => 0)` or
+`(a() catch _ => b()) catch _ => 0` places the second handler at a
+different boundary. A block can also delimit a handler.
 
 `expr catch pat => handler` evaluates its result operand once. On `Ok` it
 yields the acquired success payload. On `Err` it cleans up abandoned operand
@@ -288,7 +222,7 @@ block. Its value replaces the success payload, or it can diverge, as in
 `File.open(path) catch e => fail .File(e)`. Payload acquisition follows
 the same rules as match. The handler has the enclosing control scope.
 `return`, `fail`, and `?` target the enclosing function, closure, or test.
-`break` and `continue` can target the enclosing loop. A `?` inside the
+`break` and `continue` can target the enclosing `for`. A `?` inside the
 operand propagates before recovery can inspect an outcome.
 
 `expr.or_trap()` is a compiler-lowered assertion on `Result[T, E]` and
@@ -312,17 +246,16 @@ unrelated result types without converting their errors:
 import std.io.stdin
 
 fn main() {
-    for line? in stdin().lines() {
-        let value = int.parse(line)?
+    for line in stdin().lines() {
+        let value = int.parse(line?)?
         print(value)?
     }
 }
 ```
 
-On failure the command reports the error while its backing is live,
-runs normal exit cleanup and exits with status 1. Further loop iterations
-do not run. This also applies inside a collection loop implemented by a
-visitor. A closure written by the caller is a separate return boundary.
+On failure, protect the outgoing error, run crossed exit cleanup, then
+report the error and exit with status 1. No further iteration runs.
+A closure written by the caller is a separate return boundary.
 An ordinary helper without a written result, or even `fn main() -> void`,
 still returns `void` and cannot propagate a fallible result. The untyped
 entry point cannot itself be called or used as a function value.
@@ -342,8 +275,7 @@ when the implementation omits the attribute.
 A semicolon does not acknowledge a result. To discard it deliberately,
 write `let _ = int.parse(input)` rather than `int.parse(input);`.
 Ordinary ownership and cleanup still apply. Some operations require more
-than an explicit discard: `let _ =` cannot ignore a fallible `for` loop,
-a task admission result or a [non-void task handle](08-concurrency-and-compute.md#structured-concurrency).
+than an explicit discard: `let _ =` cannot ignore a task admission result or a [non-void task handle](08-concurrency-and-compute.md#structured-concurrency).
 
 ## Named arguments
 
@@ -401,7 +333,7 @@ fn fill(mut output: List[int]) -> int ! BuildError {
     var added = 0
     defer record_attempt(added)
     append_items(mut output, mut added)?
-    added
+    return added
 }
 ```
 
@@ -424,7 +356,7 @@ of every task scope it exits before abandoned argument cleanup or any
 crossed lexical cleanup, including visit and accessor bodies. Then finish
 abandoned preparations and unwind each crossed block in order. Drain
 each exited task scope after its local cleanup and before resuming outer
-cleanup. A local loop exit that stays inside a task scope does not cancel
+cleanup. A `break` that stays inside a task scope does not cancel
 it. Scope-local cleanup runs with the tasks’ outstanding loans still
 protected. The scope then establishes
 quiescence before outer cleanup or reuse. A local needed by a task

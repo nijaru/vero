@@ -19,14 +19,14 @@ a caller what must stay alive; the caller needn't inspect a private body.
    dependencies through results and aggregates. Live views prevent
    conflicting access and invalidation of backing storage.
 3. **Access is direct and scoped.** An accessor can yield a mutable place
-   to its caller for one body. A pull loop checks `next()?` at each step.
-   The `Each` protocols let a producer lend or transfer one item per visit.
+   to its caller for one body. A `Cursor[Item]` advances through `next()`;
+   a lending clause can narrow the backing of a particular item component.
 4. **Closures have two storage modes.** Scoped closures can borrow from
    their enclosing code and remain within those dependencies. Owned
    closures carry owned captures and can escape.
 5. **Errors are values.** `-> T ! E` returns `Result[T, E]` and
    wraps successful returns. `fail` exits a known result.
-   `?` forwards the error unchanged or wraps it in a matching `@from` variant.
+   `?` forwards the same error. Use `catch` to change error types.
 6. **Cleanup is lexical.** Ordinary exits protect outgoing values and
    run `Drop` and late-use `defer` in reverse registration order. Destruction
    cannot publish loans. Traps abort without unwinding.

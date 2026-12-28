@@ -20,12 +20,12 @@ name makes this the `stats` module.
 
 ```vero
 # src/stats/lib.vro
-pub fn total(samples: Span[int]) -> int ! NumericError {
+pub fn total(samples: [int]) -> int ! NumericError {
     var sum = 0
     for n in samples {
         sum = sum.try_add(n)?
     }
-    sum
+    return sum
 }
 ```
 

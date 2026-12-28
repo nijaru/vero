@@ -21,7 +21,7 @@ The map determines the query type. For every built-in integer key,
 
 ```vero
 fn main() {
-    var orders = Map[u64, int].new()
+    var orders = Map.[u64, int].new()
     orders.set(42, 3)?
     orders.set(42, 5)?
     assert(orders.get(42) == Some(5))
@@ -45,12 +45,12 @@ import std.mem.AllocationError
 fn replace[K: Key](mut rows: Map[K, int], id: K.Query, value: int) -> int? ! AllocationError {
     let previous = rows.get(id)
     rows.set(id, value)?
-    previous
+    return previous
 }
 
 fn main() {
-    var names = Map[Text, int].new()
-    var orders = Map[u64, int].new()
+    var names = Map.[Text, int].new()
+    var orders = Map.[u64, int].new()
     assert(replace(mut names, "Lima", 4)? == None)
     assert(replace(mut orders, 42, 3)? == None)
     assert(replace(mut orders, 42, 5)? == Some(3))

@@ -44,7 +44,7 @@ fn upgrade(self) -> Arc[T]?
 
 For both families, `new` drops the input on refusal and returns
 `AllocationError`. `new_recover` returns the input with the error. `share` retains a handle
-of the same kind and `downgrade` creates a weak handle while retaining
+of the same kind and `downgrade` creates a weak handle and retains
 the receiver's strong ownership. The last strong drop destroys the
 payload. `upgrade` returns a new strong handle if the payload is still
 alive, or `None` otherwise. An `ArcWeak` upgrade and the last strong drop
@@ -83,7 +83,7 @@ Use `with mut value = guard.access() { ... }` to change it or
 ends the projection, **not** the lock.
 
 `unlock` consumes the guard and releases the lock. Implicit `Drop` also
-releases it. A guard cannot be released while a derived access is live.
+releases it. A guard cannot be released until all derived accesses end.
 `lock` is non-cancellable. On contention it parks the waiting fiber, or
 blocks the waiting OS thread in a freestanding thread profile.
 `try_lock` is non-blocking and returns `None` if the lock is unavailable.
@@ -145,15 +145,17 @@ suspending.
 `Scope`. It takes a shared registrar receiver and a single-use zero-argument
 callable returning `R`, bound to registrar `s`. Preparation acquires its
 captures. Admission holds the prepared capture loans through the scope drain,
-and tasks borrowing `s` may spawn descendant tasks onto `s` while admission
-remains open (all admitted descendants are awaited by the same drain).
+and tasks borrowing `s` may spawn descendant tasks onto `s` as long as admission
+remains open, including during a normal drain. Cancellation closes
+admission. The same drain waits for every admitted descendant.
 `SpawnError` reports scheduling refusal, including cancellation before
 admission. On refusal the callable never runs, its prepared owned captures
 are destroyed, and prepared loans are released.
 
 Use `s.spawn_with(take input, |item| body)` to recover one input of
 type `T: Send + Storable`. The result is `Result[TaskHandle[R], (SpawnError, T)]`.
-On success the task owns the input. On refusal the error owns that same
+Successful admission guarantees one entry into the task body even if
+cancellation arrives before scheduling. The task owns the input. On refusal the error owns that same
 input; other captures follow the ordinary `spawn` rules. Pass a tuple if
 several owners must come back together. Neither operation retries.
 See [task preparation and cleanup](../spec/08-concurrency-and-compute.md#structured-concurrency).
@@ -165,7 +167,7 @@ leaves destruction to the producing worker before drain completes.
 Both admission results are `@must_use`. A successful `TaskHandle[void]` can be
 discarded without a binding once admission has been handled. Non-`void`
 handles are `@must_use`. Inside `s`, the affine `TaskHandle[R] from s`
-exposes `join(take self) -> R`. It may suspend while waiting for task cleanup and delivers
+exposes `join(take self) -> R`. It may suspend until the end of task cleanup and delivers
 the result once. The delivered result's dependencies stay protected
 through its last use. Drain destroys an unobserved result before
 `s` exits.
@@ -242,7 +244,7 @@ by `std.sync` and `std.time` and implements `Debug`.
 
 ## Bounded channels
 
-`std.sync.Channel[T].bounded(capacity: int) -> (Sender[T], Receiver[T]) ! ChannelError`
+`std.sync.Channel.[T].bounded(capacity: int) -> (Sender[T], Receiver[T]) ! ChannelError`
 reserves an empty FIFO with fixed positive capacity. Creation can fail
 on invalid capacity or allocation refusal. Channels accept storage-eligible
 owned `T` without scoped view dependencies. The affine endpoints

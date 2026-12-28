@@ -172,6 +172,11 @@ program, and `vero,ignore` for illustrations requiring external context.
 
 ## Suites
 
+Use `--suite frontend` for damaged edits and syntax boundaries, `--suite each`
+for direct storage traversal and cursor steps, and `--suite adoption` for
+range arguments, lending guarantees, public inspection and readback exits.
+A syntax tree alone does not establish a provider's lending guarantee.
+
 For the complete list of suites, run `ls tests/*.rs` from the repository root. Each top-level `tests/NAME.rs` is a Cargo test
 target (`--suite NAME`). Keep internal backend probes beside the implementation
 when a source program cannot expose the invariant.

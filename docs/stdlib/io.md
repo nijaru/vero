@@ -13,15 +13,15 @@ pub enum IoError {
 
 pub trait Read {
     type Error: Storable
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Self.Error
+    fn read(mut self, mut buf: [u8]) -> int ! Self.Error
 }
 
 pub enum ReadExactError[E] { UnexpectedEof, Read(E) }
-fn read_exact[R: Read](mut reader: R, mut buf: MutSpan[u8]) -> ! ReadExactError[R.Error]
+fn read_exact[R: Read](mut reader: R, mut buf: [u8]) -> ! ReadExactError[R.Error]
 
 pub trait Write {
     type Error: Storable
-    fn write_all(mut self, input: Span[u8]) -> void ! Self.Error
+    fn write_all(mut self, input: [u8]) -> void ! Self.Error
 }
 
 pub trait Output: Write {
@@ -30,8 +30,8 @@ pub trait Output: Write {
 
 pub trait ProgressWrite {
     type Error: Storable
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, Self.Error])
-    fn write_progress(mut self, bytes: Span[u8]) -> int ! Self.Error
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, Self.Error])
+    fn write_progress(mut self, bytes: [u8]) -> int ! Self.Error
 }
 ```
 
@@ -59,7 +59,7 @@ import std.io.{Read, ReadExactError, read_exact}
 pub fn frame[R: Read](mut input: R) -> Array[u8, 2] ! ReadExactError[R.Error] {
     var bytes: Array[u8, 2] = [0; 2]
     read_exact(mut input, mut bytes)?
-    bytes
+    return bytes
 }
 ```
 
@@ -107,7 +107,7 @@ On either outcome a prefix may already have been accepted. Use
 @derive(Debug)
 pub enum ProgressError[E] { NoProgress, Write(E) }
 
-fn write_all_progress[W: ProgressWrite](mut w: W, bytes: Span[u8]) -> int ! (ProgressError[W.Error], int)
+fn write_all_progress[W: ProgressWrite](mut w: W, bytes: [u8]) -> int ! (ProgressError[W.Error], int)
 ```
 
 `ProgressError[E]` implements `Debug` when `E: Debug`.
@@ -119,7 +119,7 @@ including any bytes accepted in the failed offer, even if that offer
 was fully accepted. Zero progress on a nonempty successful offer fails
 with `(.NoProgress, accepted_prefix)`.
 No flush or rollback occurs. When retry is supported, resume with
-the unaccepted suffix and the writer's actual state. The [retry loop](../../stdlib/io.vro)
+the unaccepted suffix and the writer's actual state. The [retry logic](../../stdlib/io.vro)
 calls `write_some` once per round without copying or allocating.
 
 If the caller only needs to know what remains, keep a byte cursor. This
@@ -128,7 +128,7 @@ If the caller only needs to know what remains, keep a byte cursor. This
 ```vero
 import std.io.{ProgressWrite, ProgressError, write_all_progress}
 
-pub fn drain[W: ProgressWrite](mut sink: W, mut pending: Span[u8]) -> ! ProgressError[W.Error] {
+pub fn drain[W: ProgressWrite](mut sink: W, mut pending: view [u8]) -> ! ProgressError[W.Error] {
     let n = write_all_progress(mut sink, pending) catch (error, accepted) => {
         pending = pending[accepted..]
         fail error
@@ -144,10 +144,10 @@ it as bytes. If the writer accepted everything and reported an error,
 
 ### Line sources
 
-File and stdin line cursors implement [`Pull[Str, IoError]`](collections.md#stdcollections).
-Their step is `next(mut self) -> Str? ! IoError from self`.
+File and stdin line cursors implement [`Cursor[Result[Str, IoError]]`](collections.md#stdcollections).
+Their step is `next(mut self) -> Result[Str, IoError]? from self`.
 
-A successful step returns `Some(line)` or `None` at EOF. The line can
+A successful step returns `Some(Ok(line))` or `None` at EOF. The line can
 borrow the cursor; finish using it before advancing. A source defines
 its own recovery position after an error.
 
@@ -159,18 +159,18 @@ fn stdout() -> Stdout
 fn stderr() -> Stderr
 
 # Stdin methods
-fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
-fn lines(take self, limit: uint? = None, crlf: bool = false) -> opaque Pull[Str, IoError] from self
+fn read(mut self, mut buf: [u8]) -> int ! IoError
+fn lines(take self, limit: uint? = None, crlf: bool = false) -> opaque Cursor[Result[Str, IoError]] from self
 ```
 
-Use `for line? in stdin().lines() { ... }` to propagate read errors.
+Use `for step in stdin().lines() { let line = step?; ... }` to propagate read errors.
 `lines` consumes the input handle. To pause or recover, bind
 `var cursor = stdin().lines()` and call `cursor.next()` directly.
 
 These handles refer to the existing process streams; dropping them does
 not close the descriptors. Reads and line traversal have the same
 prefix, EOF, UTF-8, and read-ahead behavior as `File`. All `Stdin` handles
-read from the same descriptor: avoid other reads while a line cursor is
+read from the same descriptor: avoid other reads when a line cursor is
 holding unread buffered input. Standard stream I/O can block the calling
 worker; it does not park a fiber or report scope cancellation.
 
@@ -183,12 +183,12 @@ buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#std
 ## `std.query`
 
 Use `max_by` to rank the remaining lines from a [line source](#line-sources)
-(use [`Pull.find`](collections.md#traversal-search) directly to stop at the first match).
+(use `break` to stop at the first match).
 
 ```vero
 enum QueryError { Read(IoError), Save(AllocationError) }
 
-fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int,
+fn max_by[S: Cursor[Result[Str, IoError]]](mut input: S, key: (Str) -> int,
     where: (Str) -> bool = |_| true) -> Text? ! QueryError
 ```
 
@@ -200,7 +200,8 @@ import std.io.stdin
 import std.query.max_by
 
 fn main() {
-    let best = max_by(stdin().lines(), |line| line.len(), where: |line| line.starts_with("WARN "))?
+    var input = stdin().lines()
+    let best = max_by(mut input, |line| line.len(), where: |line| line.starts_with("WARN "))?
     if let Some(line) = best { print(line.str())? }
 }
 ```
@@ -211,7 +212,7 @@ malformed record. Calling `max_by` again ranks only the remaining input.
 To skip bad records **without losing the earlier winner**, keep the
 winner outside the call to `next()` and continue only on `.InvalidUtf8`.
 Stop on `.TooLarge` or `.Read`: either would repeat indefinitely.
-A generic `Pull[Str, IoError]` need not advance on any error, even `.InvalidUtf8`.
+A generic `Cursor[Result[Str, IoError]]` need not advance on any error, even `.InvalidUtf8`.
 
 The predicate runs once per line, then the key once per match. The
 first match wins even with a negative score or an empty line. Only a
@@ -232,8 +233,8 @@ a partial winner or rewinds the cursor.
 # Reader[R] for R: Read + Storable
 fn new(take inner: R, capacity: int) -> Self ! AllocationError
 fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R)
-fn read(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
-fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
+fn read(mut self, mut buf: [u8]) -> int ! R.Error
+fn read_line(mut self, mut buf: [u8]) -> int ! R.Error
 fn into_inner(take self) -> R
 ```
 

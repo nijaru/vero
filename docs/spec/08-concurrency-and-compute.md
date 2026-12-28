@@ -44,11 +44,11 @@ storage survives the drain of this particular `s`. Owned captures and
 values accessed exclusively across workers require `Send`. Shared
 captures require `Share`. Exclusive loans must be disjoint from
 concurrent access, including access by the
-parent. Checked splits of `MutSpan` and disjoint named struct
+parent. Checked splits of `view mut [T]` and disjoint named struct
 `region`s can establish disjointness.
 
 ```vero
-fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
+fn bump_pair(mut xs: [u32]) -> void ! SpawnError {
     var (left, right) = mut xs.split_at(1)
     scope s {
         s.spawn(|| { left[0] = left[0].wrapping_add(1) })?
@@ -57,10 +57,11 @@ fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
 }
 ```
 
-For two or more elements, each task can update its half while both
+For two or more elements, each task can update its half even when both
 loans are active. Argument preparation follows ordinary acquisition
 order, including acquiring owned captures by moving affine values into
-the prepared environment. On admission the registrar takes that environment
+the prepared environment. Successful admission guarantees exactly one entry into the task body,
+even if cancellation wins before its first instruction. The registrar takes that environment
 and protects its captures before any task code executes. Admitted capture
 loans are held through the drain of `s`, including task cleanup.
 `SpawnError` reports admission refusal. On refusal no task code runs,
@@ -136,6 +137,11 @@ or completes immediately. It neither grants access nor shortens a loan.
 
 Cancellation, timeout, scheduling, refused admission and dropping a task
 handle do not by themselves publish unrelated data.
+
+Normal fallthrough includes producing the value of the scope expression.
+A transfer that stays inside it does not request cancellation. Returning
+that value *after* the scope completes differs from returning from inside
+it: the latter crosses the scope boundary and requests cancellation.
 
 ### Cooperative cancellation and deadlines
 
@@ -292,10 +298,22 @@ bounded target set. Reject a statically impossible placement. Runtime
 capability discovery may refuse a submission before admission.
 
 Strict scalar and floating-point rules apply across placements. A
-reduction can specify a fixed tree while retaining strict scalar
+reduction can specify a fixed tree and retain strict scalar
 operations. Reassociation, implicit fusion, relaxed precision, or
 flushing subnormals require an explicit policy covering the affected
 operation. Placement must preserve the declared policy.
+
+### Placement and retirement
+
+`Real` covers floating scalars and vectors with floating lanes. Generic
+addition and multiplication retain the scalar or lane rounding contract.
+A strict placement request must either use the requested backend or refuse
+before submission. The shape descriptor carries the ordered grid extents;
+check them against launch geometry separately from aliasing and coverage.
+An admitted readback protects both endpoints until a completing wait or
+lexical retirement. Discarding a ticket does not retire the transfer.
+Crossing exits, including cancellation paths, must establish quiescence
+before an enclosing accessor releases its storage.
 
 ## Direct GPU kernels
 
@@ -350,7 +368,7 @@ launch-local mutable span exclusively. Its lane slices form an exact
 disjoint partition. Every index in `0..xs.len()` belongs to exactly one
 lane. Empty slices are valid. Refuse a launch with no lanes when
 the partitioned extent is nonempty. Each lane visits its slice using
-`EachMut`. The partition's exclusive access ends after the launch has
+exclusive element access. The partition's exclusive access ends after the launch has
 finished using it.
 
 `block.tabulate(|r, c| ...)` allocates bounded scratch and initializes

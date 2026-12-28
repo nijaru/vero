@@ -15,17 +15,15 @@ totals and the retry below, then exits without printing.
 
 ## Gate 1: resumable cursor search
 
-`measure` uses a `Pull[Str, IoError]` cursor with the advancing entry
-`fn next(mut self) -> Str? ! IoError from self`. With the fixture above,
-`find` stops on `"four"` and leaves the cursor immediately after that
-line. `find_map` resumes at `"y"`, skips it, and returns the owned
+`measure` uses a `Cursor[Result[Str, IoError]]` cursor with the advancing entry
+`fn next(mut self) -> Result[Str, IoError]? from self`. With the fixture above,
+`for item in mut lines` stops on `"four"` and leaves the cursor just
+past it. The next traversal resumes at `"y"`, skips it and records the
 length of `"seven"`. The total is `4 + 5 = 9`.
 
-Try retaining the first line instead of its length. Bind
-`let Some(first) = lines.find(|line| line.len() >= threshold)? else { return 0 }`
-and keep `first.len()` in the final sum after calling `find_map`. The
-checker rejects the second search: advancing `lines` may reuse the
-backing buffer while `first` is still live. Keeping the integer length
+Try saving the first matching `Str` outside the body and reading its
+length after the second traversal. The checker rejects this: advancing
+`lines` can reuse the backing buffer. Keeping the integer length
 works because it no longer depends on the buffer.
 
 ## Gate 3: regional captures

@@ -25,13 +25,33 @@ For example, `let saved: Result[int, Failure] = read().map_err(.Input)`
 provides that context. In `read().map_err(Failure.Input)?`, `?` alone
 does not fix the operand's error type.
 
+A block-bodied closure must `return` its non-unit result explicitly.
+An expression-bodied closure supplies the expression itself.
 A closure has its own [return boundary](04-control-and-errors.md#result-first-error-handling).
 If the caller expects `(int) -> Result[bool, Error]`, the closure can use
-`|n| { if n < 0 { fail .Negative }; Ok(n == 2) }`. Both `fail` and
+`|n| { if n < 0 { fail .Negative }; return Ok(n == 2) }`. Both `fail` and
 a failed `?` exit the closure, not the caller. Only a written
 `-> bool ! Error` on the closure lets its body return a bare `bool`.
-Without that header, a tail such as `check(n)` passes the whole result
-through.
+Without that header, an expression body such as `|n| check(n)` passes the
+whole result through. This holds even when the expected callable type
+uses `!`. Compare three equivalent successes:
+
+```vero,check
+fn read() -> int ! int { return 3 }
+fn invoke(f: () -> int ! int) -> Result[int, int] { return f() }
+fn main() {
+    assert(invoke(|| read()) == Ok(3))
+    assert(invoke(|| { return read() }) == Ok(3))
+    assert(invoke(|| -> int ! int { return read()? }) == Ok(3))
+}
+```
+
+A contextual result alone does not wrap a bare integer:
+
+```vero,reject
+fn invoke(f: () -> Result[int, int]) -> Result[int, int] { return f() }
+fn main() { let _ = invoke(|| { return 3 }) }
+```
 
 ### Action restrictions
 
@@ -100,7 +120,7 @@ and writeback clauses as named functions. For example:
 
 ```vero
 fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s {
-    f(s)
+    return f(s)
 }
 ```
 
@@ -149,12 +169,12 @@ supply an owned parameter.
 
 ```vero
 fn twice(f: own (int) -> int) -> int {
-    f(1) + f(2)
+    return f(1) + f(2)
 }
 
 fn main() {
     let offset = 4
-    let add = own |n: int| n + offset
+    let add = take(offset) |n: int| n + offset
     assert(twice(take add) == 11)
 }
 ```
@@ -206,17 +226,15 @@ different record, pass the closure to a parameter such as
 source.
 
 ```vero
-fn sum(items: some Each[int]) -> int {
+fn sum(items: [int]) -> int {
     var total = 0
-    items.each(|x| {
-        total += x
-        .More
-    })
-    total
+    let add = |x: int| { total += x }
+    for item in items { add(item) }
+    return total
 }
 ```
 
-The closure borrows a separate accumulator while the traversal borrows
+The closure borrows a separate accumulator and the traversal borrows
 the items. Capturing an overlapping mutable place rejects at formation,
 including a conflict with an earlier argument loan or another capture.
 Consuming an outer owner requires an owning capture and a single-use
@@ -238,7 +256,7 @@ assert(total == 5)
 The binding must use `let`; it need not be writable to mutate a captured
 place, and it cannot be reassigned. The capture loans last through the
 closure's last possible use, including uses in other scoped closures,
-later loop iterations and deferred calls. Calling or forwarding a scoped
+later iterations and deferred calls. Calling or forwarding a scoped
 closure that borrows a place mutably — or an opaque scoped callback
 parameter — requires exclusive access to that binding, so it cannot be
 passed twice to one call or combined with another live capture of it.
@@ -251,12 +269,16 @@ value. It cannot be copied to another binding, placed in an aggregate,
 returned, or captured by an owned closure or a spawned task. Naming it
 does not change its invocation mode or the [stop protocol](05-generics-and-traits.md#scoped-iteration).
 
-An `own` closure copies each captured `Copy` value and moves other
-captured owners when it forms. Moving out of a borrowed input rejects at
+Write `take place` to transfer a place. Parentheses after `take` start
+a capture list, even across whitespace.
+`take(names) |params| body` explicitly lists the owned captures. For
+example, `take(offset) |n: int| n + offset` copies a `Copy` offset at
+formation; an affine capture transfers ownership. A capture list must
+introduce a closure. Moving out of a borrowed input rejects at
 formation. An escaping environment needs independently owned captures
 or views with program-long validity. Literal-backed views such as
 `"ok"` and `b"..."` have program-long validity, including their copies
-and subviews, and may be captured in an `own` closure. Runtime-backed
+and subviews, and may be captured in an owned closure. Runtime-backed
 views keep their scoped dependencies and cannot escape. See
 [dependent views](02-ownership-and-borrowing.md#dependent-views).
 
@@ -268,8 +290,8 @@ between different types at runtime, return `Box[own (T) -> R]`:
 
 ```vero
 fn adjust(amount: int) -> Box[own (int) -> int] ! AllocationError {
-    if amount == 0 { Box.new(own |x| x)? }
-    else { Box.new(own |x| x + amount)? }
+    return if amount == 0 { Box.new(own |x| x)? }
+    else { Box.new(take(amount) |x| x + amount)? }
 }
 ```
 
@@ -309,7 +331,7 @@ factory `from` clause; owning the environment does not extend its backing.
 
 ```vero
 fn capped(limit: int) -> (pure (int) -> int) + Send {
-    own |x| if x > limit { limit } else { x }
+    return take(limit) |x| if x > limit { limit } else { x }
 }
 
 fn main() {
@@ -334,9 +356,9 @@ enum Score { NegativeInput }
 
 fn prepare(limit: int) -> (pure (int) -> Result[int, Score]) + Send ! Setup {
     if limit < 0 { fail .NegativeLimit }
-    own |x| {
+    return take(limit) |x| {
         if x < 0 { fail .NegativeInput }
-        Ok(if x > limit { limit } else { x })
+        return Ok(if x > limit { limit } else { x })
     }
 }
 

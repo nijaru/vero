@@ -31,7 +31,7 @@ backend; the KV server links against zlib.
 ## Cross-module soundness gates
 
 1. [Resumable cursor search](streaming-processor/README.md#gate-1-resumable-cursor-search)
-   lends a matching line. Finish using it before the next read or retain
+   advances a `Cursor[Result[Str, IoError]]`. Finish using each line before the next read or retain
    an independent projection.
 2. [Projected updates](log-aggregator/README.md#gate-2-projected-updates)
    release the map entry exactly once when `?` leaves its body.

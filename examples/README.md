@@ -8,7 +8,7 @@ one of these packages from input to output:
   allocating only for new keys.
 - [Interpreter](interpreter/README.md) evaluates expressions, saves names
   across lines and captures values in nested functions. Run a file or
-  recover from a bad definition in the interactive loop.
+  recover from a bad definition in the interactive session.
 - [Ledger](ledger/README.md) is a compact starter package. Parse a posting,
   update a balance with checked arithmetic, and test what happens on overflow.
 - [Logscope](logscope/README.md) is a multi-module CLI. Query log files
@@ -32,7 +32,7 @@ Replace `hello.vro` with any file below. No input files or arguments are needed.
 | --- | --- | --- |
 | [hello.vro](hello.vro) | Validate UTF-8, return a view into the original bytes, and supply a fallback with `??`. | `Vero` |
 | [views.vro](views.vro) | Split a name without copying it. The compiler infers which input backs the result. | `Ada`, `Grace` |
-| [readings.vro](readings.vro) | Use `?` for both `int.parse` and `try_add`. Skip the line on a bad field or an overflowing sum. | `42`, `Invalid reading` |
+| [readings.vro](readings.vro) | Use `catch` and `fail` to distinguish parse and addition errors. Skip the line on a bad field or an overflowing sum. | `42`, `Invalid reading` |
 | [jobs.vro](jobs.vro) | Consume a queue of jobs with `take` and unpack each owned payload with `match`. | `build`, `test` |
 
 ## Try one edit
@@ -47,7 +47,7 @@ Change a copy of a file, predict the output and run it again.
   64-bit host. Both fields fit in `int`, but their sum does not. The same
   `catch` prints `Invalid reading` instead of trapping.
 - **jobs:** Move `.Stop` before the test job. Only `build` prints.
-  The loop took ownership of the queue, so leaving it also drops the
+  The traversal took ownership of the queue, so leaving it also drops the
   unvisited jobs.
 
 For the rules behind the examples, see [ownership and borrowing](../docs/spec/02-ownership-and-borrowing.md)

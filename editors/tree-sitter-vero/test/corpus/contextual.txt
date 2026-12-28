@@ -4,16 +4,16 @@ View enum, contextual read and test
 
 pub view enum Slice {
     Empty
-    Part(Span[u8])
+    Part(view [u8])
 }
-fn test(x: int) -> int { x }
-fn read() -> int { 1 }
+fn test(x: int) -> int { return x }
+fn read() -> int { return 1 }
 fn echo(read: int) -> int {
     let test = 1
-    read + test
+    return read + test
 }
 fn nested() { let read = test(1); echo(read) }
-impl Buffer { fn size(read(region) self) -> int { self.read() } }
+impl Buffer { fn size(read(region) self) -> int { return self.read() } }
 test "name" { test(read()) }
 
 ---
@@ -27,10 +27,8 @@ test "name" { test(read()) }
       (enum_variant
         (identifier)
         (tuple_payload
-          (named_type
-            (identifier)
-            (type_arguments
-              (identifier)))))))
+          (range_type
+            (primitive_type))))))
   (function_declaration
     (identifier)
     (parameters
@@ -39,13 +37,15 @@ test "name" { test(read()) }
         (primitive_type)))
     (primitive_type)
     (block
-      (identifier)))
+      (transfer_expression
+        (identifier))))
   (function_declaration
     (identifier)
     (parameters)
     (primitive_type)
     (block
-      (integer_literal)))
+      (transfer_expression
+        (integer_literal))))
   (function_declaration
     (identifier)
     (parameters
@@ -58,9 +58,10 @@ test "name" { test(read()) }
         (binding_pattern
           (identifier))
         (integer_literal))
-      (binary_expression
-        (identifier)
-        (identifier))))
+      (transfer_expression
+        (binary_expression
+          (identifier)
+          (identifier)))))
   (function_declaration
     (identifier)
     (parameters)
@@ -89,10 +90,11 @@ test "name" { test(read()) }
               (identifier))))
         (primitive_type)
         (block
-          (call_expression
-            (field_expression
-              (identifier))
-            (arguments))))))
+          (transfer_expression
+            (call_expression
+              (field_expression
+                (identifier))
+              (arguments)))))))
   (test_declaration
     (string_literal
       (string_content))

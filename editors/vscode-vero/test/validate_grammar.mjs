@@ -103,16 +103,22 @@ fn visit[...T](args: ...T) { match args { _ => true } }`), {
   "'outer": 'entity.name.label', '..=': 'keyword.operator', '...': 'keyword.operator', '=>': 'keyword.operator',
 });
 expect(tokenize(`@repr(C) pub view struct Msg { text: Str }
-test "send" { scope jobs { jobs.spawn(own || send[Msg](msg)); jobs.spawn_with(1, |x| x) } }
-kernel[gpu] fn reduce(x: MutSpan[f32]) requires x.len() <= 64 {}`), {
-  '@repr': 'entity.other.attribute-name', view: 'storage.modifier', Str: 'support.type',
+test "send" { scope jobs { jobs.spawn(take(msg) || send.[Msg](msg)); jobs.spawn_with(1, |x| x) } }
+fn scan[C: Cursor[Real]](mut q: C lends(next.Some from value q)) { for let Some(x) = q.next() { project.[const xs[0]](x) } }
+kernel[gpu] fn reduce(mut x: [f32]) requires x.len() <= 64 {}`), {
+  project: 'entity.name.function.call', take: 'storage.modifier', const: 'storage.modifier',
+  lends: 'keyword.other', Cursor: 'support.type', Real: 'support.type', '@repr': 'entity.other.attribute-name', view: 'storage.modifier', Str: 'support.type',
   test: 'storage.type.test', scope: 'keyword.control', spawn: 'keyword.control', spawn_with: 'keyword.control',
-  send: 'entity.name.function.call', MutSpan: 'support.type', f32: 'storage.type.primitive',
+  send: 'entity.name.function.call', f32: 'storage.type.primitive',
   requires: 'keyword.control', '<=': 'keyword.operator',
 });
 expect(tokenize('fn test(read: int) { let value = x.from(read); let with = value; read(x) }'), {
   test: 'entity.name.function', read: 'variable.other', value: 'variable.other',
   from: 'entity.name.function.call', with: 'variable.other',
+});
+
+expect(tokenize('fn ranges(a: view [u8], take b: view mut [u8], mut c: [u8]) {}'), {
+  view: 'storage.modifier', mut: 'storage.modifier', u8: 'storage.type.primitive',
 });
 
 let files = 0;
@@ -128,7 +134,7 @@ for (const dir of ['examples', 'stdlib']) {
     files++;
   }
   expect(tokens, dir === 'examples'
-    ? { main: 'entity.name.function', '@from': 'entity.other.attribute-name', '??': 'keyword.operator', Some: 'constant.language' }
+    ? { main: 'entity.name.function', '??': 'keyword.operator', Some: 'constant.language' }
     : { '@derive': 'entity.other.attribute-name', "b'": 'string.quoted.single.byte', value: 'keyword.other', implements: 'keyword.operator' });
 }
 registry.dispose();

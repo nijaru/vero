@@ -1,29 +1,33 @@
 # 4. Generics, traits and iteration
 
-A list, a span and a range can all supply readings. Ask for the operation
-you need instead of a particular container.
+A list and an array can both lend readings. Ask for a range when you
+need contiguous elements, and a cursor when you need successive steps.
 
 ```vero
-import std.collections.Each
-
-fn above(xs: some Each[int], floor: int) -> int {
-    xs.filter(|n| n > floor).fold(0, |count, n| count + 1)
+fn above(xs: [int], floor: int) -> int {
+    var count = 0
+    for n in xs {
+        if n > floor {
+            count += 1
+        }
+    }
+    return count
 }
 
-fn add(take sum: int, n: int) -> int ! NumericError {
-    sum.try_add(n)?
-}
-
-fn total(xs: some Each[int]) -> int ! NumericError {
-    xs.try_fold(0, add)?
+fn total(xs: [int]) -> int ! NumericError {
+    var sum = 0
+    for n in xs {
+        sum = sum.try_add(n)?
+    }
+    return sum
 }
 
 fn main() {
     var samples = List.of(10, 12, 20)?
-    for mut n in samples {
+    for n in mut samples {
         n += 1
     }
-    print(above(samples, 12), above(10..15, 12))?
+    print(above(samples, 12), above([10, 11, 12, 13, 14], 12))?
     let sum = total(samples[..]) catch _ => {
         print("overflow")?
         return
@@ -43,52 +47,35 @@ fn main() {
 21
 ```
 
-`some Each[int]` introduces an unnamed generic parameter. The caller
-chooses its concrete type. Write a named parameter such as `[S: Each[int]]`
-when you need to refer to that same type again. Vero checks a generic
-body against the declared bounds, so it can't assume that `xs` has a
-`len()` method just because a list does.
+`for n in samples` reads the items. `for n in mut samples` lends each
+place exclusively. `for n in take samples` consumes the list; an early
+exit drops the remaining items. `total` stops on the first failed addition.
 
-`filter` borrows `floor` through the closure `|n| n > floor`. It passes
-matching readings to `fold` without collecting them into another list.
-`fold` starts at `0` and adds one for each match.
-`try_fold` stops at the first failed addition. For this infallible source,
-`?` propagates the addition error directly.
+## Resume a cursor
 
-## Choose a loop by what happens to the source
-
-| Loop head | Trait | What the body gets |
-| --- | --- | --- |
-| `for n in xs` | `Each` | Read access to an item. |
-| `for mut n in xs` | `EachMut` | Exclusive access to the stored item. |
-| `for n in take xs` | `EachTake` | An owned item. Exiting early drops the remaining items. |
-| `for n in mut cursor` | `Pull[int]` | The next item, until `next()` returns `None`. |
-| `for line? in mut lines` | `Pull[Str, IoError]` | The next line, propagating read errors. |
-
-Advance the cursor before returning an item so a second loop resumes
-just past it:
+`Cursor[int]` supplies one integer at a time. A generic consumer can
+require `[C: Cursor[int]]` without knowing how `C` stores its position.
+Advance before returning an item so the next traversal resumes just past it:
 
 ```vero
-import std.collections.Pull
-
-struct Cursor {
+struct Ids {
     pos: int,
     end: int,
 }
 
-impl Pull[int] for Cursor {
+impl Cursor[int] for Ids {
     fn next(mut self) -> int? {
         if self.pos >= self.end {
             return None
         }
         let n = self.pos
         self.pos += 1
-        Some(n)
+        return Some(n)
     }
 }
 
 fn main() {
-    var ids = Cursor { pos: 1, end: 4 }
+    var ids = Ids { pos: 1, end: 4 }
     for id in mut ids {
         print("first", id)?
         break
@@ -106,8 +93,8 @@ next 3
 ```
 
 `break` stops asking for items. You can also call `ids.next()` yourself.
-For `for line? in file.lines()`, the `?` checks each read, including the
-one that tests for EOF. A file cursor may reuse the same bytes on its
+For `for step in file.lines()`, `let line = step?` checks each read.
+End of input is `None`, not an error. A file cursor may reuse its bytes on the
 next step. Finish with a borrowed line before advancing or copy what must
 survive. See the [streaming processor](../../tests/specimens/streaming-processor/README.md).
 
@@ -118,14 +105,14 @@ The comparison is pure. The caller decides what to do with a new peak.
 
 ```vero
 pure fn improves(old: int?, next: int) -> bool {
-    if let Some(value) = old {
+    return if let Some(value) = old {
         next > value
     } else {
         true
     }
 }
 
-fn peaks(samples: Span[int], report: (int) -> void) via report {
+fn peaks(samples: [int], report: (int) -> void) via report {
     var best: int? = None
     for i in 0..samples.len() {
         let value = samples[i]
@@ -172,20 +159,20 @@ struct Offset {
 
 impl Adjust for Offset {
     fn apply(self, n: int) -> int {
-        n + self.by
+        return n + self.by
     }
 }
 
 fn calibration() -> opaque Adjust {
-    Offset { by: 2 }
+    return Offset { by: 2 }
 }
 
 fn measure(rule: dyn Adjust, raw: int) -> int {
-    rule.apply(raw)
+    return rule.apply(raw)
 }
 
 fn make_scale(factor: int) -> (int) -> int {
-    own |n| n * factor
+    return take(factor) |n| n * factor
 }
 
 import std.io.IoError
@@ -211,7 +198,7 @@ west,42,420
 - `dyn Adjust` selects the implementation at runtime. `measure` borrows
   the rule. To store different implementations together, use owners such
   as `Box[dyn Adjust]`.
-- The `own` closure carries its copy of `factor` out of `make_scale`. An
+- The `take(factor)` closure carries its copy of `factor` out of `make_scale`. An
   escaping closure cannot rely on a loan into a departed stack frame.
 - `...T: Display` checks each argument separately. `...fields` forwards
   the read-only pack in order, so a string and two integers can share one

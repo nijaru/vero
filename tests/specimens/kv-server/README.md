@@ -85,4 +85,4 @@ runs the server, and exercises the rejection cases below.
   `Command` declaration (`V1006`). An ordinary enum cannot store a dependent
   view such as `Str`, even before any channel is created.
 - In `checksum`, calling `crc32_z(0, data.as_ptr(), CSize.from(data.len()))`
-  with `data: Span[u8]` outside an `unsafe` block rejects.
+  with `data: [u8]` outside an `unsafe` block rejects.

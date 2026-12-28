@@ -26,7 +26,7 @@ Zed settings.
 The prepare script copies the manifest, adapter, and queries into a new
 directory. Zed fetches the current Git revision from the local checkout but
 builds the grammar from the checkout's generated C files, including
-uncommitted edits. Keep the checkout in place while using the extension.
+uncommitted edits. The extension needs the checkout to stay in place.
 Regenerate the C parser after editing the grammar; restage the extension
 when its queries, manifest, or adapter change.
 

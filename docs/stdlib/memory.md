@@ -47,8 +47,8 @@ fn Ptr.null() -> Ptr[T]
 fn MutPtr.null() -> MutPtr[T]
 fn Ptr.is_null(self) -> bool
 fn MutPtr.is_null(self) -> bool
-fn Ptr.cast[U](self) -> Ptr[U]
-fn MutPtr.cast[U](self) -> MutPtr[U]
+fn Ptr.cast.[U](self) -> Ptr[U]
+fn MutPtr.cast.[U](self) -> MutPtr[U]
 fn MutPtr.as_ptr(self) -> Ptr[T]
 ```
 
@@ -71,17 +71,17 @@ completion guarantee.
 
 ### Raw span access
 
-`Span[T].as_ptr(self) -> Ptr[T]` and
-`MutSpan[T].as_mut_ptr(mut self) -> MutPtr[T]` return raw addresses in
+`view [T].as_ptr(self) -> Ptr[T]` and
+`view mut [T].as_mut_ptr(mut self) -> MutPtr[T]` return raw addresses in
 constant time. For an empty view they may return null or a
 non-dereferenceable sentinel or end address. See the
 [foreign caller obligations](../spec/09-representation-and-tooling.md#foreign-interfaces)
 for non-null requirements and retained addresses.
 
 ```vero
-unsafe fn Span.from_raw_parts[Owner](owner: Owner, ptr: Ptr[T], len: int) -> Span[T] from owner
-unsafe fn MutSpan.from_raw_parts[Owner](mut owner: Owner, ptr: MutPtr[T], len: int) -> MutSpan[T] from owner
-unsafe fn Span.from_static_raw_parts(ptr: Ptr[T], len: int) -> Span[T]
+unsafe fn Ptr.from_raw_parts[Owner](owner: Owner, ptr: Ptr[T], len: int) -> view [T] from owner
+unsafe fn MutPtr.from_raw_parts[Owner](mut owner: Owner, ptr: MutPtr[T], len: int) -> view mut [T] from owner
+unsafe fn Ptr.from_static_raw_parts(ptr: Ptr[T], len: int) -> view [T]
 ```
 
 These constructors take constant time. The owner-backed forms get their

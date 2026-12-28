@@ -18,4 +18,4 @@
 (field_declaration name: (identifier) @name) @item
 (enum_variant name: (identifier) @name) @item
 (region_declaration "region" @context name: (identifier) @name) @item
-[(attribute) (from_attribute)] @annotation
+(attribute) @annotation

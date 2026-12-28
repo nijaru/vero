@@ -23,8 +23,8 @@ Removing D makes its ID fail lookup even after another insertion.
 `arena.alloc` borrows the arena for reading. On success it transfers
 the request into fresh storage and returns an `ArenaVal[Request]` backed
 by the arena. If the request does not fit, `alloc` drops it and
-`request_work` reports `.ArenaFull`. Failure to reserve the region itself
-propagates as `.Storage`. Use `alloc_recover` to retry with the same input.
+`request_work` reports `.ArenaFull`. `Arena.new` refusal is mapped explicitly
+with `catch err => fail .Storage(err)`. Use `alloc_recover` to retry with the same input.
 `arena.reset()` requires `mut self`, so all dependent loans and
 outstanding operations must end first. `ArenaVal[Request]` has trivial
 drop, so its loan can end at last use while the binding is still in scope.

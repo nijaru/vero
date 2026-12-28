@@ -4,6 +4,15 @@
 
 ## `std.simd`
 
+`Real` is a sealed bound for `f32`, `f64` and SIMD vectors of those
+lanes. Generic same-type `+` and `*` specialize to scalar or lane
+arithmetic; this does not authorize reassociation or relaxed rounding.
+
+```vero,check
+fn square[T: Real](x: T) -> T { return x * x }
+fn main() { assert(square(2.0) == 4.0) }
+```
+
 `Simd[T, N]` is an inline value with `T: SimdLane` and compile-time
 `1 <= N <= 64`. For `N == 1`, `Simd[T, 1]` is `T` and `Mask[1]` is `bool`.
 The sealed lane trait, representation, and arithmetic follow
@@ -60,58 +69,52 @@ fn reduce_wrapping_sum(self) -> T
 fn reduce_min(self) -> T
 fn reduce_max(self) -> T
 
-fn load(src: Span[T], base: int) -> Simd[T, N]
-fn store(self, mut dst: MutSpan[T], base: int) -> void
-fn load_or(src: Span[T], base: int, fill: T) -> Simd[T, N]
-fn load_partial(src: Span[T], base: int, fill: T) -> (Simd[T, N], Mask[N])
-fn masked_load(src: Span[T], base: int, mask: Mask[N],
+fn load(src: [T], base: int) -> Simd[T, N]
+fn store(self, mut dst: [T], base: int) -> void
+fn load_or(src: [T], base: int, fill: T) -> Simd[T, N]
+fn load_partial(src: [T], base: int, fill: T) -> (Simd[T, N], Mask[N])
+fn masked_load(src: [T], base: int, mask: Mask[N],
     fallback: Simd[T, N]) -> Simd[T, N]
-fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
+fn masked_store(self, mut dst: [T], base: int, mask: Mask[N]) -> void
 
 const fn preferred_width[T: SimdLane]() -> int
 ```
 
-`simd.preferred_width[T]()` returns the target's preferred SIMD lane count for
+`simd.preferred_width.[T]()` returns the target's preferred SIMD lane count for
 `T` as a compile-time constant in `1..=64` (for example, `16` for `u8`, `4`
 for `f32`, and `2` for `f64` on 128-bit baseline vector targets). It works
-in `const` declarations, in generic type arguments (`Simd[T, simd.preferred_width[T]()]`),
+in `const` declarations, in generic type arguments (`Simd[T, const simd.preferred_width.[T]()]`),
 and at runtime.
 
-`Span[T]` and `MutSpan[T]` also provide proven-length SIMD chunk iteration when
+`view [T]` and `view mut [T]` also provide proven-length SIMD chunk iteration when
 `T: SimdLane` and `1 <= N <= 64`:
 
-```vero
-# Span[T]
-fn simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
+`xs.simd_chunks.[N]()` returns a pair: a built-in traversal of complete
+`Simd[T, N]` groups and a view of the remaining elements. The shared form
+lends read access and returns a `view [T]` tail. Exclusive traversal lends
+writable groups and returns a disjoint `view mut [T]` tail. These groups
+are storage projections, not a promise of a user-callable `next`.
 
-# MutSpan[T]
-fn simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
-```
-
-`simd_chunks[N]()` splits the span into full `N`-lane chunks and the remaining
-tail (`len() % N` elements) with zero per-iteration bounds checks and zero
-allocation. On `MutSpan[T]`, the chunk traversal and tail span are disjoint
-exclusive borrows of `self`, so callers can process both with one width-generic
-function (`Simd[T, 1] == T`) while keeping `return`, `break`, and `?`:
+The tail has `len() % N` elements. Splitting does not allocate or require
+per-group bounds checks. Since `Simd[T, 1] == T`, one width-generic function
+can process both groups and individual remaining elements:
 
 ```vero
 import std.simd
 import std.simd.Simd
 
-const W = simd.preferred_width[f32]()
+const W = simd.preferred_width.[f32]()
 
 fn scale[const N: int](x: Simd[f32, N], factor: f32) -> Simd[f32, N] {
-    (x < 0.0).select(x * 0.5, x) * factor
+    return (x < 0.0).select(x * 0.5, x) * factor
 }
 
-fn apply(mut xs: MutSpan[f32], factor: f32) {
-    let (chunks, tail) = xs.simd_chunks[W]()
-    var chunks = take chunks
-    var tail = take tail
-    for mut v in chunks {
+fn apply(mut xs: [f32], factor: f32) {
+    var (chunks, tail) = xs.simd_chunks.[W]()
+    for v in mut chunks {
         v = scale(v, factor)
     }
-    for mut x in tail {
+    for x in mut tail {
         x = scale(x, factor)
     }
 }
@@ -123,12 +126,12 @@ fn main() {
 }
 ```
 
-Use `Simd.splat(value)` or `Simd[T, N].load(src, base)` when the expected
+Use `Simd.splat(value)` or `Simd.[T, N].load(src, base)` when the expected
 vector type does not already supply `T` and `N`. For example, with
 `v: Simd[u64, N]`, `v >> 64` traps, whereas `v.wrapping_shr(64)` returns `v`.
 
 Widen before the operation that needs the larger range. For two byte
-vectors, `(a.widen[i32]() * b.widen[i32]()).reduce_sum()` computes a dot
+vectors, `(a.widen.[i32]() * b.widen.[i32]()).reduce_sum()` computes a dot
 product in `i32`. Even 64 products of 255 by 255 fit. Widening the product
 instead would still multiply in `u8` and could trap. The [widening rule](../spec/07-numerics-and-text.md#defined-numerics)
 is identical for one byte and a block of bytes.
@@ -143,13 +146,13 @@ and order negative zero below positive zero. `load` and `store` check the
 contiguous range `base..base + N` once. `load_or` checks `0 <= base <= src.len()`,
 loads available lanes up to `src.len()`, and fills trailing lanes with `fill`
 without reading past the end. `load_partial` returns the same lanes together
-with `Mask[N].prefix(src.len() - base)`. At the end of the span no lane is
+with `Mask.[N].prefix(src.len() - base)`. At the end of the span no lane is
 active. At width one the result is `(T, bool)`. Use this form when the fill
 could match a query or otherwise change a result.
 
 Masked loads and stores on host spans operate
 in host space: active lane `i` accesses element `base + i` with ordinary
-checked indexing, while inactive lanes evaluate no address, load the
+checked indexing; inactive lanes evaluate no address, load the
 corresponding fallback lane, and leave destination memory untouched on store.
 The operations allocate no storage and carry no span loan beyond the call.
 
@@ -165,13 +168,13 @@ General tensor slicing and tiling are design targets. A GPU block's
 scratch, not a slice of a `Tensor`.
 
 `Index[N]` is a checked integer in `0..N`.
-`Index[N].new(i: int) -> Index[N] ! NumericError` succeeds exactly
+`Index.[N].new(i: int) -> Index[N] ! NumericError` succeeds exactly
 when `0 <= i < N` and fails when `N <= 0`, `i < 0`, or `i >= N`.
 Expected types infer `N` through `?` or `.or_trap()`, as in
 `v.extract(Index.new(i).or_trap())`.
 Construction takes constant time and allocates no storage.
 An index widens losslessly to `int` in integer arithmetic and ranges, or
-explicitly via `i.widen[int]()` / `i.widen[i64]()`. An `R`-by-`C`
+explicitly via `i.widen.[int]()` / `i.widen.[i64]()`. An `R`-by-`C`
 tile uses `Index[R]` for its row and `Index[C]` for its column.
 
 `std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for
@@ -180,7 +183,7 @@ expose `len(self) -> int` on the host for describing launch or
 transfer regions. Only executing device code can directly index
 their elements. `DeviceMutSpan[T].span(self) -> DeviceSpan[T] from self`
 lends the same range for shared access in constant time, excluding
-overlapping writes while the resulting view is live.
+overlapping writes for the lifetime of the resulting view.
 
 `portable fn` supplies the common CPU and GPU ceiling. GPU kernels add
 grid and workgroup operations. See
@@ -205,7 +208,7 @@ enum Target { Cpu, Gpu(GpuTarget), Tensor(TensorTarget) }
 enum ReducePolicy { FixedTree, WrappingSum }
 
 fn accelerator() -> Target?
-fn Tensor.from_span[T: Transfer + Copy](input: Span[T]) -> Tensor[T] ! Error
+fn Tensor.from_span[T: Transfer + Copy](input: [T]) -> Tensor[T] ! Error
 fn map_reduce[T: Transfer, U: Transfer](
     target: Target, input: Tensor[T], map: (T) -> U,
     reduce: (U, U) -> U, take seed: U, policy: ReducePolicy,
@@ -215,7 +218,9 @@ fn map_to_host[T: Transfer, U: Transfer](
 ) -> List[U] ! Error
 ```
 
-Choose `.Cpu` explicitly. `compute.accelerator()` returns `None` or
+Placement is strict. Refuse an unsupported target, operation or shape
+before submission rather than substituting another backend. An execution
+error after submission is not a refusal. Choose `.Cpu` explicitly. `compute.accelerator()` returns `None` or
 `Some(.Gpu(selector))` with an opaque `GpuTarget`. Discovery
 does not guarantee admission for a later operation. `.Tensor` and its
 opaque `TensorTarget` selector are reserved for future placement; there
@@ -241,7 +246,7 @@ required transfers, returning a completed host owner in logical order.
 ### Byte histogram
 
 ```vero
-fn compute.histogram_u8(target: Target, input: Span[u8]) -> Array[u64, 256] ! Error
+fn compute.histogram_u8(target: Target, input: [u8]) -> Array[u64, 256] ! Error
 ```
 
 `compute.histogram_u8` borrows host bytes directly, without requiring a
@@ -256,7 +261,7 @@ fn open() -> Device ! Error
 fn linear(n: int) -> Launch[1, 1]
 fn tiled[const R: int, const C: int](groups: (int, int)) -> Launch[R, C]
 
-fn upload[T: Transfer + Copy](self, input: Span[T]) -> DeviceBuffer[T] ! Error
+fn upload[T: Transfer + Copy](self, input: [T]) -> DeviceBuffer[T] ! Error
 fn allocate_zeroed[T: Zeroable](self, n: int) -> DeviceBuffer[T] ! Error
 fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
 fn span(self) -> DeviceSpan[T] from self
@@ -278,10 +283,12 @@ reading and manage admission and allocation through it.
 
 `Launch[R, C]` is a host descriptor for a kernel taking
 `gpu.Grid[R, C]`. `linear(n)` requests `n` one-lane workgroups.
-`tiled[R, C]((gx, gy))` requests a grid of `gx` by `gy` workgroups,
+`tiled.[R, C]((gx, gy))` requests a grid of `gx` by `gy` workgroups,
 each with `R` rows and `C` columns. Empty grids do no work and are
 admissible only when the kernel's required coverage is satisfied.
-Admission checks counts, extent arithmetic, shape, device limits,
+The kernel descriptor records the grid shape in dimension order,
+including symbolic extents before specialization. Shape agreement alone
+does not prove coverage or disjointness. Admission checks counts, extent arithmetic, shape, device limits,
 the kernel's published requirements, and the conditions for its checked
 access proof before enqueueing.
 
@@ -294,7 +301,7 @@ forward those arguments to `submit`.
 Device.submit(self, kernel: kernel[gpu] (Grid[R, C], Args...) -> void,
               geometry: Launch[R, C], args: Args...) -> Completion[void] ! gpu.Error
 Device.download_async[T: Transfer + Copy](self, src: DeviceSpan[T],
-    mut dst: MutSpan[T]) -> Completion[void] ! gpu.Error
+    mut dst: [T]) -> Completion[void] ! gpu.Error
 Completion[R].wait(take self) -> R ! gpu.Error
 ```
 
@@ -306,7 +313,10 @@ and matching lengths before admission and copies initialized elements.
 Consume the handle with `wait()` to observe the result and release those
 loans, even on failure. An admitted job can leave completed writes in place;
 typed destinations remain initialized and valid. Discarding the handle
-does not release the loans early. The enclosing scope still drains the work.
+does not release the loans early. Lexical retirement drains the work before releasing the destination,
+including on early exits and cancellation. Dropping a ticket or moving it
+through another value does not make the readback bytes available. A wait
+must establish completion or quiescence before it gives back access.
 The [transpose specimen](../../tests/specimens/gpu-transpose/main.vro) explicitly waits
 after each kernel before reusing its buffers and again before reading the
 host result.

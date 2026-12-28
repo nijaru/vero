@@ -51,7 +51,7 @@ fn reset_and_count(mut count: int) {
 fn example() -> int {
     var count = 0
     reset_and_count(mut count)
-    count
+    return count
 }
 ```
 
@@ -73,27 +73,20 @@ child loan is carried by a returned view. A `mut` parameter must be fully
 initialized on every ordinary exit, including failure. Replacing a value
 leaves its new value in the original place.
 
-A fresh `MutSpan` or `MutTableSpan` can lend its backing storage directly
-without a named intermediate view. For example, `mut buf[n..]`
-keeps the exclusive loan of `buf`, and `mut rows.split_at(i)` splits
-that loan between the results. The receiver is evaluated once, before the
-range or index. A named view still needs a writable binding for an exclusive
-reborrow. This rule does not make a temporary owner writable.
-
-In `reader.read(mut buf[n..])`, the range forms a fresh view. Writing
-through it changes the elements of `buf`; reassigning the parameter changes
-only the temporary descriptor. In contrast, passing `mut tail` for a
-named `MutSpan` lets the callee replace that descriptor too.
+`reader.read(mut buf[n..])` lends an exclusive subrange directly. Check
+bounds once and preserve the original backing dependency. Replacing a
+stored descriptor is a different operation: it needs a writable slot
+and an explicit view type.
 
 For built-in operations that lend either shared or exclusive access,
 the expression selects the loan. `xs.split_at(i)` lends shared halves;
 `mut xs.split_at(i)` lends exclusive halves. The same distinction applies
-to `try_slice`, map values, and table and device buffer spans. A mutable
-iteration binding already requests exclusive access: write
-`for mut value in map.values() { ... }`. Neither the binding's `var` nor
+to `try_slice`, map values, and table and device buffer spans. For an exclusive
+traversal, mark the source: write
+`for value in mut map.values() { ... }`. Neither the binding's `var` nor
 an expected result type selects exclusive access.
 
-Ordinary dot calls borrow as declared. `cursor.next()?` needs a writable cursor
+Ordinary dot calls borrow as declared. `cursor.next()` needs a writable cursor
 when the method declares `mut self`. The same exclusivity and lifetime
 checks apply as for a written `mut` argument. A method cannot implicitly
 move a named affine receiver. Use `(take input).lines()` to transfer
@@ -102,7 +95,7 @@ A proved `Copy` receiver is copied and remains available. A named affine
 place requires explicit `take` in any written consuming argument,
 including the receiver of a qualified call (`Finish.finish(take x)`),
 even on its last use. Within a body, an owned affine result can leave
-through a tail or `return`.
+through an explicit `return`.
 
 Parenthesized variant constructors take their payload arguments. Write
 `Some(take text)`, `Err(take cause)` or `.Input(take cause)` for a named
@@ -131,38 +124,29 @@ parent loan suspended by a reborrow provides no competing access. This
 gives MLIR and LLVM the access facts for `noalias` where valid, scalar
 replacement, and vectorization.
 
-### Call-site span views
+### Range parameters and views
 
-At a read parameter whose type is independently known to be `Span[T]`,
-an argument of type `Array[T, N]` or `List[T]` supplies the same view
-as `arg[..]`. Passing a `MutSpan[T]` to a read `Span[T]` parameter
-instead reborrows its elements as if the caller wrote `arg[..]`.
-Neither operation transfers the owner or the mutable descriptor. At a
-`mut` parameter independently known to have type
-`MutSpan[T]`, `mut arg` borrows a writable array or list exclusively,
-as if the caller formed a local descriptor with `mut arg[..]` and
-passed that descriptor with `mut`. Reassigning the descriptor changes
-only that local, while element writes change the original storage.
+`xs: [T]` borrows contiguous initialized elements for reading. `mut xs: [T]`
+lends exclusive element access. An array, list or compatible view supplies
+the range without allocating or copying elements. The element type can
+infer `T`. An exclusive view can be reborrowed for reading; overlapping
+writes wait until the shared loan ends. `mut` at the call authorizes the
+exclusive borrow. Neither form grants permission to replace the caller's
+descriptor or resize the owner.
 
-The selected signature must independently fix the parameter's outer
-constructor as `Span[U]` or `MutSpan[U]`. The argument's element type
-must match `U` and can infer it when generic. For example, calling
-`size[T](xs: Span[T])` as `size(xs)` with a `List[Elem]` infers
-`T = Elem`. This conversion acquires the view in written argument order and
-has no cost beyond forming the explicit span. It allocates and copies no
-elements. The view carries the exact backing dependency of the explicit
-view, including through a dependent return. The ordinary lifetime rules
-still apply to temporary sources.
+`[T]` is a parameter form, including in callable signatures. It cannot be
+a local, field, result, generic argument or `take` parameter. To keep a
+range as a value use `view [T]` (shared, `Copy`) or `view mut [T]`
+(exclusive, noncopyable). Moving the latter transfers the loan, not the
+elements. Both remain dependent on their backing. `mut dst: [T]`
+permits replacing a shared descriptor, not writing through it. Replacing
+an exclusive descriptor requires `mut dst: [T]` and appropriate
+writeback bounds. A `var` binding alone never upgrades shared access.
 
-For a mutable-to-shared reborrow it is the **parameter**, not a later use
-of the result, that requests the shared span. A signature can fix the target
-through the receiver's interface or explicit type arguments. An unconstrained
-`T` does not request a shared view of a `MutSpan`; inferring `Span` from
-an expected result is not enough either. Assignment, `take` and return do
-not apply this conversion. There is no reverse conversion. A result declared
-`Span[T] from (a, b)` protects both possible backings but grants no write
-access, even if both arguments are writable. `from` describes backing,
-not permission.
+```vero
+fn prefix(xs: [u8], n: int) -> view [u8] from xs { return xs[..n] }
+fn reset(mut dst: view [u8] <= value other, other: view [u8]) { dst = other }
+```
 
 ### Read text views
 
@@ -179,7 +163,7 @@ cannot escape that owner, even through a dependent return.
 ## Dependent views
 
 `view struct` and `view enum` declare nominal products and sums that can
-contain views. `Str`, `Span[T]`, `MutSpan[T]`, `TableSpan[T]`, and
+contain views. `Str`, `view [T]`, `view mut [T]`, `TableSpan[T]`, and
 `MutTableSpan[T]` are built-in dependent views. They give direct access
 through ordinary field and index syntax. The checker tracks which storage
 backs each view and whether access is read-only or exclusive.
@@ -196,14 +180,14 @@ struct or other user-defined owning aggregate, a heap owner such as
 `List`, `Map`, or `Box`, a detached task, or an escaping closure. The
 restriction applies transitively. A borrow-backed result can return
 to the caller when its source remains
-valid there. While a view is live, the checker rejects any mutation,
+valid there. During a view’s lifetime, the checker rejects any mutation,
 replacement, clear, move, or destruction that would invalidate it or
 conflict with its access. Disjoint mutation remains legal. A loan can end
 at its last use, independently of the source owner's lexical cleanup.
 
 A direct read of `row.key` need not keep the backing of `row.value`
 live. The fields must have independent backing, and no remaining path
-may use `row.value`, including a loop backedge, a deferred read, or a
+may use `row.value`, including a back edge, a deferred read, or a
 read through another view. Passing `row` to a function uses the whole
 record even if the current implementation reads only `key`. A method
 can instead declare a [regional read](#named-disjoint-regions-partial-self-borrowing).
@@ -215,12 +199,12 @@ what the method can read.
 If `key` is private, a public getter can instead declare
 `fn name(read(header) self) -> Str from value self`. The result can
 inherit backing from any field in `header`, but not from a field outside
-that grant. The caller can replace the receiver while keeping the result
+that grant. The caller can replace the receiver and keep the result
 if the inherited backing survives. With `from self`, the result can also
 borrow the receiver’s `header` storage, so replacement must wait.
 
 Literal-backed views such as `"hello"` of type `Str` and `b"..."` of type
-`Span[u8]` have program-long validity. Copies and subviews of that
+`view [u8]` have program-long validity. Copies and subviews of that
 storage retain this validity. A view proved to have program-long validity
 can be captured by an [`own` closure](06-callables-and-erasure.md#closures-and-captures)
 when the environment cannot later acquire a scoped dependency. This is
@@ -239,15 +223,15 @@ For example, `label` can return either literal, but not `s` or a slice of it.
 
 ```vero
 fn after_prefix(line: Str, prefix: Str) -> Str? from line {
-    line.strip_prefix(prefix)
+    return line.strip_prefix(prefix)
 }
 
 fn suffix(s: Str, offset: int) -> Str {
-    s.slice(offset..)
+    return s.slice(offset..)
 }
 
 fn label(s: Str) -> Str from () {
-    if s.is_empty() { "empty" } else { "present" }
+    return if s.is_empty() { "empty" } else { "present" }
 }
 ```
 
@@ -256,7 +240,7 @@ caller can release the owner of `prefix` immediately after the call.
 
 Without a clause, a signature can imply a source in two cases:
 
-- A direct view (`Str`, `Span`, `MutSpan` or `dyn`) can borrow the sole
+- A direct view (`Str`, `view [T]`, `view mut [T]` or `dyn`) can borrow the sole
   eligible input if that input is read or mutable.
 - Returning the input's own type can forward its dependencies. Thus
   `fn keep[T](take x: T) -> T` implies `from value x`: the result can
@@ -319,19 +303,19 @@ depends on that same storage, its dependency still survives.
 ```vero
 view struct Packet {
     data: Array[u8, 8],
-    payload: Span[u8],
+    payload: view [u8],
 }
 
-fn bytes(p: Packet) -> Span[u8] from p {
-    p.data[..]
+fn bytes(p: Packet) -> view [u8] from p {
+    return p.data[..]
 }
 
-fn payload(p: Packet) -> Span[u8] from value p.payload {
-    p.payload
+fn payload(p: Packet) -> view [u8] from value p.payload {
+    return p.payload
 }
 
-fn first(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] {
-    xs[0]
+fn first(xs: [view [u8]]) -> view [u8] from value xs[*] {
+    return xs[0]
 }
 ```
 
@@ -358,7 +342,7 @@ until their last use or proof of absence, including within `Option`,
 or erase the contract. The return contract never extends the backing
 storage.
 
-`-> ViewType from src` returns a view such as `Str`, `Span[T]`, or a
+`-> ViewType from src` returns a view such as `Str`, `view [T]`, or a
 `view struct`, possibly carried in a result or aggregate. It borrows
 storage or forwards a view dependency. Acquiring an owned non-view
 payload follows the ordinary ownership rules. For example,
@@ -379,7 +363,7 @@ stored type.
 
 ```vero
 fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) {
-    (a, b)
+    return (a, b)
 }
 
 fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {
@@ -393,7 +377,7 @@ view struct Row {
 }
 
 fn row(a: Str, b: Str) -> Row(key from value a, value from value b) {
-    Row { key: a, value: b }
+    return Row { key: a, value: b }
 }
 ```
 
@@ -429,6 +413,74 @@ projection, including a later field selector through an imported getter.
 A wrapper that publishes a broader bound loses precision for its callers.
 The checker cannot recover a narrower contract from a private body.
 
+### Lending clauses
+
+`from` describes the returned value. `lends(...)` describes what later
+operations on that value can lend. A clause after the result publishes a
+guarantee; one on a parameter requires that guarantee from its argument.
+The operation path starts at a method and projects through the result:
+`next.Some.Ok` selects the success payload, not the error or the whole
+cursor. An omitted component keeps its ordinary declared dependency.
+
+```vero,run
+enum Err { Bad }
+view struct Packets { data: view [u8], pos: int }
+impl Cursor[Result[view [u8], Err]] for Packets {
+    fn next(mut self) -> Result[view [u8], Err]? from self {
+        self.pos += 1
+        if self.pos == 2 { return Some(.Err(.Bad)) }
+        if self.pos > 4 { return None }
+        return Some(Ok(self.data[..self.pos]))
+    }
+}
+fn packets(data: [u8]) -> Packets from data lends(next.Some.Ok from data) {
+    return Packets { data, pos: 0 }
+}
+fn first_long[C: Cursor[Result[view [u8], Err]]](mut scan: C lends(next.Some.Ok from value scan), n: int) -> view [u8]? ! Err from value scan {
+    for item in mut scan {
+        let bytes = (take item)?
+        if bytes.len() >= n { return Some(bytes) }
+    }
+    return None
+}
+fn main() {
+    let data: Array[u8, 4] = [1, 2, 3, 4]
+    var scan = packets(data)
+    let .Err(.Bad) = first_long(mut scan, 3) else { trap() }
+    let Ok(Some(a)) = first_long(mut scan, 3) else { trap() }
+    let Ok(Some(b)) = first_long(mut scan, 3) else { trap() }
+    assert(a.len() == 3 and b.len() == 4)
+}
+```
+
+Here the result of a step can survive another advance because its bytes
+come from `data`, not from the mutable position. Removing the parameter
+bound leaves only the step loan. Neither the constructor's private body
+nor a concrete specialization can supply a missing public guarantee.
+
+In a source, `q.next.Some.Ok` projects the published operation result;
+`value q.next` selects dependencies carried by a field named `next` in
+`q`. Neither spelling executes a call. In
+`f.call(value x from q.next.Some.Ok)`, substitute the projected backing
+for the **formal name** `x` in the callable contract. A trait implementation
+can rename that parameter without changing its slot. Substitutions compose;
+keep any independent receiver dependencies in the result.
+
+A mutable parameter can permit growth, for example
+`mut q: Words <= value label lends(next.Some.Err <= value label)`.
+The first bound covers storage writes; the second allows the specified
+operation's backing to grow by that source. Neither authorizes unrelated
+writes. Check the provider inductively: establish the guarantee at
+construction and preserve it across every reachable operation and state
+update, including delegated methods and repeated calls. Forwarding a
+modified provider requires proof for the modified state.
+
+At a join or dynamic index every possible provider must meet the required
+bound. Erasure to a trait or callable keeps only guarantees in the exposed
+contract. It cannot recover precision by inspecting the erased provider,
+combine unrelated component proofs, or introduce runtime calls for a
+projection. A result guarantee is not a guarantee on a nested provider.
+
 ### Writable view dependencies
 
 Publishing a dependency into caller-visible storage is a writeback
@@ -444,7 +496,7 @@ fn save(mut dst: Str <= src, src: Str) {
     dst = src
 }
 
-fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) {
+fn replace(mut dst: [view [u8]] <= value src, src: view [u8]) {
     dst[0] = src
 }
 ```
@@ -509,8 +561,8 @@ aggregate alone does not establish uniqueness of a projected element.
 
 ### Disjoint views
 
-Read-only views such as `Str` and `Span[T]` are `Copy`. Mutable views
-such as `Mut[T]`, `MutSpan[T]` and `MutTableSpan[T]` are affine and
+Read-only views such as `Str` and `view [T]` are `Copy`. Mutable views
+such as `Mut[T]`, `view mut [T]` and `MutTableSpan[T]` are affine and
 non-`Storable`. `Mut[T]` borrows one writable place (`Mut.from(mut x)`)
 without a length field and exposes its target through `access(mut self)`
 (`with mut v = m.access() { ... }`) and `inspect(self)` (`with v = m.inspect() { ... }`).
@@ -518,7 +570,7 @@ Because `Mut[T]` carries an exclusive loan tracked by `from`, streaming
 adapters such as `json.Writer[S]` can borrow a caller's sink instead of
 taking ownership of it. Reborrow a mutable view to narrow access. A checked `mut xs.split_at(i)` yields two disjoint exclusive child views
 on success. The checker preserves their established
-disjointness while restricting the parent. A failed split yields no
+disjointness and restricts the parent. A failed split yields no
 child loans. Two arbitrary runtime indices give no disjointness proof. A span's
 index is relative to the start of its current range. Slicing, splitting
 and reborrowing preserve actual backing coordinates and access authority;
@@ -586,13 +638,13 @@ function with a [result source](#component-result-sources) instead.
 
 A mutable accessor can lend an independent field of a view record
 through a named region. For example, `mut(stats) self` can lend a
-counter while the caller replaces a span in a separate data region.
+counter as the caller replaces a range view in a separate data region.
 The provider cannot access that span, even in deferred cleanup.
 
 Replacing a shared view through a mutable place changes what the
 receiver can depend on. For example, after
 `with mut name = route.target() { name = owner.str() }`, the caller
-must keep `owner` alive while the route can still use the new name.
+must keep `owner` alive as long as the route can still use the new name.
 Caller cleanup can change the final value. Provider cleanup can copy it
 to a different field. On every exit, including failure, the checker
 therefore retains existing backing and adds the final value's backing
@@ -602,7 +654,7 @@ An enclosing function that publishes the change through a parameter
 must declare the corresponding `<=` source.
 
 For user-defined mutable accessors the checker supports this writeback
-for `mut Str` and `mut Span[T]` when the only parameter is a mutable
+for `mut Str` and `mut view [T]` when the only parameter is a mutable
 receiver with shared backing. It can grant the whole receiver or one
 named region. In the latter case, reading an unrelated region need not
 keep the replacement alive. Otherwise the granted regions and yielded
@@ -632,7 +684,7 @@ When a conditional accessor finishes without yielding, the body is skipped and
 any `else` runs. A map miss takes this path. Ordinary checked indexing
 traps on an invalid index. On yield, the accessor suspends and the
 caller gets direct access to the place under a read or exclusive loan.
-Conflicting parent access is frozen while the child loan is live.
+Conflicting parent access is frozen for the lifetime of the child loan.
 Overlapping nested projections conflict whenever either requires
 exclusive access. Arbitrary keys confer no disjointness proof.
 
@@ -740,7 +792,7 @@ no custom hook ever receives a partly initialized `self`.
 Assigning through a box requires a live box; it cannot recreate a moved
 box by writing into its former payload. When a place has already borrowed
 storage to reach an indexed field (for example, `owner.rows[i]` through a
-box), that storage stays borrowed while evaluating `i`. If computing the
+box), that storage stays borrowed throughout evaluation of `i`. If computing the
 index needs exclusive access to the owner, compute it first, then index.
 
 Moving out of a borrowed place requires a checked

@@ -19,7 +19,7 @@ moves, typed failures, cleanup, and declared numerical policy.
 
 At joins preserve possible backing dependencies separately from access
 authority, stored cell contents and the dependencies of earlier loads.
-Loop checking must reach a fixed point without enumerating runtime
+Iteration checking must reach a fixed point without enumerating runtime
 positions. A lost coordinate cannot imply offset zero or erase a
 proved disjoint split. The checked program records nonlocal transfers
 and their ordered cleanup across traversal and execution boundaries.
@@ -36,8 +36,8 @@ access needs its own facts. Optimization must respect these limits.
 Mutable value semantics permit copy elision and scalar replacement
 when they preserve observable identity and destruction. Checked
 disjointness can justify structure-of-arrays layout for unexposed
-storage, SIMD vectorization, or parallel partitioning. Static `Each`
-chains inline through the producer's loop. GPU and tensor lowering
+storage, SIMD vectorization, or parallel partitioning. Direct traversal
+preserves source order and early exits. GPU and tensor lowering
 honor explicit in-place APIs without hidden bufferization copies.
 This guarantee covers storage passed for in-place update. Separate
 scratch and data transfers must follow the operation's declared
@@ -79,11 +79,11 @@ backing dependencies of such a value.
 | `MutPtr[T].write_volatile(self, v: T) -> void` | Requires `T: Copy`. Performs one volatile write of the copied value at its natural width and alignment. |
 
 The [owner-backed raw span constructors](../stdlib/memory.md#raw-span-access)
-take `owner: Owner` for `Span.from_raw_parts` and `mut owner: Owner`
-for `MutSpan.from_raw_parts`.
+take `owner: Owner` for `Ptr.from_raw_parts` and `mut owner: Owner`
+for `MutPtr.from_raw_parts`.
 The owner supplies the checked shared or exclusive backing loan, respectively.
-Both results are `from owner`. A safe wrapper returning `Span[T] from self`
-establishes that dependency with `Span.from_raw_parts(self, ...)`.
+Both results are `from owner`. A safe wrapper returning `view [T] from self`
+establishes that dependency with `Ptr.from_raw_parts(self, ...)`.
 Returning a view of a callee-local owner rejects under
 [ordinary escape checking](02-ownership-and-borrowing.md#dependent-views).
 
@@ -92,10 +92,10 @@ A null pointer is permitted only for an empty view. For a nonempty view,
 the pointer must be aligned for `T` and the range must lie within one
 live allocation backed by `owner`, with valid provenance, no address
 overflow, and `len` initialized, valid `T` elements throughout the loan.
-The caller upholds shared aliasing for `Span` and excludes conflicting
-access for `MutSpan` throughout that loan, including foreign access.
+The caller upholds shared aliasing for `view [T]` and excludes conflicting
+access for `view mut [T]` throughout that loan, including foreign access.
 
-`Span.from_static_raw_parts(ptr, len)` instead gives the shared view a
+`Ptr.from_static_raw_parts(ptr, len)` instead gives the shared view a
 [program-long origin](02-ownership-and-borrowing.md#dependent-views)
 without an owner parameter. For nonempty views the same range, provenance,
 alignment, and validity conditions apply, and the caller guarantees one
@@ -138,7 +138,7 @@ The opaque C `void` pointee `CVoid` is valid as a raw pointer pointee
 and cast destination. It has no size, values, or dereference operations.
 `Ptr[CVoid]` maps to `const void *` and `MutPtr[CVoid]` to `void *`.
 To pass a NUL-terminated byte literal to an API taking
-`const char *`, use `b"ok\0".as_ptr().cast[CChar]()`.
+`const char *`, use `b"ok\0".as_ptr().cast.[CChar]()`.
 The [`std.ffi` scalar aliases](../stdlib/memory.md#stdffi) follow the target's
 C widths and signedness, including that of plain `char`.
 Matching C function pointers and `@repr(C)` structs with permitted fields
@@ -222,7 +222,7 @@ unless `--name` supplies one. An executable starts with `entry = "src"`,
 
 `build`, `run` and `test` accept `--opt 0`, `1`, `2` or `3` for native
 program code and C adapters. The default is `2` (LLVM `-O2`). Use `--opt 0`
-for a faster edit loop. The shared runtime stays optimized at level 2.
+for a faster edit cycle. The shared runtime stays optimized at level 2.
 Changing levels does not disable language checks. Unknown flags are usage
 errors (exit status 2); `run` passes arguments after `--` through unchanged.
 
@@ -337,6 +337,11 @@ requirements, `Storable`/`Send`/`Share`/`Transfer`/`Zeroable` facts, and `compti
 ceilings. Selected-operation inspection may include private details
 from the source being inspected.
 
+Both `vero inspect --public` and `vero inspect --api` preserve public
+`lends(...)` requirements and guarantees, including trait and implementation
+methods, operation projections, formal substitutions and `<=` growth.
+Changing one can invalidate callers even when the value types stay the same.
+
 `vero inspect --public` renders only the public interface as readable
 text. `vero inspect --api` emits a versioned public interface artifact
 (compact JSON) from the same checked program. The artifact has top-level
@@ -428,6 +433,21 @@ decoded test name. For a manifest package these identities are the
 manifest's canonical real path and the module's canonical root-relative
 path, with `/` separators and `.` for the root module. In standalone
 mode both identities are the canonical real path of the source file.
+
+## Recovery during edits
+
+Recovery uses token-only fences. A missing operand, separator or closing
+delimiter must not swallow a following argument, statement or declaration.
+Use delimiters and the local token sequence, not names, inferred types or
+lookup in another module, to decide where to resume. Preserve independent
+siblings. If the parent of a surviving subtree is disputed, record
+`Uncertain` parentage rather than assigning it to a guessed handler,
+closure or declaration. Recovery trees are not checked programs.
+
+A damaged edit must be stable: formatting cannot insert a guessed repair,
+change the disputed parent or shift a recovery fence. Leave damaged syntax
+unchanged when no safe formatting edit exists. Strict checking still
+reports the parse error.
 
 ## Formatter (`vero fmt`)
 

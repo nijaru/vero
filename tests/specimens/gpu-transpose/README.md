@@ -28,11 +28,11 @@ handle or requesting cancellation cannot release that loan.
 
 Apply each change independently.
 
-1. Submit `transpose` with `gpu.tiled[3, 3](groups)`. The checker rejects
+1. Submit `transpose` with `gpu.tiled.[3, 3](groups)`. The checker rejects
    `Launch[3, 3]` for `gpu.Grid[2, 2]`. Changing the kernel to `gpu.Grid[3, 3]`
    as well exposes a second error: with the stride still two, neighboring
    workgroups would write overlapping cells.
-2. Submit the unchanged transpose with `gpu.tiled[2, 2]((2, 2))` for
+2. Submit the unchanged transpose with `gpu.tiled.[2, 2]((2, 2))` for
    the 15-element matrix. Its published `requires` predicate checks
    `grid.groups().0 * side >= width`, `grid.groups().1 * side >= height`
    and both span lengths. This version passes `vero check`, but admission

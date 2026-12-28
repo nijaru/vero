@@ -12,9 +12,11 @@ function captures(query, kind) {
 }
 
 assert.deepEqual(captures('locals', 'local.definition'), [
-  'io', 'value', 'get', 'test', 'fetch', 'dep', 'read', 'row', 'convert', 'n',
+  'io', 'value', 'get', 'test', 'fetch', 'dep', 'read', 'row', 'convert', 'n', 'q',
 ]);
-assert.deepEqual(captures('highlights', 'function'), ['main', 'read', 'parse', 'print']);
+assert.deepEqual(captures('highlights', 'function'), ['main', 'read', 'parse', 'print', 'advance']);
 assert.deepEqual(captures('highlights', 'property'), ['amount']);
-assert.deepEqual(captures('outline', 'name'), ['main']);
-assert.deepEqual(captures('locals', 'local.reference').filter(name => name === 'row'), ['row', 'row']);
+assert.deepEqual(captures('outline', 'name'), ['main', 'advance']);
+assert.deepEqual(captures('locals', 'local.reference').filter(name => ['row', 'q'].includes(name)), ['row', 'row', 'q']);
+assert.ok(captures('highlights', 'keyword').includes('lends'));
+assert.deepEqual(captures('highlights', 'type.builtin').filter(t => ['Cursor', 'Real'].includes(t)), ['Cursor', 'Real']);

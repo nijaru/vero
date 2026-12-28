@@ -26,14 +26,14 @@ fn close(mut self) -> void ! IoError
 fn connect(addr: SocketAddr) -> TcpStream ! IoError
 fn local_addr(self) -> SocketAddr ! IoError
 fn peer_addr(self) -> SocketAddr ! IoError
-fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
+fn read(mut self, mut buf: [u8]) -> int ! IoError
 fn close(mut self) -> void ! IoError
 
 # UdpSocket
 fn bind(addr: SocketAddr) -> UdpSocket ! IoError
 fn local_addr(self) -> SocketAddr ! IoError
-fn send_to(self, data: Span[u8], addr: SocketAddr) -> int ! IoError
-fn recv_from(mut self, mut buf: MutSpan[u8]) -> (int, SocketAddr) ! IoError
+fn send_to(self, data: [u8], addr: SocketAddr) -> int ! IoError
+fn recv_from(mut self, mut buf: [u8]) -> (int, SocketAddr) ! IoError
 fn close(mut self) -> void ! IoError
 ```
 
@@ -53,10 +53,10 @@ with `IoError` as its writer error:
 
 ```vero
 fn write_str(mut self, text: Str) -> void ! IoError
-fn write_all(mut self, input: Span[u8]) -> void ! IoError
+fn write_all(mut self, input: [u8]) -> void ! IoError
 fn flush(mut self) -> void ! IoError
-fn write_some(mut self, input: Span[u8]) -> (int, Result[void, IoError])
-fn write_progress(mut self, bytes: Span[u8]) -> int ! IoError
+fn write_some(mut self, input: [u8]) -> (int, Result[void, IoError])
+fn write_progress(mut self, bytes: [u8]) -> int ! IoError
 ```
 
 `write_all` retries the unwritten suffix;
@@ -95,7 +95,7 @@ fn args() -> Args
 ```
 
 `Args` is `Copy`, `Send`, and `Share`. It reads the host's immutable
-program-long `argv` storage, so returned `Str` and `Span[u8]` views carry
+program-long `argv` storage, so returned `Str` and `view [u8]` views carry
 static storage and need no loan on `Args`. In a C-hosted native library
 without a Vero executable entry point, `args()` is empty and no program
 name is available. The library does not change the host's `SIGPIPE`
@@ -105,10 +105,10 @@ disposition.
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn get(self, index: int) -> Option[Str] ! Utf8Error
-fn get_bytes(self, index: int) -> Option[Span[u8]]
+fn get_bytes(self, index: int) -> Option[view [u8]]
 fn program(self) -> Option[Str] ! Utf8Error
-fn program_bytes(self) -> Option[Span[u8]]
-fn bytes(self) -> opaque Each[Span[u8]]
+fn program_bytes(self) -> Option[view [u8]]
+fn bytes(self) -> opaque Cursor[view [u8]]
 ```
 
 `len` counts user arguments excluding `argv[0]`. `get` and `get_bytes`
@@ -116,10 +116,8 @@ index user arguments (`0 <= index < len()`); out-of-range indices return
 `Ok(None)` and `None`, respectively, without trapping. `get` validates the
 selected argument as UTF-8 in O(arg length) without copying and returns
 `Err(Utf8Error)` on invalid UTF-8. `program` and `program_bytes` inspect
-`argv[0]` when supplied by the host. `Args` implements
-`Each[Str, Utf8Error]` over user arguments (validating each argument in
-order and failing on the first invalid UTF-8), while `bytes` traverses raw
-user arguments without UTF-8 validation. All `Args` operations are
+`argv[0]` when supplied by the host. Use `get(i)?` to validate one user
+argument at a time, or `get_bytes(i)` for raw bytes. All `Args` operations are
 non-suspending and allocate nothing.
 
 ```vero
@@ -168,14 +166,14 @@ nonzero exit status is preserved.
 
 ```vero
 # Command methods
-fn new(program: Str, args: Span[Str]) -> Command ! IoError
+fn new(program: Str, args: [Str]) -> Command ! IoError
 fn arg(mut self, arg: Str) -> void ! IoError
 fn env(mut self, key: Str, val: Str) -> void ! IoError
 fn cwd(mut self, dir: Str) -> void ! IoError
-fn stdin_bytes(mut self, input: Span[u8]) -> void ! IoError
+fn stdin_bytes(mut self, input: [u8]) -> void ! IoError
 fn status(self, timeout_ms: int = 30000) -> i32 ! IoError
 fn output(self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
-fn stream(self, visit: (OutputChannel, Span[u8]) -> Result[Control, IoError], timeout_ms: int = 30000) -> Option[i32] ! IoError
+fn stream(self, visit: (OutputChannel, view [u8]) -> Result[Control, IoError], timeout_ms: int = 30000) -> Option[i32] ! IoError
 
 pub enum OutputChannel { Stdout, Stderr }
 pub struct ProcessOutput { pub status: i32, pub stdout: Bytes, pub stderr: Bytes }
@@ -203,7 +201,7 @@ The host process library copies configuration again at launch; its
 internal allocations are outside this refusal guarantee.
 
 All three run methods borrow the configuration for reading. A stream
-visitor cannot change the command while its input is in use.
+visitor cannot change the command when its input is in use.
 
 `status` inherits stdout and stderr and returns the exit status without
 capturing output. By default

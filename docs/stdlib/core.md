@@ -20,7 +20,7 @@ on compiler intrinsics. For example, `int.parse(s: "3")`,
 as their positional forms. Arguments evaluate once in written order.
 
 Borrowed results use `from` to name their backing input. A dependent view
-can be projected and passed onward while that source is valid and
+can be projected and passed onward as long as that source is valid and
 available for the required access. A mutable view grants exclusive
 access. Obtaining another exclusive view of the same storage requires a
 checked disjoint split or release of the first view.
@@ -73,7 +73,7 @@ such as `Failure.Input` can supply the callback. `ok_or` turns `Some(x)` into
 ### Mutable single-place view `Mut[T]`
 
 `Mut[T]` is an affine, non-`Storable` exclusive view of one writable value,
-the single-element counterpart to `MutSpan[T]`:
+the single-element counterpart to `view mut [T]`:
 
 ```vero
 fn Mut.from(mut value: T) -> Mut[T] from value
@@ -98,10 +98,10 @@ fn saturating_sub(self, other: T) -> T
 fn saturating_mul(self, other: T) -> T
 ```
 
-Use `x.widen[i32]()` to require a [statically lossless widening](../spec/07-numerics-and-text.md#defined-numerics).
+Use `x.widen.[i32]()` to require a [statically lossless widening](../spec/07-numerics-and-text.md#defined-numerics).
 If an upstream change makes the source range too large, the call fails to
-check. Use `x.exact[i32]()` to handle an out-of-range or inexact conversion at
-runtime (with `?`, `catch`, or `.or_trap()`), and `x.round_to[f64]()` when IEEE
+check. Use `x.exact.[i32]()` to handle an out-of-range or inexact conversion at
+runtime (with `?`, `catch`, or `.or_trap()`), and `x.round_to.[f64]()` when IEEE
 rounding is intended.
 
 When the mathematical result falls outside the range of `T`, `try_`
@@ -163,7 +163,7 @@ pub trait TryClone {
 }
 
 pub enum CloneError[E] {
-    @from Storage(AllocationError),
+    Storage(AllocationError),
     Item(E),
 }
 
@@ -182,7 +182,7 @@ pub trait Order: Equal {
 }
 
 pub trait Hasher {
-    fn write(mut self, bytes: Span[u8]) -> void
+    fn write(mut self, bytes: [u8]) -> void
 }
 
 pub trait Hash: Equal {
@@ -217,7 +217,7 @@ only exposes allocation errors can handle `Storage` alone:
 
 ```vero
 fn snapshot(rows: List[Text]) -> List[Text] ! AllocationError {
-    rows.try_clone() catch .Storage(e) => fail e
+    return rows.try_clone() catch .Storage(e) => fail e
 }
 ```
 
@@ -236,7 +236,7 @@ Text and string views order lexicographically by UTF-8 bytes and use
 the same bytes for equality and hashing, without normalization.
 `f32` and `f64` implement `PartialOrder`, with NaN unordered.
 
-`Array[T, N]`, `List[T]`, `Span[T]`, `MutSpan[T]`, `Map[K, V]`,
+`Array[T, N]`, `List[T]`, `view [T]`, `view mut [T]`, `Map[K, V]`,
 `Set[T]`, `Box[T]`, `Option[T]`, `Result[T, E]`, and tuples
 implement `Debug` when their component types implement it. `never`
 satisfies `Debug`, so an impossible variant does not prevent formatting.

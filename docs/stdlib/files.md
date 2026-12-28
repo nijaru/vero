@@ -14,13 +14,13 @@ fn create_new(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
 fn sync_all(mut self) -> void ! IoError
-fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
-fn lines(mut self, limit: uint? = None, crlf: bool = false) -> opaque Pull[Str, IoError] from self
+fn read(mut self, mut buf: [u8]) -> int ! IoError
+fn lines(mut self, limit: uint? = None, crlf: bool = false) -> opaque Cursor[Result[Str, IoError]] from self
 fn close(mut self) -> void ! IoError
 
 impl Write for File {
     type Error = IoError
-    fn write_all(mut self, input: Span[u8]) -> void ! IoError
+    fn write_all(mut self, input: [u8]) -> void ! IoError
 }
 
 impl TextSink for File {
@@ -80,8 +80,8 @@ It may read ahead and validates UTF-8. Only LF ends a record and is
 omitted. By default CR is data, even immediately before LF. Use
 `file.lines(crlf: true)` or `stdin().lines(crlf: true)` to remove one CR
 immediately before LF, as `Str.lines(crlf: true)` does. A bare CR at EOF remains data.
-Both file and standard input cursors implement `Pull[Str, IoError]`
-with `next(mut self) -> Str? ! IoError from self`. A successful read gives `Some(line)` (even
+Both file and standard input cursors implement `Cursor[Result[Str, IoError]]`
+with `next(mut self) -> Result[Str, IoError]? from self`. A successful read gives `Some(Ok(line))` (even
 for an empty line) or `None` at EOF. Finish using a borrowed line before
 advancing or dropping the cursor.
 
@@ -93,7 +93,7 @@ when `crlf: true` removes it from the result. Exactly the limit is allowed;
 beyond it and reports `IoError.TooLarge` on this and later traversals
 without reading further. It does not scan for the next line.
 
-Read failure or allocation refusal while refilling returns `IoError.Read`.
+Read failure or allocation refusal during refill returns `IoError.Read`.
 Later attempts return the same error without reading.
 A malformed line within the byte limit returns `IoError.InvalidUtf8` and
 consumes that line without visiting it. Effects from earlier visits remain.
@@ -101,8 +101,8 @@ A later traversal of the same cursor resumes with the next line, or reaches
 EOF if there is none. An overlong line returns `IoError.TooLarge` even if it also
 contains invalid UTF-8.
 
-`for line? in file.lines() { ... }` propagates each read error. For
-recovery, bind the cursor and handle `cursor.next()` with `catch`.
+`for step in file.lines() { let line = step?; ... }` propagates read errors.
+To recover, handle the `Result` inside `Some` instead.
 Unread buffered bytes remain with
 the live cursor between traversals. Dropping the cursor
 discards unread buffered bytes and leaves the file at the position reached
@@ -141,7 +141,7 @@ File operations are synchronous and can block the calling worker.
 
 ```vero
 fn write(path: Str, text: Str, atomic: bool = false) -> void ! IoError
-fn write_bytes(path: Str, data: Span[u8], atomic: bool = false) -> void ! IoError
+fn write_bytes(path: Str, data: [u8], atomic: bool = false) -> void ! IoError
 fn exists(path: Str) -> bool
 fn is_file(path: Str) -> bool
 fn is_dir(path: Str) -> bool
@@ -153,7 +153,7 @@ fn entries(path: Str) -> DirEntries ! IoError
 fn entries_bytes(path: Str) -> RawDirEntries ! IoError
 pub enum EntryKind { Unknown, File, Directory, Symlink, Other }
 fn DirEntries.next_with_kind(mut self) -> (Str, EntryKind)? ! IoError from self
-fn RawDirEntries.next_with_kind(mut self) -> (Span[u8], EntryKind)? ! IoError from self
+fn RawDirEntries.next_with_kind(mut self) -> (view [u8], EntryKind)? ! IoError from self
 fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
 fn sync_dir(path: Str) -> void ! IoError
 pub struct Metadata { pub size: int, pub is_file: bool, pub is_dir: bool }
@@ -212,26 +212,26 @@ name to the query directory. `entries` and `entries_bytes` report
 `IoError.Allocation` if cursor storage is refused and close the directory.
 
 `entries` opens an affine `DirEntries` cursor implementing
-`Pull[Str, IoError]`. Traversal is synchronous and advances one
+`Cursor[Result[Str, IoError]]`. Traversal is synchronous and advances one
 entry at a time without collecting the directory. Finish using a name
 before advancing; use `text(name)?` to keep an owned copy.
 The cursor keeps one name at a time; the host directory iterator can
 buffer entries and allocate the current name.
-When a loop breaks or `.find` matches, the cursor stays immediately
+When the body breaks, a borrowed cursor stays immediately
 after that entry. Later traversals at EOF succeed without visits.
 An invalid UTF-8 name returns `IoError.InvalidUtf8` and consumes that
 entry, so a later traversal can try the remaining entries. An OS iteration
 error returns `IoError.Read`; resumption after that error is not guaranteed.
 Dropping the cursor closes the directory.
 
-`entries_bytes` opens an affine cursor implementing `Pull[Span[u8], IoError]`.
+`entries_bytes` opens an affine cursor implementing `Cursor[Result[view [u8], IoError]]`.
 The current compiler exports it as `RawDirEntries`, not `DirEntryBytes`.
 Each step lends the name's raw OS bytes
 without UTF-8 validation, even for names that `entries` rejects. Copy the
 bytes with `List.from(name)?` to keep them. Stop, resume and drop behavior
 otherwise match `entries`.
 
-Use `while let Some((name, kind)) = cursor.next_with_kind()? { ... }`
+Use `for let Some((name, kind)) = cursor.next_with_kind()? { ... }`
 to filter entries before building paths. This method advances the same cursor
 as `next()`, with the same name loan, validation, errors and EOF. The
 `EntryKind` is a copyable hint about the entry itself, not a symlink target:

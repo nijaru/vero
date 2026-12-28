@@ -185,9 +185,16 @@ start with `#`, mutable bindings use `var`, and C declarations use
 `extern "C" fn`. `as` occurs in imports and explicit type projections,
 not casts. Boolean negation is `not`, not prefix `!`.
 
+Type applications use `Array[u8, N]`; expression specialization uses
+`load.[const xs[0]]`. The [traversal corpus](tree-sitter-vero/test/corpus/traversal.txt)
+checks `for` heads, range types, capture lists and `lends(...)` contracts.
+Tree-sitter distinguishes selectors and formal substitutions from calls.
+The compiler checks the validity of lending promises, visible bindings,
+explicit returns and recovery grouping.
+
 TextMate uses lexical context for names such as `read` and `value`.
 Tree-sitter keeps trees for incomplete edits and some compiler rejections,
 including misplaced attributes, invalid decoded text and `read(region)`
 where the compiler requires a name such as `policy` in `read(policy)`.
-The compiler resolves ambiguous names and bracket arguments and reports
+The compiler resolves names and checks generic arguments and reports
 authoritative diagnostics.

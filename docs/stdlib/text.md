@@ -5,7 +5,7 @@
 ## `std.text`
 
 `Text` owns immutable UTF-8 and provides `str() -> Str from self`.
-`Str` is a `Copy` view. `bytes() -> Span[u8] from self` is constant-time
+`Str` is a `Copy` view. `bytes() -> view [u8] from self` is constant-time
 on `Str` and `Text`. `Text` and `TextBuilder` also lend a `Str`
 [automatically in read contexts](../spec/02-ownership-and-borrowing.md#read-text-views). `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
 validates without copying.
@@ -22,7 +22,7 @@ the byte at index `i`, even inside a multibyte scalar, or `None` if
 `Str.slice(range) -> Str from self` and
 `Str.try_slice(range) -> Str ! SliceError from self` use byte offsets.
 `Text` forwards both methods to its `Str` view without copying.
-For `Str`, `Span[T]`, and `MutSpan[T]`, `a..b` excludes `b`, `a..` ends at
+For `Str`, `view [T]`, and `view mut [T]`, `a..b` excludes `b`, `a..` ends at
 `len`, and `a..=b` requires `0 <= a <= b < len` before converting the
 end to `b + 1`. The resulting half-open bounds must satisfy
 `0 <= start <= end <= len`. `Str` also requires both endpoints to be UTF-8
@@ -45,8 +45,8 @@ fn contains(self, needle: Str) -> bool
 fn strip_prefix(self, prefix: Str) -> Option[Str] from self
 fn strip_suffix(self, suffix: Str) -> Option[Str] from self
 fn split_once(self, sep: Str, reverse: bool = false) -> (Str, Str)? from self
-fn lines(self, crlf: bool = false) -> opaque Each[Str] from self
-fn split(self, sep: Str? = None) -> opaque Each[Str] from self, sep
+fn lines(self, crlf: bool = false) -> opaque Cursor[Str] from self
+fn split(self, sep: Str? = None) -> opaque Cursor[Str] from self, sep
 ```
 
 `find` returns the byte offset of the first match, or the last match with
@@ -84,26 +84,26 @@ Both forms borrow the input rather than building a list. The cursor also
 borrows any supplied separator. Whitespace splitting takes linear time in
 the number of input bytes. Both `lines` and `split` follow the [scoped iteration rules](../spec/05-generics-and-traits.md#scoped-iteration).
 
-`Span[u8]` provides matching byte-oriented views without UTF-8 validation:
+`view [u8]` provides matching byte-oriented views without UTF-8 validation:
 
 ```vero
-fn find_bytes(self, needle: Span[u8], reverse: bool = false) -> int?
-fn starts_with(self, prefix: Span[u8]) -> bool
-fn ends_with(self, suffix: Span[u8]) -> bool
-fn strip_prefix(self, prefix: Span[u8]) -> Option[Span[u8]] from self
-fn strip_suffix(self, suffix: Span[u8]) -> Option[Span[u8]] from self
-fn lines(self, crlf: bool = false) -> opaque Each[Span[u8]] from self
-fn split(self, sep: u8) -> opaque Each[Span[u8]] from self
-fn split_once(self, sep: u8, reverse: bool = false) -> (Span[u8], Span[u8])? from self
+fn find_bytes(self, needle: [u8], reverse: bool = false) -> int?
+fn starts_with(self, prefix: [u8]) -> bool
+fn ends_with(self, suffix: [u8]) -> bool
+fn strip_prefix(self, prefix: [u8]) -> Option[view [u8]] from self
+fn strip_suffix(self, suffix: [u8]) -> Option[view [u8]] from self
+fn lines(self, crlf: bool = false) -> opaque Cursor[view [u8]] from self
+fn split(self, sep: u8) -> opaque Cursor[view [u8]] from self
+fn split_once(self, sep: u8, reverse: bool = false) -> (view [u8], view [u8])? from self
 ```
 
-`Span[u8].find_bytes`, `starts_with`, `ends_with`, `strip_prefix`, and
+`view [u8].find_bytes`, `starts_with`, `ends_with`, `strip_prefix`, and
 `strip_suffix` mirror the `Str` operations on raw byte spans in linear time
-without UTF-8 validation. `Span[u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
-`Span[u8].split` visits `k + 1` byte spans around `sep`, and
-`Span[u8].split_once` returns `(before, after)` around the first `sep`
+without UTF-8 validation. `view [u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
+`view [u8].split` visits `k + 1` byte spans around `sep`, and
+`view [u8].split_once` returns `(before, after)` around the first `sep`
 (or last with `reverse: true`) with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these
-through `bytes[..]` or at a `Span[u8]` parameter without copying.
+through `bytes[..]` or at a `[u8]` parameter without copying.
 
 To keep lines across calls, advance a mutable view instead of borrowing
 a scoped visit. These methods are on the views, not their owners:
@@ -112,8 +112,8 @@ a scoped visit. These methods are on the views, not their owners:
 # Str
 fn next_char(mut self) -> u32?
 fn next_line(mut self, crlf: bool = false) -> Str? from value self
-# Span[u8]
-fn next_line(mut self, crlf: bool = false) -> Span[u8]? from value self
+# view [u8]
+fn next_line(mut self, crlf: bool = false) -> view [u8]? from value self
 ```
 
 With `var rest = text.str()` or `var rest = bytes[..]`, each
@@ -131,7 +131,7 @@ and returns its code point as an independent `u32`. It returns `None` on
 empty input. It takes constant time without allocating; it does not group
 combining characters into grapheme clusters.
 
-`text.join(parts: Span[Str], sep: Str) -> Text ! AllocationError` copies the parts into one
+`text.join(parts: [Str], sep: Str) -> Text ! AllocationError` copies the parts into one
 owned result, inserting `sep` between adjacent parts, even empty ones. An
 empty span gives empty text. It measures the byte count first and reserves
 the output once. Work is linear in the part count plus output bytes.
@@ -156,7 +156,7 @@ explicitly. Empty input returns `Err(.Empty)`. An optional leading `+` is
 accepted for all integer types and an optional leading `-` is accepted for
 signed types only; a lone sign, `-` on an unsigned type, or any invalid
 byte returns `Err(.InvalidDigit)`. Any syntactically valid digit sequence
-outside `[T.min, T.max]` returns `Err(.Overflow)`, while `T.min` parses
+outside `[T.min, T.max]` returns `Err(.Overflow)`; `T.min` parses
 exactly for signed types without overflowing intermediate magnitude. Both
 functions are pure, non-suspending, O(`s.len()`), and allocate nothing.
 
@@ -219,7 +219,7 @@ assert(packet[..] == b"\x01\x02")
 
 ### Endian byte reads
 
-`Span[u8]` and `MutSpan[u8]` provide two generic fallible byte-order reads
+`view [u8]` and `view mut [u8]` provide two generic fallible byte-order reads
 taking `offset: int` in bytes:
 
 ```vero
@@ -323,7 +323,7 @@ A sink accepts validated UTF-8 and has scoped access to each offered
 fragment. `TextSink.Error` is an independent storage-eligible type and
 carries no scoped dependency on the sink. `Debug.debug` and
 `Display.display` can therefore forward `sink.write_str(...)?` unchanged
-while streaming fragments in order. The [standard formatting adapters](#stdfmt)
+as it streams fragments in order. The [standard formatting adapters](#stdfmt)
 use the same contract. Formatting has no implicit flush.
 
 Use `TextSink` when a helper only emits text. It needs no I/O import

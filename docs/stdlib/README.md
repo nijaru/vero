@@ -8,9 +8,9 @@ ownership, error propagation and evaluation order.
 
 | Module | Owns | Related APIs |
 |---|---|---|
-| [`std.collections`](collections.md#stdcollections) | Containers (`List`, `Deque`, `Map`, `Set`, `Table`), spans, and traversal traits | Re-exports `Box`, `Pool`, `Id`, `PoolView`, `PoolError`, and `AllocationError` from `std.mem`. |
+| [`std.collections`](collections.md#stdcollections) | Containers (`List`, `Deque`, `Map`, `Set`, `Table`), range views and `Cursor` | Re-exports `Box`, `Pool`, `Id`, `PoolView`, `PoolError`, and `AllocationError` from `std.mem`. |
 | [`std.map`](map.md#stdmap) | Fallible updates from integer or borrowed text keys | Re-exports `Map` from `std.collections`. |
-| [`std.mem`](memory.md#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
+| [`std.mem`](memory.md#stdmem) | Allocation errors, boxes, arenas, pools, and raw range construction | Re-exports the raw pointer types from `std.ffi`. |
 | [`std.ffi`](memory.md#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](core.md#core-traits) | Comparison, hashing and cloning traits, `Ordering` and `CloneError` | `Hasher` is in `std.collections`. |
 | [`std.text`](text.md#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print` accepts a `TextSink` or `std.io.Write`. |
