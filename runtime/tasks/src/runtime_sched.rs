@@ -1,8 +1,7 @@
 //! Hosted stackful scheduler. A worker owns a fiber's machine context until
 //! it has switched back to its own stack, including during the park handshake.
 
-use super::__vero_instant_now_ns as now;
-use super::runtime_net::Readiness;
+use super::readiness::Readiness;
 use std::alloc::{Layout, alloc, dealloc};
 use std::arch::naked_asm;
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -15,11 +14,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak, mpsc};
 use std::thread::{self, Thread};
 use std::time::Duration;
+use vero_hosted::{
+    __vero_instant_now_ns as now,
+    qualification::{EntryHold, FAIL_AT, HOLD, Release},
+};
 
 fn trap(message: &str) -> ! {
     let file = b"<scheduler>";
     unsafe {
-        super::__vero_trap(
+        vero_core::__vero_trap(
             message.as_ptr(),
             message.len(),
             file.as_ptr(),
@@ -944,7 +947,7 @@ impl Reactor {
     }
 }
 
-pub(super) fn socket_reactor() -> Option<&'static Readiness> {
+pub(super) fn fd_reactor() -> Option<&'static Readiness> {
     Reactor::get()?.poller(Readiness::new)
 }
 
@@ -1114,6 +1117,7 @@ struct CleanupFrame {
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_scope_enter(deadline: u64) -> *mut ScopeFrame {
+    let _ = vero_hosted::SLEEP.set(sleep_until);
     let context = CancelContext::new(current_cancel_context(), deadline);
     let previous = replace_context(Some(context.clone()));
     Box::into_raw(Box::new(ScopeFrame {
@@ -1192,6 +1196,7 @@ unsafe extern "C" fn __vero_scope_is_cancelled(frame: *const ScopeFrame) -> bool
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_cleanup_enter(deadline: u64) -> *mut CleanupFrame {
+    let _ = vero_hosted::SLEEP.set(sleep_until);
     let previous = replace_context(Some(CancelContext::new(None, deadline)));
     Box::into_raw(Box::new(CleanupFrame { previous }))
 }
@@ -1202,102 +1207,48 @@ unsafe extern "C" fn __vero_cleanup_exit(frame: *mut CleanupFrame) {
     replace_context(previous);
 }
 
-static FAIL_AT: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Clone, Copy)]
-enum Release {
-    Cancel,
-    Drain,
-}
-
-struct EntryHold {
-    at: u64,
-    release: Release,
-    receipt: std::path::PathBuf,
-    admissions: AtomicU64,
-    hits: AtomicU64,
-}
-
-static HOLD: OnceLock<EntryHold> = OnceLock::new();
-
-impl EntryHold {
-    fn select(
-        &'static self,
-        state: &mut ScopeState,
-    ) -> Option<impl FnOnce(&Arc<CancelContext>) + use<>> {
-        let admission = self.admissions.fetch_add(1, Ordering::Relaxed) + 1;
-        if admission != self.at {
-            return None;
-        }
-        let gate = Wait::new();
-        let draining = state.draining;
-        if matches!(self.release, Release::Drain) && !draining {
-            state.held_entry = Some(gate.clone());
-        }
-        Some(move |context: &Arc<CancelContext>| {
-            use std::io::Write;
-            // Registration observes cancellation even if it preceded dispatch.
-            let cancel = match self.release {
-                Release::Cancel => {
-                    let wake = gate.clone();
-                    register_cancel_waiter(
-                        context,
-                        Box::new(move || wake.complete(Release::Cancel)),
-                    )
-                }
-                Release::Drain => {
-                    if draining {
-                        gate.complete(Release::Drain);
-                    }
-                    None
-                }
-            };
-            let mode = match gate.wait() {
-                Release::Cancel => "cancel",
-                Release::Drain => "drain",
-            };
-            unregister_cancel_waiter(cancel);
-            let hits = self.hits.fetch_add(1, Ordering::Relaxed) + 1;
-            let line = format!("admission={admission} mode={mode} hits={hits}\n");
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.receipt)
-                .and_then(|mut file| file.write_all(line.as_bytes()))
-                .expect("write entry hold receipt");
-        })
+fn select_entry(
+    hook: &'static EntryHold,
+    state: &mut ScopeState,
+) -> Option<impl FnOnce(&Arc<CancelContext>) + use<>> {
+    let admission = hook.admissions.fetch_add(1, Ordering::Relaxed) + 1;
+    if admission != hook.at {
+        return None;
     }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn __vero_test_enable_faults() {
-    #[cfg(vero_gpu_runtime)]
-    super::runtime_gpu::enable_probe();
-    let at = std::env::var("VERO_FAIL_SPAWN_AT")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    FAIL_AT.store(at, Ordering::Relaxed);
-    let Some(at) = std::env::var("VERO_HOLD_ENTRY_AT")
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-        .filter(|&n| n > 0)
-    else {
-        return;
-    };
-    let release = match std::env::var("VERO_HOLD_ENTRY_RELEASE").as_deref() {
-        Ok("cancel") => Release::Cancel,
-        Ok("drain") => Release::Drain,
-        _ => return,
-    };
-    let receipt = std::env::var_os("VERO_HOLD_ENTRY_RECEIPT").expect("missing entry hold receipt");
-    HOLD.get_or_init(|| EntryHold {
-        at,
-        release,
-        receipt: receipt.into(),
-        admissions: AtomicU64::new(0),
-        hits: AtomicU64::new(0),
-    });
+    let gate = Wait::new();
+    let draining = state.draining;
+    if matches!(hook.release, Release::Drain) && !draining {
+        state.held_entry = Some(gate.clone());
+    }
+    Some(move |context: &Arc<CancelContext>| {
+        use std::io::Write;
+        // Registration observes cancellation even if it preceded dispatch.
+        let cancel = match hook.release {
+            Release::Cancel => {
+                let wake = gate.clone();
+                register_cancel_waiter(context, Box::new(move || wake.complete(Release::Cancel)))
+            }
+            Release::Drain => {
+                if draining {
+                    gate.complete(Release::Drain);
+                }
+                None
+            }
+        };
+        let mode = match gate.wait() {
+            Release::Cancel => "cancel",
+            Release::Drain => "drain",
+        };
+        unregister_cancel_waiter(cancel);
+        let hits = hook.hits.fetch_add(1, Ordering::Relaxed) + 1;
+        let line = format!("admission={admission} mode={mode} hits={hits}\n");
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&hook.receipt)
+            .and_then(|mut file| file.write_all(line.as_bytes()))
+            .expect("write entry hold receipt");
+    })
 }
 
 fn injected_refusal() -> bool {
@@ -1361,7 +1312,7 @@ unsafe extern "C" fn __vero_scope_spawn(
             result: ResultState::Running(None),
         },
     );
-    let hold = HOLD.get().and_then(|hook| hook.select(&mut state));
+    let hold = HOLD.get().and_then(|hook| select_entry(hook, &mut state));
     drop(tree);
     drop(state);
     unsafe { env.copy_from(source) };
@@ -1615,7 +1566,7 @@ mod tests {
                 .is_none()
         );
         assert!(reactor.poller(Readiness::new).is_some());
-        assert!(socket_reactor().is_some());
+        assert!(fd_reactor().is_some());
     }
 
     #[test]
@@ -1767,7 +1718,7 @@ mod tests {
     #[test]
     #[ignore = "run alone with VERO_FAIL_SPAWN_AT=2"]
     fn second_spawn_refuses_without_taking_env() {
-        __vero_test_enable_faults();
+        vero_test::__vero_test_enable_faults();
         unsafe extern "C" fn counted_drop(env: *mut u8) {
             let drops = unsafe { &*env.cast::<*const AtomicUsize>().read() };
             drops.fetch_add(1, Ordering::Relaxed);

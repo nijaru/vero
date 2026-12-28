@@ -48,40 +48,9 @@ fn silent_success(output: Output) {
     );
 }
 
-#[test]
-fn runtime_cache_repairs_truncation_and_same_size_corruption() {
-    let directory = temp();
-    let root = directory.path();
-    let build = |n| {
-        // Source edits miss the project artifact cache while keeping the same runtime.
-        write(root, "main.vro", &format!("fn main() {{ print({n})? }}"));
-        let out = output(vero(root, &["run", "main.vro"]).env("TMPDIR", root));
-        expect_code(&out, 0);
-        assert_eq!(out.stdout, format!("{n}\n").as_bytes());
-    };
-    build(41);
-    let cache = fs::read_dir(root.join("vero-runtime-cache"))
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.join("meta.txt").is_file())
-        .unwrap();
-    let archive = cache.join("libvero_runtime.a");
-    fs::write(&archive, b"truncated").unwrap();
-    build(42);
-    assert!(fs::metadata(archive).unwrap().len() > 1024);
-    let bitcode = cache.join("vero_hot.bc");
-    let mut bytes = fs::read(&bitcode).unwrap();
-    let magic = bytes[0];
-    bytes[0] ^= 1;
-    fs::write(&bitcode, bytes).unwrap();
-    build(43);
-    assert_eq!(fs::read(bitcode).unwrap()[0], magic);
-}
-
 #[cfg(target_os = "macos")]
 #[test]
-fn runtime_cache_tracks_macos_deployment_target() {
+fn native_cache_tracks_macos_deployment_target() {
     let directory = temp();
     let root = directory.path();
     write(root, "main.vro", "fn main() { print(42)? }");

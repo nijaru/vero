@@ -18,26 +18,7 @@ fn native_refcount_cleanup_and_allocation_refusal() {
     let hir = crate::hir::build(&graph, &mut sources).unwrap();
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let mono = crate::lower::specialize(&checked).unwrap();
-    // Inject allocation refusal at the allocator boundary, not in Vero's
-    // generated control flow. The ledger checks every allocation/free pair.
-    let sync = include_str!("runtime_sync.rs").replace(
-        "alloc(storage.layout).cast::<VeroMutex>()",
-        "crate::__test_mutex_alloc(storage.layout).cast::<VeroMutex>()",
-    );
-    let source = include_str!("runtime.rs")
-        .replace(
-            "mod runtime_sync;",
-            &format!("mod runtime_sync {{\n{sync}\n}}"),
-        )
-        .replace(
-            "let header = __vero_alloc_zeroed(",
-            "let header = __test_alloc(",
-        )
-        .replace(
-            "__vero_dealloc(header.cast(),",
-            "__test_free(header.cast(),",
-        );
-    let runtime = prepare_runtime(&format!("{source}\n{PROBE}")).unwrap();
+    let runtime = qualification();
     let mlir = mlir::lower(
         &mono,
         &sources,
@@ -61,20 +42,20 @@ fn native_refcount_cleanup_and_allocation_refusal() {
     let mlir = mlir
         .replacen(
             '\n',
-            "\n  llvm.func @__test_observe(i64)\n  llvm.func @__test_race()\n  llvm.func @__test_cancel_sleep(i64) -> i1\n",
+            "\n  llvm.func @__vero_probe_sync_observe(i64)\n  llvm.func @__vero_probe_sync_race()\n  llvm.func @__vero_probe_sync_cancel_sleep(i64) -> i1\n",
             1,
         )
         .replace(
             &format!("llvm.call @vero_fn_{observer}("),
-            "llvm.call @__test_observe(",
+            "llvm.call @__vero_probe_sync_observe(",
         )
         .replace(
             &format!("llvm.call @vero_fn_{race}("),
-            "llvm.call @__test_race(",
+            "llvm.call @__vero_probe_sync_race(",
         )
-        .replace("llvm.call @__vero_sleep_ns(", "llvm.call @__test_cancel_sleep(")
-        .replace("llvm.call @__vero_sleep_until_ns(", "llvm.call @__test_cancel_sleep(");
-    let bin = compile_mlir(&runtime, &mlir, &[], root, false).unwrap();
+        .replace("llvm.call @__vero_sleep_ns(", "llvm.call @__vero_probe_sync_cancel_sleep(")
+        .replace("llvm.call @__vero_sleep_until_ns(", "llvm.call @__vero_probe_sync_cancel_sleep(");
+    let bin = compile_mlir(&runtime, &mlir, root, None).unwrap();
     let result = Command::new(bin).output().unwrap();
     assert!(
         result.status.success() && result.stderr.is_empty(),
@@ -125,83 +106,5 @@ fn main() {
     race()
     let Err(.Cancelled) = sleep(Duration.ns(0)) else { assert(false); return }
     let Err(.Cancelled) = sleep_until(Instant.now()) else { assert(false); return }
-}
-"#;
-
-const PROBE: &str = r#"
-static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
-static LIVE: std::sync::Mutex<Vec<(usize, usize, usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-unsafe fn __test_mutex_alloc(layout: Layout) -> *mut u8 {
-    static MUTEX_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
-    if MUTEX_ATTEMPTS.fetch_add(1, Relaxed) < 2 {
-        println!("refused mutex");
-        return std::ptr::null_mut();
-    }
-    unsafe { alloc(layout) }
-}
-
-fn __test_alloc(size: usize, align: usize) -> *mut u8 {
-    let id = ATTEMPTS.fetch_add(1, Relaxed) + 1;
-    if matches!(id, 2 | 4 | 6 | 7) {
-        println!("refused {id}");
-        return std::ptr::null_mut();
-    }
-    let ptr = __vero_alloc_zeroed(size, align);
-    assert!(!ptr.is_null());
-    LIVE.lock().unwrap().push((ptr.addr(), size, align, id));
-    ptr
-}
-
-unsafe fn __test_free(ptr: *mut u8, size: usize, align: usize) {
-    let mut live = LIVE.lock().unwrap();
-    let index = live.iter().position(|entry| entry.0 == ptr.addr()).expect("duplicate or foreign deallocation");
-    let (_, s, a, id) = live.swap_remove(index);
-    assert_eq!((s, a), (size, align));
-    println!("free {id}");
-    unsafe { __vero_dealloc(ptr, size, align); }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn __test_observe(id: i64) { println!("drop {id}"); }
-
-#[unsafe(no_mangle)]
-extern "C" fn __test_cancel_sleep(_: u64) -> bool { false }
-
-#[unsafe(no_mangle)]
-extern "C" fn __test_race() {
-    assert!(LIVE.lock().unwrap().is_empty());
-    for _ in 0..128 {
-        // A stack header isolates the counter protocol: no allocator or
-        // Vero scheduler is involved. Each side owns a distinct handle.
-        let mut header = RcHeader { strong: AtomicUsize::new(1), weak: AtomicUsize::new(2) };
-        let bits = &mut header as *mut RcHeader as usize;
-        let start = std::sync::Barrier::new(2);
-        let drops = AtomicUsize::new(0);
-        let last = |header: *mut RcHeader| {
-            if unsafe { __vero_rc_update(header, true, 3) } {
-                drops.fetch_add(1, Relaxed);
-                unsafe { __vero_rc_update(header, true, 4) }
-            } else { false }
-        };
-        let frees = std::thread::scope(|s| {
-            let upgrade = s.spawn(|| {
-                let header = bits as *mut RcHeader;
-                start.wait();
-                if unsafe { __vero_rc_update(header, true, 2) } {
-                    assert!(!last(header)); // the explicit weak is still live
-                }
-                start.wait();
-                assert!(!unsafe { __vero_rc_update(header, true, 2) });
-                usize::from(unsafe { __vero_rc_update(header, true, 4) })
-            });
-            start.wait();
-            let freed = last(bits as *mut RcHeader);
-            start.wait();
-            usize::from(freed) + upgrade.join().unwrap()
-        });
-        assert_eq!(drops.load(Relaxed), 1);
-        assert_eq!(frees, 1);
-    }
 }
 "#;

@@ -566,29 +566,13 @@ fn kv_server_reuses_linked_artifacts_and_invalidates_transitive_changes() {
 
 #[test]
 #[cfg(unix)]
-fn no_cache_bypasses_check_build_and_runtime_caches() {
-    use std::os::unix::fs::PermissionsExt;
-
+fn no_cache_bypasses_check_and_build_caches() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
     write(root, "main.vro", "fn main() -> i64 { return 42 }\n");
-    let marker = root.join("runtime-compiled");
-    let wrapper = write(
-        root,
-        "rustc",
-        "#!/bin/sh\nif [ \"$1\" != --version ]; then : > \"$VERO_TEST_MARKER\"; fi\nexec \"$VERO_TEST_RUSTC\" \"$@\"\n",
-    );
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let build = |args: &[&str]| {
         let mut command = cli(root, &["build", "main.vro", "-o", "app"]);
-        command
-            .args(args)
-            .env("RUSTC", &wrapper)
-            .env("VERO_TEST_MARKER", &marker)
-            .env(
-                "VERO_TEST_RUSTC",
-                std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()),
-            );
+        command.args(args);
         command
     };
     success(build(&[]).output().unwrap());
@@ -596,7 +580,7 @@ fn no_cache_bypasses_check_build_and_runtime_caches() {
     assert_eq!(entries.len(), 1);
     let native_record = entries[0].join("build.json");
     age(&native_record);
-    // Both bypass forms must ignore the native artifact, compile the runtime,
+    // Both bypass forms must ignore the native artifact
     // and leave the existing check and native records untouched.
     let check_record = cache_dir(root).join("check.json");
     fs::write(&check_record, "partially written JSON").unwrap();
@@ -612,9 +596,7 @@ fn no_cache_bypasses_check_build_and_runtime_caches() {
             fs::read_to_string(&check_record).unwrap(),
             "partially written JSON"
         );
-        let _ = fs::remove_file(&marker);
         bypass(&mut build(flag));
-        assert!(marker.is_file(), "runtime compiler was not invoked");
         assert_eq!(
             Command::new(root.join("app")).status().unwrap().code(),
             Some(42)

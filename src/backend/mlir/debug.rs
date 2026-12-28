@@ -25,18 +25,26 @@ impl Module<'_> {
     pub(super) fn main(&mut self, id: FnId) {
         let function = &self.program.functions[id.0];
         let ty = function.call_type();
+        self.entry_caps.include(&self.functions);
         let mut emit = Function::new(self, Type::I32);
-        emit.env_init();
+        emit.call("__vero_io_init", &[], UNIT);
+        if emit.module.entry_caps.env {
+            emit.env_init();
+        }
         let result = emit.call_fn(id, &[], &emit.ty(&ty));
         let exit_code = if function.result_header_err.is_some() {
             emit.entry_result(&result, &ty, false)
         } else {
             emit.exit_code(&result)
         };
-        let status = emit.call("__vero_report_status", &[], "i32");
-        let zero = emit.int("i32", 0);
-        let success = emit.icmp("eq", &exit_code, &zero);
-        let code = emit.select(&success, &status, &exit_code);
+        let code = if emit.module.entry_caps.report {
+            let status = emit.call("__vero_report_status", &[], "i32");
+            let zero = emit.int("i32", 0);
+            let success = emit.icmp("eq", &exit_code, &zero);
+            emit.select(&success, &status, &exit_code)
+        } else {
+            exit_code
+        };
         emit.ret(&code);
         emit.finish_abi("@main", "%argc: i32, %argv: !llvm.ptr");
     }
@@ -55,8 +63,12 @@ impl Module<'_> {
             emit.block(&test.body);
             emit.finish(&format!("internal @vero_test_{index}"), &[]);
         }
+        self.entry_caps.include(&self.functions);
         let mut emit = Function::new(self, Type::I32);
-        emit.env_init();
+        emit.call("__vero_io_init", &[], UNIT);
+        if emit.module.entry_caps.env {
+            emit.env_init();
+        }
         emit.call("__vero_test_enable_faults", &[], UNIT);
         let index = emit.call("__vero_test_index", &[], "i64");
         for (i, &test) in tests.iter().enumerate() {

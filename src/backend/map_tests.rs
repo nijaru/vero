@@ -1,17 +1,17 @@
 use super::*;
 
 fn allocation_ledger(source: &str, refuse: &[u64]) -> Vec<u64> {
-    run_ledger(source, refuse, include_str!("runtime.rs"))
+    run_ledger(source, refuse, "")
 }
 
-fn run_ledger(source: &str, refuse: &[u64], runtime: &str) -> Vec<u64> {
-    package_ledger(source, refuse, runtime, &[])
+fn run_ledger(source: &str, refuse: &[u64], faults: &str) -> Vec<u64> {
+    package_ledger(source, refuse, faults, &[])
 }
 
 fn package_ledger(
     source: &str,
     refuse: &[u64],
-    runtime: &str,
+    faults: &str,
     modules: &[(&str, &str)],
 ) -> Vec<u64> {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
@@ -44,8 +44,7 @@ fn package_ledger(
 
     // Route this fixture's allocation calls through a recorder. The real allocator,
     // deallocator, application, and drop glue otherwise run unchanged.
-    let runtime = format!("{runtime}\nconst REFUSE: &[u64] = &{refuse:?};\n{ALLOCATION_PROBE}");
-    let runtime = prepare_runtime(&runtime).unwrap();
+    let runtime = qualification();
     let mlir = mlir::lower(
         &mono,
         &sources,
@@ -58,11 +57,19 @@ fn package_ledger(
         !mlir.contains("llvm.call %"),
         "ledger workloads must specialize directly"
     );
-    let mlir = mlir
-        .replace("__vero_alloc_zeroed", "__test_alloc_zeroed")
-        .replace("__vero_dealloc", "__test_dealloc");
-    let exe = compile_mlir(&runtime, &mlir, &[], root, false).unwrap();
-    let output = Command::new(exe).output().unwrap();
+    let exe = compile_mlir(&runtime, &mlir, root, Some("map")).unwrap();
+    let output = Command::new(exe)
+        .env("VERO_LEDGER_FAULTS", faults)
+        .env(
+            "VERO_REFUSE_ALLOC",
+            refuse
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+        )
+        .output()
+        .unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),
         "{output:?}"
@@ -313,33 +320,15 @@ fn refuse_text_header(n: usize) -> String {
 }
 
 fn refuse_text_headers(attempts: &[usize]) -> String {
-    let text = include_str!("runtime_text.rs").replace(
-        "unsafe { alloc(layout) }",
-        &format!("if {attempts:?}.contains(&(crate::HEADERS.fetch_add(1, Ordering::Relaxed) + 1)) {{ ptr::null_mut() }} else {{ unsafe {{ alloc(layout) }} }}"),
-    );
-    include_str!("runtime.rs").replace(
-        "mod runtime_text;",
-        &format!("static HEADERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); mod runtime_text {{ {text} }}"),
-    )
+    attempts
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[test]
 fn hosted_refusal_preserves_command_configuration_and_precedes_spawn() {
-    let hosted = include_str!("runtime_hosted.rs")
-        .replace(
-            "super::__vero_alloc(size_of::<T>(), align_of::<T>())",
-            "if matches!(crate::HANDLES.fetch_add(1, crate::Relaxed), 0 | 1 | 2 | 4) { ptr::null_mut() } else { super::__vero_alloc(size_of::<T>(), align_of::<T>()) }",
-        )
-        .replace(
-            "owned.try_reserve_exact(value.len())",
-            r#"owned.try_reserve_exact(if value == b"refuse" { usize::MAX } else { value.len() })"#,
-        );
-    let runtime = include_str!("runtime.rs").replace(
-        "mod runtime_hosted;",
-        &format!(
-            "static HANDLES: AtomicUsize = AtomicUsize::new(0); mod runtime_hosted {{ {hosted} }}"
-        ),
-    );
     let source = r#"
 import std.fs
 import std.process.Command
@@ -361,7 +350,7 @@ fn main() {
     assert(cmd.stream(|channel, chunk| { trap() })? == Some(0))
 }
 "#;
-    assert!(run_ledger(source, &[], &runtime).is_empty());
+    assert!(run_ledger(source, &[], "hosted").is_empty());
 }
 
 #[test]
@@ -399,13 +388,7 @@ fn main() {
     assert(text(line)?.str() == "city: Lima")
 }
 "#;
-    let runtime = refuse_text_headers(&[]).replace(
-        "return b.contents.try_reserve(additional).is_ok();",
-        r#"static REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if b.contents == b"city: " && !REFUSED.swap(true, Ordering::Relaxed) { return false; }
-        return b.contents.try_reserve(additional).is_ok();"#,
-    );
-    assert!(run_ledger(snapshot, &[], &runtime).is_empty());
+    assert!(run_ledger(snapshot, &[], "snapshot").is_empty());
 
     // Numeric formatting can be linked from a separate runtime unit.
     let radix = r#"
@@ -427,11 +410,7 @@ fn main() -> ! AllocationError {
     assert(pending.str() == "shared" and original.str() == "shared")
 }
 "#;
-    let runtime = refuse_text_headers(&[]).replace(
-        "contents.try_reserve_exact(b.contents.len()).is_err()",
-        "b.refs.load(Ordering::Acquire) > 1",
-    );
-    assert!(run_ledger(source, &[], &runtime).is_empty());
+    assert!(run_ledger(source, &[], "shared").is_empty());
 }
 
 #[test]
@@ -599,30 +578,3 @@ fn main() {
     frees.sort_unstable();
     assert_eq!(frees, [1, 4, 5, 7, 9, 11, 12, 13, 15]);
 }
-
-const ALLOCATION_PROBE: &str = r#"
-static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-#[unsafe(no_mangle)]
-pub extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
-    let count = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if REFUSE.contains(&count) { return __vero_alloc_zeroed(usize::MAX, align); }
-    let ptr = __vero_alloc_zeroed(size, align);
-    assert!(!ptr.is_null());
-    LIVE.lock().unwrap().push((ptr as usize, count, size, align));
-    ptr
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn __test_dealloc(ptr: *mut u8, size: usize, align: usize) {
-    if !ptr.is_null() {
-        let mut live = LIVE.lock().unwrap();
-        let index = live.iter().position(|entry| entry.0 == ptr as usize).expect("duplicate or foreign deallocation");
-        let (_, id, allocated_size, allocated_align) = live.swap_remove(index);
-        assert_eq!((size, align), (allocated_size, allocated_align));
-        println!("{id}");
-    }
-    unsafe { __vero_dealloc(ptr, size, align); }
-}
-"#;

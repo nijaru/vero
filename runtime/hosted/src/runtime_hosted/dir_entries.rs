@@ -15,18 +15,25 @@ struct DirEntries {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_dir_entries_open(p: *const u8, n: usize, out: *mut *mut DirEntries) -> i32 {
+unsafe extern "C" fn __vero_dir_entries_open(
+    p: *const u8,
+    n: usize,
+    out: *mut *mut DirEntries,
+) -> i32 {
     unsafe { open_cursor(p, n, out, false) }
 }
 
 unsafe fn open_cursor(p: *const u8, n: usize, out: *mut *mut DirEntries, raw: bool) -> i32 {
     status((|| {
         let entries = open_dir(unsafe { bytes(p, n) })?.fuse();
-        let cursor = Box::write(super::host_storage()?, DirEntries {
-            entries,
-            name: OsString::new(),
-            raw,
-        });
+        let cursor = Box::write(
+            super::host_storage()?,
+            DirEntries {
+                entries,
+                name: OsString::new(),
+                raw,
+            },
+        );
         unsafe { out.write(Box::into_raw(cursor)) };
         Ok(())
     })())

@@ -47,11 +47,7 @@ fn pool_allocation_refusal_and_drop_preserve_exact_owners() {
     let root = dir.path();
     let (checked, sources) = check_fixture(root, OWNERS);
     let mono = crate::lower::specialize(&checked).unwrap();
-    let runtime = prepare_runtime(&format!(
-        "{}\n{ALLOCATION_PROBE}",
-        include_str!("runtime.rs")
-    ))
-    .unwrap();
+    let runtime = qualification();
     let mlir = mlir::lower(
         &mono,
         &sources,
@@ -62,10 +58,7 @@ fn pool_allocation_refusal_and_drop_preserve_exact_owners() {
     .unwrap();
     // Swap only the allocator boundary; slot growth and payload drop still
     // execute the real generated code, and the wrappers use the real allocator.
-    let mlir = mlir
-        .replace("__vero_alloc_zeroed", "__test_alloc_zeroed")
-        .replace("__vero_dealloc", "__test_dealloc");
-    let exe = compile_mlir(&runtime, &mlir, &[], root, false).unwrap();
+    let exe = compile_mlir(&runtime, &mlir, root, Some("pool")).unwrap();
     let out = Command::new(exe).output().unwrap();
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
     let frees: Vec<usize> = std::str::from_utf8(&out.stdout)
@@ -115,32 +108,5 @@ fn main() -> ! PoolError {
     let Some(retained) = pool.remove(keep) else { assert(false); return }
     assert(retained.stamp.get(0) == Some(0))
     drop(take retained)
-}
-"#;
-
-const ALLOCATION_PROBE: &str = r#"
-static ATTEMPT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static LIVE: std::sync::Mutex<Vec<(usize, usize, usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-#[unsafe(no_mangle)]
-pub extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
-    let n = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if n == 11 || n == 14 { return __vero_alloc_zeroed(usize::MAX, align); }
-    let ptr = __vero_alloc_zeroed(size, align);
-    assert!(!ptr.is_null());
-    LIVE.lock().unwrap().push((ptr as usize, n, size, align));
-    ptr
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn __test_dealloc(ptr: *mut u8, size: usize, align: usize) {
-    if !ptr.is_null() {
-        let mut live = LIVE.lock().unwrap();
-        let i = live.iter().position(|entry| entry.0 == ptr as usize).expect("duplicate or foreign free");
-        let (_, n, original_size, original_align) = live.swap_remove(i);
-        assert_eq!((size, align), (original_size, original_align));
-        println!("{n}");
-    }
-    unsafe { __vero_dealloc(ptr, size, align); }
 }
 "#;

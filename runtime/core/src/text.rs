@@ -1,64 +1,16 @@
-use std::alloc::{Layout, alloc};
-use std::ffi::{CStr, c_char, c_int, c_void};
-use std::io::{self, Write};
-use std::mem::{ManuallyDrop, MaybeUninit};
-use std::ptr;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-struct Args {
-    count: usize,
-    argv: *const *const c_char,
-}
-
-// The hosted entry receives immutable, process-long argv storage.
-unsafe impl Send for Args {}
-unsafe impl Sync for Args {}
-static ARGS: OnceLock<Args> = OnceLock::new();
-
-#[unsafe(no_mangle)]
-extern "C" fn __vero_env_init(argc: c_int, argv: *const *const c_char) {
-    unsafe extern "C" {
-        fn signal(sig: c_int, handler: *mut c_void) -> *mut c_void;
-    }
-    // The generated C entry point does not run Rust's startup code. On
-    // macOS and Linux use SIG_IGN for SIGPIPE so write can report EPIPE.
-    const SIGPIPE: c_int = 13;
-    let sig_ign = ptr::without_provenance_mut(1);
-    if unsafe { signal(SIGPIPE, sig_ign) }.addr() == usize::MAX {
-        std::process::abort();
-    }
-    let _ = ARGS.set(Args {
-        count: argc.max(0) as usize,
-        argv,
-    });
-}
-
-pub(super) unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
-    if len == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(data, len) }
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_standard_write(fd: c_int, data: *const u8, len: usize) -> i32 {
-    unsafe extern "C" {
-        fn write(fd: c_int, data: *const c_void, len: usize) -> isize;
-    }
-    let mut remaining = unsafe { bytes(data, len) };
-    while !remaining.is_empty() {
-        let n = unsafe { write(fd, remaining.as_ptr().cast(), remaining.len()) };
-        if n > 0 {
-            remaining = &remaining[n as usize..];
-        } else if n == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return 1;
-        }
-    }
-    0
-}
-
+pub use super::bytes;
+use super::platform::FloatWriter;
+#[cfg(test)]
+use alloc::vec;
+use alloc::{
+    alloc::{Layout, alloc},
+    boxed::Box,
+    vec::Vec,
+};
+use core::fmt::Write;
+use core::mem::{ManuallyDrop, MaybeUninit};
+use core::ptr;
+use core::sync::atomic::{AtomicUsize, Ordering};
 // Write backwards directly into the caller's scratch space. Return the first
 // initialized offset, not a pointer that could outlive the caller's frame.
 #[unsafe(no_mangle)]
@@ -94,32 +46,28 @@ extern "C" fn __vero_format_integer(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_format_float(out: *mut u8, bits: u64, kind: i32) -> usize {
     // SAFETY: float callers reserve 512 bytes for fixed-point binary64.
-    // Initialize the storage before forming a Rust slice for std::io::Write.
-    let mut dst = unsafe {
-        ptr::write_bytes(out, 0, 512);
-        std::slice::from_raw_parts_mut(out, 512)
-    };
+    let mut dst = FloatWriter { out, used: 0 };
     if kind == 3 {
         write!(dst, "{}", f32::from_bits(bits as u32))
     } else {
         write!(dst, "{}", f64::from_bits(bits))
     }
     .expect("bounded scalar display");
-    512 - dst.len()
+    dst.used
 }
 
 #[repr(C)]
-pub(super) struct View {
+pub struct View {
     data: *const u8,
     len: usize,
 }
 
 impl View {
-    pub(super) unsafe fn as_bytes(&self) -> &[u8] {
+    pub unsafe fn as_bytes(&self) -> &[u8] {
         unsafe { bytes(self.data, self.len) }
     }
 
-    pub(super) fn of(bytes: &[u8]) -> Self {
+    pub fn of(bytes: &[u8]) -> Self {
         Self {
             data: bytes.as_ptr(),
             len: bytes.len(),
@@ -130,7 +78,7 @@ impl View {
 // Native List ABI. Rust Vec uses the same global system allocator as Vero.
 // Only use this with nonzero-sized elements with Vero's layout and drop behavior.
 #[repr(C)]
-pub(super) struct NativeList<T> {
+pub struct NativeList<T> {
     data: *mut T,
     len: usize,
     cap: usize,
@@ -143,8 +91,16 @@ impl<T> From<Vec<T>> for NativeList<T> {
         let mut v = ManuallyDrop::new(v);
         let cap = v.capacity();
         // An unallocated Vero list uses null, not Vec's dangling sentinel.
-        let data = if cap == 0 { ptr::null_mut() } else { v.as_mut_ptr() };
-        Self { data, len: v.len(), cap }
+        let data = if cap == 0 {
+            ptr::null_mut()
+        } else {
+            v.as_mut_ptr()
+        };
+        Self {
+            data,
+            len: v.len(),
+            cap,
+        }
     }
 }
 
@@ -159,7 +115,9 @@ extern "C" fn __vero_format_radix(bits: u64, radix: u64, signed: i32) -> *mut Bu
         start -= 1;
         digits[start] = alphabet[(magnitude % radix) as usize];
         magnitude /= radix;
-        if magnitude == 0 { break; }
+        if magnitude == 0 {
+            break;
+        }
     }
     if negative {
         start -= 1;
@@ -175,7 +133,7 @@ extern "C" fn __vero_format_radix(bits: u64, radix: u64, signed: i32) -> *mut Bu
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_utf8(data: *const u8, len: usize) -> i32 {
-    i32::from(std::str::from_utf8(unsafe { bytes(data, len) }).is_err())
+    i32::from(core::str::from_utf8(unsafe { bytes(data, len) }).is_err())
 }
 
 // Parse directly at the requested precision: going through f64 can double
@@ -187,7 +145,7 @@ macro_rules! parse_float {
             if len == 0 {
                 return 1;
             }
-            let input = unsafe { std::str::from_utf8_unchecked(bytes(data, len)) };
+            let input = unsafe { core::str::from_utf8_unchecked(bytes(data, len)) };
             match input.parse::<$ty>() {
                 Ok(value) if value.is_finite() => {
                     unsafe { out.write(value) };
@@ -250,12 +208,23 @@ unsafe extern "C" fn __vero_parse_int(
     0
 }
 
-pub(super) struct Buffer {
+pub struct Buffer {
     refs: AtomicUsize,
     contents: Vec<u8>,
 }
 
-pub(super) fn new_buffer(contents: Vec<u8>) -> *mut Buffer {
+#[cfg(feature = "qualification")]
+unsafe extern "C" {
+    fn __vero_probe_header() -> bool;
+    fn __vero_probe_snapshot() -> bool;
+    fn __vero_probe_shared() -> bool;
+}
+
+pub fn new_buffer(contents: Vec<u8>) -> *mut Buffer {
+    #[cfg(feature = "qualification")]
+    if unsafe { __vero_probe_header() } {
+        return ptr::null_mut();
+    }
     let layout = Layout::new::<Buffer>();
     let buffer = unsafe { alloc(layout) }.cast::<Buffer>();
     if !buffer.is_null() {
@@ -281,17 +250,17 @@ unsafe extern "C" fn __vero_text_view(buffer: *const Buffer, out: *mut View) {
 unsafe extern "C" fn __vero_text_retain(buffer: *mut Buffer) -> *mut Buffer {
     if let Some(b) = unsafe { buffer.as_ref() } {
         if b.refs.fetch_add(1, Ordering::Relaxed) >= isize::MAX as usize {
-            std::process::abort();
+            unsafe { super::abort() };
         }
     }
     buffer
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn __vero_text_release(buffer: *mut Buffer) {
+pub unsafe extern "C" fn __vero_text_release(buffer: *mut Buffer) {
     if let Some(b) = unsafe { buffer.as_ref() } {
         if b.refs.fetch_sub(1, Ordering::Release) == 1 {
-            std::sync::atomic::fence(Ordering::Acquire);
+            core::sync::atomic::fence(Ordering::Acquire);
             unsafe {
                 drop(Box::from_raw(buffer));
             }
@@ -325,6 +294,10 @@ fn reserve_contents(slot: &mut *mut Buffer, additional: usize) -> bool {
         return false;
     }
     if let Some(b) = buffer {
+        #[cfg(feature = "qualification")]
+        if b.contents == b"city: " && unsafe { __vero_probe_snapshot() } {
+            return false;
+        }
         return b.contents.try_reserve(additional).is_ok();
     }
     let mut contents = Vec::new();
@@ -395,6 +368,10 @@ unsafe extern "C" fn __vero_text_into_bytes(buffer: *mut Buffer, out: *mut ByteL
             unsafe { Box::from_raw(buffer) }.contents
         }
         Some(b) => {
+            #[cfg(feature = "qualification")]
+            if unsafe { __vero_probe_shared() } {
+                return 1;
+            }
             let mut contents = Vec::new();
             if contents.try_reserve_exact(b.contents.len()).is_err() {
                 return 1;
@@ -413,45 +390,8 @@ unsafe extern "C" fn __vero_text_into_bytes(buffer: *mut Buffer, out: *mut ByteL
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn __vero_env_len() -> usize {
-    // A C-hosted library has no Vero entry point. Do not initialize argv
-    // (or change the host's SIGPIPE disposition) on a library call.
-    ARGS.get().map_or(0, |args| args.count.saturating_sub(1))
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_env_get(
-    index: i64,
-    program: i32,
-    validate: i32,
-    out: *mut View,
-) -> i32 {
-    let Some(args) = ARGS.get() else { return 0 };
-    let index = if program != 0 {
-        0
-    } else {
-        let Ok(index) = usize::try_from(index) else {
-            return 0;
-        };
-        index + 1
-    };
-    if index >= args.count {
-        return 0;
-    }
-    let ptr = unsafe { *args.argv.add(index) };
-    let bytes = unsafe { CStr::from_ptr(ptr) }.to_bytes();
-    if validate != 0 && std::str::from_utf8(bytes).is_err() {
-        return 2;
-    }
-    unsafe {
-        out.write(View::of(bytes));
-    }
-    1
-}
-
-#[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_trim(ptr: *const u8, len: usize, mode: i32, out: *mut View) {
-    let mut result = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
+    let mut result = unsafe { core::str::from_utf8_unchecked(bytes(ptr, len)) };
     let start = (mode & 1) != 0;
     let end = (mode & 2) != 0;
     let ascii = (mode & 4) != 0;
@@ -494,14 +434,20 @@ unsafe extern "C" fn __vero_split_next(
     if mode == 2 {
         // Only the Str cursor selects this mode, and every next position is
         // a UTF-8 scalar boundary. Use the same White_Space set as trim.
-        let rest = unsafe { std::str::from_utf8_unchecked(rest) };
+        let rest = unsafe { core::str::from_utf8_unchecked(rest) };
         let word = rest.trim_start();
         if word.is_empty() {
             return -2;
         }
         let end = word.find(char::is_whitespace).unwrap_or(word.len());
-        unsafe { out.write(View::of(&word.as_bytes()[..end])); }
-        return if end == word.len() { -1 } else { (len - word.len() + end) as i64 };
+        unsafe {
+            out.write(View::of(&word.as_bytes()[..end]));
+        }
+        return if end == word.len() {
+            -1
+        } else {
+            (len - word.len() + end) as i64
+        };
     }
     // 0: exact separator, 1: LF, 2: Unicode whitespace, 3: CRLF normalization.
     let delimiter = if matches!(mode, 1 | 3) {
@@ -554,11 +500,11 @@ unsafe extern "C" fn __vero_text_find(
     }
 }
 
-pub(super) fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
+pub fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
     let len = text.len();
     #[cfg(target_arch = "aarch64")]
     {
-        use std::arch::aarch64::*;
+        use core::arch::aarch64::*;
         let ptr = text.as_ptr();
         let mut i = 0usize;
         if len >= 16 {
@@ -610,14 +556,14 @@ pub(super) fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
     }
     #[cfg(target_arch = "x86_64")]
     {
-        use std::arch::x86_64::*;
+        use core::arch::x86_64::*;
         let ptr = text.as_ptr();
         let mut i = 0usize;
         if len >= 16 {
             unsafe {
                 let needle = _mm_set1_epi8(byte as i8);
-                let head = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(ptr.cast()), needle))
-                    as u32;
+                let head =
+                    _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(ptr.cast()), needle)) as u32;
                 if head != 0 {
                     return Some(head.trailing_zeros() as usize);
                 }
@@ -669,19 +615,13 @@ pub(super) fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
-        if len < 32 {
-            return text.iter().position(|&b| b == byte);
-        }
-        let mut rest = text;
-        let n = std::io::BufRead::skip_until(&mut rest, byte).unwrap();
-        n.checked_sub(1).filter(|&i| text[i] == byte)
+        text.iter().position(|&b| b == byte)
     }
 }
-
 fn find_byte_rev(text: &[u8], byte: u8) -> Option<usize> {
     #[cfg(target_arch = "aarch64")]
     {
-        use std::arch::aarch64::*;
+        use core::arch::aarch64::*;
         let mut pos = text.len();
         if pos >= 16 {
             unsafe {
@@ -706,7 +646,7 @@ fn find_byte_rev(text: &[u8], byte: u8) -> Option<usize> {
     }
     #[cfg(target_arch = "x86_64")]
     {
-        use std::arch::x86_64::*;
+        use core::arch::x86_64::*;
         let mut pos = text.len();
         if pos >= 16 {
             unsafe {
@@ -821,7 +761,7 @@ fn search_packed_pair(
 
     #[cfg(target_arch = "aarch64")]
     unsafe {
-        use std::arch::aarch64::*;
+        use core::arch::aarch64::*;
         let vfirst = vdupq_n_u8(first);
         let vother = vdupq_n_u8(other);
         let to_u16_mask = |eq: uint8x16_t| -> u32 {
@@ -871,7 +811,7 @@ fn search_packed_pair(
 
     #[cfg(target_arch = "x86_64")]
     unsafe {
-        use std::arch::x86_64::*;
+        use core::arch::x86_64::*;
         let vfirst = _mm_set1_epi8(first as i8);
         let vother = _mm_set1_epi8(other as i8);
         while i + 31 <= max_start {
@@ -997,12 +937,17 @@ unsafe extern "C" fn __vero_ascii_case(data: *const u8, len: usize, upper: i32) 
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_replace(
-    data: *const u8, len: usize, from: *const u8, n: usize, to: *const u8, m: usize,
+    data: *const u8,
+    len: usize,
+    from: *const u8,
+    n: usize,
+    to: *const u8,
+    m: usize,
 ) -> *mut Buffer {
     // All inputs are checked Str views. str::match_indices includes exactly
     // the scalar boundaries for an empty pattern, and otherwise skips overlaps.
-    let text = unsafe { std::str::from_utf8_unchecked(bytes(data, len)) };
-    let pattern = unsafe { std::str::from_utf8_unchecked(bytes(from, n)) };
+    let text = unsafe { core::str::from_utf8_unchecked(bytes(data, len)) };
+    let pattern = unsafe { core::str::from_utf8_unchecked(bytes(from, n)) };
     let replacement = unsafe { bytes(to, m) };
     let mut out = Vec::new();
     let mut start = 0;
@@ -1025,8 +970,8 @@ unsafe extern "C" fn __vero_replace(
 #[test]
 fn repeated_prefix_search_has_linear_comparison_cost() {
     // Count comparisons, including factorization, rather than timing the host.
-    use std::cell::Cell;
-    use std::cmp::Ordering;
+    use core::cell::Cell;
+    use core::cmp::Ordering;
     #[derive(Clone, Copy)]
     struct Symbol<'a>(u8, &'a Cell<usize>);
     impl Ord for Symbol<'_> {
@@ -1088,7 +1033,12 @@ fn delimiter_scan_distinguishes_a_final_match_from_exhaustion() {
 #[test]
 fn packed_pair_covers_every_lane_and_adversarial_candidates() {
     // Exercise every overlap of the final vector with the preceding 16/32-byte step.
-    for needle in [b"ab".as_slice(), b"fn ".as_slice(), b"aaa".as_slice(), b"abcde".as_slice()] {
+    for needle in [
+        b"ab".as_slice(),
+        b"fn ".as_slice(),
+        b"aaa".as_slice(),
+        b"abcde".as_slice(),
+    ] {
         for len in needle.len()..=96 {
             let base = vec![b'x'; len];
             assert_eq!(find_subslice(&base, needle), None);
@@ -1134,9 +1084,17 @@ fn two_way_matches_exhaustive_binary_search() {
                 .map(|i| ((pattern >> i) & 1) as u8)
                 .collect();
             let expected = (0..=text.len()).find(|&i| text[i..].starts_with(&needle));
-            assert_eq!(find_subslice(&text, &needle), expected, "{text:?} {needle:?}");
+            assert_eq!(
+                find_subslice(&text, &needle),
+                expected,
+                "{text:?} {needle:?}"
+            );
             let last = (0..=text.len()).rfind(|&i| text[i..].starts_with(&needle));
-            assert_eq!(search_subslice(&text, &needle, true), last, "{text:?} {needle:?}");
+            assert_eq!(
+                search_subslice(&text, &needle, true),
+                last,
+                "{text:?} {needle:?}"
+            );
         }
     }
 }

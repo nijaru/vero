@@ -1,6 +1,6 @@
 use super::*;
 
-fn emit(root: &Path, source: &str, runtime: &Runtime) -> String {
+fn emit(root: &Path, source: &str, runtime: &Sysroot) -> String {
     let input = root.join("main.vro");
     fs::write(&input, source).unwrap();
     let graph = crate::pkg::load(
@@ -29,12 +29,9 @@ fn emit(root: &Path, source: &str, runtime: &Runtime) -> String {
 fn second_column_refusal_rolls_back_and_retries_with_original_owners() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let runtime =
-        prepare_runtime(&format!("{}\n{ALLOCATIONS}", include_str!("runtime.rs"))).unwrap();
-    let mlir = emit(root, OWNERS, &runtime)
-        .replace("__vero_alloc_zeroed", "__probe_alloc")
-        .replace("__vero_dealloc", "__probe_free");
-    let exe = compile_mlir(&runtime, &mlir, &[], root, false).unwrap();
+    let runtime = qualification();
+    let mlir = emit(root, OWNERS, &runtime);
+    let exe = compile_mlir(&runtime, &mlir, root, Some("table")).unwrap();
     let output = Command::new(exe).output().unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),
@@ -101,7 +98,7 @@ fn second_column_refusal_rolls_back_and_retries_with_original_owners() {
 #[test]
 fn zero_width_columns_do_not_request_heap_storage() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-    let runtime = prepare_runtime(include_str!("runtime.rs")).unwrap();
+    let runtime = qualification();
     let mlir = emit(
         dir.path(),
         r#"
@@ -123,7 +120,7 @@ fn zero_width_columns_do_not_request_heap_storage() {
     );
     assert!(!mlir.contains("__vero_alloc_zeroed"));
     assert!(!mlir.contains("llvm.call @__vero_dealloc"));
-    let exe = compile_mlir(&runtime, &mlir, &[], dir.path(), false).unwrap();
+    let exe = compile_mlir(&runtime, &mlir, dir.path(), None).unwrap();
     let output = Command::new(exe).output().unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),
@@ -185,43 +182,5 @@ fn main() {
     var table = Table.[Row].new()
     let Err(.Refused) = table.push(row(71)) else { assert(false); return }
     assert(table.is_empty() and table.capacity() == 0)
-}
-"#;
-
-const ALLOCATIONS: &str = r#"
-static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-#[unsafe(no_mangle)]
-pub extern "C" fn __probe_alloc(size: usize, align: usize) -> *mut u8 {
-    let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if (7..=10).contains(&id) {
-        let live = LIVE.lock().unwrap();
-        for original in [3, 4] {
-            let &(_, _, old_size, old_align) = live.iter().find(|e| e.1 == original).unwrap();
-            assert_eq!((size, align), (old_size * 2, old_align));
-        }
-    }
-    if id == 8 || id == 28 {
-        println!("refuse {id}");
-        return __vero_alloc_zeroed(usize::MAX, align);
-    }
-    let ptr = __vero_alloc_zeroed(size, align);
-    assert!(!ptr.is_null());
-    LIVE.lock().unwrap().push((ptr as usize, id, size, align));
-    println!("alloc {id}");
-    ptr
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn __probe_free(ptr: *mut u8, size: usize, align: usize) {
-    if !ptr.is_null() {
-        let mut live = LIVE.lock().unwrap();
-        let index = live.iter().position(|e| e.0 == ptr as usize).expect("duplicate or foreign free");
-        let (_, id, original_size, original_align) = live.swap_remove(index);
-        assert_eq!((size, align), (original_size, original_align));
-        println!("free {id}");
-    }
-    unsafe { __vero_dealloc(ptr, size, align); }
 }
 "#;

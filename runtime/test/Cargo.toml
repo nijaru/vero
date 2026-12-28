@@ -1,0 +1,12 @@
+[package]
+name = "vero-test"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vero-hosted = { path = "../hosted" }
+vero-core = { path = "../core" }
+
+[features]
+qualification = []

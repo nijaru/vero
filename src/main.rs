@@ -231,23 +231,13 @@ impl Commands {
             println!("{output}");
             return Ok(0);
         }
-        // Native cache lookup needs both the resolved import graph and the
-        // toolchain identity. Collect the probe even if parsing fails.
         let lookup = cache
             .as_ref()
             .filter(|_| matches!(self, Self::Build(_) | Self::Run(_)));
-        let mut load = || {
-            vero::util::time_phase("hir::build", || match &cache {
-                Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay()),
-                None => hir::build(&graph, sources),
-            })
-        };
-        let (probe, program) = if lookup.is_some() {
-            let (probe, program) = backend::Rustc::probe_while(load);
-            (Some(probe), program?)
-        } else {
-            (None, load()?)
-        };
+        let program = vero::util::time_phase("hir::build", || match &cache {
+            Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay()),
+            None => hir::build(&graph, sources),
+        })?;
         let compiler = std::cell::LazyCell::new(|| {
             let opt = match self {
                 Self::Build(build) => build.native.opt,
@@ -255,43 +245,48 @@ impl Commands {
                 Self::Test(test) => test.native.opt,
                 _ => unreachable!("only native commands use the compiler"),
             };
-            probe
-                .unwrap_or_else(backend::Rustc::probe)
-                .with_program_opt(opt)
+            backend::NativeOptions::new(opt)
         });
         let configured_entry = package
             .entry
             .as_ref()
             .is_some_and(|entry| selected.contains(entry));
-        let native = lookup.and_then(|cache| cache.native(&compiler, &program, sources));
+        let native = lookup.and_then(|cache| cache.native(&compiler, false, &program, sources));
+        let library = std::cell::LazyCell::new(|| {
+            lookup.and_then(|cache| cache.native(&compiler, true, &program, sources))
+        });
         let build_output = |build: &Build, executable| {
             build
                 .output
                 .clone()
                 .unwrap_or_else(|| package.output_path(&selected[0], target, executable))
         };
-        if let Some(native) = &native {
-            match self {
-                Self::Build(build) => {
-                    if [true, false].into_iter().any(|kind| {
-                        (kind || !configured_entry)
-                            && native.restore(kind, &build_output(build, kind))
-                    }) {
-                        return Ok(0);
-                    }
+        match self {
+            Self::Build(build) => {
+                if native
+                    .as_ref()
+                    .is_some_and(|n| n.restore(true, &build_output(build, true)))
+                    || (!configured_entry
+                        && library
+                            .as_ref()
+                            .is_some_and(|n| n.restore(false, &build_output(build, false))))
+                {
+                    return Ok(0);
                 }
-                Self::Run(run) => {
-                    // Use the same private execution staging as a cold run. The
-                    // process never depends on a cache entry surviving eviction.
-                    if let Ok(stage) = TempDir::new(&std::env::temp_dir()) {
-                        let executable = stage.path().join("program");
-                        if native.restore(true, &executable) {
-                            return backend::run_artifact(&executable, &run.arguments);
-                        }
-                    }
-                }
-                _ => unreachable!("only build and run select a native cache"),
             }
+            Self::Run(run) => {
+                // Use the same private execution staging as a cold run. The
+                // process never depends on a cache entry surviving eviction.
+                if let Some(native) = &native
+                    && let Ok(stage) = TempDir::new(&std::env::temp_dir())
+                {
+                    let executable = stage.path().join("program");
+                    if native.restore(true, &executable) {
+                        return backend::run_artifact(&executable, &run.arguments);
+                    }
+                }
+            }
+            _ => (),
         }
         let test_ids = if let Self::Test(test) = self {
             let ids = test.select(&graph, &program)?;
@@ -364,7 +359,11 @@ impl Commands {
                     &libraries,
                     &output,
                     &compiler,
-                    native.as_ref(),
+                    if executable {
+                        native.as_ref()
+                    } else {
+                        library.as_ref()
+                    },
                 )
                 .map(|()| 0)
             }
@@ -385,7 +384,7 @@ impl Commands {
                 compile.options.message_format == "json",
                 cache
                     .as_ref()
-                    .and_then(|cache| cache.native(&compiler, &program, sources)),
+                    .and_then(|cache| cache.native(&compiler, false, &program, sources)),
             ),
             Self::Init(_) | Self::Fmt(_) | Self::Inspect(_) | Self::Lsp => {
                 unreachable!("handled above")

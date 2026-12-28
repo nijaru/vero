@@ -6,12 +6,12 @@ use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Interest {
+pub enum Interest {
     Read,
     Write,
 }
 
-pub(in crate::runtime_net) fn retry<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn retry<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     loop {
         match action() {
             Err(err) if err.kind() == ErrorKind::Interrupted => continue,
@@ -20,7 +20,7 @@ pub(in crate::runtime_net) fn retry<T>(mut action: impl FnMut() -> io::Result<T>
     }
 }
 
-pub(in crate::runtime_net) fn check(value: i32) -> io::Result<i32> {
+pub fn check(value: i32) -> io::Result<i32> {
     if value < 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -29,14 +29,14 @@ pub(in crate::runtime_net) fn check(value: i32) -> io::Result<i32> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn cloexec(fd: RawFd) -> io::Result<()> {
+pub fn cloexec(fd: RawFd) -> io::Result<()> {
     // F_SETFD / FD_CLOEXEC, on both hosts.
     retry(|| check(unsafe { fcntl(fd, 2, 1_i32) })).map(|_| ())
 }
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
-    pub(super) fn fcntl(fd: RawFd, cmd: i32, ...) -> i32;
+    pub fn fcntl(fd: RawFd, cmd: i32, ...) -> i32;
 }
 
 #[cfg(target_os = "macos")]

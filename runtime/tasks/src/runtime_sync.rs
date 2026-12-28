@@ -75,6 +75,14 @@ pub(super) unsafe extern "C" fn __vero_mutex_new(
         return ptr::null_mut();
     };
     // The caller initializes the payload before publishing the handle.
+    #[cfg(feature = "qualification")]
+    {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        if COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2 {
+            println!("refused mutex");
+            return ptr::null_mut();
+        }
+    }
     let base = unsafe { alloc(storage.layout).cast::<VeroMutex>() };
     if !base.is_null() {
         unsafe {

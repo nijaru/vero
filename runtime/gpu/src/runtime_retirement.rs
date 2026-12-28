@@ -2,8 +2,8 @@
 // wait or the owning drain may retire work. A defer observing a drained
 // command sees the saved status, never a second publication. List links
 // belong to the activation, not the thread on which its fiber is running.
-use std::io::Write;
-use std::sync::{Arc, Mutex, OnceLock};
+use vero_hosted::qualification::probe;
+use std::sync::{Arc,Mutex};
 
 struct Registration {
     head: *mut Id,
@@ -14,6 +14,7 @@ struct Registration {
 }
 
 enum CompletionState {
+    Reserved,
     Pending(Work, Option<Publication>),
     Retired(i32),
 }
@@ -32,9 +33,9 @@ struct Publication {
 unsafe fn register(
     head: *mut Id,
     backend: Backend,
-    work: Work,
     read: usize,
     publication: Option<Publication>,
+    dispatch: impl FnOnce() -> Option<Work>,
 ) -> Id {
     let next = if head.is_null() {
         null_mut()
@@ -46,23 +47,62 @@ unsafe fn register(
         next: std::cell::Cell::new(next),
         backend,
         read,
-        state: Mutex::new(CompletionState::Pending(work, publication)),
+        state: Mutex::new(CompletionState::Reserved),
     });
+    // The activation owns its list exclusively. Publish before entering the
+    // driver and keep retirement out until the ticket has been attached.
+    let mut state = node.state.lock().unwrap();
     if !head.is_null() {
         unsafe {
             *head = Arc::into_raw(node.clone()).cast_mut().cast();
         }
     }
+    let Some(work) = dispatch() else {
+        if !head.is_null() {
+            unsafe {
+                debug_assert_eq!((*head).cast_const().cast(), Arc::as_ptr(&node));
+                drop(Arc::from_raw((*head).cast::<Registration>()));
+                *head = next;
+            }
+        }
+        return null_mut();
+    };
+    *state = CompletionState::Pending(work, publication);
+    drop(state);
     if let Some(p) = probe() {
         p.lock().unwrap().live += 1;
     }
     Arc::into_raw(node).cast_mut().cast()
 }
 
+#[cfg(all(test, any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
+#[test]
+fn refusal_restores_the_lexical_head_after_dispatch() {
+    let mut head = null_mut();
+    let slot = &raw mut head;
+    unsafe {
+        let first = register(slot, Backend::Vulkan, 0, None, || {
+            assert!(!(*slot).is_null());
+            Some(Work::Quiescent(OK))
+        });
+        assert_eq!(head, first);
+        let refused = register(slot, Backend::Vulkan, 0, None, || {
+            assert_ne!(*slot, first);
+            assert_eq!((*(*slot).cast::<Registration>()).next.get(), first);
+            None
+        });
+        assert!(refused.is_null());
+        assert_eq!(head, first);
+        assert_eq!(__vero_gpu_wait(first), OK);
+        assert!(head.is_null());
+    }
+}
+
 unsafe fn retire(node: &Registration, reason: &'static str) -> i32 {
     unsafe {
         let mut state = node.state.lock().unwrap();
         let (work, publication) = match &mut *state {
+            CompletionState::Reserved => unreachable!("dispatch holds the state lock"),
             CompletionState::Retired(code) => return *code,
             CompletionState::Pending(work, publication) => (work, publication.take()),
         };
@@ -169,103 +209,3 @@ unsafe extern "C" fn __vero_gpu_drain(head: *mut Id, reason: i32) {
     }
 }
 
-struct Probe {
-    file: std::fs::File,
-    identity: Option<String>,
-    hold: Option<(&'static str, &'static str)>,
-    fault: String,
-    attempts: usize,
-    reads: usize,
-    kernels: usize,
-    copies: usize,
-    live: usize,
-    last: usize,
-    gates: usize,
-    faults: usize,
-    exits: usize,
-}
-static PROBE: OnceLock<Mutex<Probe>> = OnceLock::new();
-fn probe() -> Option<&'static Mutex<Probe>> {
-    PROBE.get()
-}
-impl Probe {
-    fn line(&self, text: String) {
-        writeln!(&self.file, "{text}").unwrap();
-    }
-    fn device(&mut self, name: String) {
-        if let Some(old) = &self.identity {
-            assert_eq!(old, &name);
-        } else {
-            self.line(name.clone());
-            self.identity = Some(name);
-        }
-    }
-    fn hit(&mut self, fault: String) {
-        self.faults += 1;
-        self.line(format!("fault={fault} hits={}", self.faults));
-    }
-}
-
-pub(super) fn enable_probe() {
-    let Some(path) = std::env::var_os("VERO_GATE4_RECEIPT") else {
-        return;
-    };
-    assert!(std::path::Path::new(&path).is_absolute());
-    let hold = std::env::var("VERO_GATE4_HOLD").ok().map(|s| {
-        let mut parts = s.split(':');
-        assert_eq!(parts.next(), Some("1"));
-        let requested = parts.next().unwrap();
-        let phase = ["hardware", "publish"]
-            .into_iter()
-            .find(|v| *v == requested)
-            .unwrap();
-        let why = parts.next().unwrap();
-        let release = ["drain", "wait", "error", "cancel"]
-            .into_iter()
-            .find(|v| *v == why)
-            .unwrap();
-        assert!(parts.next().is_none());
-        (phase, release)
-    });
-    let fault = std::env::var("VERO_GATE4_FAULT").unwrap_or_default();
-    assert!(matches!(
-        fault.as_str(),
-        "" | "strict:1" | "late:1" | "late:2" | "refuse:2"
-    ));
-    let file = std::fs::OpenOptions::new()
-        .create_new(true)
-        .append(true)
-        .open(path)
-        .unwrap();
-    assert!(
-        PROBE
-            .set(Mutex::new(Probe {
-                file,
-                identity: None,
-                hold,
-                fault,
-                attempts: 0,
-                reads: 0,
-                kernels: 0,
-                copies: 0,
-                live: 0,
-                last: 0,
-                gates: 0,
-                faults: 0,
-                exits: 0
-            }))
-            .is_ok()
-    );
-}
-pub(super) fn finish_probe() {
-    if let Some(p) = probe() {
-        let p = p.lock().unwrap();
-        assert_eq!(p.live, 0);
-        assert_eq!(p.gates, usize::from(p.hold.is_some()));
-        assert_eq!(p.faults, usize::from(!p.fault.is_empty()));
-        p.line(format!(
-            "kernels={} copies={} live={}",
-            p.kernels, p.copies, p.live
-        ));
-    }
-}

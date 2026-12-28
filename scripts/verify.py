@@ -252,11 +252,67 @@ def installed_tests(vero, cwd, minimum):
     print(f"{cwd.name}: {results[-1]['passed']} passed", flush=True)
 
 
+def runtime_tests(temp):
+    cargo = ["cargo", "test", "--locked", "--manifest-path", "runtime/Cargo.toml"]
+    run(*cargo)
+    # Admission counters are process-wide. Arm the refusal in isolation.
+    receipt = temp / "admission"
+    env = dict(
+        os.environ,
+        VERO_WORKERS="1",
+        VERO_FAIL_SPAWN_AT="2",
+        VERO_HOLD_ENTRY_AT="2",
+        VERO_HOLD_ENTRY_RELEASE="drain",
+        VERO_HOLD_ENTRY_RECEIPT=str(receipt),
+    )
+    subprocess.run(
+        [
+            *cargo,
+            "-p",
+            "vero-tasks",
+            "second_spawn_refuses_without_taking_env",
+            "--",
+            "--ignored",
+        ],
+        env=env,
+        check=True,
+    )
+    if receipt.read_bytes() != b"admission=2 mode=drain hits=1\n":
+        sys.exit("unexpected scheduler admission receipt")
+
+
+def ensure_sysroot(sanitize="", qualification=False):
+    # CI mounts the checkout read-only and supplies a writable Cargo target.
+    root = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "vero-sysroot"
+    args = [sys.executable, "scripts/build_sysroot.py", "--out", root, "--reuse"]
+    if sanitize:
+        args.extend(["--sanitize", sanitize])
+    if qualification:
+        args.append("--qualification")
+    run(*args)
+    os.environ["VERO_SYSROOT"] = str(root.resolve())
+
+
 def installed(temp, examples):
     """Check the documented source install without using a developer's vero."""
     prefix = temp / "install"
     run("cargo", "install", "--locked", "--path", ".", "--root", prefix)
     vero = prefix / "bin/vero"
+    shutil.copytree(
+        os.environ.pop("VERO_SYSROOT"),
+        prefix / "lib/vero",
+        ignore=shutil.ignore_patterns("qualification", "sanitizers"),
+    )
+    tools = temp / "tools"
+    tools.mkdir()
+    for name in (*LLVM_TOOLS, "ld", "as", "xcrun"):
+        directory = os.environ.get("LLVM_BIN_DIR") if name in LLVM_TOOLS else None
+        if path := shutil.which(name, path=directory):
+            (tools / name).symlink_to(path)
+    os.environ.update(PATH=str(tools), LLVM_BIN_DIR=str(tools))
+    for name in ("rustc", "cargo"):
+        assert shutil.which(name, path=os.environ["PATH"]) is None
+    print("Installed PATH contains neither rustc nor cargo", flush=True)
     (temp / "examples").mkdir()
     for name, expected in [
         ("hello", b"Vero\n"),
@@ -268,6 +324,8 @@ def installed(temp, examples):
         shutil.copyfile(ROOT / source, temp / source)
         run(vero, "check", source, cwd=temp)
         run(vero, "fmt", "--check", source, cwd=temp)
+        run(vero, "build", source, "-o", name, cwd=temp)
+        run(vero, "test", source, cwd=temp)
         actual = subprocess.check_output([vero, "run", source], cwd=temp)
         if actual != expected:
             sys.exit(f"unexpected {name} output: {actual!r}")
@@ -294,7 +352,7 @@ def installed(temp, examples):
     helper.write_text(source.replace("greeting()", "greeting(name: Str)"), encoding="utf-8")
     invalid = subprocess.run(
         [vero, "check", "--all", "--message-format", "json"],
-        cwd=demo, capture_output=True, text=True,
+        check=False, cwd=demo, capture_output=True, text=True,
     )
     if invalid.returncode != 1:
         sys.exit(f"expected a missing argument after editing {helper}: {invalid}")
@@ -307,6 +365,7 @@ def installed(temp, examples):
         sys.exit(f"expected caller and parameter locations: {error}")
     helper.write_text(source, encoding="utf-8")
     run(vero, "check", "--all", cwd=demo)
+    run(vero, "build", cwd=demo)
     installed_tests(vero, demo, 2)
 
     # Rebuild the supplied applications without reformatting or reusing artifacts.
@@ -323,6 +382,7 @@ def installed(temp, examples):
             ignore=shutil.ignore_patterns(".vero-cache", "build"),
         )
         run(vero, "check", "--all", cwd=cwd)
+        run(vero, "build", cwd=cwd)
         installed_tests(vero, cwd, tests)
 
     if current:
@@ -488,6 +548,15 @@ def main():
 
     with TemporaryDirectory() as temp:
         configure_llvm(args, Path(temp))
+        ensure_sysroot()
+        if args.sanitizers:
+            ensure_sysroot("address,undefined")
+        if not (args.installed or args.sanitizers or args.doctests or args.suite):
+            host = next(line.removeprefix("host: ") for line in output("rustc", "-vV").splitlines() if line.startswith("host: "))
+            manifest = Path(os.environ["VERO_SYSROOT"]) / "targets" / host / "manifest.json"
+            run(sys.executable, "tests/check_sysroot.py", manifest)
+            ensure_sysroot(qualification=True)
+            runtime_tests(Path(temp))
         if args.installed:
             return installed(Path(temp), args.installed)
         if args.sanitizers:

@@ -85,9 +85,10 @@ struct Build {
     key: String,
     source: String,
     output_hash: String,
+    artifacts: Vec<String>,
 }
 
-/// CLI opt-out, including the runtime cache, without modifying the child environment.
+/// CLI opt-out, without modifying the child environment.
 pub fn disable_for_process() {
     DISABLED.store(true, Ordering::Relaxed);
 }
@@ -466,12 +467,13 @@ impl<'a> Cache<'a> {
         );
     }
 
-    pub fn native(
-        &self,
-        compiler: &crate::backend::Rustc,
+    pub fn native<'b>(
+        &'b self,
+        compiler: &'b crate::backend::NativeOptions,
+        library: bool,
         hir: &hir::Program,
         sources: &SourceMap,
-    ) -> Option<Native<'_>> {
+    ) -> Option<Native<'b>> {
         // HIR has resolved imports, including local imports and facades.
         // Key every loaded body, not just public interfaces. Bundled sources
         // are already covered by the compiler fingerprint.
@@ -502,9 +504,10 @@ impl<'a> Cache<'a> {
             "native",
             self.selection_key(),
             packages,
-            crate::backend::native_cache_inputs(compiler)?,
+            crate::backend::native_cache_inputs(compiler, library)?,
         ));
         Some(Native {
+            compiler,
             directory: &self.artifacts,
             context,
             sources: digest(&(modules, &hir.import_routes)),
@@ -560,6 +563,7 @@ fn install(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> i
 /// The native backend specializes and lowers one graph, not independently
 /// linkable package units. This artifact includes all compiled dependencies.
 pub struct Native<'a> {
+    compiler: &'a crate::backend::NativeOptions,
     directory: &'a Path,
     context: String,
     sources: String,
@@ -585,6 +589,7 @@ impl Native<'_> {
         &self,
         executable: bool,
         inputs: &impl Serialize,
+        artifacts: Vec<String>,
         staged: PathBuf,
         compile: impl FnOnce() -> Result<PathBuf, E>,
     ) -> Result<PathBuf, E> {
@@ -596,7 +601,7 @@ impl Native<'_> {
             return Ok(staged);
         }
         let output = compile()?;
-        let _ = self.publish(executable, &output, key);
+        let _ = self.publish(executable, &output, key, artifacts);
         Ok(output)
     }
 
@@ -727,6 +732,16 @@ impl Native<'_> {
         let Some((directory, mut record)) = found else {
             return Ok(false);
         };
+        // Lowered lookups already verified the current selection. On early
+        // failure fall through to normal selection for the sysroot diagnostic.
+        if lowered.is_none()
+            && self
+                .compiler
+                .verify_artifacts(!executable, &record.artifacts)
+                .is_err()
+        {
+            return Ok(false);
+        }
         let artifact = if executable {
             "executable"
         } else {
@@ -757,7 +772,13 @@ impl Native<'_> {
         Ok(true)
     }
 
-    fn publish(&self, executable: bool, output: &Path, key: String) -> io::Result<()> {
+    fn publish(
+        &self,
+        executable: bool,
+        output: &Path,
+        key: String,
+        artifacts: Vec<String>,
+    ) -> io::Result<()> {
         let artifact = if executable {
             "executable"
         } else {
@@ -784,6 +805,7 @@ impl Native<'_> {
                 key: key.clone(),
                 source: self.source_key(executable),
                 output_hash: sha256_hex(&bytes),
+                artifacts,
             },
         )?;
         let _lock = self.lock()?;

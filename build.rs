@@ -19,6 +19,10 @@ fn files(path: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn main() {
+    println!(
+        "cargo:rustc-env=VERO_TARGET={}",
+        std::env::var("TARGET").unwrap()
+    );
     println!("cargo:rustc-check-cfg=cfg(candidate_facts)");
     println!("cargo:rerun-if-changed=src");
     let mut inputs: Vec<PathBuf> =

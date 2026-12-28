@@ -177,7 +177,7 @@ fn test_listing_is_hir_only_and_filters_never_silently_match_nothing() {
         "test \"second\" { assert(false) }\n",
     );
     let list = expect(
-        vero(root, &["test", "--list"]).env("RUSTC", "not-a-compiler"),
+        vero(root, &["test", "--list"]).env("VERO_SYSROOT", "missing"),
         0,
     );
     let manifest = root.join("vero.toml").canonicalize().unwrap();
@@ -312,7 +312,6 @@ fn native_tool_errors_explain_versions_and_configuration() {
         "22.1.0",
         "LLVM 23",
         "LLVM_BIN_DIR=",
-        "rustc",
         "mlir-translate",
         "llvm-link",
         "opt",
@@ -321,6 +320,6 @@ fn native_tool_errors_explain_versions_and_configuration() {
     ] {
         assert!(message.contains(text), "{message}");
     }
-    let out = expect(command.env("RUSTC", root.join("missing")), 1);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("RUSTC"));
+    let out = expect(command.env("VERO_SYSROOT", root.join("missing")), 1);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("VERO_SYSROOT"));
 }

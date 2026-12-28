@@ -56,7 +56,7 @@ fn os_error(error: &io::Error) -> Option<Error> {
     })
 }
 
-pub(super) fn os_status(error: &io::Error) -> Option<i32> {
+pub fn os_status(error: &io::Error) -> Option<i32> {
     os_error(error).map(|e| e as i32)
 }
 
@@ -82,12 +82,7 @@ fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_fs_open(
-    p: *const u8,
-    n: usize,
-    mode: i32,
-    out: &mut i64,
-) -> i32 {
+unsafe extern "C" fn __vero_fs_open(p: *const u8, n: usize, mode: i32, out: &mut i64) -> i32 {
     status((|| {
         let path = path(unsafe { bytes(p, n) })?;
         let mut options = fs::File::options();
@@ -129,23 +124,35 @@ unsafe extern "C" fn __vero_file_seek(handle: i64, origin: i32, offset: i64, out
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_fs_read(p: *const u8, n: usize, max: i64, text: bool, out: *mut u8) -> i32 {
+unsafe extern "C" fn __vero_fs_read(
+    p: *const u8,
+    n: usize,
+    max: i64,
+    text: bool,
+    out: *mut u8,
+) -> i32 {
     status((|| {
         let path = path(unsafe { bytes(p, n) })?;
         let max = u64::try_from(max).map_err(|_| Error::Argument)?;
-        let file = retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
+        let file =
+            retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         // A regular file's length is only a capacity hint: it can change,
         // and virtual files can report zero. Cap speculation at the default
         // read limit even when the caller allows a much larger input.
         let mut data = Vec::new();
         if let Ok(meta) = file.metadata()
-            && meta.is_file() && meta.len() <= max.min(64 << 20)
+            && meta.is_file()
+            && meta.len() <= max.min(64 << 20)
         {
             let _ = data.try_reserve_exact(meta.len() as usize);
         }
         // Probe at most one byte past the bound, including for pipes.
-        file.take(max + 1).read_to_end(&mut data).map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
-        if data.len() as u64 > max { return Err(Error::TooLarge); }
+        file.take(max + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
+        if data.len() as u64 > max {
+            return Err(Error::TooLarge);
+        }
         // Lowering selects the output slot layout with the same text flag.
         if text {
             let buffer = utf8_buffer(data)?;
@@ -161,13 +168,15 @@ unsafe extern "C" fn __vero_fs_read(p: *const u8, n: usize, max: i64, text: bool
 unsafe extern "C" fn __vero_fs_write(p: *const u8, n: usize, data: *const u8, len: usize) -> i32 {
     status((|| {
         let p = path(unsafe { bytes(p, n) })?;
-        let file = retry(|| fs::File::create(p)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
+        let file =
+            retry(|| fs::File::create(p)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         write_payload(file, unsafe { bytes(data, len) })
     })())
 }
 
 fn write_payload(mut file: fs::File, data: &[u8]) -> Result<(), Error> {
-    file.write_all(data).map_err(|e| os_error(&e).unwrap_or(Error::Write))?;
+    file.write_all(data)
+        .map_err(|e| os_error(&e).unwrap_or(Error::Write))?;
     if !unsafe { close_fd(file.into_raw_fd()) } {
         return Err(Error::Close);
     }
@@ -274,7 +283,8 @@ unsafe extern "C" fn __vero_fs_read_dir(
 unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
     status((|| {
         let path = path(unsafe { bytes(p, n) })?;
-        let directory = retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
+        let directory =
+            retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         if !retry(|| directory.metadata())
             .map_err(|_| Error::Read)?
             .is_dir()
@@ -297,7 +307,13 @@ unsafe extern "C" fn __vero_fs_metadata(p: *const u8, n: usize, out: *mut Metada
     status((|| {
         let meta = metadata(unsafe { bytes(p, n) })?;
         let size = i64::try_from(meta.len()).map_err(|_| Error::TooLarge)?;
-        unsafe { out.write(Metadata { size, is_file: meta.is_file(), is_dir: meta.is_dir() }) };
+        unsafe {
+            out.write(Metadata {
+                size,
+                is_file: meta.is_file(),
+                is_dir: meta.is_dir(),
+            })
+        };
         Ok(())
     })())
 }
@@ -380,6 +396,16 @@ struct CommandBuilder {
 
 fn host_storage<T>() -> Result<Box<std::mem::MaybeUninit<T>>, Error> {
     const { assert!(size_of::<T>() > 0) };
+    #[cfg(feature = "qualification")]
+    if std::env::var("VERO_LEDGER_FAULTS").as_deref() == Ok("hosted") {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        if matches!(
+            COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            0..=2 | 4
+        ) {
+            return Err(Error::Allocation);
+        }
+    }
     let ptr = super::__vero_alloc(size_of::<T>(), align_of::<T>());
     if ptr.is_null() {
         return Err(Error::Allocation);
@@ -389,8 +415,14 @@ fn host_storage<T>() -> Result<Box<std::mem::MaybeUninit<T>>, Error> {
 }
 
 fn copy_bytes(value: &[u8]) -> Result<Vec<u8>, Error> {
+    #[cfg(feature = "qualification")]
+    if value == b"refuse" && std::env::var("VERO_LEDGER_FAULTS").as_deref() == Ok("hosted") {
+        return Err(Error::Allocation);
+    }
     let mut owned = Vec::new();
-    owned.try_reserve_exact(value.len()).map_err(|_| Error::Allocation)?;
+    owned
+        .try_reserve_exact(value.len())
+        .map_err(|_| Error::Allocation)?;
     owned.extend_from_slice(value);
     Ok(owned)
 }
@@ -418,18 +450,22 @@ unsafe extern "C" fn __vero_command_new(
         let program = path(unsafe { bytes(p, n) })?;
         let program = copy_os(program.as_bytes())?;
         let mut args = Vec::new();
-        args.try_reserve_exact(count).map_err(|_| Error::Allocation)?;
+        args.try_reserve_exact(count)
+            .map_err(|_| Error::Allocation)?;
         for i in 0..count {
             // The checked view [Str] and all its backing bytes live through this call.
             args.push(copy_arg(unsafe { (*views.add(i)).as_bytes() })?);
         }
-        let builder = Box::write(host_storage()?, CommandBuilder {
-            program,
-            args,
-            env: HashMap::new(),
-            cwd: None,
-            input: None,
-        });
+        let builder = Box::write(
+            host_storage()?,
+            CommandBuilder {
+                program,
+                args,
+                env: HashMap::new(),
+                cwd: None,
+                input: None,
+            },
+        );
         unsafe { out.write(Box::into_raw(builder)) };
         Ok(())
     })())

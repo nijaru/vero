@@ -31,491 +31,38 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::{Instant, SystemTime};
 
-const RUNTIME_CACHE_LIMIT: usize = 4;
-const ARCHIVE: &str = "libvero_runtime.a";
-const HOT_BC: &str = "vero_hot.bc";
-const HOT_FLAGS: &str = "vero_hot.flags";
-// Slim the runtime once. Force specialization of the branches selected by
-// constant radix, cursor mode and scalar kind, even at -O1.
-const HOT_ROOTS: &str = concat!(
-    "__vero_hash_write,__vero_text_view,",
-    "__vero_compare_bytes,__vero_str_boundary,__vero_parse_int,__vero_parse_f32,",
-    "__vero_parse_f64,__vero_text_find,__vero_split_next,__vero_format_integer,",
-    "__vero_format_radix"
-);
-const HOT_PASSES: &[&str] = &[
-    "-passes=internalize,globaldce,forceattrs",
-    "-internalize-public-api-list",
-    HOT_ROOTS,
-    "-force-attribute=__vero_parse_int:alwaysinline",
-    "-force-attribute=__vero_split_next:alwaysinline",
-    "-force-attribute=__vero_format_integer:alwaysinline",
-    "-force-attribute=__vero_text_find:alwaysinline",
-];
+mod sysroot;
+pub use sysroot::NativeOptions;
+use sysroot::Runtime;
+#[cfg(test)]
+use sysroot::Sysroot;
 
-enum RuntimeDir {
-    Cached {
-        path: PathBuf,
-        // Keep both artifacts available until the last linker using them is done.
-        _lease: fs::File,
-    },
-    Temp(TempDir),
-}
-
-impl RuntimeDir {
-    fn path(&self) -> &Path {
-        match self {
-            Self::Cached { path, .. } => path,
-            Self::Temp(dir) => dir.path(),
-        }
-    }
-}
-
-pub struct Runtime {
-    directory: RuntimeDir,
-    tools: Tools,
-    sanitize: String,
-    triple: String,
-    data_layout: String,
-    native_libraries: String,
-}
-
-impl Runtime {
-    pub fn triple(&self) -> &str {
-        &self.triple
-    }
-    pub fn data_layout(&self) -> &str {
-        &self.data_layout
-    }
-}
-
-// A path can be removed and republished between open and lock. Check that the
-// lock protects the directory currently at the path, not a stale inode.
-fn locked_cache_metadata(path: &Path, file: &fs::File) -> Option<fs::Metadata> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-
-        let locked = file.metadata().ok()?;
-        let current = fs::symlink_metadata(path).ok()?;
-        (current.is_dir() && locked.dev() == current.dev() && locked.ino() == current.ino())
-            .then_some(locked)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, file);
-        None
-    }
-}
-
-fn cache_lease(path: &Path) -> Option<fs::File> {
-    let file = fs::File::open(path).ok()?;
-    file.try_lock_shared().ok()?;
-    locked_cache_metadata(path, &file)?;
-    Some(file)
-}
-
-fn prune_runtime_cache(root: &Path, active: &Path) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    let mut candidates = Vec::new();
-    for entry in entries.flatten() {
-        if !entry.file_name().as_encoded_bytes().starts_with(b"v1-")
-            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
-        {
-            continue;
-        }
-        if let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) {
-            let path = entry.path();
-            candidates.push((modified, path == active, path));
-        }
-    }
-    candidates.sort_unstable_by(|a, b| b.cmp(a));
-    for (modified, is_active, path) in candidates.into_iter().skip(RUNTIME_CACHE_LIMIT) {
-        if is_active {
-            continue;
-        }
-        // Readers hold a shared lease. Skip busy, vanished, or recently used
-        // entries and let a later publication try again.
-        if let Ok(file) = fs::File::open(&path)
-            && file.try_lock().is_ok()
-            && let Some(meta) = locked_cache_metadata(&path, &file)
-            && meta.modified().is_ok_and(|current| current == modified)
-        {
-            let _ = fs::remove_dir_all(&path);
-        }
-    }
-}
-
-fn fingerprints(dir: &Path, hot: bool) -> Option<String> {
-    let mut records = String::new();
-    for file in [
-        Some(ARCHIVE),
-        hot.then_some(HOT_BC),
-        hot.then_some(HOT_FLAGS),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        // The archive includes libstd. Verify every byte without keeping a
-        // second copy of the entire archive in the compiler's heap.
-        let input = fs::File::open(dir.join(file)).ok()?;
-        let reader = std::io::BufReader::with_capacity(128 * 1024, input);
-        let (size, digest) = crate::util::sha256_reader(reader).ok()?;
-        if size == 0 {
-            return None;
-        }
-        records.push_str(&format!("{file} {size} {digest}\n"));
-    }
-    Some(records)
-}
-
-fn load_cached_runtime(
-    cache_dir: &Path,
-    hot: bool,
-) -> Option<(RuntimeDir, String, String, String)> {
-    let lease = cache_lease(cache_dir)?;
-    let meta = fs::read_to_string(cache_dir.join("meta.txt")).ok()?;
-    let mut lines = meta.lines();
-    let triple = lines.next()?.to_owned();
-    let data_layout = lines.next()?.to_owned();
-    let native_libraries = lines.next()?.to_owned();
-    if !lines.eq(fingerprints(cache_dir, hot)?.lines()) {
-        return None;
-    }
-    validate_native_target(&triple, std::env::consts::OS, std::env::consts::ARCH).ok()?;
-    let _ = lease.set_modified(SystemTime::now());
-    let directory = RuntimeDir::Cached {
-        path: cache_dir.to_path_buf(),
-        _lease: lease,
-    };
-    Some((directory, triple, data_layout, native_libraries))
-}
-
-// Serialize publishers of a key, including repairs. A bounded set of lock
-// files survives directory replacement; readers still lease the actual inode.
-fn publisher_lock(root: &Path, key: &str) -> Option<fs::File> {
-    fs::create_dir_all(root).ok()?;
-    let file = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(root.join(format!(".build-{}", &key[..2])))
-        .ok()?;
-    file.lock().ok()?;
-    Some(file)
-}
-
-pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
-    prepare_runtime_for_target(
-        source,
-        false,
-        RuntimeTarget::Mlir { library: false },
-        &Rustc::probe(),
-    )
-}
-
-/// One invocation's runtime compiler identity, shared by the artifact and runtime keys.
-pub struct Rustc {
-    bin: OsString,
-    version: Option<Vec<u8>>,
-    // Nonzero program profiles share the same optimized runtime and hot IR.
-    program_opt: u8,
-    sanitize: OsString,
-}
-
-impl Rustc {
-    pub fn probe() -> Self {
-        Self::probe_while(|| ()).0
-    }
-
-    pub fn probe_while<T>(work: impl FnOnce() -> T) -> (Self, T) {
-        let bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        let child = Command::new(&bin)
-            .args(["--version", "--verbose"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let result = work();
-        let version = child
-            .and_then(|child| child.wait_with_output())
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| o.stdout);
-        let compiler = Self {
-            bin,
-            version,
-            program_opt: 2,
-            sanitize: std::env::var_os("VERO_SANITIZE").unwrap_or_default(),
-        };
-        (compiler, result)
-    }
-
-    pub fn with_program_opt(mut self, level: u8) -> Self {
-        self.program_opt = level;
-        self
-    }
-}
-
-enum RuntimeTarget {
-    Mlir { library: bool },
-    DirectLlvm,
-}
-
-fn prepare_runtime_for_target(
-    source: &str,
-    gpu: bool,
-    target: RuntimeTarget,
-    compiler: &Rustc,
-) -> Result<Runtime, String> {
-    if !cfg!(all(
-        target_pointer_width = "64",
-        any(target_os = "macos", target_os = "linux"),
-        any(target_arch = "aarch64", target_arch = "x86_64"),
-    )) {
-        return Err("native output requires macOS or Linux on AArch64 or x86-64".into());
-    }
-    let sources = [
-        ("runtime.rs", source),
-        ("runtime_hosted.rs", include_str!("runtime_hosted.rs")),
-        (
-            "runtime_hosted/atomic_write.rs",
-            include_str!("runtime_hosted/atomic_write.rs"),
-        ),
-        (
-            "runtime_hosted/dir_entries.rs",
-            include_str!("runtime_hosted/dir_entries.rs"),
-        ),
-        ("runtime_sched.rs", include_str!("runtime_sched.rs")),
-        ("runtime_sync.rs", include_str!("runtime_sync.rs")),
-        ("runtime_text.rs", include_str!("runtime_text.rs")),
-        ("runtime_gpu.rs", include_str!("runtime_gpu.rs")),
-        (
-            "runtime_retirement.rs",
-            include_str!("runtime_retirement.rs"),
-        ),
-        ("gpu_abi.rs", include_str!("gpu_abi.rs")),
-        ("runtime_cuda.rs", include_str!("runtime_cuda.rs")),
-        ("runtime_vulkan.rs", include_str!("runtime_vulkan.rs")),
-        ("runtime_net.rs", include_str!("runtime_net.rs")),
-        ("runtime_net/poll.rs", include_str!("runtime_net/poll.rs")),
-        (
-            "runtime_net/socket.rs",
-            include_str!("runtime_net/socket.rs"),
-        ),
-    ];
-    let rustc_version = compiler.version.as_deref().ok_or_else(|| {
-        toolchain_error(format!("cannot run rustc ({:?} --version)", compiler.bin))
-    })?;
-    // rustc --verbose includes its normalized host triple (including GNU vs
-    // musl). Darwin also folds the deployment target into the emitted triple.
-    let deployment = std::env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default();
-    let library = matches!(target, RuntimeTarget::Mlir { library: true });
-    // Direct LLVM links the archive, not extracted runtime bitcode.
-    let hot = matches!(target, RuntimeTarget::Mlir { .. }) && compiler.program_opt != 0;
-    let discover = |extract| match target {
-        RuntimeTarget::Mlir { .. } => Tools::for_build(library, hot, extract),
-        RuntimeTarget::DirectLlvm => llvm::discover_tools(),
-    };
-    let sanitize = compiler
-        .sanitize
-        .to_str()
-        .ok_or("invalid VERO_SANITIZE")?
-        .to_owned();
-    // Length-prefix each input so source boundaries are part of the key.
-    let gpu_asan = gpu && !library && sanitize.split(',').any(|s| s == "address");
-    let mut hash_input = vec![u8::from(gpu), u8::from(hot), u8::from(gpu_asan)];
-    for input in [
-        rustc_version,
-        deployment.as_encoded_bytes(),
-        sanitize.as_bytes(),
-    ]
-    .into_iter()
-    .chain(HOT_PASSES.iter().map(|arg| arg.as_bytes()))
-    .chain(
-        sources
-            .iter()
-            .flat_map(|(path, contents)| [path.as_bytes(), contents.as_bytes()]),
-    ) {
-        hash_input.extend_from_slice(&(input.len() as u64).to_le_bytes());
-        hash_input.extend_from_slice(input);
-    }
-    let cache_root = std::env::temp_dir().join("vero-runtime-cache");
-    let key = sha256_hex16(&hash_input);
-    let cache_dir = cache_root.join(format!("v1-{key}"));
-    let mut publisher = None;
-    if crate::cache::enabled() {
-        let mut cached = load_cached_runtime(&cache_dir, hot);
-        if cached.is_none() {
-            publisher = publisher_lock(&cache_root, &key);
-            // A concurrent builder may have published while we were waiting.
-            cached = load_cached_runtime(&cache_dir, hot);
-        }
-        if let Some((directory, triple, data_layout, native_libraries)) = cached {
-            return Ok(Runtime {
-                directory,
-                tools: discover(false)?,
-                sanitize,
-                triple,
-                data_layout,
-                native_libraries,
-            });
-        }
-        if publisher.is_some()
-            && let Ok(file) = fs::File::open(&cache_dir)
-            && file.lock().is_ok()
-            && locked_cache_metadata(&cache_dir, &file).is_some()
-        {
-            let _ = fs::remove_dir_all(&cache_dir);
-        }
-    }
-    let use_cache = publisher.is_some();
-    let fallback_temp = std::env::temp_dir();
-    let directory = TempDir::new(if use_cache && cache_root.is_dir() {
-        &cache_root
-    } else {
-        &fallback_temp
-    })
-    .map_err(|error| format!("cannot create runtime staging directory: {error}"))?;
-    let runtime_source = directory.path().join("runtime.rs");
-    let runtime_ir = directory.path().join("vero_runtime.ll");
-    for (path, contents) in sources {
-        let path = directory.path().join(path);
-        fs::create_dir_all(path.parent().unwrap())
-            .map_err(|error| format!("cannot stage runtime sources: {error}"))?;
-        write(&path, contents)?;
-    }
-    let mut rustc = Command::new(&compiler.bin);
-    if gpu {
-        rustc.args(["--cfg", "vero_gpu_runtime"]);
-        if gpu_asan {
-            rustc.args(["--cfg", "vero_gpu_asan"]);
-        }
-    }
-    let runtime = rustc
-        .args([
-            "--edition=2024",
-            "--crate-type=staticlib",
-            "--crate-name=vero_runtime",
-            "-Ccodegen-units=1",
-            "-Cpanic=abort",
-            "-Copt-level=2",
-            "--color=never",
-            "--print=native-static-libs",
-            "--emit=llvm-ir,link",
-        ])
-        .arg("--out-dir")
-        .arg(directory.path())
-        .arg(&runtime_source)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("cannot invoke runtime Rust compiler: {error}"))?;
-    // Tool discovery does not depend on runtime artifacts. Always collect the
-    // runtime child, even when discovery fails, before releasing staging.
-    let tools = discover(hot);
-    let output = checked_output(runtime.wait_with_output(), "runtime Rust compiler")?;
-    let diagnostics = String::from_utf8_lossy(&output.stderr);
-    let native_libraries = diagnostics
-        .lines()
-        .find_map(|line| line.strip_prefix("note: native-static-libs: "))
-        .ok_or("runtime Rust compiler did not report native library requirements")?;
-    let runtime_text = fs::read_to_string(&runtime_ir)
-        .map_err(|error| format!("cannot read runtime LLVM IR: {error}"))?;
-    let triple = llvm_header(&runtime_text, "target triple")?;
-    validate_native_target(triple, std::env::consts::OS, std::env::consts::ARCH)?;
-    let data_layout = llvm_header(&runtime_text, "target datalayout")?;
-    let native_libraries = if gpu && cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        format!("{native_libraries} -framework Metal -framework Foundation -lobjc")
-    } else if gpu
-        && cfg!(target_os = "linux")
-        && !native_libraries.split_whitespace().any(|lib| lib == "-ldl")
-    {
-        format!("{native_libraries} -ldl")
-    } else {
-        native_libraries.to_owned()
-    };
-    let tools = tools?;
-    if hot {
-        // Module-level assembly (the scheduler's naked context switch) is
-        // unconditionally imported even by --only-needed. Keep it exclusively
-        // in the archive. Global DCE retains the selected roots and their full
-        // private dependency graph, including constants used by Rust helpers.
-        let ir: String = runtime_text
-            .split_inclusive("\n\n")
-            .filter(|block| !block.starts_with("module asm"))
-            .collect();
-        write(
-            &directory.path().join(HOT_FLAGS),
-            runtime_flags(&ir).as_deref().unwrap_or("link"),
-        )?;
-        write(&runtime_ir, &ir)?;
-        execute(
-            tools
-                .command("opt")
-                .args(HOT_PASSES)
-                .arg(&runtime_ir)
-                .arg("-o")
-                .arg(directory.path().join(HOT_BC)),
-            "hot runtime extraction",
-        )?;
-    }
-    let _ = fs::remove_file(&runtime_ir);
-    let publish = use_cache
-        && fingerprints(directory.path(), hot).is_some_and(|records| {
-            let meta = format!("{triple}\n{data_layout}\n{native_libraries}\n{records}");
-            write(&directory.path().join("meta.txt"), &meta).is_ok()
-        });
-    let stored = if !publish {
-        RuntimeDir::Temp(directory)
-    } else if let Some(lease) = cache_lease(directory.path())
-        && fs::rename(directory.path(), &cache_dir).is_ok()
-    {
-        let _ = lease.set_modified(SystemTime::now());
-        prune_runtime_cache(&cache_root, &cache_dir);
-        RuntimeDir::Cached {
-            path: cache_dir,
-            _lease: lease,
-        }
-    } else {
-        RuntimeDir::Temp(directory)
-    };
-    Ok(Runtime {
-        directory: stored,
-        tools,
-        sanitize,
-        triple: triple.into(),
-        data_layout: data_layout.into(),
-        native_libraries,
-    })
+#[cfg(test)]
+fn qualification() -> Sysroot {
+    Sysroot::qualification().expect("build the test sysroot with scripts/build_sysroot.py --out target/vero-sysroot --qualification")
 }
 
 #[cfg(test)]
 fn compile_mlir(
-    runtime: &Runtime,
+    runtime: &Sysroot,
     mlir: &str,
-    libraries: &[String],
     directory: &Path,
-    library: bool,
+    ledger: Option<&str>,
 ) -> Result<PathBuf, String> {
-    // Allocation-ledger probes interpose the allocator/free pair. Route raw
-    // storage through the same refusal and ownership observer as zeroed storage.
-    let mut mlir = mlir.to_owned();
-    for (free, alloc) in [
-        ("__test_dealloc", "__test_alloc_zeroed"),
-        ("__probe_free", "__probe_alloc"),
-    ] {
-        if mlir.contains(free) {
-            if mlir.contains(&format!("llvm.func @{alloc}(")) {
-                mlir = mlir.replace("  llvm.func @__vero_alloc(i64, i64) -> !llvm.ptr\n", "");
-            }
-            mlir = mlir.replace("@__vero_alloc(", &format!("@{alloc}("));
+    let mut mlir = mlir.replace("__vero_io_init", "__vero_probe_init");
+    if let Some(suite) = ledger {
+        // Raw and zeroed storage share one observer and one ABI declaration.
+        if mlir.contains("llvm.func @__vero_alloc_zeroed(") {
+            mlir = mlir.replace("  llvm.func @__vero_alloc(i64, i64) -> !llvm.ptr\n", "");
         }
+        let alloc = format!("@__vero_probe_{suite}_alloc(");
+        mlir = mlir
+            .replace("@__vero_alloc(", &alloc)
+            .replace("@__vero_alloc_zeroed(", &alloc)
+            .replace("@__vero_dealloc(", &format!("@__vero_probe_{suite}_free("));
     }
-    compile_with_ffi(runtime, &mlir, "", libraries, directory, library, 2)
+    let runtime = runtime.select([mlir.as_str()], 2, false, false)?;
+    compile_with_ffi(&runtime, &mlir, "", &[], directory, false, 2)
 }
 
 /// Build in the caller's private staging directory; installation is its owner.
@@ -531,11 +78,11 @@ fn compile_with_ffi(
     let opt = format!("-O{program_opt}");
     let tools = &runtime.tools;
     // A static archive has no final Clang link; its external host owns that link.
-    let sanitize = if library { "" } else { &runtime.sanitize };
+    let sanitize = if library { "" } else { runtime.sanitize };
     let address = sanitize.split(',').any(|name| name == "address");
     let clang = || {
         let mut command = tools.command("clang");
-        command.arg(&opt).arg("-target").arg(&runtime.triple);
+        command.arg(&opt).arg("-target").arg(runtime.triple);
         if !sanitize.is_empty() {
             command
                 .arg(format!("-fsanitize={sanitize}"))
@@ -543,7 +90,6 @@ fn compile_with_ffi(
         }
         command
     };
-    let runtime_archive = runtime.directory.path().join(ARCHIVE);
     let source = directory.join("program.mlir");
     let translated = directory.join("program.ll");
     let executable = directory.join("program");
@@ -560,48 +106,7 @@ fn compile_with_ffi(
         )
     })?;
     let mut native = clang();
-    let translated = if program_opt == 0 {
-        if address {
-            // Clang doesn't add ASan function attributes to IR inputs, and
-            // -O0 skips LLVM's force-attribute pass. Mark the translated definitions.
-            let ir =
-                fs::read_to_string(&translated).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
-            let mut marked = String::new();
-            for line in ir.lines() {
-                if line.starts_with("define ") {
-                    marked.push_str(
-                        line.strip_suffix(" {")
-                            .ok_or("unexpected LLVM definition")?,
-                    );
-                    marked.push_str(" sanitize_address {");
-                } else {
-                    marked.push_str(line);
-                }
-                marked.push('\n');
-            }
-            write(&translated, &marked)?;
-        }
-        translated
-    } else {
-        if address {
-            native.args(["-mllvm", "-force-attribute=sanitize_address"]);
-        }
-        let linked = directory.join("program.bc");
-        // Keep public program/FFI symbols, never re-export archive definitions.
-        crate::util::time_phase("backend::llvm_link", || {
-            execute(
-                tools
-                    .command("llvm-link")
-                    .args(["--internalize", "--only-needed"])
-                    .arg(&translated)
-                    .arg(runtime.directory.path().join(HOT_BC))
-                    .arg("-o")
-                    .arg(&linked),
-                "hot runtime linker",
-            )
-        })?;
-        linked
-    };
+    let translated = runtime.prepare_ir(&translated, mlir, program_opt, address, &mut native)?;
     let adapters = if foreign_adapters.is_empty() {
         None
     } else {
@@ -624,17 +129,16 @@ fn compile_with_ffi(
             native.arg("-c").arg(&translated).arg("-o").arg(&object),
             "native object compiler",
         )?;
-        // Start with ordinary runtime archive members, then index the program object.
+        // llvm-ar's L modifier flattens each archive into ordinary members.
         let archive = directory.join("library.a");
-        fs::copy(&runtime_archive, &archive)
-            .map_err(|e| format!("cannot stage native runtime archive: {e}"))?;
         execute(
             tools
                 .command("llvm-ar")
-                .arg("rcs")
+                .arg("qcsL")
                 .arg(&archive)
                 .arg(&object)
-                .args(adapters),
+                .args(adapters)
+                .args(&runtime.archives),
             "native archiver",
         )?;
         return Ok(archive);
@@ -646,12 +150,12 @@ fn compile_with_ffi(
             native
                 .arg(&translated)
                 .args(adapters)
-                .arg(&runtime_archive)
-                .args(runtime.native_libraries.split_ascii_whitespace())
+                .args(&runtime.archives)
+                .args(&runtime.native_libraries)
                 .args(libraries.iter().map(|name| format!("-l{name}")))
                 // Discard unreferenced runtime sections so compute/FFI-only
                 // programs do not pull in hosted runtime objects they never use.
-                .args(link_gc_args(&runtime.triple))
+                .args(link_gc_args(runtime.triple))
                 .arg("-o")
                 .arg(&executable),
             "native linker",
@@ -660,45 +164,101 @@ fn compile_with_ffi(
     Ok(executable)
 }
 
-// Preserve rustc's actual target settings (PIC, RtLibUseGOT, uwtable, ...)
-// rather than guessing from the triple. LLVM concatenates repeated named
-// metadata lists. Only transplant self-contained integer flags; leave more
-// complex metadata or conflicting keys to the real linker.
-fn runtime_flags(ir: &str) -> Option<String> {
-    let (_, metadata) = ir.split_once("\n!llvm.module.flags = !{")?;
-    let (ids, definitions) = metadata.split_once('}')?;
-    let mut flags = String::new();
-    for id in ids.split(", ") {
-        let (_, value) = definitions.split_once(&format!("\n{id} = !{{i32 "))?;
-        let value = value.lines().next()?;
-        let (behavior, key_value) = value.split_once(", !\"")?;
-        let (key, number) = key_value.split_once("\", i32 ")?;
-        let number = number.strip_suffix('}')?.parse::<u32>().ok()?;
-        if key.contains('"') {
-            return None;
+impl Runtime<'_> {
+    fn prepare_ir(
+        &self,
+        path: &Path,
+        source: &str,
+        opt: u8,
+        address: bool,
+        clang: &mut Command,
+    ) -> Result<PathBuf, String> {
+        if address && opt > 0 {
+            clang.args(["-mllvm", "-force-attribute=sanitize_address"]);
         }
-        // LLVM's Min merge (notably PIC Level) treats an absent flag in
-        // the destination as zero, not as the runtime's value.
-        let merged = if behavior == "8" { 0 } else { number };
-        flags.push_str(&format!("!{{i32 {behavior}, !\"{key}\", i32 {merged}}}\n"));
+        // Seed the destination before llvm-link: Min flags otherwise merge
+        // against an implicit zero. This also covers O0 and cold units.
+        let mut ir = fs::read_to_string(path).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
+        append_flags(&mut ir, self.flags);
+        if opt == 0 && address {
+            let mut marked = String::new();
+            for line in ir.lines() {
+                if line.starts_with("define ") {
+                    marked.push_str(
+                        line.strip_suffix(" {")
+                            .ok_or("unexpected LLVM definition")?,
+                    );
+                    marked.push_str(" sanitize_address {");
+                } else {
+                    marked.push_str(line);
+                }
+                marked.push('\n');
+            }
+            ir = marked;
+        }
+        write(path, &ir)?;
+        if opt == 0 || !self.imports_hot(source) {
+            return Ok(path.to_owned());
+        }
+        crate::util::time_phase("backend::llvm_link", || {
+            let hot = self.hot.as_ref().unwrap();
+            let mut link = self.tools.command("llvm-link");
+            link.args(["--only-needed", "--internalize"])
+                .arg(path)
+                .arg(hot);
+            if opt == 1 {
+                // Only ABI roots have archive fallbacks. Keep private helpers
+                // internal so inlined calls can still reach their definitions.
+                let output = execute(link.args(["-S", "-o", "-"]), "hot runtime linker")?;
+                let text = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+                let mut inline = String::with_capacity(text.len());
+                for line in text.lines() {
+                    if let Some(body) = line.strip_prefix("define internal ")
+                        && let Some((_, symbol)) = body.split_once('@')
+                        && let Some((name, _)) = symbol.split_once('(')
+                        && self.is_hot_export(name)
+                    {
+                        inline.push_str("define available_externally ");
+                        inline.push_str(body);
+                    } else {
+                        inline.push_str(line);
+                    }
+                    inline.push('\n');
+                }
+                let input = path.with_extension("inline.ll");
+                write(&input, &inline)?;
+                return Ok(input);
+            }
+            let linked = path.with_extension("bc");
+            if opt == 2 {
+                // The producer index covers all roots. Rebuild the summary
+                // for the actual destination, including the caller.
+                let selected = path.with_extension("selected.bc");
+                execute(
+                    link.arg("--summary-index")
+                        .arg(hot)
+                        .arg("-o")
+                        .arg(&selected),
+                    "hot runtime linker",
+                )?;
+                execute(
+                    self.tools
+                        .command("opt")
+                        .arg("--module-summary")
+                        .arg(selected)
+                        .arg("-o")
+                        .arg(&linked),
+                    "hot runtime summary",
+                )?;
+            } else {
+                execute(link.arg("-o").arg(&linked), "hot runtime linker")?;
+            }
+            Ok(linked)
+        })
     }
-    Some(flags)
 }
 
-fn standalone_ir(ir: &str, flags: &str) -> Option<String> {
-    // Translation declares every primitive, even in CGUs with no uses.
-    if flags == "link"
-        || ir.lines().any(|line| {
-            !line.starts_with("declare ")
-                && line.split('@').skip(1).any(|reference| {
-                    reference.starts_with("__vero_")
-                        && HOT_ROOTS.split(',').any(|root| reference.starts_with(root))
-                })
-        })
-    {
-        return None;
-    }
-    let mut result = ir.to_owned();
+fn append_flags(ir: &mut String, flags: &[String]) {
     let first = ir
         .lines()
         .filter_map(|line| {
@@ -710,17 +270,47 @@ fn standalone_ir(ir: &str, flags: &str) -> Option<String> {
         })
         .max()
         .map_or(0, |i| i + 1);
-    for (i, value) in flags.lines().enumerate() {
-        let key = value.split('"').nth(1)?;
-        if ir.contains(&format!("!\"{key}\"")) {
-            return None;
+    let prefix = "!llvm.module.flags = !{";
+    // MLIR can already have a flag list (notably Debug Info Version).
+    // Match metadata lines only, never a substring in a program constant.
+    let mut pending: Vec<_> = flags.iter().collect();
+    let mut ids = Vec::new();
+    if let Some(line) = ir.lines().find(|line| line.starts_with(prefix)) {
+        ids.extend(
+            line[prefix.len()..]
+                .trim_end_matches('}')
+                .split(',')
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+        );
+        let mut merged = String::with_capacity(ir.len());
+        for existing in ir.lines() {
+            if existing == line {
+                continue;
+            }
+            if existing.starts_with('!')
+                && let Some((id, value)) = existing.split_once(" = ")
+                && ids.iter().any(|flag| flag == id)
+                && let Some(key) = value.split('"').nth(1)
+                && let Some(index) = pending
+                    .iter()
+                    .position(|f| f.split('"').nth(1) == Some(key))
+            {
+                merged.push_str(&format!("{id} = {}", pending.remove(index)));
+            } else {
+                merged.push_str(existing);
+            }
+            merged.push('\n');
         }
-        let id = first + i;
-        result.push_str(&format!(
-            "\n!llvm.module.flags = !{{!{id}}}\n!{id} = {value}\n"
-        ));
+        *ir = merged;
     }
-    Some(result)
+    for (i, value) in pending.iter().enumerate() {
+        let id = first + i;
+        ids.push(format!("!{id}"));
+        ir.push_str(&format!("\n!{id} = {value}\n"));
+    }
+    ir.push_str(&format!("{prefix}{}}}\n", ids.join(", ")));
 }
 
 fn compile_cgu_object(
@@ -732,7 +322,7 @@ fn compile_cgu_object(
 ) -> Result<PathBuf, String> {
     let opt = format!("-O{program_opt}");
     let tools = &runtime.tools;
-    let sanitize = &runtime.sanitize;
+    let sanitize = runtime.sanitize;
     let address = sanitize.split(',').any(|name| name == "address");
     let source = directory.join(format!("{stem}.mlir"));
     let translated = directory.join(format!("{stem}.ll"));
@@ -748,58 +338,13 @@ fn compile_cgu_object(
         "MLIR LLVM translator",
     )?;
     let mut native = tools.command("clang");
-    native.arg(&opt).arg("-target").arg(&runtime.triple);
+    native.arg(&opt).arg("-target").arg(runtime.triple);
     if !sanitize.is_empty() {
         native
             .arg(format!("-fsanitize={sanitize}"))
             .arg("-fno-omit-frame-pointer");
     }
-    let translated = if program_opt == 0 {
-        if address {
-            let ir =
-                fs::read_to_string(&translated).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
-            let mut marked = String::new();
-            for line in ir.lines() {
-                if line.starts_with("define ") {
-                    marked.push_str(
-                        line.strip_suffix(" {")
-                            .ok_or("unexpected LLVM definition")?,
-                    );
-                    marked.push_str(" sanitize_address {");
-                } else {
-                    marked.push_str(line);
-                }
-                marked.push('\n');
-            }
-            write(&translated, &marked)?;
-        }
-        translated
-    } else {
-        if address {
-            native.args(["-mllvm", "-force-attribute=sanitize_address"]);
-        }
-        let ir =
-            fs::read_to_string(&translated).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
-        let flags = fs::read_to_string(runtime.directory.path().join(HOT_FLAGS))
-            .map_err(|e| format!("cannot read runtime flags: {e}"))?;
-        if let Some(standalone) = standalone_ir(&ir, &flags) {
-            write(&translated, &standalone)?;
-            translated
-        } else {
-            let linked = directory.join(format!("{stem}.bc"));
-            execute(
-                tools
-                    .command("llvm-link")
-                    .args(["--internalize", "--only-needed"])
-                    .arg(&translated)
-                    .arg(runtime.directory.path().join(HOT_BC))
-                    .arg("-o")
-                    .arg(&linked),
-                "hot runtime linker",
-            )?;
-            linked
-        }
-    };
+    let translated = runtime.prepare_ir(&translated, mlir, program_opt, address, &mut native)?;
     execute(
         native.arg("-c").arg(&translated).arg("-o").arg(&object),
         "native object compiler",
@@ -818,8 +363,7 @@ fn compile_cgus_with_ffi(
     cache: Option<&crate::cache::Native<'_>>,
 ) -> Result<PathBuf, String> {
     let tools = &runtime.tools;
-    let sanitize = &runtime.sanitize;
-    let runtime_archive = runtime.directory.path().join(ARCHIVE);
+    let sanitize = runtime.sanitize;
     let executable = directory.join("program");
 
     let mut objects = vec![PathBuf::new(); units.len()];
@@ -898,7 +442,7 @@ fn compile_cgus_with_ffi(
         clang
             .arg(format!("-O{program_opt}"))
             .arg("-target")
-            .arg(&runtime.triple);
+            .arg(runtime.triple);
         if !sanitize.is_empty() {
             clang
                 .arg(format!("-fsanitize={sanitize}"))
@@ -918,11 +462,11 @@ fn compile_cgus_with_ffi(
     crate::util::time_phase("backend::clang_link", || {
         link_native_executable(
             tools,
-            &runtime.triple,
+            runtime.triple,
             sanitize,
             &objects,
             adapters.as_deref(),
-            &runtime_archive,
+            &runtime.archives,
             &runtime.native_libraries,
             libraries,
             &executable,
@@ -1041,7 +585,7 @@ fn direct_linker_cache_record(clang_cmd: &Command, triple: &str) -> Option<(Path
     );
     let encoded = serde_json::to_vec(&key_material).ok()?;
     let hash = sha256_hex16(&encoded);
-    let root = std::env::temp_dir().join("vero-runtime-cache");
+    let root = std::env::temp_dir().join("vero-tool-cache");
     Some((root.join(format!("linker-{hash}.json")), hash))
 }
 
@@ -1093,10 +637,8 @@ fn probe_direct_linker(tools: &Tools, triple: &str) -> Option<DirectLinker> {
     Some(linker)
 }
 
-fn can_direct_link(native_libraries: &str, libraries: &[String]) -> bool {
-    let native_ok = native_libraries
-        .split_ascii_whitespace()
-        .all(|arg| !arg.starts_with("-Wl,"));
+fn can_direct_link(native_libraries: &[String], libraries: &[String]) -> bool {
+    let native_ok = native_libraries.iter().all(|arg| !arg.starts_with("-Wl,"));
     let libs_ok = libraries
         .iter()
         .all(|name| !name.is_empty() && !name.starts_with('-'));
@@ -1110,8 +652,8 @@ fn link_native_executable(
     sanitize: &str,
     objects: &[PathBuf],
     adapters: Option<&Path>,
-    runtime_archive: &Path,
-    native_libraries: &str,
+    archives: &[PathBuf],
+    native_libraries: &[String],
     libraries: &[String],
     executable: &Path,
 ) -> Result<(), String> {
@@ -1123,8 +665,8 @@ fn link_native_executable(
         cmd.args(&linker.prefix)
             .args(objects)
             .args(adapters)
-            .arg(runtime_archive);
-        for arg in native_libraries.split_ascii_whitespace() {
+            .args(archives);
+        for arg in native_libraries {
             // Avoid duplicate `-lSystem` warnings on macOS when the driver suffix
             // already links `-lSystem`.
             if arg == "-lSystem" && linker.suffix.iter().any(|s| s == "-lSystem") {
@@ -1149,8 +691,8 @@ fn link_native_executable(
     execute(
         link.args(objects)
             .args(adapters)
-            .arg(runtime_archive)
-            .args(native_libraries.split_ascii_whitespace())
+            .args(archives)
+            .args(native_libraries)
             .args(libraries.iter().map(|name| format!("-l{name}")))
             .args(link_gc_args(triple))
             .arg("-o")
@@ -1168,33 +710,33 @@ fn link_gc_args(triple: &str) -> Vec<&'static str> {
     }
 }
 
-fn llvm_header<'a>(source: &'a str, key: &str) -> Result<&'a str, String> {
-    source
-        .lines()
-        .find_map(|line| {
-            line.strip_prefix(key)?
-                .strip_prefix(" = \"")?
-                .strip_suffix('"')
-        })
-        .ok_or_else(|| format!("runtime LLVM IR has no {key}"))
+fn consumes_argv(symbol: &str) -> bool {
+    matches!(symbol, "__vero_env_len" | "__vero_env_get")
+        || symbol.starts_with("__vero_env_program")
 }
 
-// Checking and source selection are native to the Vero binary. An overridden
-// RUSTC must build that same target, rather than silently changing it at lowering.
 fn validate_native_target(triple: &str, os: &str, arch: &str) -> Result<(), String> {
-    let mut components = triple.split('-');
-    let target_arch = components.next().unwrap_or_default();
-    let same_arch = target_arch == arch || (arch == "aarch64" && target_arch == "arm64");
-    let same_os = match os {
-        "macos" => components.any(|part| part.starts_with("macosx") || part == "darwin"),
-        "linux" => components.any(|part| part == "linux"),
+    let (cpu, abi) = triple.split_once('-').unwrap_or_default();
+    let valid = match os {
+        "macos" => {
+            (cpu == arch || (arch == "aarch64" && cpu == "arm64"))
+                && ["apple-macosx", "apple-darwin"].iter().any(|base| {
+                    abi.strip_prefix(base).is_some_and(|v| {
+                        v.is_empty()
+                            || v.split('.').all(|part| {
+                                !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+                            })
+                    })
+                })
+        }
+        "linux" => cpu == arch && matches!(abi, "unknown-linux-gnu" | "pc-linux-gnu"),
         _ => false,
     };
-    if same_os && same_arch {
+    if valid {
         Ok(())
     } else {
         Err(format!(
-            "runtime compiler emitted target {triple}, but Vero checked for {arch}-{os}; use a native RUSTC"
+            "runtime target {triple} does not match {arch}-{os}"
         ))
     }
 }
@@ -1219,7 +761,7 @@ fn codegen_units(source: &str, helper: Option<&str>) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
-fn split_units(root: &Path, input: &Path, runtime: Option<&Runtime>) -> Vec<(String, String)> {
+fn split_units(root: &Path, input: &Path, runtime: Option<&Sysroot>) -> Vec<(String, String)> {
     let graph = crate::pkg::load(
         root,
         Some(input),
@@ -1237,8 +779,8 @@ fn split_units(root: &Path, input: &Path, runtime: Option<&Runtime>) -> Vec<(Str
         &native,
         &sources,
         entry,
-        runtime.map_or("", Runtime::triple),
-        runtime.map_or("", Runtime::data_layout),
+        runtime.map_or("", Sysroot::triple),
+        runtime.map_or("", Sysroot::data_layout),
         runtime.is_some(),
     )
     .unwrap()
@@ -1360,10 +902,11 @@ fn runtime_target_must_match_the_checked_host() {
         ("arm64-apple-macosx15.0.0", "macos", "aarch64"),
         ("x86_64-apple-macosx10.12.0", "macos", "x86_64"),
         ("aarch64-unknown-linux-gnu", "linux", "aarch64"),
-        ("x86_64-unknown-linux-musl", "linux", "x86_64"),
+        ("x86_64-pc-linux-gnu", "linux", "x86_64"),
     ] {
         assert!(validate_native_target(triple, os, arch).is_ok());
     }
+    assert!(validate_native_target("x86_64-unknown-linux-musl", "linux", "x86_64").is_err());
     assert!(validate_native_target("aarch64-unknown-linux-gnu", "macos", "aarch64").is_err());
     assert!(validate_native_target("arm64-apple-ios18.0.0", "macos", "aarch64").is_err());
     assert!(validate_native_target("x86_64-apple-macosx15.0.0", "macos", "aarch64").is_err());
@@ -1380,8 +923,14 @@ fn parse_direct_linker_probe_extracts_prefix_and_suffix() {
     assert_eq!(parsed.program, exe);
     assert_eq!(parsed.prefix, vec!["-demangle", "-dynamic", "-dead_strip"]);
     assert_eq!(parsed.suffix, vec!["-lSystem", "/opt/lib/libclang_rt.a"]);
-    assert!(can_direct_link("-lSystem -liconv -lm", &["z".to_owned()]));
-    assert!(!can_direct_link("-Wl,-rpath,/tmp -lm", &[]));
+    assert!(can_direct_link(
+        &["-lSystem", "-liconv", "-lm"].map(String::from),
+        &["z".to_owned()]
+    ));
+    assert!(!can_direct_link(
+        &["-Wl,-rpath,/tmp".into(), "-lm".into()],
+        &[]
+    ));
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
@@ -1413,7 +962,7 @@ const LLVM_TOOLS: [&str; 5] = ["mlir-translate", "llvm-link", "opt", "clang", "l
 
 fn toolchain_error(reason: String) -> String {
     format!(
-        "{reason}. Native builds require rustc and LLVM 23 ({}). Set LLVM_BIN_DIR=/path/to/llvm-23/bin and put rustc on PATH or set RUSTC.",
+        "{reason}. Native builds require LLVM 23 ({}). Set LLVM_BIN_DIR=/path/to/llvm-23/bin.",
         LLVM_TOOLS.join(", ")
     )
 }
@@ -1439,15 +988,16 @@ fn llvm_directories() -> Vec<Option<OsString>> {
 
 impl Tools {
     pub fn discover() -> Result<Self, String> {
-        Self::for_build(true, true, true)
+        Self::find_installation(&LLVM_TOOLS).map_err(toolchain_error)
     }
 
-    fn for_build(library: bool, hot: bool, extract: bool) -> Result<Self, String> {
+    fn for_build(library: bool, hot_opt: Option<u8>, direct: bool) -> Result<Self, String> {
         let required = LLVM_TOOLS
             .into_iter()
             .filter(|name| match *name {
-                "opt" => extract,
-                "llvm-link" => hot,
+                "opt" => direct || hot_opt == Some(2),
+                "mlir-translate" => !direct,
+                "llvm-link" => hot_opt.is_some(),
                 "llvm-ar" => library,
                 _ => true,
             })
@@ -1532,7 +1082,7 @@ fn version_record(command: &Command, name: &str) -> Option<(PathBuf, String)> {
     let path = resolve(Path::new(command.get_program()))?;
     let key = sha256_hex16(path.as_os_str().as_encoded_bytes());
     let identity = serde_json::to_vec(&stamp(path)?).ok()?;
-    let root = std::env::temp_dir().join("vero-runtime-cache");
+    let root = std::env::temp_dir().join("vero-tool-cache");
     Some((
         root.join(format!("{name}-{key}.version")),
         sha256_hex16(&identity),
@@ -1566,11 +1116,11 @@ fn stamp(path: PathBuf) -> Option<(PathBuf, u64, SystemTime)> {
 
 /// Include tool identities and the environment that selects the native SDK.
 /// This is a local artifact cache, not a reproducible cross-machine build key.
-pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
-    let rustc = (
-        stamp(resolve(Path::new(&compiler.bin))?)?,
-        compiler.version.as_ref()?,
-    );
+pub(crate) fn native_cache_inputs(
+    compiler: &NativeOptions,
+    library: bool,
+) -> Option<impl Serialize> {
+    let manifest = &compiler.target(library).ok()?.identity;
     let tools: Vec<_> = llvm_directories()
         .into_iter()
         .map(|directory| {
@@ -1581,8 +1131,6 @@ pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
     let env = [
         "PATH",
         "LLVM_BIN_DIR",
-        "RUSTC",
-        "RUSTUP_TOOLCHAIN",
         "SDKROOT",
         "DEVELOPER_DIR",
         "MACOSX_DEPLOYMENT_TARGET",
@@ -1591,13 +1139,7 @@ pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
         "C_INCLUDE_PATH",
     ]
     .map(|name| std::env::var_os(name).map(|value| value.as_encoded_bytes().to_vec()));
-    Some((
-        rustc,
-        tools,
-        env,
-        compiler.program_opt,
-        compiler.sanitize.as_encoded_bytes(),
-    ))
+    Some((manifest, tools, env, compiler.program_opt))
 }
 
 fn native_error(message: impl Into<String>) -> Diagnostic {
@@ -1619,23 +1161,14 @@ fn native(
     libraries: &[String],
     entry: mlir::Entry<'_>,
     directory: &Path,
-    compiler: &Rustc,
+    compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<PathBuf> {
     let library = matches!(entry, mlir::Entry::Library);
     let mono = crate::util::time_phase("lower::specialize", || {
         crate::lower::specialize_for_artifact(program, library)
     })?;
-    let gpu = mono.checked.gpu.compute_runtime || !mono.checked.gpu.types.is_empty();
-    let runtime = crate::util::time_phase("backend::prepare_runtime", || {
-        prepare_runtime_for_target(
-            include_str!("runtime.rs"),
-            gpu,
-            RuntimeTarget::Mlir { library },
-            compiler,
-        )
-        .map_err(native_error)
-    })?;
+    let runtime = compiler.target(library).map_err(native_error)?;
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {
             mlir::Entry::Executable(mono.checked.entry.expect("monomorphized entry point"))
@@ -1664,6 +1197,15 @@ fn native(
             )
         }
     })?;
+    let runtime = crate::util::time_phase("backend::sysroot", || {
+        runtime.select(
+            units.iter().map(|(_, ir)| ir.as_str()),
+            compiler.program_opt,
+            library,
+            false,
+        )
+    })
+    .map_err(native_error)?;
     let units_with_hashes: Vec<(String, String, String)> = units
         .into_iter()
         .map(|(stem, text)| {
@@ -1704,14 +1246,19 @@ fn native(
         .map(|(stem, _, hash)| (stem.as_str(), hash.as_str()))
         .collect();
     let inputs = (
-        gpu,
         &runtime.native_libraries,
         libraries,
         unit_hashes,
         sha256_hex(foreign_adapters.as_bytes()),
     );
     let staged = directory.join(if library { "library.a" } else { "program" });
-    cache.reuse_or_compile(!library, &inputs, staged, compile)
+    let artifacts = runtime
+        .archives
+        .iter()
+        .chain(&runtime.hot)
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    cache.reuse_or_compile(!library, &inputs, artifacts, staged, compile)
 }
 
 pub fn emit_mlir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {
@@ -1729,7 +1276,14 @@ pub fn build(
     libraries: &[String],
     output: &Path,
 ) -> DiagnosticResult<()> {
-    build_with_artifact(program, sources, libraries, output, &Rustc::probe(), None)
+    build_with_artifact(
+        program,
+        sources,
+        libraries,
+        output,
+        &NativeOptions::new(2),
+        None,
+    )
 }
 
 pub fn build_with_artifact(
@@ -1737,7 +1291,7 @@ pub fn build_with_artifact(
     sources: &SourceMap,
     libraries: &[String],
     output: &Path,
-    compiler: &Rustc,
+    compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<()> {
     let parent = output
@@ -1778,7 +1332,7 @@ pub fn run(
         sources,
         libraries,
         arguments,
-        &Rustc::probe(),
+        &NativeOptions::new(2),
         None,
     )
 }
@@ -1788,7 +1342,7 @@ pub fn run_with_artifact(
     sources: &SourceMap,
     libraries: &[String],
     arguments: &[OsString],
-    compiler: &Rustc,
+    compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<u8> {
     let entry = program.entry.ok_or_else(|| {
@@ -1891,7 +1445,7 @@ pub fn build_test_harness(
     libraries: &[String],
     tests: &[usize],
     directory: &Path,
-    compiler: &Rustc,
+    compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<PathBuf> {
     native(
@@ -1910,7 +1464,7 @@ pub fn test(
     sources: &SourceMap,
     libraries: &[String],
     selected: &std::collections::BTreeSet<String>,
-    compiler: &Rustc,
+    compiler: &NativeOptions,
     json: bool,
     cache: Option<crate::cache::Native<'_>>,
 ) -> DiagnosticResult<u8> {
@@ -2007,133 +1561,3 @@ pub fn test(
 
 #[cfg(test)]
 mod container_tests;
-
-#[cfg(all(test, unix))]
-mod runtime_cache_tests {
-    use super::*;
-    use std::time::{Duration, UNIX_EPOCH};
-
-    fn entry(root: &Path, name: &str, seconds: u64) -> PathBuf {
-        let path = root.join(name);
-        fs::create_dir(&path).unwrap();
-        fs::write(path.join("libvero_runtime.a"), b"archive").unwrap();
-        fs::File::open(&path)
-            .unwrap()
-            .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
-            .unwrap();
-        path
-    }
-
-    #[test]
-    fn unchanged_tools_are_probed_once_and_replacements_are_revalidated() {
-        use std::os::unix::fs::PermissionsExt;
-        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-        let tool = temp.path().join("mlir-translate");
-        let install = |major, time| {
-            fs::write(
-                &tool,
-                format!("#!/bin/sh\necho probe >> \"$0.log\"\necho 'LLVM version {major}.0'\n"),
-            )
-            .unwrap();
-            fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
-            fs::File::open(&tool)
-                .unwrap()
-                .set_modified(UNIX_EPOCH + Duration::from_secs(time))
-                .unwrap();
-        };
-        let validate = || {
-            Tools {
-                directory: Some(temp.path().into()),
-            }
-            .validated(&["mlir-translate"])
-        };
-        install(23, 1);
-        let (record, _) = version_record(&Command::new(&tool), "mlir-translate").unwrap();
-        fs::create_dir_all(record.parent().unwrap()).unwrap();
-        validate().unwrap();
-        validate().unwrap();
-        assert_eq!(
-            fs::read_to_string(tool.with_extension("log")).unwrap(),
-            "probe\n"
-        );
-        install(22, 2); // changed mtime, same size
-        assert!(matches!(validate(), Err(message) if message.contains("22.0")));
-        install(100, 1); // original mtime, changed size
-        assert!(matches!(validate(), Err(message) if message.contains("100.0")));
-        fs::remove_file(record).unwrap();
-    }
-
-    #[test]
-    fn prunes_older_entries_but_keeps_the_active_entry_and_unrelated_paths() {
-        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-        let root = temp.path();
-        let active = entry(root, "v1-active", 1);
-        let old = entry(root, "v1-old", 2);
-        let older = entry(root, "v1-older", 1);
-        let newest = ["v1-d", "v1-b", "v1-c", "v1-a"]
-            .map(|name| entry(root, name, 3 + u64::from(name.as_bytes()[3] - b'a')));
-        let staging = entry(root, "vero-staging", 1);
-        let other_version = entry(root, "v2-other", 1);
-        let file = root.join("v1-file");
-        fs::write(&file, b"unrelated").unwrap();
-
-        prune_runtime_cache(root, &active);
-
-        assert!(!old.exists());
-        assert!(!older.exists());
-        for path in newest.into_iter().chain([active, staging, other_version]) {
-            assert_eq!(
-                fs::read(path.join("libvero_runtime.a")).unwrap(),
-                b"archive"
-            );
-        }
-        assert_eq!(fs::read(file).unwrap(), b"unrelated");
-    }
-
-    #[test]
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn cache_hit_refreshes_directory_mtime() {
-        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-        let path = entry(temp.path(), "v1-hit", 1);
-        let os = if cfg!(target_os = "macos") {
-            "darwin"
-        } else {
-            "linux"
-        };
-        let triple = format!("{}-unknown-{os}", std::env::consts::ARCH);
-        fs::write(path.join(HOT_BC), b"ir").unwrap();
-        fs::write(path.join(HOT_FLAGS), b"link").unwrap();
-        let records = fingerprints(&path, true).unwrap();
-        fs::write(
-            path.join("meta.txt"),
-            format!("{triple}\nlayout\nlibs\n{records}"),
-        )
-        .unwrap();
-        let before = UNIX_EPOCH + Duration::from_secs(1);
-        fs::File::open(&path).unwrap().set_modified(before).unwrap();
-
-        assert!(load_cached_runtime(&path, true).is_some());
-        assert!(fs::metadata(path).unwrap().modified().unwrap() > before);
-    }
-
-    #[test]
-    fn skips_entries_with_a_reader_lease() {
-        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-        let root = temp.path();
-        let busy = entry(root, "v1-busy", 1);
-        let lease = cache_lease(&busy).unwrap();
-        for n in 2..=4 {
-            entry(root, &format!("v1-{n}"), n);
-        }
-        let active = entry(root, "v1-active", 5);
-
-        prune_runtime_cache(root, &active);
-        assert!(busy.join("libvero_runtime.a").is_file());
-
-        // Other tests can spawn children that briefly inherit the descriptor
-        // between fork and exec. Explicitly release the test's shared lock.
-        lease.unlock().unwrap();
-        prune_runtime_cache(root, &active);
-        assert!(!busy.exists());
-    }
-}

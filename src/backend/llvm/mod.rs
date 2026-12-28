@@ -8,10 +8,7 @@ pub mod emit;
 pub mod ir;
 pub mod layout;
 
-use super::{
-    ARCHIVE, Runtime, RuntimeTarget, Rustc, Tools, link_gc_args, native_error,
-    prepare_runtime_for_target,
-};
+use super::{NativeOptions, Runtime, Tools, link_gc_args, native_error};
 use crate::checked::CheckedProgram;
 use crate::diag::{Diagnostic, Result as DiagnosticResult, SourceMap};
 use crate::lower::{self, NativeProgram};
@@ -66,7 +63,7 @@ pub fn lower_native_to_llvm_ir(
 
 /// Verify textual LLVM 23 IR with `opt -passes=verify -disable-output` and compile
 /// directly to a native executable via `clang` and the runtime archive.
-pub fn compile_llvm_ir(
+fn compile_llvm_ir(
     runtime: &Runtime,
     llvm_ir: &str,
     libraries: &[String],
@@ -87,18 +84,24 @@ pub fn compile_llvm_ir(
         "LLVM IR verifier (opt -passes=verify)",
     )?;
 
-    let runtime_archive = runtime.directory.path().join(ARCHIVE);
     let opt = format!("-O{program_opt}");
     let mut clang = runtime.tools.command("clang");
+    if !runtime.sanitize.is_empty() {
+        clang
+            .arg(format!("-fsanitize={}", runtime.sanitize))
+            .arg("-fno-omit-frame-pointer");
+    }
+    let address = runtime.sanitize.split(',').any(|s| s == "address");
+    let input = runtime.prepare_ir(&ll_path, llvm_ir, program_opt, address, &mut clang)?;
     clang
         .arg(&opt)
         .arg("-target")
-        .arg(&runtime.triple)
-        .arg(&ll_path)
-        .arg(&runtime_archive)
-        .args(runtime.native_libraries.split_ascii_whitespace())
+        .arg(runtime.triple)
+        .arg(input)
+        .args(&runtime.archives)
+        .args(&runtime.native_libraries)
         .args(libraries.iter().map(|name| format!("-l{name}")))
-        .args(link_gc_args(&runtime.triple))
+        .args(link_gc_args(runtime.triple))
         .arg("-o")
         .arg(&executable);
 
@@ -117,7 +120,7 @@ pub fn build_executable_via_llvm(
     sources: &SourceMap,
     libraries: &[String],
     directory: &Path,
-    compiler: &Rustc,
+    compiler: &NativeOptions,
     tests: Option<&[usize]>,
 ) -> DiagnosticResult<(PathBuf, String)> {
     let native = lower::specialize(program)?;
@@ -127,14 +130,7 @@ pub fn build_executable_via_llvm(
             Diagnostic::invalid("V0602", "direct LLVM lowering requires an executable entry")
         })?),
     };
-    let gpu = &native.checked.gpu;
-    let runtime = prepare_runtime_for_target(
-        include_str!("../runtime.rs"),
-        gpu.compute_runtime || !gpu.types.is_empty(),
-        RuntimeTarget::DirectLlvm,
-        compiler,
-    )
-    .map_err(native_error)?;
+    let runtime = compiler.target(false).map_err(native_error)?;
     let llvm_ir = lower_native_to_llvm_ir(
         &native,
         sources,
@@ -142,6 +138,9 @@ pub fn build_executable_via_llvm(
         runtime.triple(),
         runtime.data_layout(),
     )?;
+    let runtime = runtime
+        .select([llvm_ir.as_str()], compiler.program_opt, false, true)
+        .map_err(native_error)?;
     let exe = compile_llvm_ir(
         &runtime,
         &llvm_ir,

@@ -92,16 +92,30 @@ struct ModuleEmitter<'a> {
 }
 
 impl<'a> ModuleEmitter<'a> {
-    fn emit_main(&mut self, entry_id: FnId) -> Result<()> {
-        self.llvm.declare(
-            "__vero_env_init",
-            LlvmType::Void,
-            vec![LlvmType::I32, LlvmType::Ptr],
-            "",
-        );
+    fn init_entry(&mut self, f: &mut LlvmFunction, bb: usize) {
         self.llvm
-            .declare("__vero_report_status", LlvmType::I32, vec![], "");
+            .declare("__vero_io_init", LlvmType::Void, vec![], "");
+        f.call(bb, "@__vero_io_init", &[], LlvmType::Void);
+        if self.llvm.consumes_argv() {
+            self.llvm.declare(
+                "__vero_env_init",
+                LlvmType::Void,
+                vec![LlvmType::I32, LlvmType::Ptr],
+                "",
+            );
+            f.call(
+                bb,
+                "@__vero_env_init",
+                &[
+                    LlvmVal::local(LlvmType::I32, "%argc"),
+                    LlvmVal::local(LlvmType::Ptr, "%argv"),
+                ],
+                LlvmType::Void,
+            );
+        }
+    }
 
+    fn emit_main(&mut self, entry_id: FnId) -> Result<()> {
         let func = &self.program.functions[entry_id.0];
         let ret_ty = layout_of(self.program, &func.call_type()).ty;
         let mut f = LlvmFunction::new(
@@ -122,15 +136,7 @@ impl<'a> ModuleEmitter<'a> {
             ],
         );
         let mut bb = f.add_block("entry");
-        f.call(
-            bb,
-            "@__vero_env_init",
-            &[
-                LlvmVal::local(LlvmType::I32, "%argc"),
-                LlvmVal::local(LlvmType::Ptr, "%argv"),
-            ],
-            LlvmType::Void,
-        );
+        self.init_entry(&mut f, bb);
         let call_res = f.call(bb, &format!("@vero_fn_{}", entry_id.0), &[], ret_ty);
         let exit_code = if let Some(err) = &func.result_header_err {
             let tag = f.extractvalue(bb, &call_res, 0, LlvmType::I32);
@@ -155,21 +161,21 @@ impl<'a> ModuleEmitter<'a> {
         } else {
             LlvmVal::int(32, 0)
         };
-        let status = f.call(bb, "@__vero_report_status", &[], LlvmType::I32);
-        let is_zero = f.icmp(bb, "eq", &exit_code, &LlvmVal::int(32, 0));
-        let final_code = f.select(bb, &is_zero, &status, &exit_code);
+        let final_code = if self.llvm.uses("__vero_report_") {
+            self.llvm
+                .declare("__vero_report_status", LlvmType::I32, vec![], "");
+            let status = f.call(bb, "@__vero_report_status", &[], LlvmType::I32);
+            let is_zero = f.icmp(bb, "eq", &exit_code, &LlvmVal::int(32, 0));
+            f.select(bb, &is_zero, &status, &exit_code)
+        } else {
+            exit_code
+        };
         f.ret(bb, Some(&final_code));
         self.llvm.push_function(f);
         Ok(())
     }
 
     fn emit_test_harness(&mut self, tests: &[usize]) {
-        self.llvm.declare(
-            "__vero_env_init",
-            LlvmType::Void,
-            vec![LlvmType::I32, LlvmType::Ptr],
-            "",
-        );
         self.llvm
             .declare("__vero_test_enable_faults", LlvmType::Void, vec![], "");
         self.llvm
@@ -199,15 +205,7 @@ impl<'a> ModuleEmitter<'a> {
             ],
         );
         let entry = f.add_block("entry");
-        f.call(
-            entry,
-            "@__vero_env_init",
-            &[
-                LlvmVal::local(LlvmType::I32, "%argc"),
-                LlvmVal::local(LlvmType::Ptr, "%argv"),
-            ],
-            LlvmType::Void,
-        );
+        self.init_entry(&mut f, entry);
         f.call(entry, "@__vero_test_enable_faults", &[], LlvmType::Void);
         let index = f.call(entry, "@__vero_test_index", &[], LlvmType::I64);
         let mut cur = entry;

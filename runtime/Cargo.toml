@@ -1,0 +1,8 @@
+[workspace]
+resolver = "3"
+members = ["core", "hosted", "tasks", "net", "gpu", "test"]
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1

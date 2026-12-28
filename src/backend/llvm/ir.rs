@@ -543,6 +543,16 @@ impl LlvmModule {
         (LlvmVal::global_sym(name), LlvmVal::int(64, len))
     }
 
+    pub(super) fn consumes_argv(&self) -> bool {
+        self.decls
+            .keys()
+            .any(|symbol| super::super::consumes_argv(symbol))
+    }
+
+    pub(super) fn uses(&self, prefix: &str) -> bool {
+        self.decls.keys().any(|name| name.starts_with(prefix))
+    }
+
     pub fn declare(
         &mut self,
         name: impl Into<String>,

@@ -1,0 +1,12 @@
+[package]
+name = "vero-gpu"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vero-hosted = { path = "../hosted" }
+vero-core = { path = "../core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(vero_gpu_asan)'] }

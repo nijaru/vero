@@ -77,17 +77,22 @@ fn main() {
 
 ## Quick start
 
-Checking, formatting, inspection, and LSP require **Rust 1.99+** and Cargo.
-Compiling and running native programs additionally requires **LLVM 23** with
-MLIR (`mlir-translate`, `llvm-link`, `opt`, `clang`, `llvm-ar`) on `PATH` or
-via `LLVM_BIN_DIR` (see [CONTRIBUTING.md](CONTRIBUTING.md#prerequisites) for
-platform install instructions).
+To install from source, use **Rust 1.99+**, Cargo, Python 3.11+ and
+[LLVM 23 with MLIR](CONTRIBUTING.md#prerequisites). Put the LLVM tools on
+`PATH` or set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory.
 
 ```sh
 git clone https://github.com/nijaru/vero.git
 cd vero
-cargo install --locked --path .
+prefix="${CARGO_HOME:-$HOME/.cargo}"
+cargo install --locked --path . --root "$prefix"
+python3 scripts/build_sysroot.py --out "$prefix/lib/vero"
 ```
+
+The installed compiler never runs Rust tools. Checking, formatting,
+inspection and LSP need only `vero`. Native builds use LLVM and the prebuilt
+runtime in `lib/vero` next to `bin`. Set `VERO_SYSROOT` to use a different
+runtime directory.
 
 Create and run a new package:
 

@@ -165,6 +165,7 @@ pub(super) fn lower_cgus_with_ffi(
     }
 
     let fn_symbols = stable_fn_symbols(program, sources);
+    let mut entry_caps = EntryCapabilities::default();
     let mut units = Vec::with_capacity(groups.len() + 1);
     let mut all_drop_types = Vec::new();
     for (cgu_index, (group_name, fn_ids)) in groups.into_iter().enumerate() {
@@ -201,6 +202,7 @@ pub(super) fn lower_cgus_with_ffi(
             defined.insert(id);
             module.emit_function(id.0, &format!("available_externally @{}", fn_symbols[id.0]));
         }
+        entry_caps.include(&module.functions);
         all_drop_types.extend(module.drop_worklist.iter().cloned());
         let (text, _) = module.finish_module(
             triple,
@@ -226,6 +228,7 @@ pub(super) fn lower_cgus_with_ffi(
         Some(&fn_symbols),
         &cyclic,
     );
+    glue.entry_caps = entry_caps;
     for ty in &all_drop_types {
         let _ = glue.drop_id(ty);
     }
@@ -382,6 +385,7 @@ impl<'p> Module<'p> {
             lowering_error: None,
             sources,
             globals: BTreeMap::new(),
+            entry_caps: EntryCapabilities::default(),
             functions: String::new(),
             oversized: Cell::new(false),
             alloc: false,
@@ -488,6 +492,7 @@ impl<'p> Module<'p> {
         );
         text.push_str(
             r#"  llvm.func @__vero_trap(!llvm.ptr, i64, !llvm.ptr, i64, i64, i64) attributes {passthrough = ["cold", "noreturn", "nounwind"]}
+  llvm.func @__vero_io_init()
   llvm.func @__vero_test_confirm(i32, !llvm.ptr, i64)
   llvm.func @__vero_test_index() -> i64
   llvm.func @__vero_compare_bytes(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
@@ -606,6 +611,18 @@ impl<'p> Module<'p> {
             }
             writeln!(text, "\") : !llvm.array<{} x i8>", bytes.len()).unwrap();
         }
+        // Keep only used declarations, including address-taken runtime functions.
+        let used: BTreeSet<_> = super::sysroot::references(&self.functions).collect();
+        let mut text: String = text
+            .split_inclusive('\n')
+            .filter(|line| {
+                !line.trim_start().starts_with("llvm.func @__vero_")
+                    || line
+                        .split_once('@')
+                        .and_then(|(_, decl)| decl.split_once('('))
+                        .is_some_and(|(name, _)| used.contains(name))
+            })
+            .collect();
         for declaration in self.ffi.declarations.values() {
             text.push_str(declaration);
         }
@@ -626,6 +643,7 @@ struct Module<'p> {
     lowering_error: Option<Diagnostic>,
     sources: &'p SourceMap,
     globals: BTreeMap<Vec<u8>, usize>,
+    entry_caps: EntryCapabilities,
     functions: String,
     oversized: Cell<bool>,
     alloc: bool,
@@ -1615,4 +1633,19 @@ fn any_type(
         }
     }
     false
+}
+
+#[derive(Default)]
+struct EntryCapabilities {
+    env: bool,
+    report: bool,
+}
+
+impl EntryCapabilities {
+    fn include(&mut self, functions: &str) {
+        for symbol in super::sysroot::references(functions) {
+            self.env |= super::consumes_argv(symbol);
+            self.report |= symbol.starts_with("__vero_report_");
+        }
+    }
 }

@@ -38,46 +38,6 @@ fn check_run(root: &Path, source: &str) {
     success(vero(root, &["run", "main.vro"]));
 }
 
-#[test]
-fn runtime_scheduler_hooks_and_worker_affinity() {
-    let dir = temp();
-    let probe = dir.path().join("runtime-tests");
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backend/runtime.rs");
-    success(
-        Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-            .args(["--edition=2024", "--test", "-Copt-level=2"])
-            .arg(source)
-            .arg("-o")
-            .arg(&probe)
-            .output()
-            .unwrap(),
-    );
-    success(
-        Command::new(&probe)
-            .env("VERO_WORKERS", "2")
-            .env_remove("VERO_FAIL_SPAWN_AT")
-            .output()
-            .unwrap(),
-    );
-    // Attempt two refuses; successful admission two must be attempt three.
-    let receipt = dir.path().join("receipt");
-    success(
-        Command::new(probe)
-            .arg("--ignored")
-            .env("VERO_WORKERS", "1")
-            .env("VERO_HOLD_ENTRY_AT", "2")
-            .env("VERO_HOLD_ENTRY_RELEASE", "drain")
-            .env("VERO_HOLD_ENTRY_RECEIPT", &receipt)
-            .env("VERO_FAIL_SPAWN_AT", "2")
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(
-        fs::read(receipt).unwrap(),
-        b"admission=2 mode=drain hits=1\n"
-    );
-}
-
 // Check only; neither parser errors nor unsupported compiler routes count as
 // ownership rejections. Check the diagnostic's file and causal source line.
 fn reject(root: &Path, target: &[&str], file: &str, site: &str, messages: &[&str]) {

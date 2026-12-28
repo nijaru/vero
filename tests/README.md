@@ -63,8 +63,8 @@ python3 scripts/verify.py --doctests             # Complete Markdown examples
 specimens and test fixtures. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
 just `tests/NAME.rs`. On either host, `--installed` installs a
-release build into a temporary directory, runs the README example and
-tests a new package outside the checkout. It moves the generated greeting
+release build and sysroot into a temporary directory, removes Rust tools
+from `PATH`, runs the README example and tests a new package outside the checkout. It moves the generated greeting
 into a submodule, checks both diagnostic locations after a breaking edit,
 then restores the signature and runs the tests. `check --all` includes
 unimported modules, not test files. The verifier leaves your installed CLI alone.
@@ -73,9 +73,12 @@ unimported modules, not test files. The verifier leaves your installed CLI alone
 reuse the checkout's build artifacts, and hardware tests exercise the
 actual device. Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
 Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
-Native builds use `mlir-translate` and `clang`, plus `llvm-link`
-above `--opt 0`, `opt` to prepare an uncached optimized runtime and `llvm-ar`
-for libraries. The full verification toolchain includes all five.
+Native builds use `mlir-translate` and `clang`, plus `llvm-link` for optimized
+hot imports and `llvm-ar` for libraries. Direct LLVM verification uses `opt`.
+The verifier prepares and reuses a matching sysroot. Before running native
+Cargo suites directly, run `python3 scripts/build_sysroot.py --out target/vero-sysroot`.
+For `cargo test --lib`, repeat with `--qualification` to build the separate
+allocation and failure probes.
 Without an explicit override, both Vero and the runner try `PATH`,
 then `/opt/homebrew/opt/{llvm@23,llvm}/bin` on macOS or
 `/usr/lib/llvm/23/bin` and `/usr/lib/llvm-23/bin` on Linux.
@@ -150,8 +153,9 @@ external hosts are not instrumented. Linux also enables leak detection. The
 allocator may return null so tests can exercise allocation refusal.
 
 To isolate a case with an installed LLVM toolchain, run
-`VERO_SANITIZE=address cargo test --locked --test drop recursive_scan`.
-Sanitized builds use separate runtime and native artifact cache keys.
+`python3 scripts/build_sysroot.py --out target/vero-sysroot --sanitize address`
+then `VERO_SANITIZE=address cargo test --locked --test drop recursive_scan`.
+Sanitized builds use separate sysroot manifests and native artifact cache keys.
 
 ## Executable documentation
 

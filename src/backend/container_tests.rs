@@ -24,21 +24,7 @@ fn native_arena_and_list_cleanup_ledger() {
         .iter()
         .position(|f| f.name == "record_drop")
         .unwrap();
-    // Refuse the headers for the environment value, temporary path and owned rendering.
-    // The real builder and checked propagation must leave the source usable.
-    let text = include_str!("runtime_text.rs").replace(
-        "unsafe { alloc(layout) }",
-        "if crate::TEXT_ATTEMPTS.fetch_add(1, Ordering::Relaxed) < 3 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
-    );
-    let source = include_str!("runtime.rs").replace(
-        "mod runtime_text;",
-        &format!("mod runtime_text {{ {text} }}"),
-    );
-    let source = source.replace(
-        "__vero_alloc(layout.size(), layout.align()).cast::<ArenaHeader>()",
-        "if REFUSE_REGION.swap(false, Relaxed) { std::ptr::null_mut() } else { __vero_alloc(layout.size(), layout.align()).cast::<ArenaHeader>() }",
-    );
-    let runtime = prepare_runtime(&format!("{source}\n{PROBE}")).unwrap();
+    let runtime = qualification();
     let mlir = mlir::lower(
         &mono,
         &sources,
@@ -50,18 +36,21 @@ fn native_arena_and_list_cleanup_ledger() {
     // Interpose only the test's observer and the runtime ABI. Vero's checked
     // code, flags, and payload/element drop glue run unchanged.
     let mlir = mlir
-        .replacen('\n', "\n  llvm.func @__test_record_drop(i64)\n", 1)
+        .replacen(
+            '\n',
+            "\n  llvm.func @__vero_probe_container_record_drop(i64)\n",
+            1,
+        )
         .replace(
             &format!("llvm.call @vero_fn_{hook}("),
-            "llvm.call @__test_record_drop(",
+            "llvm.call @__vero_probe_container_record_drop(",
         )
-        .replace("__vero_arena_reset", "__test_arena_reset")
-        .replace("__vero_arena_free", "__test_arena_free")
-        .replace("__vero_alloc_zeroed", "__test_alloc_zeroed")
-        .replace("__vero_dealloc", "__test_dealloc");
-    let exe = compile_mlir(&runtime, &mlir, &[], root, false).unwrap();
+        .replace("__vero_arena_reset", "__vero_probe_container_arena_reset")
+        .replace("__vero_arena_free", "__vero_probe_container_arena_free");
+    let exe = compile_mlir(&runtime, &mlir, root, Some("container")).unwrap();
     let output = Command::new(exe)
         .env("VERO_LEDGER", "retry")
+        .env("VERO_LEDGER_FAULTS", "1,2,3")
         .output()
         .unwrap();
     assert!(
@@ -258,52 +247,5 @@ fn main() {
     let Err(.Refused) = prefix.insert(0, Tracked { id: 20 }) else { assert(false); return }
     assert(prefix.len() == 1 and prefix[0].id == 18 and prefix.capacity() == 1)
     let Err(.Refused) = Writer.new(Tracked { id: 21 }, 8) else { assert(false); return }
-}
-"#;
-
-const PROBE: &str = r#"
-static REFUSE_REGION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static TEXT_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
-static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-#[unsafe(no_mangle)]
-extern "C" fn __test_record_drop(id: i64) { println!("drop {id}"); }
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __test_arena_reset(ptr: *mut ArenaHeader) {
-    println!("arena reset");
-    unsafe { __vero_arena_reset(ptr); }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __test_arena_free(ptr: *mut ArenaHeader) {
-    println!("arena free");
-    unsafe { __vero_arena_free(ptr); }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
-    let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if matches!(id, 2 | 9 | 11 | 14 | 16 | 18 | 19 | 20) {
-        println!("refused");
-        return std::ptr::null_mut();
-    }
-    let ptr = __vero_alloc_zeroed(size, align);
-    assert!(!ptr.is_null());
-    LIVE.lock().unwrap().push((ptr.addr(), id, size, align));
-    ptr
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __test_dealloc(ptr: *mut u8, size: usize, align: usize) {
-    if !ptr.is_null() {
-        let mut live = LIVE.lock().unwrap();
-        let index = live.iter().position(|entry| entry.0 == ptr.addr()).expect("duplicate or foreign deallocation");
-        let (_, id, allocated_size, allocated_align) = live.swap_remove(index);
-        assert_eq!((size, align), (allocated_size, allocated_align));
-        println!("buffer {id} freed");
-    }
-    unsafe { __vero_dealloc(ptr, size, align); }
 }
 "#;

@@ -1,0 +1,11 @@
+[package]
+name = "vero-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vero-output = { path = "output" }
+
+[features]
+qualification = []

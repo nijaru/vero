@@ -3,7 +3,7 @@ mod stage1;
 
 use std::path::Path;
 use std::process::{Command, Output};
-use vero::backend::{self, Rustc, Tools, llvm};
+use vero::backend::{self, NativeOptions, Tools, llvm};
 use vero::util::TempDir;
 
 fn run(binary: &Path, case: Case) -> Output {
@@ -75,7 +75,7 @@ fn qualify((program, sources): stage1::Program, case: Case) -> String {
     let harness = matches!(case, Case::Harness | Case::Receipt(_));
     let tests = harness.then_some(&[0usize][..]);
     for level in [0, 2] {
-        let compiler = Rustc::probe().with_program_opt(level);
+        let compiler = NativeOptions::new(level);
         let temp = TempDir::new(&std::env::temp_dir()).unwrap();
         let (binary, ir) =
             llvm::build_executable_via_llvm(&program, &sources, &[], temp.path(), &compiler, tests)
@@ -146,11 +146,18 @@ fn qualify((program, sources): stage1::Program, case: Case) -> String {
 
 #[test]
 fn hello() {
-    qualify(stage1::hello(), Case::Hello);
+    let ir = qualify(stage1::hello(), Case::Hello);
+    assert!(!ir.contains("@__vero_env_init"));
 }
 #[test]
 fn checked_loop() {
-    qualify(stage1::check(stage1::LOOP), Case::Success);
+    let (program, sources) = stage1::check(stage1::LOOP);
+    let mlir = backend::emit_mlir(&program, &sources).unwrap();
+    let llvm = qualify((program, sources), Case::Success);
+    for ir in [mlir, llvm] {
+        assert!(!ir.contains("@__vero_env_init"));
+        assert!(!ir.contains("@__vero_report_status"));
+    }
 }
 #[test]
 fn bounds_trap() {

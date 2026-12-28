@@ -165,6 +165,10 @@ fn open_selected(status: &mut i32) -> Id {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+    if let Some(init) = vero_hosted::qualification::GPU_PROBE_INIT.get() {
+        static INIT: std::sync::Once = std::sync::Once::new();
+        INIT.call_once(*init);
+    }
     open_selected(unsafe { &mut *status })
 }
 
@@ -207,15 +211,12 @@ unsafe extern "C" fn __vero_gpu_download(
         let mut read = 0;
         let mut stage = None;
         let mut publish = false;
+        let mut refuse = false;
         if let Some(lock) = probe() {
             let mut p = lock.lock().unwrap();
             p.reads += 1;
             read = p.reads;
-            if read == 2 && p.fault == "refuse:2" {
-                *status = ADMISSION;
-                p.hit(format!("refuse:{read}"));
-                return null_mut();
-            }
+            refuse = read == 2 && p.fault == "refuse:2";
             let hold = p.hold.filter(|_| read == 1).map(|(phase, _)| phase);
             publish = hold == Some("publish");
             if publish || p.fault == format!("late:{read}") {
@@ -237,26 +238,36 @@ unsafe extern "C" fn __vero_gpu_download(
                 let work = Work::Deferred(retain(dev), retain(src), count, target);
                 *status = OK;
                 drop(p);
-                return register(head, dev.backend, work, read, stage);
+                return register(head, dev.backend, read, stage, || Some(work));
             }
         }
         let target = stage.as_mut().map_or(dst, |s| s.bytes.as_mut_ptr());
-        let raw = dispatch!(
-            dev.backend,
-            __vero_gpu_download(dev.raw, src.raw, count, target, dst_len, status)
-        );
-        if raw.is_null() {
-            return raw;
-        }
-        if let Some(p) = probe() {
-            p.lock().unwrap().copies += 1;
-        }
-        let work = if publish {
-            Work::Quiescent(dispatch!(dev.backend, __vero_gpu_wait(raw)))
-        } else {
-            Work::Submitted(raw)
-        };
-        register(head, dev.backend, work, read, stage)
+        register(head, dev.backend, read, stage, || {
+            if refuse {
+                *status = ADMISSION;
+                probe()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .hit(format!("refuse:{read}"));
+                return None;
+            }
+            let raw = dispatch!(
+                dev.backend,
+                __vero_gpu_download(dev.raw, src.raw, count, target, dst_len, status)
+            );
+            if raw.is_null() {
+                return None;
+            }
+            if let Some(p) = probe() {
+                p.lock().unwrap().copies += 1;
+            }
+            Some(if publish {
+                Work::Quiescent(dispatch!(dev.backend, __vero_gpu_wait(raw)))
+            } else {
+                Work::Submitted(raw)
+            })
+        })
     }
 }
 
@@ -334,31 +345,33 @@ unsafe extern "C" fn __vero_gpu_submit(
                 raw.buffer = buffer.raw;
             }
         }
-        let raw = dispatch!(
-            dev.backend,
-            __vero_gpu_submit(
-                dev.raw,
-                gx,
-                gy,
-                rows,
-                cols,
-                raw_args.as_ptr(),
-                count,
-                source,
-                source_len,
-                predicate,
-                predicate_len,
-                partitioned,
-                status
-            )
-        );
-        if raw.is_null() {
-            return raw;
-        }
-        if let Some(p) = probe() {
-            p.lock().unwrap().kernels += 1;
-        }
-        register(head, dev.backend, Work::Submitted(raw), 0, None)
+        register(head, dev.backend, 0, None, || {
+            let raw = dispatch!(
+                dev.backend,
+                __vero_gpu_submit(
+                    dev.raw,
+                    gx,
+                    gy,
+                    rows,
+                    cols,
+                    raw_args.as_ptr(),
+                    count,
+                    source,
+                    source_len,
+                    predicate,
+                    predicate_len,
+                    partitioned,
+                    status
+                )
+            );
+            if raw.is_null() {
+                return None;
+            }
+            if let Some(p) = probe() {
+                p.lock().unwrap().kernels += 1;
+            }
+            Some(Work::Submitted(raw))
+        })
     }
 }
 
@@ -607,6 +620,7 @@ mod metal {
     use std::ffi::{CStr, c_char};
     use std::ptr::{null, null_mut};
 
+    #[cfg_attr(test, link(name = "objc"))]
     unsafe extern "C" {
         fn objc_msgSend();
         fn objc_getClass(name: *const c_char) -> Id;

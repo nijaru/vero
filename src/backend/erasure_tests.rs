@@ -24,7 +24,7 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
         .iter()
         .position(|f| f.name == "record")
         .unwrap();
-    let runtime = prepare_runtime(&format!("{}\n{PROBE}", include_str!("runtime.rs"))).unwrap();
+    let runtime = qualification();
     let ir = mlir::lower(
         &native,
         &sources,
@@ -40,14 +40,12 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
     // Replace allocator calls and the trace observer, not the compiled destructor
     // or its owner flags. The first two allocations refuse; every free is checked.
     let ir = ir
-        .replacen('\n', "\n  llvm.func @__probe_record(i64)\n", 1)
+        .replacen('\n', "\n  llvm.func @__vero_probe_erasure_record(i64)\n", 1)
         .replace(
             &format!("llvm.call @vero_fn_{hook}("),
-            "llvm.call @__probe_record(",
-        )
-        .replace("__vero_alloc_zeroed", "__probe_alloc")
-        .replace("__vero_dealloc", "__probe_free");
-    let exe = compile_mlir(&runtime, &ir, &[], root, false).unwrap();
+            "llvm.call @__vero_probe_erasure_record(",
+        );
+    let exe = compile_mlir(&runtime, &ir, root, Some("erasure")).unwrap();
     let out = Command::new(&exe).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
@@ -96,35 +94,5 @@ fn main() {
     drop(take empty)
     let erased: Box[dyn Tag] = Box.new(Empty {})?
     assert(erased.tag() == 42)
-}
-"#;
-
-const PROBE: &str = r#"
-static ATTEMPTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static LIVE: std::sync::Mutex<Option<(usize, usize, usize)>> = std::sync::Mutex::new(None);
-
-#[unsafe(no_mangle)]
-extern "C" fn __probe_record(id: i64) { println!("event {id}"); }
-
-#[unsafe(no_mangle)]
-extern "C" fn __probe_alloc(size: usize, align: usize) -> *mut u8 {
-    assert_ne!(size, 0);
-    if matches!(ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 0 | 1 | 3) {
-        println!("refused");
-        return std::ptr::null_mut();
-    }
-    let ptr = __vero_alloc_zeroed(size, align);
-    assert!(!ptr.is_null());
-    assert!(LIVE.lock().unwrap().replace((ptr.addr(), size, align)).is_none());
-    println!("alloc");
-    ptr
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __probe_free(ptr: *mut u8, size: usize, align: usize) {
-    assert!(!ptr.is_null());
-    assert_eq!(LIVE.lock().unwrap().take(), Some((ptr.addr(), size, align)));
-    println!("free");
-    unsafe { __vero_dealloc(ptr, size, align); }
 }
 "#;
