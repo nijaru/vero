@@ -222,11 +222,11 @@ fn late(mut records: List[Counter], mut maps: List[Map[int, int]]) {
     maps[i].insert(3, 5) catch _ => assert(false)
 }
 fn main() {
-    var records = List[Counter].of(Counter.new(), Counter.new())?
+    var records = List.[Counter].of(Counter.new(), Counter.new())?
     var count = 0
     let Err(7) = update(mut records, mut count) else { assert(false); return }
     assert(count == 1)
-    var maps = List[Map[int, int]].of(Map[int, int].new(), Map[int, int].new())?
+    var maps = List.[Map[int, int]].of(Map.[int, int].new(), Map.[int, int].new())?
     late(mut records, mut maps)
     with n = records[0].read_value() { assert(n == 23456) }
     with n = records[1].read_value() { assert(n == 1445) }
@@ -334,7 +334,7 @@ fn main() {
     let Err(7) = update(mut pair) else { assert(false); return }
     with n = pair.left.read_value() { assert(n == 2345) }
     with n = pair.right.read_value() { assert(n == 18) }
-    var rows = List[Box[Counter]].new()
+    var rows = List.[Box[Counter]].new()
     rows.push(take pair.left)?
     with mut n = rows[0].value() { n = 6 }
     with n = rows[0].read_value() { assert(n == 645) }
@@ -390,7 +390,7 @@ fn main() { read([Counter.new()], 1) }
 #[test]
 fn indexed_receiver_freezes_parent_through_body_and_deferred_cleanup() {
     for conflict in [
-        "maps.push(Map[int, int].new()) catch _ => assert(false)",
+        "maps.push(Map.[int, int].new()) catch _ => assert(false)",
         "maps[j].insert(4, 1) catch _ => assert(false)",
         "let _ = maps[j].len()",
         "defer { if let mut other = maps[j].entry(3) { other += 1 } }",
@@ -723,13 +723,13 @@ fn snapshot[T: Display](field: Field[T]) -> Text ! AllocationError {
 fn main() {
     var bytes: Array[u8, 2] = [65, 66]
     let owner = text("head")?
-    let field = Field[Page] { value: Page { payload: bytes[..], label: owner.str() } }
+    let field = Field.[Page] { value: Page { payload: bytes[..], label: owner.str() } }
     with page = field.inspect() {
         let payload = page.bytes()
         assert(payload[0] == b'A')
         if let name = page.name() { print(name)? } else { assert(false) }
     }
-    let saved = snapshot(Field[Str] { value: owner.str() })?
+    let saved = snapshot(Field.[Str] { value: owner.str() })?
     drop(take owner)
     bytes[0] = 0
     assert(saved.str() == "head")
@@ -1404,7 +1404,7 @@ fn read_len(sp: Span[Text], i: int) -> int {
 }
 
 fn main() {
-    var xs = List[Text].of(text("alpha")?, text("beta")?)?
+    var xs = List.[Text].of(text("alpha")?, text("beta")?)?
     let sp = xs[..]
     assert(read_len(sp, 0) == 5)
     assert(read_len(sp, 1) == 4)
@@ -1434,7 +1434,7 @@ fn main() {
     }
     assert(xs[0].str() == "alpha")
 
-    let units = List[Unit].of(Unit {}, Unit {})?
+    let units = List.[Unit].of(Unit {}, Unit {})?
     let usp = units[..]
     var hits = 0
     if let _u = usp.inspect(1) { hits += 1 }

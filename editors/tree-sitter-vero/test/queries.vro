@@ -7,5 +7,6 @@ fn main() {
     import lib as dep
     import dep.read
     let row = dep.read()
+    let convert = take(row) |n| -> int ! Fault { parse.[int](n)? }
     print(row.amount)
 }

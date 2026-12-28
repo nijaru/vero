@@ -283,7 +283,7 @@ impl[T] Processor[T] {
 }
 
 fn main() {
-    var processor = Processor[int] { input: Input { size: 5 }, total: 0, tag: 42 }
+    var processor = Processor.[int] { input: Input { size: 5 }, total: 0, tag: 42 }
     assert(processor.all() == (5, 0))
     let gone = take processor.input
     processor.charge()

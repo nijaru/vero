@@ -606,6 +606,15 @@ impl Ceiling<'_> {
         match op {
             Eq | Ne | Lt | Le | Gt | Ge | BitAnd | BitOr | BitXor | And | Or => Ok(()),
             Add | Sub | Mul | Div if floating(operand) => Ok(()),
+            Add | Mul
+                if operand.implements_trait(
+                    self.program,
+                    self.env,
+                    &io::trait_ref(self.program.builtins.real_trait),
+                ) =>
+            {
+                Ok(())
+            }
             _ => Err(outside(span, "checked integer arithmetic may trap")),
         }
     }

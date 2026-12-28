@@ -48,6 +48,7 @@ impl Checker<'_> {
         use ParamIntent::{Mut, Read, Take};
         let b = self.checked.builtins;
         let param = |name: &str, bounds: &[TraitId], constant: bool| GenericParam {
+            callable: None,
             name: name.into(),
             bounds: bounds.iter().copied().map(io::trait_ref).collect(),
             const_ty: constant.then_some(Type::Int),
@@ -470,9 +471,9 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn gpu_header(&mut self, id: FnId, profile: &str) -> Result<()> {
+    pub(super) fn gpu_header(&mut self, id: FnId, profile: &(String, Span)) -> Result<()> {
         let f = &self.checked.functions[id.0];
-        if profile != "gpu"
+        if !matches!(profile.0.as_str(), "gpu" | "gpu_relaxed")
             || f.inherent_on.is_some()
             || f.return_ty != Type::Void
             || f.result_header_err.is_some()
@@ -528,6 +529,8 @@ impl Checker<'_> {
             id,
             Kernel {
                 shape,
+                weaker_profile: (profile.0 == "gpu_relaxed").then_some(profile.1),
+                strict_f32: false,
                 requires: None,
                 partitioned: vec![],
             },

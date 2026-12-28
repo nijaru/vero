@@ -4,6 +4,8 @@ Blocks, newline boundaries, let-else, and multiline control conditions
 
 fn flow() {
     import .helpers.run as execute
+    for let Some(item) = next() {}
+    for Entry { k, v } in entries {}
     let Some(x) = head()
     # A comment must not interrupt the let-else.
     else { return }
@@ -46,6 +48,25 @@ fn flow() {
           (identifier)
           (identifier))
         alias: (identifier))
+      (for_expression
+        (let_condition
+          pattern: (constructor_pattern
+            constructor: (identifier)
+            (binding_pattern
+              (identifier)))
+          value: (call_expression
+            function: (identifier)
+            arguments: (arguments)))
+        body: (block))
+      (for_expression
+        pattern: (record_pattern
+          constructor: (identifier)
+          (field_pattern
+            name: (identifier))
+          (field_pattern
+            name: (identifier)))
+        iterable: (identifier)
+        body: (block))
       (binding
         pattern: (constructor_pattern
           constructor: (identifier)
@@ -206,7 +227,8 @@ fn ops() -> int? ! Error {
     let empty = []
     let odd = (1, 0).0.1
     let p = (.Ready { value: load(max_bytes: 16)? },)
-    let specialized = load[fn (int) -> int, Limit = 64](x)
+    let specialized = load.[(int) -> int ! Error, Limit = 64](x)
+    let values = F.[A[B], xs[0], const xs[0], Array[u8, const N + 1]]
     let cuts = (values[0..2], values[..=n], values[n..], values[..])
     let value = scan() catch .Bad(e) => fallback(e) + 1
     if head() != tail() { return .Ready }
@@ -331,19 +353,48 @@ fn ops() -> int? ! Error {
         pattern: (binding_pattern
           (identifier))
         value: (call_expression
-          function: (bracket_expression
+          function: (specialization_expression
             value: (identifier)
-            arguments: (bracket_arguments
+            arguments: (type_arguments
               (callable_type
-                mode: (callable_mode)
                 (callable_parameters
                   (primitive_type))
-                result: (primitive_type))
+                result: (result_type
+                  success: (primitive_type)
+                  error: (named_type
+                    name: (type_identifier))))
               (named_type_argument
                 name: (identifier)
                 value: (integer_literal))))
           arguments: (arguments
             (identifier))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (specialization_expression
+          value: (identifier)
+          arguments: (type_arguments
+            (named_type
+              name: (identifier)
+              (type_arguments
+                (identifier)))
+            (named_type
+              name: (identifier)
+              (type_arguments
+                (integer_literal)))
+            (const_argument
+              value: (bracket_expression
+                value: (identifier)
+                arguments: (bracket_arguments
+                  (integer_literal))))
+            (named_type
+              name: (identifier)
+              (type_arguments
+                (identifier)
+                (const_argument
+                  value: (binary_expression
+                    left: (identifier)
+                    right: (integer_literal))))))))
       (binding
         pattern: (binding_pattern
           (identifier))
@@ -420,6 +471,7 @@ fn run[...T: Display](values: ...T) {
     else comptime if Enabled { noop() }
     comptime for value in values { report(value) }
     let a = |x, y| x + y * 2
+    let check = take(values) |item| -> int ! Fault { checked(item)? }
     let b = own once |take x: Text,| -> int { x.len() }
     let c = mut || { bump() }
     let d = | | a(1, 2)
@@ -488,6 +540,25 @@ fn run[...T: Display](values: ...T) {
             right: (binary_expression
               left: (identifier)
               right: (integer_literal)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (closure_expression
+          (closure_captures
+            name: (identifier))
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier)))
+          result: (result_type
+            success: (primitive_type)
+            error: (named_type
+              name: (type_identifier)))
+          body: (block
+            (propagation_expression
+              value: (call_expression
+                function: (identifier)
+                arguments: (arguments
+                  (identifier)))))))
       (binding
         pattern: (binding_pattern
           (identifier))
@@ -565,13 +636,13 @@ Match patterns and guards
 
 fn classify(value: Event) {
     match value {
-        .Ready => true,
-        State.Waiting(id) | .Busy(id) if is_valid(id) => false,
-        .Retry if { defer cleanup(); ready() } => true,
-        Point { x, y: (_, mut z), .. } => z,
-        (-10..=0, b'a'..b'z') => true,
-        (1.0, "x", b"y", false) => false,
-        _ => {},
+        .Ready => true
+        State.Waiting(id) | .Busy(id) if is_valid(id) => false
+        .Retry if { defer cleanup(); ready() } => true
+        Point { x, y: (_, mut z), .. } => z
+        (-10..=0, b'a'..b'z') => true
+        (1.0, "x", b"y", false) => false
+        _ => {}
     }
 }
 

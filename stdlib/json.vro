@@ -164,9 +164,9 @@ fn hex4(input: Span[u8], mut pos: int) -> int ! JsonError {
     for _ in 0..4 {
         let byte = peek(input, pos)
         let digit = match byte {
-            b'0'..=b'9' => (byte - b'0').widen[int](),
-            b'A'..=b'F' => (byte - b'A').widen[int]() + 10,
-            b'a'..=b'f' => (byte - b'a').widen[int]() + 10,
+            b'0'..=b'9' => (byte - b'0').widen.[int](),
+            b'A'..=b'F' => (byte - b'A').widen.[int]() + 10,
+            b'a'..=b'f' => (byte - b'a').widen.[int]() + 10,
             _ => fail .Syntax(pos),
         }
         code = code * 16 + digit
@@ -380,7 +380,7 @@ fn scan(bytes: Span[u8], max_depth: int, mut tape: Tape) -> ! JsonError {
 }
 
 pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
-    var tape = Tape { nodes: List[Node].new(), limit: -1 }
+    var tape = Tape { nodes: List.[Node].new(), limit: -1 }
     scan(input.bytes(), max_depth, mut tape)?
 }
 
@@ -389,7 +389,7 @@ pub fn parse(input: Str, max_depth: int = 64, max_nodes: int = 65536) -> Documen
         fail .Argument
     }
     let initial = min(max_nodes, min(512, input.len() / 6 + 1))
-    var tape = Tape { nodes: List[Node].with_capacity(initial)?, limit: max_nodes }
+    var tape = Tape { nodes: List.[Node].with_capacity(initial)?, limit: max_nodes }
     scan(input.bytes(), max_depth, mut tape)?
     # Move the tape's owner as a whole before extracting its list.
     let Tape { nodes, limit: _ } = take tape
@@ -436,8 +436,8 @@ fn write_escape[S: TextSink](mut sink: S, byte: u8) -> ! S.Error {
         13 => "\\r",
         _ => {
             let hex = "0123456789abcdef"
-            let hi = byte.widen[int]() / 16
-            let lo = byte.widen[int]() % 16
+            let hi = byte.widen.[int]() / 16
+            let lo = byte.widen.[int]() % 16
             sink.write_str("\\u00")?
             sink.write_str(hex.slice(hi..hi + 1))?
             hex.slice(lo..lo + 1)
@@ -641,9 +641,9 @@ impl Pull[(Value, Value)] for Members {
 fn bucket(name: Str, count: int) -> int {
     var hash: u64 = 14695981039346656037
     for byte in name.bytes() {
-        hash = (hash ^ byte.widen[u64]()).wrapping_mul(1099511628211)
+        hash = (hash ^ byte.widen.[u64]()).wrapping_mul(1099511628211)
     }
-    (hash % count.exact[u64]().or_trap()).exact[int]().or_trap()
+    (hash % count.exact.[u64]().or_trap()).exact.[int]().or_trap()
 }
 
 impl[K: Copy, const N: int] Schema[K, N] {
@@ -826,22 +826,22 @@ impl Value {
 
 fn write_scalar(mut dst: MutSpan[u8], c: int) -> int {
     if c < 128 {
-        dst[0] = c.exact[u8]().or_trap()
+        dst[0] = c.exact.[u8]().or_trap()
         1
     } else if c < 2048 {
-        dst[0] = (192 + c / 64).exact[u8]().or_trap()
-        dst[1] = (128 + c % 64).exact[u8]().or_trap()
+        dst[0] = (192 + c / 64).exact.[u8]().or_trap()
+        dst[1] = (128 + c % 64).exact.[u8]().or_trap()
         2
     } else if c < 65536 {
-        dst[0] = (224 + c / 4096).exact[u8]().or_trap()
-        dst[1] = (128 + (c / 64) % 64).exact[u8]().or_trap()
-        dst[2] = (128 + c % 64).exact[u8]().or_trap()
+        dst[0] = (224 + c / 4096).exact.[u8]().or_trap()
+        dst[1] = (128 + (c / 64) % 64).exact.[u8]().or_trap()
+        dst[2] = (128 + c % 64).exact.[u8]().or_trap()
         3
     } else {
-        dst[0] = (240 + c / 262144).exact[u8]().or_trap()
-        dst[1] = (128 + (c / 4096) % 64).exact[u8]().or_trap()
-        dst[2] = (128 + (c / 64) % 64).exact[u8]().or_trap()
-        dst[3] = (128 + c % 64).exact[u8]().or_trap()
+        dst[0] = (240 + c / 262144).exact.[u8]().or_trap()
+        dst[1] = (128 + (c / 4096) % 64).exact.[u8]().or_trap()
+        dst[2] = (128 + (c / 64) % 64).exact.[u8]().or_trap()
+        dst[3] = (128 + c % 64).exact.[u8]().or_trap()
         4
     }
 }

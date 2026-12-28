@@ -263,16 +263,7 @@ impl Body<'_, '_> {
             && receiver_param.intent != ParamIntent::Read
             && ((matches!(receiver.ty, Type::Map { .. })
                 && ty.may_carry_view(self.program(), &self.env.generics))
-                || ty.is_view_in(self.program(), &self.env.generics)
-                || (receiver_param.regions.is_empty()
-                    && receiver.ty.is_view_in(self.program(), &self.env.generics)
-                    && !matches!(
-                        receiver.ty,
-                        Type::Sync(SyncKind::MutexGuard, _)
-                            | Type::Span(_)
-                            | Type::MutSpan(_)
-                            | Type::Mut(_)
-                    )))
+                || ty.is_view_in(self.program(), &self.env.generics))
         {
             return Err(unsupported(
                 span,

@@ -7,12 +7,13 @@ pub(super) const ARG: &str = "!llvm.struct<(ptr, ptr, i64)>";
 const ARTIFACTS: &str = "!llvm.struct<(ptr, i64, ptr, i64)>";
 pub(super) const RUNTIME: &str = r#"  llvm.func @__vero_gpu_open(!llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_buffer(!llvm.ptr, i64, i64, !llvm.ptr, i32, !llvm.ptr) -> !llvm.ptr
-  llvm.func @__vero_gpu_download(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr) -> !llvm.ptr
-  llvm.func @__vero_gpu_submit(!llvm.ptr, i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
+  llvm.func @__vero_gpu_download(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr) -> !llvm.ptr
+  llvm.func @__vero_gpu_submit(!llvm.ptr, i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, i64, i32, !llvm.ptr, !llvm.ptr) -> !llvm.ptr
+  llvm.func @__vero_gpu_drain(!llvm.ptr, i32)
   llvm.func @__vero_gpu_wait(!llvm.ptr) -> i32
   llvm.func @__vero_gpu_drop(!llvm.ptr, i32)
   llvm.func @__vero_gpu_discover() -> i64
-  llvm.func @__vero_gpu_compute(i64, i32, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_gpu_compute(i64, i32, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i32) -> i32
 "#;
 
 impl<'p> Function<'_, 'p> {
@@ -109,7 +110,15 @@ impl<'p> Function<'_, 'p> {
                 let status = self.slot("i32");
                 let ptr = self.call(
                     "__vero_gpu_download",
-                    &[device, src, src_len, dst, dst_len, status.clone()],
+                    &[
+                        device,
+                        src,
+                        src_len,
+                        dst,
+                        dst_len,
+                        self.frame.gpu_scopes.last().unwrap().1.clone(),
+                        status.clone(),
+                    ],
                     PTR,
                 );
                 self.gpu_resource(ty, status, ptr, None)
@@ -226,6 +235,14 @@ impl<'p> Function<'_, 'p> {
             .filter(|i| **i <= 64)
             .fold(0u64, |flags, i| flags | (1u64 << (i - 1)));
         let flags = self.int("i64", flags);
+        let strict = self.int(
+            "i32",
+            if kernel.strict_f32 {
+                super::super::gpu_abi::STRICT_F32
+            } else {
+                0
+            },
+        );
         let status = self.slot("i32");
         let ptr = self.call(
             "__vero_gpu_submit",
@@ -241,6 +258,8 @@ impl<'p> Function<'_, 'p> {
                 admission,
                 admission_len,
                 flags,
+                strict,
+                self.frame.gpu_scopes.last().unwrap().1.clone(),
                 status.clone(),
             ],
             PTR,

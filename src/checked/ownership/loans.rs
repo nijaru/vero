@@ -51,6 +51,13 @@ pub(super) fn may_own_backing(
         | Type::ArenaVal(_)
         | Type::Param(_)
         | Type::AssocProj { .. } => true,
+        // A scoped environment can still own storage alongside its loans.
+        Type::Closure(shape) => {
+            shape.signature.owned
+                || shape.fields.iter().any(|(mode, ty)| {
+                    matches!(mode, Acquisition::Move | Acquisition::Copy) && owns(ty)
+                })
+        }
         Type::Tuple(items) => items.iter().any(owns),
         Type::Option(inner) => owns(inner),
         Type::Result { ok, err } => owns(ok) || owns(err),
@@ -220,6 +227,8 @@ fn project_match(component: &[Part], path: &[Part]) -> Option<(usize, usize)> {
 }
 
 pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
+    let indexed = path.contains(&Part::Index(None))
+        && deps.is_some_and(|ds| ds.iter().any(|d| d.lent.is_some()));
     deps.into_iter()
         .flatten()
         .filter(|dep| {
@@ -229,7 +238,15 @@ pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependenc
         .filter_map(|dep| {
             let mut dep = dep.clone();
             let (ci, pi) = project_match(&dep.component, path)?;
+            // Projecting *through* the provider discards its publication.
+            // Projecting *to* a provider keeps that provider's own facts.
+            if dep.lent.is_some() && pi != path.len() {
+                return None;
+            }
             if pi == path.len() {
+                if indexed {
+                    dep.carrier = Some(dep.component[..ci].into());
+                }
                 dep.component.drain(..ci);
             } else {
                 if let Some(loan) = &mut dep.loan {

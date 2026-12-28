@@ -168,6 +168,7 @@ impl Specializer<'_> {
             CheckedExprKind::Call(CallTarget::Builtin(op), args),
         );
         self.functions[id.0] = Some(CheckedFunction {
+            lending: Default::default(),
             name: name.into(),
             inherent_on: None,
             impl_trait: None,

@@ -111,10 +111,16 @@ impl Checker<'_> {
                         .is_none()
                 {
                     match (head.name.as_str(), head.arguments.as_mut_slice()) {
-                        ("Option", [TypeArgument::Type(item)]) => {
+                        ("Option", [TypeArgument::Type(item) | TypeArgument::PathArg(item)]) => {
                             child(item, Some(VariantId::Some), 0)?
                         }
-                        ("Result", [TypeArgument::Type(ok), TypeArgument::Type(err)]) => {
+                        (
+                            "Result",
+                            [
+                                TypeArgument::Type(ok) | TypeArgument::PathArg(ok),
+                                TypeArgument::Type(err) | TypeArgument::PathArg(err),
+                            ],
+                        ) => {
                             child(ok, Some(VariantId::Ok), 0)?;
                             child(err, Some(VariantId::Err), 0)?
                         }

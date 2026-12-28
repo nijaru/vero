@@ -23,9 +23,9 @@ pub struct Pair[T = int] {
 view struct Window { data: Span[u8] }
 
 enum Err {
-    Empty,
-    @from Io(IoError),
-    At { position: int, message: Str },
+    Empty
+    @from Io(IoError)
+    At { position: int, message: Str }
 }
 
 --------------------------------------------------------------------------------
@@ -101,9 +101,9 @@ enum Err {
       (field_declaration
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type))))))
+            (identifier))))))
   (enum_declaration
     name: (identifier)
     body: (enum_body
@@ -127,7 +127,7 @@ enum Err {
               name: (type_identifier))))))))
 
 ================================================================================
-Traits, associated types, where predicates, and generic argument ambiguity
+Traits, associated types, where predicates, and explicit const arguments
 ================================================================================
 
 trait Reader[T]: Base + Display {
@@ -147,9 +147,9 @@ impl[T] Holder[T] {
 }
 
 type ErrorFor[T] = type[T as Reader[int]].Error
-type Buffer[T] = Array[T, N + 1]
+type Buffer[T] = Array[T, const N + 1]
 type Special = Table[Key = Str, Value = dyn Display]
-type Mixed = Box[std.types.Outer[int].Inner[1 << 8]]
+type Mixed = Box[std.types.Outer[int].Inner[const 1 << 8]]
 const DEFAULT: int = 64
 const fn make() -> int { DEFAULT }
 portable fn tile(x: int) -> int { x * 2 }
@@ -214,20 +214,17 @@ unsafe fn unchecked() {}
           (primitive_type))
         default: (integer_literal)))
     trait: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
         (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (named_type
-              name: (type_identifier))
-            (named_type
-              name: (type_identifier))))))
+            (identifier)
+            (identifier)))))
     target: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
-        (named_type
-          name: (type_identifier))))
+        (identifier)))
     (where_clause
       (where_predicate
         type: (named_type
@@ -254,10 +251,9 @@ unsafe fn unchecked() {}
       (generic_parameter
         name: (identifier)))
     target: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
-        (named_type
-          name: (type_identifier))))
+        (identifier)))
     body: (impl_body
       (function_declaration
         name: (identifier)
@@ -280,9 +276,9 @@ unsafe fn unchecked() {}
       receiver: (named_type
         name: (type_identifier))
       trait: (named_type
-        name: (type_identifier)
+        name: (identifier)
         (type_arguments
-          (primitive_type)))
+          (identifier)))
       name: (type_identifier)))
   (type_declaration
     name: (identifier)
@@ -290,22 +286,21 @@ unsafe fn unchecked() {}
       (generic_parameter
         name: (identifier)))
     value: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
-        (named_type
-          name: (type_identifier))
-        (binary_expression
-          left: (identifier)
-          right: (integer_literal)))))
+        (identifier)
+        (const_argument
+          value: (binary_expression
+            left: (identifier)
+            right: (integer_literal))))))
   (type_declaration
     name: (identifier)
     value: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
         (named_type_argument
           name: (identifier)
-          value: (named_type
-            name: (type_identifier)))
+          value: (identifier))
         (named_type_argument
           name: (identifier)
           value: (bound_type
@@ -314,7 +309,7 @@ unsafe fn unchecked() {}
   (type_declaration
     name: (identifier)
     value: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
         (named_type
           name: (type_identifier)
@@ -323,13 +318,14 @@ unsafe fn unchecked() {}
           (type_segment
             name: (type_identifier)
             (type_arguments
-              (primitive_type)))
+              (identifier)))
           (type_segment
             name: (type_identifier)
             (type_arguments
-              (binary_expression
-                left: (integer_literal)
-                right: (integer_literal))))))))
+              (const_argument
+                value: (binary_expression
+                  left: (integer_literal)
+                  right: (integer_literal)))))))))
   (const_declaration
     name: (identifier)
     type: (primitive_type)
@@ -475,17 +471,17 @@ fn open(store: some Store[Row]) -> opaque Display { store }
           (identifier))
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type))))
+            (identifier))))
       (parameter
         (parameter_access
           (intent))
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type)))
+            (identifier)))
         (writeback_clause
           origin: (identifier)))
       (parameter
@@ -493,21 +489,21 @@ fn open(store: some Store[Row]) -> opaque Display { store }
           (intent))
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type)))
+            (identifier)))
         (writeback_clause
           origin: (identifier)
           origin: (identifier))))
     result: (tuple_type
       (named_type
-        name: (type_identifier)
+        name: (identifier)
         (type_arguments
-          (primitive_type)))
+          (identifier)))
       (named_type
-        name: (type_identifier)
+        name: (identifier)
         (type_arguments
-          (primitive_type))))
+          (identifier))))
     (from_clause
       origin: (identifier)
       origin: (identifier))
@@ -521,19 +517,19 @@ fn open(store: some Store[Row]) -> opaque Display { store }
       (parameter
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type))))
+            (identifier))))
       (parameter
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type)))))
+            (identifier)))))
     result: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
-        (primitive_type)))
+        (identifier)))
     (from_clause
       origin: (identifier)
       origin: (identifier))
@@ -615,9 +611,9 @@ fn open(store: some Store[Row]) -> opaque Display { store }
               (identifier))))
         (intent)
         result: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type)))
+            (identifier)))
         (from_clause)
         body: (block
           (yield_statement
@@ -640,11 +636,10 @@ fn open(store: some Store[Row]) -> opaque Display { store }
       (callable_parameters
         (primitive_type))
       result: (named_type
-        name: (type_identifier)
+        name: (identifier)
         (type_arguments
-          (primitive_type)
-          (named_type
-            name: (type_identifier)))))
+          (identifier)
+          (identifier))))
     body: (block))
   (function_declaration
     name: (identifier)
@@ -683,7 +678,7 @@ fn open(store: some Store[Row]) -> opaque Display { store }
   (type_declaration
     name: (identifier)
     value: (named_type
-      name: (type_identifier)
+      name: (identifier)
       (type_arguments
         (bound_type
           (named_type
@@ -697,10 +692,9 @@ fn open(store: some Store[Row]) -> opaque Display { store }
         name: (identifier)
         type: (bound_type
           (named_type
-            name: (type_identifier)
+            name: (identifier)
             (type_arguments
-              (named_type
-                name: (type_identifier)))))))
+              (identifier))))))
     result: (bound_type
       (named_type
         name: (type_identifier)))
@@ -740,9 +734,9 @@ test "empty" {}
       (parameter
         name: (identifier)
         type: (named_type
-          name: (type_identifier)
+          name: (identifier)
           (type_arguments
-            (primitive_type)))))
+            (identifier)))))
     result: (primitive_type))
   (function_declaration
     abi: (string_literal

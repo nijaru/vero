@@ -56,6 +56,7 @@ fn prelude(b: Builtins) -> impl Iterator<Item = Entry> {
     [
         ("Index", Index),
         ("Copy", Trait(b.copy_trait)),
+        ("Real", Trait(b.real_trait)),
         ("Debug", Trait(b.debug_trait)),
         ("Diagnostic", Trait(b.diagnostic_trait)),
         ("Drop", Trait(b.drop_trait)),
@@ -229,6 +230,7 @@ impl Checker<'_> {
                         | "Order"
                         | "Clone"
                         | "Copy"
+                        | "Real"
                         | "Debug"
                         | "Drop"
                 ) =>

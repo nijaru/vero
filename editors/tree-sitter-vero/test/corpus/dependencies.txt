@@ -151,10 +151,9 @@ impl Cursor {
       (parameter
         (identifier)
         (named_type
-          (type_identifier)
+          (identifier)
           (type_arguments
-            (named_type
-              (type_identifier))))))
+            (identifier)))))
     (named_type
       (type_identifier))
     (from_clause

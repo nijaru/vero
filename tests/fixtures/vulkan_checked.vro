@@ -22,12 +22,12 @@ portable fn bits(input: (f64, f64, f64, u64)) -> (u64, u64, u64) {
         return ((a + b).to_bits(), (a - b).to_bits(), (a * b).to_bits())
     }
     let quotient = match kind {
-        1u64 => a / b,
-        _ => a / c,
+        1u64 => a / b
+        _ => a / c
     }
     var converted = 0.0f64
     for _ in 0..2 {
-        converted = c.round_to[f32]().widen[f64]()
+        converted = c.round_to.[f32]().widen.[f64]()
     }
     (quotient.to_bits(), a.mul_add(b, c).to_bits(), converted.to_bits())
 }
@@ -71,7 +71,7 @@ fn main() -> ! gpu.Error {
     let initial = Record { flag: false, pad: [0; 7], lanes: [9, 0], wide: 0 }
     let config = Record { flag: true, pad: [0; 7], lanes: [42, -1], wide: -1099511627776 }
     let d = gpu.open()?
-    var b = d.allocate_filled[Record](5, initial)?
+    var b = d.allocate_filled.[Record](5, initial)?
     var span = mut b.span()
     # Discarding the ticket must quiesce before the loan retires.
     {

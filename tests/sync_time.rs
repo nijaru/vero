@@ -52,7 +52,7 @@ import std.prelude.Share as Concurrent
 import .payload.Local
 fn send[T: Transfer]() {}
 fn share[T: Concurrent]() {}
-fn both[T: Send + Share]() { send[T](); share[T]() }
+fn both[T: Send + Share]() { send.[T](); share.[T]() }
 "#;
     fs::write(
         &file,
@@ -63,21 +63,21 @@ fn pass[T: Send + Share](x: T) {{}}
 fn transfer[T: Send](x: T) {{}}
 fn hide() -> opaque Send + Share {{ 42 }}
 trait Projection {{ type Item: Share }}
-fn from_bound[T: Projection]() {{ share[T.Item]() }}
+fn from_bound[T: Projection]() {{ share.[T.Item]() }}
 fn bump(mut n: int) {{ n += 1 }}
 fn main() {{
-    both[int]()
-    both[Arc[int]]()
-    both[ArcWeak[int]]()
-    both[Atomic[int]]()
-    both[List[int]]()
-    both[Pool[int]]()
-    both[Id[Local]]()
-    both[Map[int, int]]()
-    both[Node]()
-    both[Array[int, 2]]()
-    both[Span[int]]()
-    both[fn() -> void]()
+    both.[int]()
+    both.[Arc[int]]()
+    both.[ArcWeak[int]]()
+    both.[Atomic[int]]()
+    both.[List[int]]()
+    both.[Pool[int]]()
+    both.[Id[Local]]()
+    both.[Map[int, int]]()
+    both.[Node]()
+    both.[Array[int, 2]]()
+    both.[Span[int]]()
+    both.[fn() -> void]()
     let n = 1
     let c = own || n
     pass(c)
@@ -105,7 +105,7 @@ fn main() {{
         "BadNode",
     ] {
         for (f, bound) in [("send", "Send"), ("share", "Share")] {
-            fs::write(&file, format!("{prefix}\nstruct BadNode {{ next: Arc[BadNode]?, local: Local }}\nfn main() {{ {f}[{ty}]() }}")).unwrap();
+            fs::write(&file, format!("{prefix}\nstruct BadNode {{ next: Arc[BadNode]?, local: Local }}\nfn main() {{ {f}.[{ty}]() }}")).unwrap();
             failure(
                 vero(root, &["check"]),
                 &format!("does not implement {bound}"),
@@ -122,7 +122,7 @@ fn main() {{
     }
     fs::write(
         &file,
-        format!("{prefix}\nfn bad[T]() {{ send[T]() }}\nfn main() {{}}"),
+        format!("{prefix}\nfn bad[T]() {{ send.[T]() }}\nfn main() {{}}"),
     )
     .unwrap();
     failure(vero(root, &["check"]), "does not implement Send");
@@ -177,7 +177,10 @@ pub fn sync_choice(flag: bool) {{
     defer f()
 }}
 pub fn mixed_choice(flag: bool) {{
-    let f: fn() -> void = match flag {{ true => noop, false => wait }}
+    let f: fn() -> void = match flag {{
+        true => noop
+        false => wait
+    }}
     f()
 }}
 pub fn selecting_wait(flag: bool) {{
@@ -326,9 +329,9 @@ fn time() -> ! Cancelled {
 }
 fn update(a: Atomic[i8]) { a.store(42) }
 fn atomics() {
-    let null = Ptr[u8].null()
+    let null = Ptr.[u8].null()
     let p = b"abc".as_ptr()
-    let addr = Atomic[Ptr[u8]].new(null)
+    let addr = Atomic.[Ptr[u8]].new(null)
     addr.store(p)
     assert(addr.load() == p and addr.swap(null) == p)
     let Ok(previous) = addr.compare_exchange(null, p) else { assert(false); return }
@@ -336,13 +339,13 @@ fn atomics() {
     var data = [1u8, 2u8]
     var bytes = mut data[..]
     let target = bytes.as_mut_ptr()
-    let empty = MutPtr[u8].null()
-    let cell = Atomic[MutPtr[u8]].new(target)
+    let empty = MutPtr.[u8].null()
+    let cell = Atomic.[MutPtr[u8]].new(target)
     let Err(actual) = cell.compare_exchange(empty, empty) else { assert(false); return }
     assert(actual == target and cell.swap(empty) == target)
     cell.store(target)
     assert(cell.load() == target)
-    let a = Atomic[i8].new(127)
+    let a = Atomic.[i8].new(127)
     assert(a.fetch_add(1) == 127)
     assert(a.load(.Acquire) == -128)
     assert(a.fetch_sub(1, .Release) == -128)
@@ -362,11 +365,11 @@ fn atomics() {
     assert(b.swap(false))
     let was = b.compare_exchange(false, true, failure: .Relaxed) catch _ => { assert(false); true }
     assert(not was and b.load())
-    let wide = Atomic[u64].new(18446744073709551615)
+    let wide = Atomic.[u64].new(18446744073709551615)
     assert(wide.fetch_add(1) == 18446744073709551615 and wide.load() == 0)
-    let half = Atomic[i16].new(-32768)
+    let half = Atomic.[i16].new(-32768)
     assert(half.fetch_sub(1) == -32768 and half.load() == 32767)
-    let word = Atomic[u32].new(4294967295)
+    let word = Atomic.[u32].new(4294967295)
     assert(word.fetch_add(1) == 4294967295 and word.load() == 0)
 }
 fn main() -> ! Cancelled { time()?; atomics() }
@@ -394,7 +397,7 @@ fn atomic_order_diagnostics_and_runtime_traps() {
     let imports = "import std.sync.{Atomic, Ordering}\nimport std.ffi.Ptr";
     for (expression, diagnostic) in [
         (
-            "Atomic.new(Ptr[u8].null()).fetch_add(Ptr[u8].null())",
+            "Atomic.new(Ptr.[u8].null()).fetch_add(Ptr.[u8].null())",
             "require an integer scalar",
         ),
         ("a.load(.Release)", "invalid atomic ordering"),
@@ -419,7 +422,7 @@ fn atomic_order_diagnostics_and_runtime_traps() {
             "require an integer scalar",
         ),
         (
-            "Atomic[Str].new(\"text\")",
+            "Atomic.[Str].new(\"text\")",
             "Atomic requires bool or an integer scalar",
         ),
     ] {
@@ -480,7 +483,7 @@ fn main() {{
     with p = first.inspect() {{ assert(p.value == 1) }}
     drop(take first)
     assert_count(drops, 0)
-    let upgraded = other_weak.upgrade() ?? {{ assert(false); loop {{}} }}
+    let upgraded = other_weak.upgrade() ?? {{ assert(false); for {{}} }}
     drop(take retained)
     assert_count(drops, 0)
     drop(take upgraded)

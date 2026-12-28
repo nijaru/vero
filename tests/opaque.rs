@@ -21,8 +21,8 @@ pub fn stable() -> opaque Each[int] { [3, 4] }
 struct Tag[T] { n: int }
 impl[T] Metric[int] for Tag[T] { fn measure(self, bias) { self.n + bias } }
 pub fn tagged[T](n: int) -> opaque Metric[int] {
-    if n > 0 { return Tag[T] { n: n } }
-    Tag[T] { n: 0 }
+    if n > 0 { return Tag.[T] { n: n } }
+    Tag.[T] { n: 0 }
 }
 
 pub fn make_adder(base: int) -> (int) -> int { own |n| base + n }
@@ -40,7 +40,7 @@ pub fn finish(n: int) -> once () -> int {
 }
 
 pub enum ScanError { End }
-pub fn checked_adder(base: int) -> (int) -> int ! ScanError {
+pub fn checked_adder(base: int) -> ((int) -> int) ! ScanError {
     if base < 0 { fail .End }
     own |n| base + n
 }
@@ -101,7 +101,7 @@ fn exercise_stream(mut buf: Buf) -> void ! ScanError {
     assert(matched[0] == 2)
     let .Some(n) = s.find_map(|item| Some(item[0]))? else { assert(false); return }
     assert(n == 3)
-    let .Some(n) = s.find_map[u8](|item| if item[0] == 4 { Some(item[0]) } else { None })? else { assert(false); return }
+    let .Some(n) = s.find_map.[u8](|item| if item[0] == 4 { Some(item[0]) } else { None })? else { assert(false); return }
     assert(n == 4)
     let .Err(.End) = s.find(|_| true) else { assert(false); return }
     let .Err(.End) = s.find_map(|item| Some(item[0])) else { assert(false); return }
@@ -112,8 +112,8 @@ fn exercise() {
     assert(add(m) == 9)
     same(m, metric(0))
     drop(take m)
-    same(tagged[int](3), tagged[int](-1))
-    assert(add(tagged[bool](8)) == 10)
+    same(tagged.[int](3), tagged.[int](-1))
+    assert(add(tagged.[bool](8)) == 10)
     let .Ok(metric) = checked_metric(3) else { assert(false); return }
     assert(metric.measure(6) == 9)
     let .Err(.End) = checked_metric(-1) else { assert(false); return }

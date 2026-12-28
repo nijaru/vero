@@ -243,6 +243,7 @@ impl Checker<'_> {
             }),
         );
         display.generics.params.push(GenericParam {
+            callable: None,
             name: "S".into(),
             bounds: vec![trait_ref(b.text_sink_trait)],
             implicit: false,

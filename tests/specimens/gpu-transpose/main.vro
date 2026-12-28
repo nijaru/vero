@@ -6,7 +6,7 @@ const cells: int = width * height
 fn check(host: Span[f32]) {
     for row in 0..height {
         for col in 0..width {
-            let original = (row * width + col + 1).round_to[f32]()
+            let original = (row * width + col + 1).round_to.[f32]()
             assert(host[col * height + row] == original * original)
         }
     }
@@ -31,15 +31,15 @@ fn main() -> ! gpu.Error {
         15.0,
     ]
     let device = gpu.open()?
-    var source = device.upload[f32](input)?
-    var output = device.allocate_zeroed[f32](cells)?
+    var source = device.upload.[f32](input)?
+    var output = device.allocate_zeroed.[f32](cells)?
     var xs = mut source.span()
     let squared = device.submit(square, gpu.linear(cells), mut xs)?
     (take squared).wait()?
     let src = source.span()
     var dst = mut output.span()
     let groups = ((width + side - 1) / side, (height + side - 1) / side)
-    let transposed = device.submit(transpose, gpu.tiled[2, 2](groups), src, mut dst)?
+    let transposed = device.submit(transpose, gpu.tiled.[2, 2](groups), src, mut dst)?
     (take transposed).wait()?
     var host: Array[f32, cells] = [0.0; cells]
     let downloaded = device.download_async(output.span(), mut host)?

@@ -24,6 +24,7 @@ mod gpu_proof;
 mod header;
 mod hosted;
 mod io;
+mod lending;
 
 // Mixed modules expose native names to the loader without allocating checker IDs.
 type Intrinsic = (&'static str, fn(Builtins) -> Declaration);
@@ -105,7 +106,13 @@ struct PendingTraitDefault<'a> {
     decl: &'a ast::Decl,
 }
 
-type FnSignature = (Vec<CheckedParam>, Type, Option<Type>, Vec<DependencySource>);
+type FnSignature = (
+    Vec<CheckedParam>,
+    Type,
+    Option<Type>,
+    Vec<DependencySource>,
+    LendingContract,
+);
 
 pub type StandardLibrary = BTreeMap<&'static str, BTreeMap<String, Declaration>>;
 
@@ -240,6 +247,8 @@ impl BuiltinContext {
             checked: CheckedProgram::default(),
             reporting_entry: None,
             visit_exits: BTreeMap::new(),
+            lending_resolved: false,
+            provider_checks: Default::default(),
             resume_sites: BTreeSet::new(),
             declarations: BTreeMap::new(),
             active_aliases: BTreeSet::new(),
@@ -662,10 +671,10 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                             "accessors cannot be declared as trait methods",
                         ));
                     }
-                    let portable = f.flavor == ast::FunctionFlavor::Portable;
+                    let portable = matches!(f.flavor, ast::FunctionFlavor::Portable(_));
                     if !matches!(
                         f.flavor,
-                        ast::FunctionFlavor::Normal | ast::FunctionFlavor::Portable
+                        ast::FunctionFlavor::Normal | ast::FunctionFlavor::Portable(_)
                     ) {
                         return Err(unsupported(member.span, "trait method flavor"));
                     }
@@ -684,7 +693,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                         member.span,
                     )?;
                     let signature_predicates = method_env.generics.predicates.len();
-                    let (params, ret, err, from) = checker.resolve_fn_signature(
+                    let (params, ret, err, from, lending) = checker.resolve_fn_signature(
                         f,
                         member.span,
                         &mut method_env,
@@ -708,6 +717,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                         checked.params = params.clone();
                         checked.return_ty = ret.clone();
                         checked.result_header_err = err.clone();
+                        checked.lending = lending.clone();
                         checked.from_sources = from.clone();
                         trait_defaults.push(PendingTraitDefault {
                             id: fn_id,
@@ -722,6 +732,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                     checker.checked.traits[trait_id.0]
                         .methods
                         .push(CheckedTraitMethod {
+                            lending,
                             name: f.name.clone(),
                             portable,
                             generics: method_own,
@@ -830,6 +841,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             b.diagnostic_trait,
             b.storable_trait,
             b.transfer_trait,
+            b.real_trait,
             b.zeroable_trait,
         ]
         .contains(&trait_id)
@@ -1043,7 +1055,9 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                 DeclKind::Function(f) => {
                     if !matches!(
                         f.flavor,
-                        ast::FunctionFlavor::Normal | ast::FunctionFlavor::Portable
+                        ast::FunctionFlavor::Normal
+                            | ast::FunctionFlavor::Portable(_)
+                            | ast::FunctionFlavor::Accessor { .. }
                     ) {
                         return Err(unsupported(member.span, "impl method flavor"));
                     }
@@ -1254,6 +1268,23 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         );
     }
     let t_pass6 = std::time::Instant::now();
+    lending::validate(&mut checker)?;
+    checker.lending_resolved = true;
+    checker.provider_checks.enabled = checker
+        .checked
+        .functions
+        .iter()
+        .any(|f| !f.lending.bounds(None).is_empty());
+    #[cfg(not(feature = "qualification-hooks"))]
+    let mut trace: Option<std::fs::File> = None;
+    #[cfg(feature = "qualification-hooks")]
+    let mut trace = std::env::var_os("VERO_GATE1_BODY_TRACE").map(|path| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("open semantic body trace")
+    });
     let mut stdlib_body_ns: u128 = 0;
     let mut user_body_ns: u128 = 0;
     let mut stdlib_fns = 0usize;
@@ -1269,7 +1300,30 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         checker.prepare_callback_default(key)?;
     }
     checker.check_search_defaults()?;
-    for pending in functions {
+    // Collect every publishing body as one group. Calls between publishers
+    // use signatures only; their saved graphs are validated together before
+    // checking any ordinary transition. Keep source order within each group.
+    let (publishers, ordinary): (Vec<_>, Vec<_>) = functions.into_iter().partition(|pending| {
+        !checker.checked.functions[pending.id.0]
+            .lending
+            .bounds(None)
+            .is_empty()
+    });
+    let last_publisher = publishers.len();
+    for (index, pending) in publishers.into_iter().chain(ordinary).enumerate() {
+        if index == last_publisher
+            && trait_defaults.iter().all(|d| {
+                !checker
+                    .provider_checks
+                    .publishes_default(d.trait_id, d.method_index)
+                    && checker.checked.functions[d.id.0]
+                        .lending
+                        .bounds(None)
+                        .is_empty()
+            })
+        {
+            std::mem::take(&mut checker.provider_checks).validate(&mut checker.checked)?;
+        }
         if checker.const_sources.contains_key(&pending.id) {
             checker.prepare_const_fn(pending.id)?;
             checked_eager_fns.push(pending.id);
@@ -1289,6 +1343,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         let signature = &checker.checked.functions[pending.id.0];
         let must_check_eager = !defer_stdlib
             || !is_std
+            || !signature.lending.bounds(None).is_empty()
             || matches!(signature.return_ty, Type::Opaque(..))
             || signature.accessor.is_some()
             || signature.boundary != FunctionBoundary::Safe;
@@ -1302,7 +1357,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             None
         };
         let id = pending.id;
-        checker.check_pending_fn(pending)?;
+        let trace = trace.as_mut().and_then(|out| {
+            let module = &hir.files.get(&pending.decl.span.file)?.module;
+            (hir.modules.get(module)?.package == graph.root)
+                .then(|| (out, graph.package(&graph.root).module_identity(module)))
+        });
+        checker.check_pending_fn(pending, trace)?;
         checked_eager_fns.push(id);
         if let Some(t_fn) = t_fn {
             let ns = t_fn.elapsed().as_nanos();
@@ -1336,13 +1396,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             ret,
             err,
             None,
-            None,
+            Some(default.id),
             f.body.as_ref().unwrap(),
         )?;
         checker.checked.functions[default.id.0].locals = locals;
         checker.checked.functions[default.id.0].body = body;
         checked_eager_fns.push(default.id);
-        let _ = (default.trait_id, default.method_index);
     }
 
     for id in tests {
@@ -1398,6 +1457,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             user_fns
         );
     }
+    std::mem::take(&mut checker.provider_checks).validate(&mut checker.checked)?;
     let t_post = std::time::Instant::now();
     gpu_graph::check(&mut checker.checked)?;
     gpu_proof::check(&mut checker.checked)?;
@@ -1406,7 +1466,9 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     let stream_calls = time::check_effects(&mut checker.checked, &checker.resume_sites)?;
     let checks_cleanup = super::stop::check(&checker.checked, &stream_calls, &checker.visit_exits)?;
+    // Constructor bodies determine which provider fields a downstream write may change.
     checker.checked.body_sensitive_checks = checks_cleanup
+        || !checker.checked.provider_invariants.is_empty()
         || !checker.checked.action_bounds.is_empty()
         || !checker.compute_callbacks.is_empty()
         || !checker.checked.gpu.kernels.is_empty();
@@ -1617,6 +1679,7 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
             ));
         }
         params.push(GenericParam {
+            callable: None,
             name: g.name.clone(),
             bounds: Vec::new(),
             implicit: false,
@@ -1649,6 +1712,8 @@ pub(super) struct Checker<'a> {
     pub(super) checked: CheckedProgram,
     pub(super) reporting_entry: Option<FnId>,
     pub(super) visit_exits: BTreeMap<FnId, BTreeSet<LocalId>>,
+    lending_resolved: bool,
+    pub(super) provider_checks: ownership::ProviderChecks,
     pub(super) resume_sites: BTreeSet<ExprId>,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,
     active_aliases: BTreeSet<DeclId>,
@@ -1734,7 +1799,11 @@ pub(super) fn expect_in(
 }
 
 impl<'a> Checker<'a> {
-    fn check_pending_fn(&mut self, pending: PendingFn<'a>) -> Result<()> {
+    fn check_pending_fn(
+        &mut self,
+        pending: PendingFn<'a>,
+        trace: Option<(&mut std::fs::File, String)>,
+    ) -> Result<()> {
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
@@ -1743,6 +1812,23 @@ impl<'a> Checker<'a> {
         };
         let signature = &self.checked.functions[pending.id.0];
         let generics = signature.generics.clone();
+        if !generics.params.is_empty()
+            && let Some((out, module)) = trace
+        {
+            use std::io::Write;
+            let module = if module == "." { "main" } else { &module };
+            let owner = match &pending.self_ty {
+                Some(Type::Struct(id, _)) => format!("{}.", self.checked.structs[id.0].name),
+                Some(Type::Enum(id, _)) => format!("{}.", self.checked.enums[id.0].name),
+                _ => String::new(),
+            };
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!(format!("{module}.{owner}{}", f.name))
+            )
+            .expect("write semantic body trace");
+        }
         let mut params = signature.params.clone();
         for param in &mut params {
             if let Some(ParameterBinder::Owned { opaque, .. }) =
@@ -1933,7 +2019,7 @@ impl<'a> Checker<'a> {
                 } else {
                     None
                 };
-                self.check_pending_fn(pending)?;
+                self.check_pending_fn(pending, None)?;
                 if let Some(t) = t {
                     total_ns += t.elapsed().as_nanos();
                 }

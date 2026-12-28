@@ -1,5 +1,6 @@
 use super::ast::*;
 use super::lexer::{self, Fragment, Kind, Literal, Token};
+use super::recovery::*;
 use crate::diag::{DiagClass, Diagnostic, FileId, Result, Span};
 
 impl File {
@@ -8,9 +9,15 @@ impl File {
     pub fn parse_recovering(text: &str, file: FileId) -> Result<(Self, Vec<Diagnostic>)> {
         let tokens = lexer::lex(text, file)?;
         let mut parser = Parser::new(&tokens);
-        parser.errors = Some(Vec::new());
         let declarations = parser.declarations(DeclScope::Module)?;
-        Ok((File { declarations }, parser.errors.unwrap()))
+        parser.errors.sort_by_key(|e| e.primary.map(|s| s.start));
+        Ok((
+            File {
+                declarations,
+                recovery: parser.tree,
+            },
+            parser.errors,
+        ))
     }
 }
 
@@ -19,8 +26,19 @@ pub fn parse(text: &str, file: FileId) -> Result<File> {
 }
 
 pub(super) fn parse_tokens(tokens: &[Token]) -> Result<File> {
-    let declarations = Parser::new(tokens).declarations(DeclScope::Module)?;
-    Ok(File { declarations })
+    let mut parser = Parser::new(tokens);
+    let declarations = parser.declarations(DeclScope::Module)?;
+    if let Some(error) = parser
+        .errors
+        .into_iter()
+        .min_by_key(|e| e.primary.map(|s| s.start))
+    {
+        return Err(error);
+    }
+    Ok(File {
+        declarations,
+        recovery: Recovery::default(),
+    })
 }
 
 struct Parser<'a> {
@@ -29,7 +47,16 @@ struct Parser<'a> {
     depth: usize,
     attempts: usize,
     in_accessor: bool,
-    errors: Option<Vec<Diagnostic>>,
+    errors: Vec<Diagnostic>,
+    tree: Recovery,
+    owner: Option<String>,
+    container: Option<String>,
+    signature: usize,
+    arm_depth: usize,
+    probing: bool,
+    closed_blocks: Vec<(Span, Span)>,
+    written_callables: Vec<Span>,
+    broken_boundaries: Vec<Span>,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +89,16 @@ impl<'a> Parser<'a> {
             depth: 0,
             attempts: 0,
             in_accessor: false,
-            errors: None,
+            errors: Vec::new(),
+            tree: Recovery::default(),
+            owner: None,
+            container: None,
+            signature: 0,
+            arm_depth: 0,
+            probing: false,
+            closed_blocks: vec![],
+            written_callables: vec![],
+            broken_boundaries: vec![],
         }
     }
 
@@ -154,8 +190,7 @@ impl<'a> Parser<'a> {
             )
             .at(self.token().span));
         }
-        // Speculative parsing of type arguments shares the same work budget
-        // when rewinding to try an expression.
+        // Lookahead and ordinary parsing share a work budget.
         self.attempts += 1;
         if self.attempts > self.tokens.len().saturating_mul(16) {
             return Err(Diagnostic::new(
@@ -217,6 +252,15 @@ impl<'a> Parser<'a> {
     fn list<T>(
         &mut self,
         end: &str,
+        element: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        self.list_after(self.tokens[self.pos.saturating_sub(1)].span, end, element)
+    }
+
+    fn list_after<T>(
+        &mut self,
+        opener: Span,
+        end: &str,
         mut element: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
         let mut values = Vec::new();
@@ -225,9 +269,21 @@ impl<'a> Parser<'a> {
             if self.eat(end) {
                 return Ok(values);
             }
+            // Leave an incompatible closer or the next declaration to its owner.
+            if self.eof()
+                || matches!(Self::word(self.token()), Some(")" | "]" | "}"))
+                || (!self.probing && !self.at("const") && self.declaration_fence())
+            {
+                self.close(end, opener);
+                return Ok(values);
+            }
             values.push(element(self)?);
-            self.newline();
-            if !self.eat(",") {
+            let line = self.newline();
+            if !self.eat(",") && !(end == "}" && line) {
+                if !self.at(end) && matches!(end, ")" | "}" | "]" | "|") {
+                    self.close(end, opener);
+                    return Ok(values);
+                }
                 self.expect(end)?;
                 return Ok(values);
             }
@@ -235,63 +291,242 @@ impl<'a> Parser<'a> {
     }
 
     fn synchronize(&mut self, start: usize) {
-        // Count braces from the declaration's start, not the point of
-        // failure: a method inside a broken impl is not a free function.
         self.in_accessor = false;
-        let failure = self.pos;
-        self.pos = start;
-        let mut braces = 0usize;
-        let mut container = false;
-        while !self.eof() {
-            let token = self.bump();
-            match Self::word(token) {
-                Some("impl" | "trait" | "struct" | "enum") if braces == 0 => container = true,
-                Some("{") => braces += 1,
-                Some("}") => braces = braces.saturating_sub(1),
-                _ => (),
-            }
-            if token.kind == Kind::Newline || matches!(Self::word(token), Some(";" | "}")) {
+        if self.pos == start {
+            self.bump();
+        }
+        while !self.eof() && !self.at("}") && !self.declaration_fence() && !self.at("import") {
+            // A failed header may leave its entire body unread. Only a brace
+            // outside that body can close the enclosing declaration list.
+            if self.eat("{") {
+                let mut depth = 1;
+                while depth != 0 && !self.eof() && (self.at("const") || !self.declaration_fence()) {
+                    if self.at("{") {
+                        depth += 1;
+                    } else if self.at("}") {
+                        depth -= 1;
+                    }
+                    self.bump();
+                }
                 self.separated();
-                if self.pos < failure {
-                    continue;
+                break;
+            }
+            self.bump();
+        }
+    }
+
+    fn declaration_fence(&self) -> bool {
+        self.header_fence(false)
+    }
+
+    // Probe a complete prefix, never a residual brace depth. A separate
+    // cursor prevents speculative attributes from publishing diagnostics.
+    fn header_fence(&self, module_only: bool) -> bool {
+        if !matches!(
+            Self::word(self.token()),
+            Some(
+                "@" | "pub"
+                    | "view"
+                    | "kernel"
+                    | "extern"
+                    | "pure"
+                    | "portable"
+                    | "unsafe"
+                    | "impl"
+                    | "test"
+                    | "fn"
+                    | "const"
+                    | "accessor"
+                    | "struct"
+                    | "enum"
+                    | "trait"
+                    | "type"
+            )
+        ) {
+            return false;
+        }
+        let mut p = Parser::new(self.tokens);
+        p.pos = self.pos;
+        p.probing = true;
+        if p.attributes().is_err() {
+            return false;
+        }
+        if p.eat("pub") {
+            p.newline();
+        }
+        if p.eat("view") {
+            p.newline();
+        }
+        if p.eat("test") {
+            return p.text().is_ok();
+        }
+        if module_only {
+            return matches!(
+                Self::word(p.token()),
+                Some("struct" | "enum" | "impl" | "trait" | "import")
+            );
+        }
+        if p.eat("kernel") {
+            if !p.eat("[") || p.name().is_err() || !p.eat("]") {
+                return false;
+            }
+        } else if p.eat("extern") {
+            if p.c_abi().is_err() {
+                return false;
+            }
+        } else if p.at("pure") || p.at("portable") || p.at("unsafe") {
+            p.bump();
+            p.newline();
+        }
+        if p.at("impl") {
+            return true;
+        }
+        if !matches!(
+            Self::word(p.token()),
+            Some("fn" | "const" | "accessor" | "struct" | "enum" | "trait" | "type")
+        ) {
+            return false;
+        }
+        let constant = p.eat("const");
+        if !constant || p.at("fn") {
+            p.bump();
+        }
+        p.newline();
+        matches!(p.token().kind, Kind::Ident(_))
+            && (!constant
+                || matches!(
+                    p.tokens.get(p.pos + 1).and_then(Self::word),
+                    Some(":" | "=" | "(")
+                ))
+    }
+
+    fn probe(&mut self, check: impl FnOnce(&mut Self) -> bool) -> bool {
+        let mut p = Self::new(self.tokens);
+        p.pos = self.pos;
+        p.depth = self.depth;
+        p.attempts = self.attempts;
+        p.probing = true;
+        let found = check(&mut p);
+        self.attempts = p.attempts;
+        found
+    }
+    fn arm_fence(&mut self) -> bool {
+        !self.probing
+            && self.probe(|p| {
+                if p.pattern().is_err() {
+                    return false;
                 }
-                // A new function cannot be nested in a function body. It can
-                // anchor recovery even when the preceding body lost its `}`.
-                if braces != 0
-                    && (container
-                        || !matches!(
-                            Self::word(self.token()),
-                            Some("fn" | "pub" | "struct" | "enum" | "impl" | "trait" | "test")
-                        ))
+                if p.eat("if") && p.expression(Layout::Condition, 0).is_err() {
+                    return false;
+                }
+                p.newline();
+                p.at("=>") && p.errors.is_empty()
+            })
+    }
+    fn for_pattern(&mut self) -> bool {
+        self.probe(|p| {
+            let Ok(pattern) = p.pattern() else {
+                return false;
+            };
+            p.eat("?");
+            p.newline();
+            p.at("in")
+                || matches!(pattern.kind, PatternKind::Record(..))
+                    && matches!(p.token().kind, Kind::Ident(_))
+        })
+    }
+    fn report(&mut self, error: Diagnostic) {
+        self.tree.errors.push(ErrorNode {
+            span: error.primary.unwrap_or(self.token().span),
+            openers: error.related.iter().map(|r| r.0).collect(),
+        });
+        self.errors.push(error);
+    }
+    fn missing(&mut self, end: &str, site: Span, opens: &[Span]) {
+        let open = match end {
+            ")" => "(",
+            "}" => "{",
+            "]" => "[",
+            _ => "|",
+        };
+        let mut error = Diagnostic::invalid("V0301", format!("expected `{end}`")).at(site);
+        for &s in opens {
+            error
+                .related
+                .push((s, format!("`{open}` opened here; expected `{end}`")));
+        }
+        self.report(error);
+    }
+    fn close(&mut self, end: &str, open: Span) {
+        let site = self.tokens[self.pos..]
+            .iter()
+            .find(|t| t.kind != Kind::Newline)
+            .unwrap()
+            .span;
+        self.missing(end, site, &[open]);
+        while self.pos > 0 && self.tokens[self.pos - 1].kind == Kind::Newline {
+            self.pos -= 1;
+        }
+        if end != "|" {
+            self.broken_boundaries.push(open.join(site));
+            // The closer can move across the entire argument region, not
+            // just its last token. Only a written callable pins its transfers;
+            // an ordinary value block can move across the closer intact.
+            for t in &mut self.tree.transfers {
+                if open.end <= t.token.start
+                    && t.token.end <= site.start
+                    && !self.written_callables.iter().any(|body| {
+                        open.start < body.start
+                            && body.end <= site.start
+                            && body.start <= t.token.start
+                            && t.token.end <= body.end
+                    })
                 {
-                    continue;
-                }
-                if matches!(
-                    Self::word(self.token()),
-                    Some(
-                        "@" | "pub"
-                            | "view"
-                            | "import"
-                            | "const"
-                            | "struct"
-                            | "enum"
-                            | "trait"
-                            | "impl"
-                            | "type"
-                            | "test"
-                            | "fn"
-                            | "accessor"
-                            | "pure"
-                            | "portable"
-                            | "kernel"
-                            | "unsafe"
-                            | "extern"
-                    )
-                ) {
-                    break;
+                    t.owner = None;
+                    // A propagation on the callback itself can also apply to
+                    // the enclosing call. Keep a written inner operand intact.
+                    if let Some(value) = t.operand
+                        && self.tree.roles.iter().any(|(role, header)| {
+                            matches!(role, Role::Closure { .. }) && header.start == value.start
+                        })
+                    {
+                        t.incomplete = true;
+                    }
                 }
             }
         }
+    }
+    fn block_fence(&mut self, open: Span) {
+        let mut opens = vec![open];
+        // A final written brace can close either body. No indentation or
+        // previous parse can distinguish transfers between those boundaries.
+        if (self.eof() || self.declaration_fence())
+            && let Some(&(inner, close)) = self.closed_blocks.last()
+            && inner.start > open.start
+            && self.tokens[..self.pos]
+                .iter()
+                .rev()
+                .find(|t| t.kind != Kind::Newline)
+                .is_some_and(|t| t.span == close)
+        {
+            opens.push(inner);
+            self.tree.compete(inner, close);
+        }
+        self.missing("}", self.token().span, &opens);
+        self.broken_boundaries.push(open.join(self.token().span));
+    }
+    fn transfer(&mut self, token: Span, operand: Option<Span>) {
+        let incomplete = operand.is_some_and(|s| {
+            self.broken_boundaries
+                .iter()
+                .any(|b| s.start <= b.start && b.start <= s.end && b.end >= s.end)
+        });
+        self.tree.transfers.push(Transfer {
+            token,
+            operand,
+            incomplete,
+            owner: if incomplete { None } else { self.owner.clone() },
+        });
     }
 
     fn declarations(&mut self, scope: DeclScope) -> Result<Vec<Decl>> {
@@ -299,24 +534,50 @@ impl<'a> Parser<'a> {
         self.separated();
         let members = scope != DeclScope::Module;
         while !self.eof() && !(members && self.at("}")) {
+            if members && (self.at("import") || self.header_fence(true)) {
+                break;
+            }
             let start = self.pos;
-            let error = match self.nested(|p| p.declaration(scope)) {
+            let errors = self.errors.len();
+            let withheld = self.tree.withheld.len();
+            let headers = self.tree.headers.len();
+            let result = self.nested(|p| p.declaration(scope));
+            self.owner = None;
+            match result {
                 Ok(decl) => {
-                    declarations.push(decl);
-                    if self.separated() || self.eof() || (members && self.at("}")) {
+                    if errors == self.errors.len() {
+                        declarations.push(decl);
+                    } else if !members {
+                        let name = match &decl.kind {
+                            DeclKind::Impl { target, .. } => match &target.kind {
+                                TypeKind::Path(path) => {
+                                    format!("impl {}", path.last().unwrap().name)
+                                }
+                                _ => "impl".into(),
+                            },
+                            _ => decl.name().unwrap_or("<declaration>").into(),
+                        };
+                        self.tree.withheld.insert(withheld, name);
+                    }
+                    if self.separated()
+                        || self.eof()
+                        || (members && self.at("}"))
+                        || errors != self.errors.len() && self.declaration_fence()
+                    {
                         continue;
                     }
-                    self.error("expected a newline or semicolon between declarations")
+                    self.report(self.error("expected a newline or semicolon between declarations"));
                 }
-                Err(error) => error,
-            };
-            let Some(errors) = self.errors.as_mut().filter(|_| !members) else {
-                return Err(error);
-            };
-            let exhausted = error.code == "V0302";
-            errors.push(error);
-            if exhausted {
-                break;
+                Err(error) => {
+                    let exhausted = error.code == "V0302";
+                    self.report(error);
+                    if !members && let Some(h) = self.tree.headers.get(headers) {
+                        self.tree.withheld.push(h.name.clone());
+                    }
+                    if exhausted {
+                        break;
+                    }
+                }
             }
             self.synchronize(start);
         }
@@ -325,6 +586,7 @@ impl<'a> Parser<'a> {
 
     fn declaration(&mut self, scope: DeclScope) -> Result<Decl> {
         let start = self.token().span;
+        self.signature = self.pos;
         let attributes = self.attributes()?;
         let public = self.eat("pub");
         if public {
@@ -334,6 +596,7 @@ impl<'a> Parser<'a> {
         if view && !self.at("struct") && !self.at("enum") {
             return Err(self.error("expected struct or enum after view"));
         }
+        let keyword = self.pos;
         let kind = match Self::word(self.token()) {
             Some("import") => {
                 self.bump();
@@ -468,8 +731,30 @@ impl<'a> Parser<'a> {
                 } else {
                     DeclScope::InherentImpl
                 };
+                let open = self.tokens[self.pos - 1].span;
+                let name = match &target.kind {
+                    TypeKind::Path(path) => format!("impl {}", path.last().unwrap().name),
+                    _ => "impl".into(),
+                };
+                let parent = self.container.replace(name);
+                let first_header = self.tree.headers.len();
                 let members = self.declarations(member_scope)?;
-                self.expect("}")?;
+                self.container = parent;
+                if !self.eat("}") {
+                    let mut fence = self.token().span;
+                    for h in self.tree.headers[first_header..].iter_mut().rev() {
+                        if h.receiver {
+                            break;
+                        }
+                        h.parent = Parent::Uncertain;
+                        fence = h.signature;
+                        self.tree.withheld.push(h.name.clone());
+                    }
+                    fence = self.tokens
+                        [self.tokens.partition_point(|t| t.span.start < fence.start)]
+                    .span;
+                    self.missing("}", fence, &[open]);
+                }
                 DeclKind::Impl {
                     generics,
                     target,
@@ -537,7 +822,7 @@ impl<'a> Parser<'a> {
                     }
                     "portable" => {
                         self.expect("fn")?;
-                        FunctionFlavor::Portable
+                        FunctionFlavor::Portable(start)
                     }
                     "unsafe" => {
                         self.expect("fn")?;
@@ -545,10 +830,12 @@ impl<'a> Parser<'a> {
                     }
                     "kernel" => {
                         self.expect("[")?;
+                        self.newline();
+                        let site = self.token().span;
                         let profile = self.name()?;
                         self.expect("]")?;
                         self.expect("fn")?;
-                        FunctionFlavor::Kernel(profile)
+                        FunctionFlavor::Kernel((profile, site))
                     }
                     "extern" => {
                         self.c_abi()?;
@@ -580,12 +867,43 @@ impl<'a> Parser<'a> {
                 .at(start));
             }
         }
-        Ok(Decl {
+        let decl = Decl {
             span: self.span(start),
             public,
             attributes,
             kind,
-        })
+        };
+        let symbol = match &decl.kind {
+            DeclKind::Const { name, .. } => Some((name, 14)),
+            DeclKind::Struct { name, .. } => Some((name, 23)),
+            DeclKind::Enum { name, .. } => Some((name, 10)),
+            DeclKind::Type { name, .. } => Some((name, 26)),
+            DeclKind::Trait { name, .. } => Some((name, 11)),
+            DeclKind::Test { name, .. } => Some((name, 12)),
+            DeclKind::Impl { target, .. } => {
+                if let TypeKind::Path(path) = &target.kind {
+                    self.tree.symbols.push((
+                        format!("impl {}", path.last().unwrap().name),
+                        3,
+                        target.span,
+                        decl.span,
+                    ));
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some((name, kind)) = symbol
+            && let Some(token) = self.tokens[keyword + 1..self.pos].iter().find(|t| {
+                Self::word(t) == Some(name.as_str())
+                    || matches!(&t.kind,Kind::Literal(Literal::Text(text)) if text==name)
+            })
+        {
+            self.tree
+                .symbols
+                .push((name.clone(), kind, token.span, decl.span));
+        }
+        Ok(decl)
     }
 
     fn attributes(&mut self) -> Result<Vec<Attribute>> {
@@ -857,15 +1175,59 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        let mut operation = Vec::new();
+        while !inherited && self.eat(".") {
+            operation.push(self.name()?);
+        }
+        let substitutions = if !operation.is_empty() && self.eat("(") {
+            self.list(")", |p| {
+                p.expect("value")?;
+                let formal = p.name()?;
+                p.expect("from")?;
+                Ok((formal, p.origin_list(false)?))
+            })?
+        } else {
+            Vec::new()
+        };
         Ok(DependencyTerm {
             name,
+            operation,
+            substitutions,
             inherited,
             selector,
             span: self.span(start),
         })
     }
 
+    fn lending_clauses(&mut self) -> Result<Vec<LendingClause>> {
+        if !self.eat_after_lines("lends") {
+            return Ok(vec![]);
+        }
+        self.expect("(")?;
+        self.list(")", |p| {
+            let start = p.token().span;
+            let mut path = vec![p.name()?];
+            while p.eat(".") {
+                path.push(p.name()?);
+            }
+            let growth = p.eat_after_lines("<=");
+            if !growth {
+                p.expect("from")?;
+            }
+            let terms = p.origin_list(false)?;
+            Ok(LendingClause {
+                path,
+                growth,
+                terms,
+                span: p.span(start),
+            })
+        })
+    }
+
     fn function(&mut self, flavor: FunctionFlavor, scope: DeclScope) -> Result<Function> {
+        let errors = self.errors.len();
+        self.newline();
+        let selection = self.token().span;
         let name = self.name()?;
         let generics = self.generics()?;
         self.newline();
@@ -889,6 +1251,7 @@ impl<'a> Parser<'a> {
             None
         };
         let from = self.dependencies(true)?;
+        let lends = self.lending_clauses()?;
         let predicates = self.predicates()?;
         let flavor = if flavor == FunctionFlavor::Normal && self.eat_after_lines("via") {
             FunctionFlavor::Via(self.name()?)
@@ -901,6 +1264,26 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
+        let signature = self.span(self.tokens[self.signature].span);
+        let flavor = match flavor {
+            FunctionFlavor::Portable(_) => FunctionFlavor::Portable(signature),
+            other => other,
+        };
+        self.tree.headers.push(Header {
+            name: name.clone(),
+            selection,
+            signature,
+            extent: signature,
+            parent: if scope == DeclScope::Module {
+                Parent::Module
+            } else {
+                Parent::Member(self.container.clone().unwrap_or_else(|| "trait".into()))
+            },
+            receiver: parameters
+                .first()
+                .is_some_and(|p| p.name == "self" && p.ty.is_none()),
+        });
+        self.owner = (errors == self.errors.len()).then(|| name.clone());
         let was_accessor = self.in_accessor;
         self.in_accessor = matches!(flavor, FunctionFlavor::Accessor { .. });
         let body = if self.eat_after_lines("{") {
@@ -912,6 +1295,8 @@ impl<'a> Parser<'a> {
             return Err(self.error("expected a function body"));
         };
         self.in_accessor = was_accessor;
+        let extent = self.span(self.tokens[self.signature].span);
+        self.tree.headers.last_mut().unwrap().extent = extent;
         Ok(Function {
             name,
             flavor,
@@ -920,6 +1305,7 @@ impl<'a> Parser<'a> {
             result_intent,
             result,
             from,
+            lends,
             predicates,
             requires,
             body,
@@ -1020,11 +1406,13 @@ impl<'a> Parser<'a> {
         } else {
             Vec::new()
         };
+        let lends = self.lending_clauses()?;
         let default = self
             .eat("=")
             .then(|| self.expression(Layout::Delimited, 0))
             .transpose()?;
         Ok(Parameter {
+            lends,
             span: self.span(start),
             name,
             accesses,
@@ -1168,6 +1556,7 @@ impl<'a> Parser<'a> {
                         Vec::new()
                     };
                     Ok(Parameter {
+                        lends: p.lending_clauses()?,
                         name,
                         ty: Some(ty),
                         span: p.span(start),
@@ -1189,8 +1578,7 @@ impl<'a> Parser<'a> {
                     .find(|token| token.kind != Kind::Newline)
                     .is_some_and(|token| Self::word(token) == Some(","));
                 if self.eat_after_lines("->") {
-                    // A trailing `!` belongs to the enclosing declaration.
-                    let result = Box::new(self.nested(Self::type_inner)?);
+                    let result = Box::new(self.result_header()?);
                     let named = parameters.iter().any(|p| !p.name.is_empty());
                     for (i, param) in parameters.iter_mut().enumerate() {
                         if param.name.is_empty() {
@@ -1205,6 +1593,11 @@ impl<'a> Parser<'a> {
                         None
                     };
                     TypeKind::Callable {
+                        lends: if named {
+                            self.lending_clauses()?
+                        } else {
+                            vec![]
+                        },
                         mode,
                         parameters,
                         result,
@@ -1248,7 +1641,7 @@ impl<'a> Parser<'a> {
                     self.newline();
                     let name = self.type_name()?;
                     let arguments = if self.eat("[") {
-                        self.list("]", Self::type_argument)?
+                        self.type_arguments(false)?
                     } else {
                         Vec::new()
                     };
@@ -1354,6 +1747,84 @@ impl<'a> Parser<'a> {
         })
     }
 
+    // Resume at a separator of this list, not one inside a failed child.
+    // Replay delimiter depth only; never reinterpret a specialization as indexing.
+    fn recover_element(&mut self, start: usize, block: bool) {
+        let mut stack = Vec::new();
+        self.pos = start;
+        while !self.eof() {
+            if self.pos > start
+                && (block || stack.is_empty() && !self.at("const"))
+                && self.declaration_fence()
+            {
+                break;
+            }
+            match Self::word(self.token()) {
+                Some("(") => stack.push(")"),
+                Some("[") => stack.push("]"),
+                Some("{") => stack.push("}"),
+                Some(c @ (")" | "]" | "}")) => {
+                    if stack.last() == Some(&c) {
+                        stack.pop();
+                    } else if !block || c == "}" {
+                        break;
+                    }
+                }
+                Some(",") if !block && stack.is_empty() => break,
+                _ if block && stack.is_empty() && self.token().kind == Kind::Newline => break,
+                _ => (),
+            }
+            self.bump();
+        }
+    }
+
+    fn type_arguments(&mut self, observe: bool) -> Result<Vec<TypeArgument>> {
+        let mut roles = Vec::new();
+        let args = self.list("]", |p| {
+            let start = p.pos;
+            let begin = p.token().span;
+            let constant = p.at("const");
+            let errors = p.errors.len();
+            let parsed = p.type_argument().and_then(|arg| {
+                let end = p.pos;
+                p.newline();
+                if !matches!(Self::word(p.token()), Some("," | "]" | ")" | "}"))
+                    && !p.eof()
+                    && (p.at("const") || !p.declaration_fence())
+                {
+                    return Err(p.error("expected `,` or `]`"));
+                }
+                p.pos = end;
+                Ok(arg)
+            });
+            let arg = match parsed {
+                Ok(arg) => Some(arg),
+                Err(e) if e.code != "V0302" && !p.probing => {
+                    p.report(e);
+                    p.recover_element(start, false);
+                    constant.then(|| {
+                        TypeArgument::Constant(Expr {
+                            span: p.span(begin),
+                            kind: ExprKind::Missing,
+                        })
+                    })
+                }
+                Err(e) => return Err(e),
+            };
+            if observe {
+                let form = arg.as_ref().map_or(ArgumentForm::DamagedUnknown, |a| {
+                    ArgumentForm::of(a, errors != p.errors.len())
+                });
+                roles.push((Role::Argument(form), p.span(begin)));
+            }
+            Ok(arg)
+        })?;
+        if observe {
+            self.tree.roles.extend(roles);
+        }
+        Ok(args.into_iter().flatten().collect())
+    }
+
     fn type_argument(&mut self) -> Result<TypeArgument> {
         if matches!(self.token().kind, Kind::Ident(_))
             && self
@@ -1368,24 +1839,23 @@ impl<'a> Parser<'a> {
                 Box::new(self.nested(Self::type_argument)?),
             ));
         }
-        let start = self.pos;
-        let ty = self.component_type();
-        self.newline();
-        match ty {
-            Ok(ty) if self.at(",") || self.at("]") => return Ok(TypeArgument::Type(ty)),
-            Err(error)
-                if self.at("??")
-                    || self.at("!")
-                    || error.class == DiagClass::ImplementationLimit =>
-            {
-                return Err(error);
-            }
-            _ => {}
+        if self.eat("const") {
+            return Ok(TypeArgument::Constant(
+                self.expression(Layout::Delimited, 0)?,
+            ));
         }
-        self.pos = start;
-        Ok(TypeArgument::Constant(
-            self.expression(Layout::Delimited, 0)?,
-        ))
+        if matches!(self.token().kind, Kind::Literal(_)) {
+            return Ok(TypeArgument::Constant(self.prefix(Layout::Delimited)?));
+        }
+        let ty = self.component_type()?;
+        Ok(
+            if matches!(&ty.kind,TypeKind::Path(path) if path.iter().all(|p|p.arguments.is_empty()))
+            {
+                TypeArgument::PathArg(ty)
+            } else {
+                TypeArgument::Type(ty)
+            },
+        )
     }
 
     fn block(&mut self) -> Result<Block> {
@@ -1396,64 +1866,100 @@ impl<'a> Parser<'a> {
         let mut statements = Vec::new();
         let mut tail = None;
         while !self.eat("}") {
+            if self.eof() || self.at(")") || self.at("]") || self.declaration_fence() {
+                self.block_fence(start);
+                return Ok(Block {
+                    span: self.span(start),
+                    statements,
+                    tail,
+                });
+            }
+            let statement = self.pos;
             let start = self.token().span;
-            let kind = if self.at("let") || self.at("var") {
-                let mutable = self.eat("var");
-                if !mutable {
-                    self.bump();
+            let kind = match self.statement() {
+                Ok(StmtKind::Expression(place)) if self.eat_after_lines("}") => {
+                    tail = Some(Box::new(place));
+                    break;
                 }
-                let pattern = self.pattern()?;
-                let ty = self.eat(":").then(|| self.ty()).transpose()?;
-                self.expect("=")?;
-                let value = self.expression(Layout::Statement, 0)?;
-                let otherwise = if self.eat_after_lines("else") {
-                    if mutable {
-                        return Err(self.error("only let supports an else block"));
-                    }
-                    Some(self.block()?)
-                } else {
-                    None
-                };
-                StmtKind::Binding {
-                    mutable,
-                    pattern,
-                    ty,
-                    value,
-                    otherwise,
+                Ok(kind) => kind,
+                Err(error) if !self.probing && error.code != "V0302" => {
+                    self.report(error);
+                    self.recover_element(statement, true);
+                    self.separated();
+                    continue;
                 }
-            } else if self.eat("import") {
-                StmtKind::Import(self.import()?)
-            } else if self.eat("defer") {
-                StmtKind::Defer(self.expression(Layout::Statement, 0)?)
-            } else if self.in_accessor && self.eat("yield") {
-                StmtKind::Yield(self.expression(Layout::Statement, 0)?)
-            } else {
-                let place = self.expression(Layout::Statement, 0)?;
-                if let Some(op) = self.assignment() {
-                    let value = self.expression(Layout::Statement, 0)?;
-                    StmtKind::Assign { op, place, value }
-                } else {
-                    // A newline before the closing brace still permits a tail.
-                    if self.eat_after_lines("}") {
-                        tail = Some(Box::new(place));
-                        break;
-                    }
-                    StmtKind::Expression(place)
-                }
+                Err(error) => return Err(error),
             };
             statements.push(Stmt {
                 span: self.span(start),
                 kind,
             });
-            if !self.separated() && !self.at("}") {
-                return Err(self.error("expected a newline, semicolon, or end of block"));
+            if !self.separated()
+                && !self.at("}")
+                && !self.eof()
+                && !self.at(")")
+                && !self.at("]")
+                && !self.declaration_fence()
+            {
+                let error = self.error("expected a newline, semicolon, or end of block");
+                if self.probing {
+                    return Err(error);
+                }
+                self.report(error);
+                self.recover_element(self.pos, true);
+                self.separated();
             }
         }
+        self.closed_blocks
+            .push((start, self.tokens[self.pos - 1].span));
         Ok(Block {
             span: self.span(start),
             statements,
             tail,
         })
+    }
+
+    fn statement(&mut self) -> Result<StmtKind> {
+        let kind = if self.at("let") || self.at("var") {
+            let mutable = self.eat("var");
+            if !mutable {
+                self.bump();
+            }
+            let pattern = self.pattern()?;
+            let ty = self.eat(":").then(|| self.ty()).transpose()?;
+            self.expect("=")?;
+            let value = self.expression(Layout::Statement, 0)?;
+            let otherwise = if self.eat_after_lines("else") {
+                if mutable {
+                    return Err(self.error("only let supports an else block"));
+                }
+                Some(self.block()?)
+            } else {
+                None
+            };
+            StmtKind::Binding {
+                mutable,
+                pattern,
+                ty,
+                value,
+                otherwise,
+            }
+        } else if self.eat("import") {
+            StmtKind::Import(self.import()?)
+        } else if self.eat("defer") {
+            StmtKind::Defer(self.expression(Layout::Statement, 0)?)
+        } else if self.in_accessor && self.eat("yield") {
+            StmtKind::Yield(self.expression(Layout::Statement, 0)?)
+        } else {
+            let place = self.expression(Layout::Statement, 0)?;
+            if let Some(op) = self.assignment() {
+                let value = self.expression(Layout::Statement, 0)?;
+                StmtKind::Assign { op, place, value }
+            } else {
+                StmtKind::Expression(place)
+            }
+        };
+        Ok(kind)
     }
 
     fn assignment(&mut self) -> Option<&'static str> {
@@ -1587,12 +2093,33 @@ impl<'a> Parser<'a> {
     fn expression_inner(&mut self, layout: Layout, minimum: u8) -> Result<Expr> {
         self.newline();
         let start = self.token().span;
+        if self.at(")")
+            || self.at("]")
+            || self.at("}")
+            || self.at(",")
+            || self.eof()
+            || self.declaration_fence()
+        {
+            self.report(self.error("expected expression"));
+            self.broken_boundaries.push(start);
+            return Ok(Expr {
+                span: Span {
+                    end: start.start,
+                    ..start
+                },
+                kind: ExprKind::Missing,
+            });
+        }
         let mut left = self.prefix(layout)?;
         let mut previous_nonassociative = None;
         // Bound the height of left-nested ASTs as well as recursive grammar calls.
         for _ in 0..256 {
             if matches!(layout, Layout::Delimited) {
-                self.newline();
+                let before = self.pos;
+                if self.newline() && self.arm_depth > 0 && self.arm_fence() {
+                    self.pos = before;
+                    return Ok(left);
+                }
             } else if matches!(layout, Layout::Condition) && self.token().kind == Kind::Newline {
                 let start = self.pos;
                 self.newline();
@@ -1610,9 +2137,30 @@ impl<'a> Parser<'a> {
             {
                 self.bump();
                 let kind = match op {
-                    "(" => ExprKind::Call(Box::new(left), self.list(")", Self::argument)?),
+                    "(" => {
+                        match left.kind {
+                            ExprKind::Specialize(..) => {
+                                self.tree.roles.push((Role::SpecializedCallee, left.span))
+                            }
+                            ExprKind::Index(..) => {
+                                self.tree.roles.push((Role::IndexedCallee, left.span))
+                            }
+                            _ => (),
+                        }
+                        ExprKind::Call(Box::new(left), self.list(")", Self::argument)?)
+                    }
                     "[" => self.bracket(left)?,
+                    "." if self.eat("[") => {
+                        let errors = self.errors.len();
+                        let args = self.type_arguments(true)?;
+                        if args.is_empty() && errors == self.errors.len() {
+                            return Err(self.error("specialization requires an argument"));
+                        }
+                        ExprKind::Specialize(Box::new(left), args)
+                    }
                     "." => {
+                        let continued =
+                            self.pos >= 2 && self.tokens[self.pos - 2].kind == Kind::Newline;
                         self.newline();
                         let name = match &self.token().kind {
                             Kind::Literal(Literal::Integer {
@@ -1625,9 +2173,17 @@ impl<'a> Parser<'a> {
                             }
                             _ => self.name()?,
                         };
+                        if continued {
+                            self.tree
+                                .roles
+                                .push((Role::ContinuedMember, self.span(start)));
+                        }
                         ExprKind::Field(Box::new(left), name)
                     }
-                    "?" => ExprKind::Propagate(Box::new(left)),
+                    "?" => {
+                        self.transfer(self.tokens[self.pos - 1].span, Some(left.span));
+                        ExprKind::Propagate(Box::new(left))
+                    }
                     "{" => ExprKind::Record {
                         constructor: Box::new(left),
                         fields: self.list("}", Self::record_field)?,
@@ -1653,10 +2209,25 @@ impl<'a> Parser<'a> {
             }
             self.bump();
             let kind = match op {
-                "catch" => ExprKind::Catch {
-                    value: Box::new(left),
-                    handler: Box::new(self.arm(layout, false)?),
-                },
+                "catch" => {
+                    let errors = self.errors.len();
+                    let handler = Box::new(self.arm(layout, false)?);
+                    let anchor = self.tokens[self
+                        .tokens
+                        .partition_point(|t| t.span.start < handler.body.span.start)]
+                    .span;
+                    self.tree.catches.push(Handler {
+                        value: Some(left.span),
+                        pattern: handler.pattern.span,
+                        body: handler.body.span,
+                        anchor,
+                        uncertain: errors != self.errors.len(),
+                    });
+                    ExprKind::Catch {
+                        value: Box::new(left),
+                        handler,
+                    }
+                }
                 ".." | "..=" => {
                     let end = if self.has_range_end(layout, op == "..=") {
                         Some(Box::new(self.expression(layout, precedence + 1)?))
@@ -1731,9 +2302,17 @@ impl<'a> Parser<'a> {
                         Fragment::Text(text) => Interpolation::Text(text.clone()),
                         Fragment::Expression(tokens) => {
                             let mut parser = Parser::new(tokens);
+                            parser.owner.clone_from(&self.owner);
                             let value = parser.expression(Layout::Delimited, 0)?;
                             if !parser.eof() {
                                 return Err(parser.error("expected end of interpolation"));
+                            }
+                            self.tree.transfers.extend(parser.tree.transfers);
+                            self.tree.roles.extend(parser.tree.roles);
+                            self.tree.arms.extend(parser.tree.arms);
+                            self.tree.catches.extend(parser.tree.catches);
+                            for error in parser.errors {
+                                self.report(error);
                             }
                             Interpolation::Expression(value)
                         }
@@ -1780,6 +2359,7 @@ impl<'a> Parser<'a> {
                 {
                     self.closure(layout)?
                 }
+                Some("take") if self.starts_capture_list() => self.closure(layout)?,
                 Some("-" | "~" | "mut" | "take" | "not") => {
                     let op = static_word(self.bump());
                     let binding = if op == "not" { 7 } else { 15 };
@@ -1808,7 +2388,19 @@ impl<'a> Parser<'a> {
                     let scrutinee = Box::new(self.expression(Layout::ControlHead, 0)?);
                     self.newline();
                     self.expect("{")?;
-                    let arms = self.list("}", |p| p.arm(Layout::Delimited, true))?;
+                    let mut first = true;
+                    self.arm_depth += 1;
+                    let arms = self.list("}", |p| {
+                        let errors = p.errors.len();
+                        let arm = p.arm(Layout::Statement, true)?;
+                        if !first && errors == p.errors.len() {
+                            p.tree.arms.push(arm.pattern.span.join(arm.body.span));
+                        }
+                        first = false;
+                        Ok(arm)
+                    });
+                    self.arm_depth -= 1;
+                    let arms = arms?;
                     ExprKind::Match { scrutinee, arms }
                 }
                 Some("return" | "fail" | "break" | "continue") => {
@@ -1827,6 +2419,9 @@ impl<'a> Parser<'a> {
                     } else {
                         Some(Box::new(self.expression(layout, 0)?))
                     };
+                    if kind == "return" {
+                        self.transfer(start, value.as_ref().map(|v| v.span));
+                    }
                     ExprKind::Transfer { kind, label, value }
                 }
                 Some("|" | "||" | "own" | "once") => self.closure(layout)?,
@@ -1889,7 +2484,8 @@ impl<'a> Parser<'a> {
     }
 
     fn parenthesized(&mut self) -> Result<ExprKind> {
-        self.bump();
+        let open = self.bump().span;
+        let catches = self.tree.catches.len();
         self.newline();
         if self.eat(")") {
             return Ok(ExprKind::Tuple(Vec::new()));
@@ -1897,16 +2493,22 @@ impl<'a> Parser<'a> {
         let first = self.expression(Layout::Delimited, 0)?;
         if self.eat(",") {
             let mut values = vec![first];
-            values.extend(self.list(")", |p| p.expression(Layout::Delimited, 0))?);
+            values.extend(self.list_after(open, ")", |p| p.expression(Layout::Delimited, 0))?);
             Ok(ExprKind::Tuple(values))
         } else {
-            self.expect(")")?;
+            if !self.eat(")") {
+                self.close(")", open);
+                for handler in &mut self.tree.catches[catches..] {
+                    handler.value = None;
+                    handler.uncertain = true;
+                }
+            }
             Ok(ExprKind::Group(Box::new(first)))
         }
     }
 
     fn array(&mut self) -> Result<ExprKind> {
-        self.bump();
+        let open = self.bump().span;
         self.newline();
         if self.eat("]") {
             return Ok(ExprKind::Array(Vec::new()));
@@ -1914,14 +2516,16 @@ impl<'a> Parser<'a> {
         let first = self.expression(Layout::Delimited, 0)?;
         if self.eat(";") {
             let count = self.expression(Layout::Delimited, 0)?;
-            self.expect("]")?;
+            if !self.eat("]") {
+                self.close("]", open);
+            }
             Ok(ExprKind::Repeat(Box::new(first), Box::new(count)))
         } else {
             let mut values = vec![first];
             if self.eat(",") {
-                values.extend(self.list("]", |p| p.expression(Layout::Delimited, 0))?);
-            } else {
-                self.expect("]")?;
+                values.extend(self.list_after(open, "]", |p| p.expression(Layout::Delimited, 0))?);
+            } else if !self.eat("]") {
+                self.close("]", open);
             }
             Ok(ExprKind::Array(values))
         }
@@ -1947,23 +2551,11 @@ impl<'a> Parser<'a> {
     }
 
     fn bracket(&mut self, base: Expr) -> Result<ExprKind> {
-        let start = self.pos;
-        match self.list("]", |p| p.expression(Layout::Delimited, 0)) {
-            Ok(values) if values.is_empty() => {
-                Err(self.error("index or specialization requires an argument"))
-            }
-            Ok(values) => Ok(ExprKind::Index(Box::new(base), values)),
-            Err(error) if error.class == DiagClass::ImplementationLimit => Err(error),
-            Err(error) => {
-                // Type-only syntax such as dyn Trait or a callable parameter
-                // disambiguates the bracket form before semantic resolution.
-                self.pos = start;
-                match self.list("]", Self::type_argument) {
-                    Ok(types) => Ok(ExprKind::Specialize(Box::new(base), types)),
-                    Err(_) => Err(error),
-                }
-            }
+        let values = self.list("]", |p| p.expression(Layout::Delimited, 0))?;
+        if values.is_empty() {
+            return Err(self.error("index requires an argument"));
         }
+        Ok(ExprKind::Index(Box::new(base), values))
     }
 
     fn record_field(&mut self) -> Result<Argument> {
@@ -1987,7 +2579,9 @@ impl<'a> Parser<'a> {
         self.newline();
         if self.eat("let") {
             let pattern = self.pattern()?;
-            self.expect("=")?;
+            if !self.eat("=") {
+                self.report(self.error("expected `=`"));
+            }
             Ok(Condition::Let(
                 pattern,
                 self.expression(Layout::Condition, 0)?,
@@ -2036,26 +2630,43 @@ impl<'a> Parser<'a> {
 
     fn loop_expr(&mut self, label: Option<String>) -> Result<ExprKind> {
         self.newline();
+        let start = self.token().span;
         let head = if self.eat("loop") {
             LoopHead::Loop
         } else if self.eat("while") {
             LoopHead::While(self.condition()?)
         } else {
             self.expect("for")?;
-            let pattern = self.pattern()?;
-            let pull = self.at("?").then(|| self.bump().span);
-            self.expect("in")?;
-            let source = self.expression(Layout::ControlHead, 0)?;
-            if let Some(marker) = pull {
-                LoopHead::Pull(pattern, marker, source)
+            if self.at("{") {
+                LoopHead::Loop
+            } else if self.at("let") || !self.for_pattern() {
+                LoopHead::While(self.condition()?)
             } else {
-                LoopHead::For(pattern, source)
+                let pattern = self.pattern()?;
+                let pull = self.at("?").then(|| self.bump().span);
+                if !self.eat("in") {
+                    self.report(self.error("expected `in`"));
+                }
+                let source = self.expression(Layout::ControlHead, 0)?;
+                if let Some(marker) = pull {
+                    LoopHead::Pull(pattern, marker, source)
+                } else {
+                    LoopHead::For(pattern, source)
+                }
             }
         };
+        let body = self.block()?;
+        match head {
+            LoopHead::While(Condition::Let(..)) => {
+                self.tree.roles.push((Role::ForLet, self.span(start)))
+            }
+            LoopHead::For(..) => self.tree.roles.push((Role::ForIn, self.span(start))),
+            _ => (),
+        }
         Ok(ExprKind::Loop {
             label,
             head: Box::new(head),
-            body: self.block()?,
+            body,
         })
     }
 
@@ -2067,7 +2678,12 @@ impl<'a> Parser<'a> {
             None
         };
         self.newline();
-        self.expect("=>")?;
+        if !self.eat("=>") {
+            self.report(self.error("expected `=>`"));
+            if self.at("=") || self.at(">") {
+                self.bump();
+            }
+        }
         let body = self.expression(layout, 0)?;
         Ok(Arm {
             pattern,
@@ -2076,13 +2692,55 @@ impl<'a> Parser<'a> {
         })
     }
 
+    // `take (place)` is a move unless a closure parameter list follows.
+    fn starts_capture_list(&self) -> bool {
+        let mut tokens = self.tokens[self.pos + 1..].iter();
+        if tokens.next().and_then(Self::word) != Some("(") {
+            return false;
+        }
+        for token in tokens.by_ref() {
+            match token.kind {
+                Kind::Symbol(")") => {
+                    // Keep a written parameter in closure recovery when
+                    // the opening bar was deleted during an edit.
+                    return match tokens.next().map(|t| &t.kind) {
+                        Some(Kind::Symbol("|" | "||")) => true,
+                        Some(Kind::Ident(_)) => {
+                            matches!(tokens.next().and_then(Self::word), Some("|" | ":" | ","))
+                        }
+                        _ => false,
+                    };
+                }
+                Kind::Ident(_) | Kind::Symbol(",") | Kind::Newline => {}
+                _ => return false,
+            }
+        }
+        false
+    }
+
     fn closure(&mut self, layout: Layout) -> Result<ExprKind> {
-        let mode = self.callable_mode()?;
+        let start = self.token().span;
+        let errors = self.errors.len();
+        let captures = if self.eat("take") {
+            self.expect("(")?;
+            Some(self.list(")", Self::name)?)
+        } else {
+            None
+        };
+        let mode = if captures.is_some() {
+            Some("own")
+        } else {
+            self.callable_mode()?
+        };
+        let mut written = Vec::new();
         let parameters = if self.eat("||") {
             Vec::new()
         } else {
-            self.expect("|")?;
+            if !self.eat("|") {
+                self.report(self.error("expected `|`"));
+            }
             self.list("|", |p| {
+                written.push(p.token().span);
                 let intent = p.intent();
                 let name = p.parameter_name()?;
                 let ty = p.eat(":").then(|| p.ty()).transpose()?;
@@ -2090,8 +2748,58 @@ impl<'a> Parser<'a> {
             })?
         };
         let result = self.eat("->").then(|| self.result_header()).transpose()?;
-        let body = Box::new(self.expression(layout, 0)?);
+        let complete = errors == self.errors.len();
+        let header = self.span(start);
+        let block = self.at("{");
+        let role = self.tree.roles.len();
+        self.tree.roles.push((
+            Role::Closure {
+                complete,
+                parameters: written,
+                result: result.as_ref().map(|ty| ty.span),
+                captures: captures.is_some(),
+                expression: None,
+            },
+            header,
+        ));
+        let outer = std::mem::replace(&mut self.owner, complete.then(|| "closure".into()));
+        let body = if block {
+            self.block().map(|body| Expr {
+                span: body.span,
+                kind: ExprKind::Block(body),
+            })
+        } else {
+            self.expression(layout, 0)
+        };
+        self.owner = outer;
+        let body = Box::new(body?);
+        if complete {
+            // Include the written terminator in the proof of containment.
+            // A delimiter still at the recovery site cannot pin this body.
+            let boundary = if block {
+                self.closed_blocks
+                    .last()
+                    .and_then(|(l, r)| (l.join(*r) == body.span).then_some(*r))
+            } else if matches!(layout, Layout::Statement) && self.token().kind == Kind::Newline {
+                // Expression parsing already consumed continuation lines. Only
+                // statement layout makes a remaining newline a terminator.
+                Some(self.token().span)
+            } else {
+                self.tokens[self.pos..]
+                    .iter()
+                    .find(|t| t.kind != Kind::Newline)
+                    .filter(|t| matches!(Self::word(t), Some(")" | "]" | "}" | "," | ";")))
+                    .map(|t| t.span)
+            };
+            if let Some(end) = boundary {
+                self.written_callables.push(header.join(end));
+            }
+        }
+        if !block && let Role::Closure { expression, .. } = &mut self.tree.roles[role].0 {
+            *expression = Some(body.span);
+        }
         Ok(ExprKind::Closure {
+            captures,
             mode,
             parameters,
             result,

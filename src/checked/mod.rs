@@ -77,6 +77,7 @@ ids!(
 pub struct Builtins {
     pub pool_error_enum: EnumId,
     pub copy_trait: TraitId,
+    pub real_trait: TraitId,
     pub simd_lane_trait: TraitId,
     /// Internal obligation over a const argument, not a source trait.
     pub simd_width_trait: TraitId,
@@ -215,6 +216,7 @@ pub enum ParameterDefault {
 
 #[derive(Clone, Debug, Default)]
 pub struct CheckedProgram {
+    pub(crate) provider_invariants: Vec<ownership::Invariant>,
     pub modules: Vec<CheckedModule>,
     pub aliases: std::collections::BTreeMap<crate::hir::DeclId, CheckedAlias>,
     pub structs: Vec<CheckedStruct>,
@@ -475,6 +477,7 @@ pub struct CheckedTraitMethod {
     pub params: Vec<CheckedParam>,
     pub return_ty: Type,
     pub result_header_err: Option<Type>,
+    pub lending: LendingContract,
     pub from_sources: Vec<DependencySource>,
     pub default_body: Option<MethodDefault>,
     pub span: Span,
@@ -528,8 +531,172 @@ pub enum Constant {
 /// (storage accessible through the parameter plus inherited dependencies)
 /// or inherited-only (`value`), with an optional checked selector path
 /// (`Field(n)` / wildcard `Index(None)`) into the incoming value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LendingContract(pub std::collections::BTreeMap<Option<usize>, Vec<LendingBound>>);
+
+impl LendingContract {
+    // Closure bodies have hidden capture parameters before invocation inputs.
+    pub(crate) fn after_captures(&self, count: usize) -> Self {
+        fn shift(src: &mut DependencySource, n: usize) {
+            src.param += n;
+            for LendingInput { terms, .. } in &mut src.bindings {
+                for term in terms {
+                    shift(term, n);
+                }
+            }
+        }
+        Self(
+            self.0
+                .iter()
+                .map(|(&i, bounds)| {
+                    let mut bounds = bounds.clone();
+                    for b in &mut bounds {
+                        for src in &mut b.sources {
+                            shift(src, count);
+                        }
+                    }
+                    (i.map(|i| i + count), bounds)
+                })
+                .collect(),
+        )
+    }
+
+    pub(crate) fn render(&self, input: Option<usize>, name: &dyn Fn(usize) -> String) -> String {
+        let clauses = self
+            .bounds(input)
+            .iter()
+            .map(|b| {
+                let op = if b.growth { "<=" } else { "from" };
+                format!(
+                    "{} {op} {}",
+                    b.path.join("."),
+                    DependencySource::terms(&b.sources, name)
+                )
+            })
+            .collect::<Vec<_>>();
+        if clauses.is_empty() {
+            String::new()
+        } else {
+            format!(" lends({})", clauses.join(", "))
+        }
+    }
+
+    pub(crate) fn display(&self, input: Option<usize>, params: &[CheckedParam]) -> String {
+        self.render(input, &|i| params[i].name.clone())
+    }
+
+    pub fn bounds(&self, input: Option<usize>) -> &[LendingBound] {
+        self.0.get(&input).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn accepts(&self, actual: &Self) -> bool {
+        fn included(narrow: &LendingBound, broad: &LendingBound) -> bool {
+            narrow.operation == broad.operation
+                && narrow.path == broad.path
+                && narrow.growth == broad.growth
+                && narrow
+                    .sources
+                    .iter()
+                    .all(|s| broad.sources.iter().any(|maximum| maximum.covers(s)))
+        }
+        // The implementation may require less and grow less. The caller
+        // may rely on every result guarantee, but not on extra ones.
+        actual.0.iter().all(|(&input, bounds)| {
+            input.is_none()
+                || bounds.iter().all(|b| {
+                    self.bounds(input).iter().any(|a| {
+                        if b.growth {
+                            included(b, a)
+                        } else {
+                            included(a, b)
+                        }
+                    })
+                })
+        }) && self
+            .bounds(None)
+            .iter()
+            .all(|b| actual.bounds(None).iter().any(|a| included(a, b)))
+    }
+}
+
+// Keep the checked declaration for transfer and compatibility. The path
+// spelling is also needed for diagnostics and dispatch through erasure.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum LendingOperation {
+    Function(FnId),
+    Method(TraitId, usize),
+    Invocation,
+}
+
+impl LendingOperation {
+    // Calling an implementation directly or through its trait projects
+    // the same checked operation, regardless of parameter names.
+    fn function(program: &CheckedProgram, id: FnId) -> Self {
+        let f = &program.functions[id.0];
+        let Some(imp) = f.impl_trait else {
+            return Self::Function(id);
+        };
+        let tr = program.impls[imp.0].trait_ref.trait_id;
+        let slot = program.traits[tr.0]
+            .methods
+            .iter()
+            .position(|m| m.name == f.name)
+            .expect("checked trait method");
+        Self::Method(tr, slot)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct LendingBound {
+    pub operation: Option<LendingOperation>,
+    pub path: Vec<String>,
+    pub growth: bool,
+    pub sources: Vec<DependencySource>,
+    pub span: Span,
+}
+
+// Source locations are diagnostic metadata, not part of a callable type.
+impl LendingBound {
+    fn key(
+        &self,
+    ) -> (
+        Option<LendingOperation>,
+        &[String],
+        bool,
+        &[DependencySource],
+    ) {
+        (self.operation, &self.path, self.growth, &self.sources)
+    }
+}
+impl PartialEq for LendingBound {
+    fn eq(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+}
+impl Eq for LendingBound {}
+impl Ord for LendingBound {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key().cmp(&other.key())
+    }
+}
+impl PartialOrd for LendingBound {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct LendingInput {
+    pub name: String,
+    pub param_index: usize,
+    pub terms: Vec<DependencySource>,
+}
+
 #[derive(Clone, Debug)]
 pub struct DependencySource {
+    pub resolved: Option<LendingOperation>,
+    pub operation: Vec<String>,
+    pub bindings: Vec<LendingInput>,
     /// Prefix in the call result; empty for a whole-result bound or writeback.
     pub component: Vec<LoanProjection>,
     pub param: usize,
@@ -540,10 +707,23 @@ pub struct DependencySource {
 }
 
 impl DependencySource {
+    pub(crate) fn covers(&self, source: &Self) -> bool {
+        self.param == source.param
+            && (self.operation.is_empty()
+                || (source.operation.starts_with(&self.operation)
+                    && self.bindings == source.bindings))
+            && source.component.starts_with(&self.component)
+            && (!self.inherited
+                || (source.inherited && source.selector.starts_with(&self.selector)))
+    }
+
     pub fn broad(param: usize) -> Self {
         Self {
             component: Vec::new(),
             param,
+            resolved: None,
+            operation: vec![],
+            bindings: vec![],
             inherited: false,
             selector: Vec::new(),
             label: String::new(),
@@ -554,6 +734,9 @@ impl DependencySource {
         Self {
             component: Vec::new(),
             param,
+            resolved: None,
+            operation: vec![],
+            bindings: vec![],
             inherited: true,
             selector,
             label: String::new(),
@@ -561,24 +744,49 @@ impl DependencySource {
     }
 
     pub fn display(&self, params: &[CheckedParam]) -> String {
-        if !self.label.is_empty() {
-            return self.label.clone();
-        }
-        let name = params
-            .get(self.param)
-            .map(|p| p.name.as_str())
-            .unwrap_or("?");
-        if self.inherited {
-            format!("value {name}")
+        self.render(&|i| params.get(i).map_or("?", |p| p.name.as_str()).to_owned())
+    }
+
+    fn terms(terms: &[Self], name: &dyn Fn(usize) -> String) -> String {
+        let mut terms = terms.iter().map(|s| s.render(name)).collect::<Vec<_>>();
+        if terms.len() == 1 {
+            terms.remove(0)
         } else {
-            name.to_string()
+            format!("({})", terms.join(", "))
         }
+    }
+
+    pub(crate) fn render(&self, name: &dyn Fn(usize) -> String) -> String {
+        let prefix = if self.inherited { "value " } else { "" };
+        let suffix = self.label.find(['.', '[']).map_or("", |i| &self.label[i..]);
+        let mut text = format!("{prefix}{}{suffix}", name(self.param));
+        for part in &self.operation {
+            text.push('.');
+            text.push_str(part);
+        }
+        if !self.bindings.is_empty() {
+            let args = self
+                .bindings
+                .iter()
+                .map(|input| {
+                    format!(
+                        "value {} from {}",
+                        input.name,
+                        Self::terms(&input.terms, name)
+                    )
+                })
+                .collect::<Vec<_>>();
+            text.push_str(&format!("({})", args.join(", ")));
+        }
+        text
     }
 }
 
 impl PartialEq for DependencySource {
     fn eq(&self, other: &Self) -> bool {
         self.param == other.param
+            && self.operation == other.operation
+            && self.bindings == other.bindings
             && self.component == other.component
             && self.inherited == other.inherited
             && self.selector == other.selector
@@ -589,12 +797,22 @@ impl Eq for DependencySource {}
 
 impl Ord for DependencySource {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (&self.component, self.param, self.inherited, &self.selector).cmp(&(
-            &other.component,
-            other.param,
-            other.inherited,
-            &other.selector,
-        ))
+        (
+            &self.operation,
+            &self.bindings,
+            &self.component,
+            self.param,
+            self.inherited,
+            &self.selector,
+        )
+            .cmp(&(
+                &other.operation,
+                &other.bindings,
+                &other.component,
+                other.param,
+                other.inherited,
+                &other.selector,
+            ))
     }
 }
 
@@ -676,6 +894,7 @@ pub struct CheckedFunction {
     /// Success type for a written fallible header, otherwise the full return type.
     pub return_ty: Type,
     pub result_header_err: Option<Type>,
+    pub lending: LendingContract,
     pub from_sources: Vec<DependencySource>,
     pub locals: Vec<CheckedLocal>,
     pub body: CheckedBlock,
@@ -957,6 +1176,7 @@ pub enum LoanProjection {
 
 #[derive(Clone, Debug)]
 pub struct Capture {
+    pub requirements: Vec<LendingBound>,
     pub name: String,
     pub intent: ParamIntent,
     pub formation: Acquisition,
@@ -1082,6 +1302,7 @@ pub enum CleanupStep {
     ReleaseGuardInput(ExprId),
     ResumeAccessor(LocalId),
     DrainScope(LocalId),
+    DrainGpu(usize),
     EndCancelContext(ExprId),
 }
 

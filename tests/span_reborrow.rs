@@ -10,7 +10,7 @@ pub enum PageError { WrongSize, BadTag, ShortPayload }
 fn payload_end(page: Span[u8]) -> int ! PageError {
     if page.len() != 8 { fail .WrongSize }
     if page[0] != b'P' { fail .BadTag }
-    let end = 3 + page.read_be[u16](1).or_trap().widen[int]()
+    let end = 3 + page.read_be.[u16](1).or_trap().widen.[int]()
     if end > page.len() { fail .ShortPayload }
     end
 }
@@ -138,7 +138,7 @@ fn main() {
     let Err(.BadTag) = recover(mut bytes, true) else { assert(false); return }
 }
 "#;
-    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + page.read_be[u16](1).or_trap().widen[int]()\n    if end <= page.len() { return page[3..end] }";
+    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + page.read_be.[u16](1).or_trap().widen.[int]()\n    if end <= page.len() { return page[3..end] }";
     let extracted = "match payload(page) {\n        .Ok(body) => return body,\n        .Err(.ShortPayload) => {},\n        .Err(other) => fail other,\n    }";
     for (probe, recovered) in [(inline, "page[3..4]"), (extracted, "payload(page)?")] {
         let source = template
@@ -182,7 +182,7 @@ struct Counter {}
 trait Measure[Input] { fn size(self, input: Input) -> int }
 impl Measure[Span[int]] for Counter { fn size(self, input: Span[int]) -> int { input.len() } }
 fn direct[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { r.size(xs) }
-fn qualified[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { Measure[Span[int]].size(r, xs) }
+fn qualified[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { Measure.[Span[int]].size(r, xs) }
 fn erased(r: dyn Measure[Span[int]], xs: MutSpan[int]) -> int { r.size(xs) }
 fn both[T](a: Span[T], b: Span[T]) -> int { a.len() + b.len() }
 fn columns(mut rows: MutTableSpan[Row]) -> int { both(rows.x, rows.x) }
@@ -192,8 +192,8 @@ fn main() {
     var xs = mut vals[..]
     let r = Counter {}
     assert(direct(r, xs) == 3 and erased(r, xs) == 3 and qualified(r, xs) == 3)
-    assert(copy_count[Span[int]](xs) == 1)
-    var rows = Table[Row].new()
+    assert(copy_count.[Span[int]](xs) == 1)
+    var rows = Table.[Row].new()
     rows.push(Row { x: 5 })?
     var grid = mut rows.span()
     assert(columns(mut grid) == 2)

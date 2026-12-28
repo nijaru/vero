@@ -98,6 +98,7 @@ impl Checker<'_> {
             .into_iter()
             .take(if map { 2 } else { 1 })
             .map(|(name, bounds)| GenericParam {
+                callable: None,
                 name: name.into(),
                 bounds,
                 implicit: false,
@@ -281,7 +282,7 @@ impl Checker<'_> {
                     Some(allocation.clone()),
                 ),
                 storable.clone(),
-                &format!("fn body() {{ var out = Set[T].new(); {body}; take out }}"),
+                &format!("fn body() {{ var out = Set.[T].new(); {body}; take out }}"),
             );
         }
         for (name, item, visit, trait_id, receiver, intent) in [
@@ -419,6 +420,7 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         let bounded = |bounds: &[TraitId]| GenericParams {
             params: vec![GenericParam {
+                callable: None,
                 name: "T".into(),
                 bounds: bounds.iter().copied().map(io::trait_ref).collect(),
                 implicit: false,

@@ -87,15 +87,15 @@ fn positive(x: int) -> bool { x > 0 }
 fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
 fn read(f: Box[own (int) -> int]) -> int { f(4) }
 fn main() {
-    var fs = List[Box[own (int) -> int]].new()
+    var fs = List.[Box[own (int) -> int]].new()
     fs.push(choose(0)?)?
     fs.push(choose(7)?)?
     assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
     let doubled = apply(Box.new(own |x| x * 2) catch _ => trap())
-    let negated = finish(4u8, Box.new(own once |n| -n.widen[int]())?)
+    let negated = finish(4u8, Box.new(own once |n| -n.widen.[int]())?)
     assert(forward(3, true)?)
     let ok = apply(Box.new(positive)?)
-    let job = Box.new(own once |x: u8| x.widen[int]())?
+    let job = Box.new(own once |x: u8| x.widen.[int]())?
     let widened = finish(7, take job)
     assert(doubled == 6 and ok and widened == 7 and negated == -4)
     var add = counter(4)?
@@ -295,7 +295,7 @@ fn read_owner(owner: Box[dyn Store[int, Error = StoreError] + Send + Share]) -> 
 fn flow() -> void ! StoreError {
     let temporary_drops = Arc.new(Atomic.new(0))?
     assert(alternate(temporary_drops)?.get(0)? == 0)
-    assert(forward[int](alternate(temporary_drops)?, 0)? == 0)
+    assert(forward.[int](alternate(temporary_drops)?, 0)? == 0)
     assert(read_owner(alternate(temporary_drops)?) == 2)
     assert(read_owner(Memory.boxed(7, temporary_drops)?) == 1)
     with count = temporary_drops.inspect() { assert(count.load() == 4) }
@@ -311,8 +311,8 @@ fn flow() -> void ! StoreError {
         assert(handle(mut concrete, 1)? == 2)
         let a: Box[dyn Store[int, Error = StoreError] + Send] = take thin
         let b: Box[dyn Store[int, Error = StoreError] + Send] = alternate(drops)?
-        assert(forward[int](a, 0)? == 6)
-        var list = List[Box[dyn Store[int, Error = StoreError] + Send]].new()
+        assert(forward.[int](a, 0)? == 6)
+        var list = List.[Box[dyn Store[int, Error = StoreError] + Send]].new()
         list.push(take a)?
         list.push(take b)?
         assert(handle(mut list[1], 8)? == 18)
@@ -394,8 +394,8 @@ fn debug[T: Debug](v: T) {}
 fn main() {
     let a = Box.new(11)?
     let byte: Box[u8] = (Box.new(255))?
-    let from_collections = CollectionBox[int].new(7)?
-    let from_mem = MemBox[int].new(8)?
+    let from_collections = CollectionBox.[int].new(7)?
+    let from_mem = MemBox.[int].new(8)?
     assert(from_collections < from_mem)
     drop(take byte)
     let payload: int = a.clone()
@@ -404,7 +404,7 @@ fn main() {
     assert(a == b and a < Box.new(12)?)
     let Ok(c) = Box.new_recover(13) else { assert(false); return }
     assert(c > a)
-    var map = Map[Box[int], int].new()
+    var map = Map.[Box[int], int].new()
     map.insert(take a, 5)?
     assert(map.contains(b))
     send(b)
@@ -530,7 +530,7 @@ fn rejects_invalid_interfaces_and_access() {
         ),
         ("fn bad(x: dyn Extra) {}", "no fixed erased signature"),
         (
-            "fn bad(x: dyn Generic) { x.f[int](0); }",
+            "fn bad(x: dyn Generic) { x.f.[int](0); }",
             "no erased method",
         ),
         ("fn bad(x: dyn Static) { x.f(); }", "no erased method"),
@@ -619,7 +619,7 @@ fn main() {
     drop(take owner)
     let counter: Box[dyn Counter[Error = never]] = Box.new(14)?
     assert(counter.count() == 14)
-    assert(forward[never](counter)? == 14)
+    assert(forward.[never](counter)? == 14)
 }
 "#,
     )
@@ -645,12 +645,12 @@ pub type SharedScorer = Box[(pure own (int) -> int) + Send + Share]
 
 pub fn make_scorer(limit: int) -> Scorer ! AllocationError {
     if limit == 0 {
-        Box.new(own |x| {
+        Box.new(own |x| -> Result[int, Lookup] {
             if x < 0 { fail .Negative }
             Ok(x)
         })?
     } else {
-        Box.new(own |x| {
+        Box.new(own |x| -> Result[int, Lookup] {
             if x < 0 { fail .Negative }
             Ok(if x > limit { limit } else { x })
         })?

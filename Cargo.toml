@@ -10,6 +10,9 @@ readme = "README.md"
 keywords = ["vero", "compiler", "language", "mlir", "llvm"]
 categories = ["compilers", "development-tools"]
 
+[features]
+qualification-hooks = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -141,6 +141,17 @@ impl<'p> Function<'_, 'p> {
             super::super::shader::compute_source(p, dialect, op, input_ty, output_ty, span);
         let spirv = super::super::spirv::compute(p, op, input_ty, output_ty, span);
         let artifacts = self.gpu_artifacts(source.ok(), spirv.ok());
+        let strict = callbacks
+            .iter()
+            .any(|(_, id)| id.is_some_and(|id| p.gpu.strict_functions.contains(&id)));
+        let required = self.int(
+            "i32",
+            if strict {
+                super::super::gpu_abi::STRICT_F32
+            } else {
+                0
+            },
+        );
         let mut captures = Vec::new();
         for (arg, callback) in callbacks {
             let value = &args[arg].value;
@@ -195,6 +206,7 @@ impl<'p> Function<'_, 'p> {
                     slots.clone(),
                     count.clone(),
                     artifacts.clone(),
+                    required.clone(),
                 ],
                 "i32",
             )

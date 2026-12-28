@@ -4,6 +4,7 @@ use crate::diag::Span;
 #[derive(Clone, Debug)]
 pub struct File {
     pub declarations: Vec<Decl>,
+    pub recovery: super::recovery::Recovery,
 }
 
 #[derive(Clone, Debug)]
@@ -153,6 +154,7 @@ pub struct Function {
     pub result_intent: Option<Intent>,
     pub result: Option<Type>,
     pub from: Option<ResultSources>,
+    pub lends: Vec<LendingClause>,
     pub predicates: Vec<(Type, Vec<Type>)>,
     pub requires: Option<Expr>,
     pub body: Option<Block>,
@@ -165,8 +167,8 @@ pub enum FunctionFlavor {
     Via(String),
     Const,
     Accessor { always: bool },
-    Portable,
-    Kernel(String),
+    Portable(Span),
+    Kernel((String, Span)),
     Unsafe,
     ExternC,
 }
@@ -178,6 +180,7 @@ pub struct Parameter {
     pub accesses: Vec<Access>,
     pub ty: Option<Type>,
     pub writeback_from: Vec<DependencyTerm>,
+    pub lends: Vec<LendingClause>,
     pub default: Option<Expr>,
 }
 
@@ -206,8 +209,18 @@ pub struct ResultField {
 /// One source term in a `from` or `<=` clause: a parameter name, either
 /// broad or `value`-inherited, with optional checked selectors.
 #[derive(Clone, Debug)]
+pub struct LendingClause {
+    pub path: Vec<String>,
+    pub growth: bool,
+    pub terms: Vec<DependencyTerm>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
 pub struct DependencyTerm {
     pub name: String,
+    pub operation: Vec<String>,
+    pub substitutions: Vec<(String, Vec<DependencyTerm>)>,
     pub inherited: bool,
     pub selector: Vec<DependencySelector>,
     pub span: Span,
@@ -265,6 +278,7 @@ pub enum TypeKind {
     /// A grouped invocation signature and guarantees about its environment.
     CallableResult(Box<Type>, Vec<Type>),
     Callable {
+        lends: Vec<LendingClause>,
         mode: Option<&'static str>,
         parameters: Vec<Parameter>,
         result: Box<Type>,
@@ -280,6 +294,8 @@ pub struct TypeSegment {
 
 #[derive(Clone, Debug)]
 pub enum TypeArgument {
+    /// Unapplied path, interpreted only at a parameter of known kind.
+    PathArg(Type),
     Type(Type),
     Constant(Expr),
     Named(String, Box<TypeArgument>),
@@ -354,6 +370,8 @@ pub struct Expr {
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
+    /// Zero-width hole in a discarded declaration, never a checked value.
+    Missing,
     Literal(Literal),
     Interpolated(Vec<Interpolation>),
     Name(String),
@@ -409,6 +427,7 @@ pub enum ExprKind {
         value: Option<Box<Expr>>,
     },
     Closure {
+        captures: Option<Vec<String>>,
         mode: Option<&'static str>,
         parameters: Vec<ClosureParam>,
         result: Option<Type>,

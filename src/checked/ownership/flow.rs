@@ -93,9 +93,15 @@ impl Builder<'_> {
                         ]));
                     }
                     this.emit(Event::Assign {
+                        // A field read can carry a constructor's whole retention
+                        // maximum. Writing the identical place back adds no origin.
+                        identity_store: op.is_none()
+                            && footprint.path.iter().all(|p| matches!(p, Part::Field(_)))
+                            && this.places.get(&value.id) == Some(&footprint),
                         place: footprint,
                         deref_projections: this.deref_projections(place),
                         value: Slot::Expr(value.id),
+                        value_span: value.span,
                         span: place.span,
                         requires_live: op.is_some() || this.projects_owned_storage(place),
                         alias: this.locals[place.root.0].borrowed,
@@ -156,14 +162,27 @@ impl Builder<'_> {
         let entries = self.cleanup[depth..]
             .iter()
             .rev()
-            .flat_map(|scope| scope.iter().rev())
-            .cloned()
+            .flat_map(|scope| {
+                let registrar = match scope.first() {
+                    Some(Cleanup::DrainGpu(id, _)) => Some(*id),
+                    _ => None,
+                };
+                scope
+                    .iter()
+                    .rev()
+                    .cloned()
+                    .map(move |entry| (registrar, entry))
+            })
             .collect::<Vec<_>>();
         let mut plan = Vec::new();
         if protect {
             plan.push(CleanupStep::ProtectOutgoing);
         }
-        for entry in entries {
+        // Defers run in their declaring block even on a multi-block exit.
+        // Preserve reverse registration order, draining before a backing can
+        // drop and again if a later defer can have submitted more work.
+        let mut drained = false;
+        for (registrar, entry) in entries {
             match entry {
                 Cleanup::Local(id) => {
                     let local = &self.locals[id.0];
@@ -173,15 +192,25 @@ impl Builder<'_> {
                         {
                             self.emit(Event::Use(vec![Slot::Local(id)]));
                         }
+                        if !drained
+                            && let Some(scope) = registrar
+                            && self.gpu_registrars.contains(&scope)
+                        {
+                            plan.push(CleanupStep::DrainGpu(scope));
+                            drained = true;
+                        }
                         plan.push(CleanupStep::DropInitialized(id));
                     }
                     self.emit(Event::EndLocal(id));
                 }
                 Cleanup::Defer(id, mut expr) => {
+                    self.gpu_scopes.push(registrar.expect("lexical defer"));
                     self.full_expression(|this| {
                         this.expr(&mut expr);
                         this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
                     });
+                    self.gpu_scopes.pop();
+                    drained = false;
                     self.defers.insert(id, *expr);
                     plan.push(CleanupStep::RunDefer(id));
                 }
@@ -199,6 +228,10 @@ impl Builder<'_> {
                     plan.push(CleanupStep::DrainScope(local));
                 }
                 Cleanup::DrainGpu(scope, span) => {
+                    if !drained && self.gpu_registrars.contains(&scope) {
+                        plan.push(CleanupStep::DrainGpu(scope));
+                    }
+                    drained = false;
                     self.emit(Event::DrainGpu(scope, span));
                 }
                 Cleanup::EndCancelContext(id) => plan.push(CleanupStep::EndCancelContext(id)),

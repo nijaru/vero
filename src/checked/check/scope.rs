@@ -178,6 +178,7 @@ impl Body<'_, '_> {
             closure = inner;
         }
         let E::Closure {
+            captures,
             mode,
             parameters,
             result,
@@ -204,6 +205,7 @@ impl Body<'_, '_> {
         }
         let task = self.closure(
             closure.span,
+            captures.as_deref(),
             *mode,
             parameters,
             result.as_ref(),

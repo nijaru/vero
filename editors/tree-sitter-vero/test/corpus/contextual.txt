@@ -2,7 +2,10 @@
 View enum, contextual read and test
 ==================
 
-pub view enum Slice { Empty, Part(Span[u8]) }
+pub view enum Slice {
+    Empty
+    Part(Span[u8])
+}
 fn test(x: int) -> int { x }
 fn read() -> int { 1 }
 fn echo(read: int) -> int {
@@ -25,9 +28,9 @@ test "name" { test(read()) }
         (identifier)
         (tuple_payload
           (named_type
-            (type_identifier)
+            (identifier)
             (type_arguments
-              (primitive_type)))))))
+              (identifier)))))))
   (function_declaration
     (identifier)
     (parameters

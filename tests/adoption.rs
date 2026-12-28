@@ -1,0 +1,727 @@
+use std::{
+    fs,
+    process::{Command, Output},
+};
+
+fn invoke(source: &str, args: &[&str]) -> Output {
+    let dir = vero::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    let trace = dir.path().join("trace");
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args(args)
+        .args(["--no-cache", "main.vro"])
+        .env("VERO_GATE1_BODY_TRACE", &trace)
+        .output()
+        .unwrap();
+    if !cfg!(feature = "qualification-hooks") {
+        assert!(!trace.exists());
+    }
+    out
+}
+fn success(out: Output) -> String {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+fn check(source: &str) {
+    success(invoke(source, &["check"]));
+}
+fn reject(source: &str, message: &str) {
+    let out = invoke(source, &["check"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains(message),
+        "{source}\n{err}"
+    );
+}
+const WORDS: &str = r#"pub trait Feed { fn next(mut self) -> Option[Result[Str, Str]] from self }
+pub view struct Words { slot: Text, route: Str, key: Str }
+impl Feed for Words {
+    fn next(mut self) -> Option[Result[Str, Str]] from self {
+        if self.key == "" { return Some(Ok(self.slot.str())) }
+        return Some(Err(self.route))
+    }
+}
+"#;
+const MAKE: &str = r#"pub fn words(route: Str, key: Str) -> Words from (value route, value key)
+    lends(next.Some.Err from value route) {
+    return Words { slot: text("inline") catch _ => trap(), route, key }
+}
+"#;
+#[test]
+fn partial_publication_preserves_unrelated_maxima() {
+    let erased = MAKE
+        .replace("words(", "erased(")
+        .replace("-> Words", "-> opaque Feed");
+    let adapter = "fn adapt(take q: Words lends(next.Some.Err from value q)) -> Words from value q lends(next.Some.Err from value q) { return take q }";
+    for init in [
+        r#"words("r", "k")"#,
+        r#"if true { words("one", "a") } else { words("two", "b") }"#,
+        r#"erased("r", "k")"#,
+        r#"adapt(words("r", "k"))"#,
+    ] {
+        let source = format!(
+            r#"{WORDS}{MAKE}{erased}{adapter}
+fn main() {{
+    var saved: Str = ""
+    {{
+        var q = {init}
+        saved = match q.next() {{ Some(Err(s)) => s
+            _ => trap() }}
+    }}
+    print(saved)?
+}}
+"#
+        );
+        check(&source);
+        reject(&source.replace("Some(Err(s))", "Some(Ok(s))"), "V1004");
+    }
+}
+#[test]
+fn all_publishers_constrain_earlier_and_later_writes() {
+    let write = "fn corrupt(mut q: Words) { q.route = q.key }\n";
+    for body in [
+        format!("{write}{MAKE}"),
+        format!("{MAKE}{write}"),
+        format!(
+            "{}{MAKE}",
+            MAKE.replace("fn words(", "fn other(mut q: Words, ")
+                .replace("return Words", "q.route = q.key\n    return Words")
+        ),
+    ] {
+        reject(&format!("{WORDS}{body}fn main() {{}}"), "V1005");
+    }
+}
+const EXTRACT: &str = r#"pub fn extract(take q: Words lends(next.Some.Err from value q)) -> Str from value q {
+    var w = take q
+    match w.next() { Some(Err(s)) => return s
+        _ => trap() }
+}
+"#;
+#[test]
+fn function_values_and_callback_types_enforce_lending() {
+    let untrusted = r#"Words { slot: text("inline")?, route: "r", key: "k" }"#;
+    for call in [
+        "let _ = extract(take q)",
+        "let e = extract\n    let _ = e(take q)",
+    ] {
+        let source =
+            format!("{WORDS}{MAKE}{EXTRACT}fn main() {{ let q = {untrusted}\n    {call}\n}}");
+        reject(&source, "required next.Some.Err bound");
+        check(&source.replace(untrusted, r#"words("r", "k")"#));
+    }
+    let source = format!(
+        "{WORDS}{MAKE}{EXTRACT}\nfn apply(e: (take x: Words lends(next.Some.Err from value x)) -> Str from value x, take q: Words) -> Str from value q {{ e(take q) }}\nfn main() {{ let q = {untrusted}\n let _ = apply(extract, take q)\n}}"
+    );
+    reject(&source, "required next.Some.Err bound");
+    reject(
+        &source.replace(" lends(next.Some.Err from value x)", ""),
+        "function value",
+    );
+    reject(
+        &source.replace("next.Some.Err from value x", "missing from value x"),
+        "lending operation missing",
+    );
+}
+
+#[test]
+fn callback_results_require_a_real_publication() {
+    let source = format!(
+        r#"{WORDS}{MAKE}
+fn use_make(make: (r: Str, k: Str) -> Words from (value r, value k)
+    lends(next.Some.Err from value r)) {{
+    var saved: Str = ""
+    {{
+        var q = make("r", "k")
+        saved = match q.next() {{ Some(Err(s)) => s
+            _ => trap() }}
+    }}
+    print(saved) catch _ => trap()
+}}
+fn main() {{ use_make(words) }}"#
+    );
+    check(&source);
+    reject(
+        &source.replace(" lends(next.Some.Err from value route)", ""),
+        "function value",
+    );
+    reject(&source.replace("Some(Err(s))", "Some(Ok(s))"), "V1004");
+}
+
+#[test]
+fn trait_requirements_apply_at_generic_and_dynamic_calls() {
+    let bound = " lends(next.Some.Err from value q)";
+    for receiver in ["[T: Use](u: T", "(u: dyn Use"] {
+        let source = format!(
+            "{WORDS}trait Use {{ fn use_it(self, take q: Words{bound}) }}\nstruct User {{}}\nimpl Use for User {{ fn use_it(self, take q: Words{bound}) {{}} }}\nfn call{receiver}, take q: Words) {{ u.use_it(take q) }}\nfn main() {{}}\n"
+        );
+        reject(&source, "required next.Some.Err bound");
+        reject(
+            &source.replacen(bound, "", 1),
+            "lending contract does not match",
+        );
+        check(&source.replace(
+            ", take q: Words) { u.",
+            &format!(", take q: Words{bound}) {{ u."),
+        ));
+    }
+}
+#[test]
+fn result_context_is_not_an_implicit_success_wrapper() {
+    for ret in ["Result[int, int]", "int ! int"] {
+        let source = format!(
+            "fn read() -> int ! int {{ 3 }}\nfn invoke(f: () -> {ret}) -> Result[int, int] {{ f() }}\nfn main() {{ let _ = invoke(|| read())\n}}"
+        );
+        for body in [
+            "read()",
+            "{ read() }",
+            "{ let x = read()?; Ok(x) }",
+            "-> int ! int { read()? }",
+            "Ok(3)",
+            "-> int ! int { 3 }",
+            "-> Result[int, int] { Ok(3) }",
+        ] {
+            check(&source.replace("|| read()", &format!("|| {body}")));
+        }
+        for body in [
+            "3",
+            "read()?",
+            "{ read()? }",
+            "{ return read()? }",
+            "-> Result[int, int] { read()? }",
+        ] {
+            reject(&source.replace("|| read()", &format!("|| {body}")), "V1010");
+        }
+    }
+}
+fn save_ok(setup: &str) -> String {
+    format!(
+        r#"fn main() {{
+    var saved: Str = ""
+    {{
+        {setup}
+        saved = match q.next() {{ Some(Ok(s)) => s
+            _ => trap() }}
+    }}
+    print(saved)?
+}}"#
+    )
+}
+
+#[test]
+fn mapper_input_is_the_trait_slot_not_the_impl_spelling() {
+    let mapper = r#"trait Mapper { fn call(mut self, take x: Str) -> Str from (self, value x) }
+view struct Mapped[Q: Feed, F: Mapper] { q: Q, f: F }
+fn map[Q: Feed, F: Mapper](take q: Q, take f: F) -> Mapped[Q, F] from (value q, value f)
+    lends(next.Some.Ok from f.call(value x from q.next.Some.Ok), next.Some.Err from q.next.Some.Err) {
+    return Mapped { q: take q, f: take f }
+}
+impl[Q: Feed, F: Mapper] Feed for Mapped[Q, F] {
+    fn next(mut self) -> Option[Result[Str, Str]] from self {
+        return match self.q.next() {
+            Some(Ok(name)) => Some(Ok(self.f.call(take name)))
+            Some(Err(label)) => Some(Err(label))
+            None => None
+        }
+    }
+}
+struct Trim {}
+impl Mapper for Trim { fn call(mut self, take item: Str) -> Str from value item { return item.trim() } }
+"#;
+    let caller = save_ok(r#"var q = map(words("r", ""), Trim {})"#);
+    for name in ["x", "item"] {
+        let source = format!("{WORDS}{MAKE}{}{caller}", mapper.replace("item", name));
+        reject(&source, "V1004");
+        check(&source.replace("Some(Ok(s))", "Some(Err(s))"));
+    }
+}
+
+#[test]
+fn nested_mapper_preserves_transitive_inputs() {
+    let adapter = r#"trait Mapper { fn call(mut self, take x: Str) -> Str from (self, value x) }
+view struct Label { label: Str }
+fn label(s: Str) -> Label from value s lends(call from value s) { return Label { label: s } }
+impl Mapper for Label {
+    fn call(mut self, take x: Str) -> Str from (self, value x) {
+        if x == "" { return self.label }
+        return x
+    }
+}
+struct Trim {}
+impl Mapper for Trim { fn call(mut self, take item: Str) -> Str from value item { return item.trim() } }
+view struct Nested[Q: Feed, F: Mapper, G: Mapper] { q: Q, f: F, g: G }
+fn nest[Q: Feed, F: Mapper, G: Mapper](take q: Q, take f: F, take g: G) -> Nested[Q, F, G]
+    from (value q, value f, value g)
+    lends(next.Some.Ok from f.call(value x from g.call(value x from q.next.Some.Ok))) {
+    return Nested { q: take q, f: take f, g: take g }
+}
+impl[Q: Feed, F: Mapper, G: Mapper] Feed for Nested[Q, F, G] {
+    fn next(mut self) -> Option[Result[Str, Str]] from self {
+        return match self.q.next() {
+            Some(Ok(s)) => Some(Ok(self.f.call(self.g.call(take s))))
+            _ => None
+        }
+    }
+}
+"#;
+    for (signature, call) in [
+        ("", "q.next()"),
+        ("[T: Feed](mut a: T)", "read(mut q)"),
+        (
+            "(mut a: dyn Feed lends(next.Some.Ok from a))",
+            "read(mut q)",
+        ),
+    ] {
+        let helper = if signature.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "fn read{signature} -> Option[Result[Str from a.next.Some.Ok, Str from a.next.Some.Err]] {{ return a.next() }}\n"
+            )
+        };
+        let main = save_ok(r#"var q = nest(words(outer.str(), ""), Trim {}, label("fallback"))"#)
+            .replace("var saved", "let outer = text(\"outer\")?\n    var saved")
+            .replace("q.next()", call);
+        let source = format!("{WORDS}{MAKE}{adapter}{helper}{main}");
+        reject(&source, "V1004");
+        check(&source.replace("self.slot.str()", "self.route").replace(
+            "next.Some.Err from value route",
+            "next.Some.Ok from value route",
+        ));
+    }
+}
+
+#[test]
+fn dynamic_index_requires_each_carriers_publication() {
+    let raw = r#"Words { slot: text("inline") catch _ => trap(), route: tmp.str(), key: "k" }"#;
+    let source = format!(
+        r#"{WORDS}{MAKE}view struct Pair {{ inner: Words }}
+fn select(i: int) {{
+    var saved: Str = ""
+    {{
+        let tmp = text("short") catch _ => trap()
+        var a = [Pair {{ inner: words("r", "") }}, Pair {{ inner: {raw} }}]
+        saved = match a[i].inner.next() {{ Some(Err(s)) => s
+            _ => trap() }}
+    }}
+    print(saved) catch _ => trap()
+}}
+fn main() {{ select(1) }}"#
+    );
+    reject(&source, "V1004");
+    check(&source.replace(raw, r#"words("r", tmp.str())"#));
+    let fresh = MAKE
+        .replace(
+            "words(route: Str, key: Str) -> Words from (value route, value key)",
+            "fresh() -> Words",
+        )
+        .replace("lends(next.Some.Err from value route)", "")
+        .replace("route, key }", r#"route: "r", key: "k" }"#);
+    reject(
+        &format!("{fresh}{}", source.replace(raw, "fresh()")),
+        "V1004",
+    );
+}
+
+#[test]
+fn inherited_operation_checks_concrete_delegate() {
+    let words = r#"pub trait Feed {
+    fn next(mut self) -> Option[Result[Str, Str]] from self { return self.raw() }
+    fn raw(mut self) -> Option[Result[Str, Str]] from self
+}
+pub view struct Words { slot: Text, route: Str, key: Str }
+impl Feed for Words {
+    fn raw(mut self) -> Option[Result[Str, Str]] from self { return Some(Ok(self.slot.str())) }
+}
+"#;
+    let make = MAKE.replace("next.Some.Err", "next.Some.Ok");
+    for provider in [make.clone(), make.replace("-> Words", "-> opaque Feed")] {
+        let source = format!("{words}{provider}fn main() {{}}");
+        for source in [source.clone(), source.replace("return self.raw()", "return self.forward() }\n    fn forward(mut self) -> Option[Result[Str, Str]] from self { return self.raw()")]{
+            reject(&source, "V1005");
+            check(&source.replace("self.slot.str()", "self.route"));
+            reject(&source.replace("self.slot.str()", "self.key"), "V1005");
+        }
+    }
+}
+
+#[test]
+fn nested_provider_does_not_inherit_enclosing_publication() {
+    let wrapper = r#"view struct Wrapper { inner: Words, name: Str }
+impl Feed for Wrapper {
+    fn next(mut self) -> Option[Result[Str, Str]] from self { return Some(Ok(self.name)) }
+}
+fn wrap(take inner: Words, name: Str) -> Wrapper from (value inner, value name)
+    lends(next.Some.Ok from value name) { return Wrapper { inner: take inner, name } }
+"#;
+    let caller =
+        save_ok("let w = wrap(words(\"r\", \"\"), \"hello\")\n        var q = take w.inner");
+    let source = format!("{WORDS}{MAKE}{wrapper}{caller}");
+    reject(&source, "V1004");
+    check(
+        &source
+            .replace("let w =", "var w =")
+            .replace("var q = take w.inner", "")
+            .replace("match q.next()", "match w.next()"),
+    );
+}
+
+#[test]
+fn join_does_not_combine_sibling_publications() {
+    let source = format!(
+        r#"{WORDS}{MAKE}{EXTRACT}view struct Pair {{ a: Words, b: Words }}
+fn main() {{
+    let raw = Words {{ slot: text("inline")?, route: "r", key: "" }}
+    let pair = if true {{ Pair {{ a: words("r", "k"), b: take raw }} }}
+        else {{ Pair {{ a: take raw, b: words("r", "k") }} }}
+    let _ = extract(take pair.a)
+}}"#
+    );
+    reject(&source, "required next.Some.Err bound");
+    check(&source.replace(
+        "a: take raw, b: words(\"r\", \"k\")",
+        "a: words(\"r\", \"k\"), b: take raw",
+    ));
+}
+
+#[test]
+fn forwarding_constructor_rechecks_mutated_provider() {
+    let forward = "fn newone(route: Str, key: Str) -> Words from (value route, value key) lends(next.Some.Err from value route) { var q = words(route, key); q.route = q.key; return take q }\n";
+    for body in [format!("{forward}{MAKE}"), format!("{MAKE}{forward}")] {
+        let source = format!("{WORDS}{body}fn main() {{}}");
+        check(&source.replace("q.route = q.key;", ""));
+        check(&source.replace("q.route = q.key;", "q.route = q.route;"));
+        check(&source.replace("q.route = q.key;", "q.route = route;"));
+        reject(&source, "V1005");
+    }
+}
+
+#[test]
+fn default_method_establishes_its_own_publication() {
+    let maker = r#"trait Maker {
+    fn make(self, route: Str, key: Str) -> Words from (value route, value key)
+        lends(next.Some.Ok from value route) {
+        return Words { slot: text("inline") catch _ => trap(), route, key }
+    }
+}
+struct Factory {}
+impl Maker for Factory {}
+"#;
+    for receiver in ["(m: Factory", "[T: Maker](m: T", "(m: dyn Maker"] {
+        let source = format!(
+            "{WORDS}{maker}fn use_it{receiver}) {{ let _ = m.make(\"r\", \"\") }}\nfn main() {{}}"
+        );
+        reject(&source, "V1005");
+        check(&source.replace("next.Some.Ok", "next.Some.Err"));
+    }
+}
+
+#[test]
+fn cached_dependency_constructor_edit_revalidates_downstream_write() {
+    let dir = vero::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("lib/src")).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    )
+    .unwrap();
+    fs::write(root.join("lib/vero.toml"), "[package]\nname = 'lib'\n").unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        "import lib.Words\nfn corrupt(mut q: Words) { q.route = q.key }\nfn main() {}\n",
+    )
+    .unwrap();
+    let lib = root.join("lib/src/lib.vro");
+    let source = format!(
+        "{}{MAKE}",
+        WORDS.replace(
+            "slot: Text, route: Str, key: Str",
+            "slot: Text, pub route: Str, pub key: Str"
+        )
+    );
+    let run = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .arg("check")
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    fs::write(&lib, source.replace("route, key }", "route, key: route }")).unwrap();
+    success(run(&[]));
+    fs::write(&lib, source).unwrap();
+    let cached = run(&[]);
+    let fresh = run(&["--no-cache"]);
+    assert!(!cached.status.success() && !fresh.status.success());
+    assert_eq!(cached.stderr, fresh.stderr);
+    assert!(String::from_utf8_lossy(&cached.stderr).contains("V1005"));
+}
+
+#[test]
+fn stored_callable_lending_is_resolved_before_use() {
+    let sig = "fn(take x: Words lends(next.Some.Err from value x)) -> Str from value x";
+    for decl in [
+        format!("type Cb = {sig}"),
+        format!("struct Holder {{ cb: {sig} }}"),
+        format!("enum Action {{ Apply({sig}) }}"),
+        format!("enum Action {{ Apply {{ cb: {sig} }} }}"),
+    ] {
+        let source = format!("{WORDS}{MAKE}{EXTRACT}{decl}\nfn main() {{}}");
+        check(&source);
+        reject(
+            &source.replace("next.Some.Err from value x", "missing from value x"),
+            "V1010",
+        );
+    }
+    for declaration in [
+        format!("struct Holder {{ cb: {sig} }}"),
+        format!("type Cb = {sig}\nstruct Holder {{ cb: Cb }}"),
+    ] {
+        check(&format!(
+            "{WORDS}{MAKE}{EXTRACT}{declaration}\nfn main() {{ let _ = Holder {{ cb: extract }} }}"
+        ));
+    }
+    reject(
+        &format!(
+            "{WORDS}fn factory() -> (take x: Words lends(missing from value x)) -> Str from value x {{ trap() }}\nfn main() {{}}"
+        ),
+        "lending operation missing",
+    );
+}
+
+#[test]
+fn captured_publication_is_checked_at_formation() {
+    let source = format!(
+        r#"{WORDS}{MAKE}{EXTRACT}fn main() {{
+        let q = words("r", "k")
+        let cb = own once || extract(take q)
+        let _ = cb()
+    }}"#
+    );
+    for source in [
+        source.clone(),
+        source.replace("extract(take q)", "{ let tmp = take q; extract(take tmp) }"),
+        source.replace(
+            "extract(take q)",
+            "{ let a = take q; let b = take a; extract(take b) }",
+        ),
+        source.replace(
+            "own once || extract(take q)",
+            "once || { let _ = extract(take q) }",
+        ),
+    ] {
+        check(&source);
+        reject(
+            &source.replace(" lends(next.Some.Err from value route)", ""),
+            "required next.Some.Err bound",
+        );
+    }
+}
+
+#[test]
+fn inspect_renders_trait_and_impl_method_contracts() {
+    let source = format!(
+        r#"{WORDS}{MAKE}pub trait Use {{
+    fn use_it(self, take q: Words lends(next.Some.Err from value q))
+    fn make(self, r: Str, k: Str) -> Words from (value r, value k)
+}}
+pub struct User {{}}
+impl Use for User {{
+    fn use_it(self, take q: Words lends(next.Some.Err from value q)) {{}}
+    fn make(self, r: Str, k: Str) -> Words from (value r, value k)
+        lends(next.Some.Err from value r) {{ return words(r, k) }}
+}}
+fn main() {{}}"#
+    );
+    let public = success(invoke(&source, &["inspect", "--public"]));
+    assert!(
+        public
+            .lines()
+            .any(|l| l.contains("fn use_it") && l.contains("lends(next.Some.Err from value q)")),
+        "{public}"
+    );
+    let impls = |s: &str| {
+        let api = success(invoke(s, &["inspect", "--api"]));
+        serde_json::from_str::<serde_json::Value>(&api).unwrap()["impls"].to_string()
+    };
+    let api = impls(&source);
+    let guarantee = "lends(next.Some.Err from value r)";
+    assert!(
+        api.contains(guarantee) && api.contains("lends(next.Some.Err from value q)"),
+        "{api}"
+    );
+    assert_ne!(api, impls(&source.replace(guarantee, "")));
+    let swapped = source.replace(
+        "fn make(self, r: Str, k: Str) -> Words from (value r, value k)\n        lends",
+        "fn make(self, k: Str, r: Str) -> Words from (value k, value r)\n        lends",
+    );
+    assert_ne!(api, impls(&swapped));
+}
+
+#[test]
+fn bundled_specializations_and_trace_isolation() {
+    check(
+        "import std.json\nimport std.path\nimport std.fmt\nfn identity[T](take x: T) -> T from value x { take x }\nfn main() { let _ = identity(3)\n}\n",
+    );
+}
+// The device branch must pass MLIR verification even though the CPU
+// control deliberately never opens a device. Both exits resume the same
+// conditional accessor and the control checks its deferred side effect.
+fn accessor_program(full: bool, cancel: bool) -> String {
+    let mut source = String::from("import std.gpu\n");
+    let (setup, result) = if full {
+        source.push_str(WORDS);
+        source.push_str(MAKE);
+        (
+            r#"var q = words("r", "key")
+        let Some(Err(lent)) = q.next() else { trap() }
+        s.spawn(|| { assert(true) }) catch _ => trap()"#,
+            "n + lent.len() - 1",
+        )
+    } else {
+        ("", "n")
+    };
+    let cancel = if cancel { "s.cancel()" } else { "" };
+    source.push_str(&format!(
+        r#"struct Slot {{ n: int }}
+impl Slot {{
+    accessor entry(mut self) -> mut int {{
+        defer {{ self.n += 1 }}
+        if self.n > 0 {{ yield mut self.n }}
+    }}
+}}
+fn exercise(mut slot: Slot, real: bool) -> int ! gpu.Error {{
+    var host = [0u32; 2]
+    scope s {{
+        {setup}
+        if real {{
+            let d = gpu.open()?
+            let src = d.upload.[u32]([4u32, 9])?
+            let copy = d.download_async(src.span(), mut host)?
+            drop(take copy)
+            {cancel}
+            if let mut n = slot.entry() {{ return {result} }}
+        }}
+        {cancel}
+        if let mut n = slot.entry() {{ return {result} }}
+    }}
+    return 0
+}}
+fn main() {{
+    var slot = Slot {{ n: 1 }}
+    assert((exercise(mut slot, false) catch _ => trap()) == 1)
+    assert(slot.n == 2)
+}}
+"#
+    ));
+    source
+}
+
+#[test]
+fn accessor_readback_exits_check() {
+    for (full, cancel) in [(false, false), (true, false), (true, true)] {
+        check(&accessor_program(full, cancel));
+    }
+}
+
+#[test]
+fn accessor_readback_exits_native() {
+    for (full, cancel) in [(false, false), (true, false), (true, true)] {
+        success(invoke(
+            &accessor_program(full, cancel),
+            &["run", "--opt", "0"],
+        ));
+    }
+}
+
+// Both entries must lower the same nested resume paths. The real branch
+// keeps the readback live until *after* the two accessors have resumed.
+#[test]
+fn nested_readback_cancellation_all_exits_in_both_entries() {
+    let exits = r#"s.cancel()
+            if let mut n = outer.nested() {
+                if mode == 0 { return n }
+                if mode == 1 { fail n }
+                if mode == 2 { reject()? }
+                if mode == 3 { break }
+                continue
+            }"#;
+    let source = r#"import std.gpu
+struct Slot { n: int }
+impl Slot {
+    accessor entry(mut self) -> mut int {
+        defer { self.n += 1 }
+        if self.n > 0 { yield mut self.n }
+    }
+}
+struct Outer { slot: Slot }
+impl Outer {
+    accessor nested(mut self) -> mut int {
+        if let mut n = self.slot.entry() {
+            defer { n += 2 }
+            yield mut n
+        }
+    }
+}
+fn reject() -> ! int { fail 9 }
+fn exercise(mut outer: Outer, mode: int, real: bool) -> int ! int {
+    var host = [0u32; 2]
+    for i in 0..1 {
+        scope s {
+            s.spawn(|| { assert(true) }) catch _ => trap()
+            if real {
+                let d = gpu.open() catch _ => trap()
+                let src = d.upload.[u32]([4u32, 9]) catch _ => trap()
+                let copy = d.download_async(src.span(), mut host) catch _ => trap()
+                drop(take copy)
+                EXITS
+            }
+            EXITS
+        }
+    }
+    return 0
+}
+fn control() {
+    for mode in 0..5 {
+        var outer = Outer { slot: Slot { n: 1 } }
+        let value = exercise(mut outer, mode, false) catch e => -e
+        assert(outer.slot.n == 4)
+        assert(value == [1, -1, -9, 0, 0][mode])
+    }
+}
+fn main() { control() }
+test "nested drain reasons" { control() }
+"#
+    .replace("EXITS", exits);
+    success(invoke(&source, &["run", "--opt", "0"]));
+    let tests = success(invoke(&source, &["test", "--opt", "0"]));
+    assert!(tests.contains("1 passed"), "{tests}");
+}
+
+#[test]
+fn public_interfaces_include_lending() {
+    let source = format!(
+        r#"{WORDS}{MAKE}{EXTRACT}
+pub fn change(mut q: Words <= value label lends(next.Some.Err <= value label), label: Str) {{ q.route = label }}
+pub trait Map {{ fn call(self, x: Str) -> Str from (self, value x) }}
+pub fn forward[F: Map](take q: Words lends(next.Some.Err from f.call(value x from q.next.Some.Err)), f: F) {{}}
+fn main() {{}}"#
+    );
+    for mode in ["--api", "--public"] {
+        let text = success(invoke(&source, &["inspect", mode]));
+        for clause in [
+            "lends(next.Some.Err from value route)",
+            "lends(next.Some.Err from value q)",
+            "lends(next.Some.Err <= value label)",
+            "lends(next.Some.Err from f.call(value x from q.next.Some.Err))",
+        ] {
+            assert!(text.contains(clause), "{text}");
+        }
+    }
+}

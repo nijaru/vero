@@ -127,7 +127,7 @@ impl Checker<'_> {
         env: &mut TypeEnv,
         span: Span,
     ) -> Result<Type> {
-        let [TypeArgument::Type(elem)] = args else {
+        let [TypeArgument::Type(elem) | TypeArgument::PathArg(elem)] = args else {
             return Err(invalid(span, "Box expects one type argument"));
         };
         let elem = if let TypeKind::Bound {
@@ -184,7 +184,7 @@ impl Checker<'_> {
         for arg in std::mem::take(&mut end.arguments) {
             match arg {
                 TypeArgument::Named(name, value) => {
-                    let TypeArgument::Type(ty) = *value else {
+                    let (TypeArgument::Type(ty) | TypeArgument::PathArg(ty)) = *value else {
                         return Err(invalid(
                             head.span,
                             "expected an associated type equality binding",
@@ -461,8 +461,7 @@ impl Body<'_, '_> {
     fn witness(&self, concrete: &Type, interface: &DynTrait, span: Span) -> Result<()> {
         let program = self.program();
         let env = &self.env.generics;
-        self.checker
-            .check_region_item("dyn erasure", concrete, &self.env, span)?;
+        // Borrowed witnesses describe dispatch, not owned storage.
         let bounds = [
             (interface.send, program.builtins.send_trait),
             (interface.share, program.builtins.share_trait),
@@ -706,6 +705,8 @@ impl Body<'_, '_> {
                 self.check_reborrow(source, target, value.span)?;
                 Erasure::Reborrow
             } else {
+                self.checker
+                    .check_region_item("dyn erasure", &elem, &self.env, value.span)?;
                 self.witness(&elem, target, value.span)?;
                 Erasure::Concrete(Box::new(target.clone()))
             }

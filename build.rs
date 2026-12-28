@@ -19,6 +19,7 @@ fn files(path: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(candidate_facts)");
     println!("cargo:rerun-if-changed=src");
     let mut inputs: Vec<PathBuf> =
         vec!["Cargo.toml".into(), "Cargo.lock".into(), "build.rs".into()];

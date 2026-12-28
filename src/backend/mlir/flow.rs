@@ -1,7 +1,25 @@
 use super::*;
+const PTR: &str = "!llvm.ptr";
 
 impl<'p> Function<'_, 'p> {
     pub(super) fn block(&mut self, block: &'p CheckedBlock) -> Option<Value> {
+        let Some(CleanupStep::DrainGpu(id)) = block
+            .cleanup
+            .iter()
+            .find(|s| matches!(s, CleanupStep::DrainGpu(_)))
+        else {
+            return self.block_body(block);
+        };
+        let slot = self.slot(PTR);
+        let empty = self.zero(PTR);
+        self.store(&slot, &empty);
+        self.frame.gpu_scopes.push((*id, slot));
+        let result = self.block_body(block);
+        self.frame.gpu_scopes.pop();
+        result
+    }
+
+    fn block_body(&mut self, block: &'p CheckedBlock) -> Option<Value> {
         for statement in &block.statements {
             self.full_expression(|this| this.statement(statement))?;
         }
@@ -147,7 +165,9 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             CheckedStmt::Defer(id, body) => {
-                self.frame.defers.insert(*id, body);
+                self.frame
+                    .defers
+                    .insert(*id, (body, self.frame.gpu_scopes.len()));
             }
             CheckedStmt::Yield(value) => {
                 let Expr::Place(place) = &value.kind else {
@@ -191,8 +211,29 @@ impl<'p> Function<'_, 'p> {
     }
 
     pub(super) fn cleanup(&mut self, steps: &[CleanupStep]) -> Option<()> {
+        self.cleanup_with_reason(steps, None)
+    }
+
+    fn cleanup_with_reason(
+        &mut self,
+        steps: &[CleanupStep],
+        mut reason: Option<Value>,
+    ) -> Option<()> {
         for step in steps {
             match step {
+                CleanupStep::DrainGpu(id) => {
+                    let slot = self
+                        .frame
+                        .gpu_scopes
+                        .iter()
+                        .rev()
+                        .find(|(scope, _)| scope == id)
+                        .unwrap()
+                        .1
+                        .clone();
+                    let code = reason.clone().unwrap_or_else(|| self.int("i32", 0));
+                    self.call("__vero_gpu_drain", &[slot, code], UNIT);
+                }
                 // Outgoing values are already acquired. Abandoned expression
                 // owners were destroyed before entering lexical cleanup.
                 CleanupStep::ProtectOutgoing | CleanupStep::ReleaseArgument(_) => {}
@@ -205,10 +246,16 @@ impl<'p> Function<'_, 'p> {
                     }
                 }
                 CleanupStep::RunDefer(id) => {
-                    let body = self.frame.defers[id];
-                    self.full_expression(|this| this.expr(body))?;
+                    let (body, depth) = self.frame.defers[id];
+                    let crossed = self.frame.gpu_scopes.split_off(depth);
+                    let result = self.full_expression(|this| this.expr(body));
+                    self.frame.gpu_scopes.extend(crossed);
+                    result?;
                 }
                 CleanupStep::ResumeAccessor(binding) => {
+                    // The dispatcher is shared by unrelated exits. Like the
+                    // payload, any dynamic exit state must survive that join.
+                    let saved_reason = reason.as_ref().map(|code| self.spill(code));
                     let destination = self.label();
                     let projection = self
                         .frame
@@ -227,6 +274,7 @@ impl<'p> Function<'_, 'p> {
                     self.jump(resume);
                     self.incoming.insert(destination);
                     self.begin(destination);
+                    reason = saved_reason.map(|ptr| self.load(&ptr, "i32"));
                     self.drop_temporary_range(arg_temporaries);
                 }
             }
@@ -248,13 +296,25 @@ impl<'p> Function<'_, 'p> {
         };
         // Cancellation is a prelude to the entire crossed cleanup, not a
         // side effect of individual drains. The checked steps are inner-first.
+        // Only qualification receipts distinguish failure and cancellation.
+        let mut reason = (self.module.test_entry
+            && steps.iter().any(|s| matches!(s, CleanupStep::DrainGpu(_))))
+        .then(|| self.int("i32", i32::from(exit == Exit::Fail)));
         for step in steps {
             if let CleanupStep::DrainScope(registrar) = step {
+                if matches!(exit, Exit::Return | Exit::ReturnOk)
+                    && let Some(code) = &reason
+                {
+                    let scope = self.load(&self.frame.locals[registrar.0].clone(), PTR);
+                    let cancelled = self.call("__vero_scope_requested_cancel", &[scope], "i1");
+                    let cancel = self.int("i32", 2);
+                    reason = Some(self.select(&cancelled, &cancel, code));
+                }
                 self.cancel_scope(*registrar);
             }
         }
         self.drop_abandoned_temporaries(depth);
-        if self.cleanup(steps).is_some() {
+        if self.cleanup_with_reason(steps, reason).is_some() {
             // Unit has no ABI slot, but constructing Ok(()) still uses an
             // SSA operand. Recreate it on the far side of the dispatcher.
             let payload = match saved {

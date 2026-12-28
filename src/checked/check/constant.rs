@@ -152,6 +152,12 @@ impl Checker<'_> {
         let source = match arg {
             TypeArgument::Constant(expr) => expr,
             TypeArgument::Type(ty) => {
+                return Err(invalid(
+                    ty.span,
+                    "expected a constant argument; use `const` before an expression",
+                ));
+            }
+            TypeArgument::PathArg(ty) => {
                 expr = type_as_expression(ty)?;
                 &expr
             }

@@ -143,7 +143,7 @@ impl<'a> Proofs<'a> {
                     .any(|tr| tr.trait_id == marker && tr.args.is_empty())
             };
             let zeroable = has(b.zeroable_trait);
-            if zeroable || has(b.transfer_trait) {
+            if zeroable || has(b.transfer_trait) || has(b.real_trait) {
                 Some(match structural {
                     Some(mut proof) if !matches!(proof.shape, Shape::Conditional) => {
                         proof.zeroable |= zeroable;

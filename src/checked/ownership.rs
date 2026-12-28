@@ -10,7 +10,10 @@ mod annotate;
 mod expr;
 mod flow;
 mod gpu;
+mod lending;
 mod loans;
+mod provider;
+pub(crate) use provider::Invariant;
 mod regions;
 mod scope;
 
@@ -47,6 +50,14 @@ struct Footprint {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Loan {
+    projection: Option<(Footprint, lending::Key)>,
+    // Whole-value retention is not an operation result. Track which
+    // publications partition this particular call's retained origins.
+    retained_for: BTreeSet<lending::Key>,
+    applications: Vec<lending::Application>,
+    forwarded: Option<Span>,
+    // Published operations can select an inherited loan behind a reborrow.
+    inherited_span: Option<(FileId, u32, u32)>,
     id: LoanId,
     backing: Footprint,
     exclusive: bool,
@@ -81,6 +92,10 @@ enum BackingOrigin {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Dependency {
+    // A dynamic projection strips the selected prefix from component, but
+    // alternatives must remain distinct until the operation is applied.
+    carrier: Option<Box<[Part]>>,
+    lent: Option<lending::BoundFact>,
     origin: BackingOrigin,
     loan: Option<Loan>,
     component: Path,
@@ -114,6 +129,12 @@ type Dependencies = BTreeSet<Dependency>;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum TransferMode {
+    Project(lending::Key, Box<TransferMode>),
+    Apply(lending::Application, Box<TransferMode>),
+    Publish(lending::Key, Box<TransferMode>),
+    Step(lending::Key),
+    EraseBorrow,
+    Empty,
     ArrayStorage,
     Region(RegionId),
     VisitBacking,
@@ -135,6 +156,7 @@ pub(crate) struct VisitSource {
 /// A captured-to-captured writeback observed in a scoped closure body.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CaptureWriteback {
+    assignment: bool,
     param: usize,
     mode: TransferMode,
 }
@@ -171,6 +193,9 @@ struct Transfer {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct State {
     values: BTreeMap<Slot, Dependencies>,
+    // Definite whole-value moves preserve a receiver binding. Projecting
+    // a field or assembling a new aggregate never creates such an alias.
+    receivers: BTreeMap<Slot, LocalId>,
     moved: BTreeMap<Footprint, Span>,
     protected: BTreeMap<Footprint, Span>,
     tasks: BTreeSet<scope::DrainLoan>,
@@ -179,6 +204,13 @@ struct State {
 
 #[derive(Clone, Debug)]
 enum Event {
+    Require {
+        allowed: Vec<Transfer>,
+        argument: Slot,
+        span: Span,
+        bound: LendingBound,
+        projection: bool,
+    },
     Nop,
     /// Logical move at the visitor exit; dispatch performs the physical move.
     ProtectExit {
@@ -209,8 +241,10 @@ enum Event {
         place: Footprint,
         deref_projections: Vec<usize>,
         value: Slot,
+        value_span: Span,
         span: Span,
         requires_live: bool,
+        identity_store: bool,
         alias: bool,
         /// `replace` returns the previous value instead of dropping it.
         replaced: Option<Slot>,
@@ -289,6 +323,7 @@ enum Event {
         recurse: bool,
     },
     MutateArg {
+        captured_assignment: Option<bool>,
         /// Caller place for place arguments; `None` for temporary
         /// descriptors, whose referent is resolved from `argument`.
         place: Option<Footprint>,
@@ -330,7 +365,7 @@ struct Access {
     loan: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Instruction {
     event: Event,
     next: Vec<Node>,
@@ -365,6 +400,7 @@ struct Builder<'a> {
     cleanup: Vec<Vec<Cleanup>>,
     full_expressions: Vec<usize>,
     gpu_scopes: Vec<usize>,
+    gpu_registrars: BTreeSet<usize>,
     next_gpu_scope: usize,
     loops: BTreeMap<LoopId, LoopTargets>,
     exprs: BTreeMap<ExprId, InspectedExpr>,
@@ -380,7 +416,9 @@ pub(super) use scope::TaskInputs;
 
 #[derive(Default)]
 pub(super) struct Effects {
+    pub capture_requirements: BTreeMap<LocalId, Vec<LendingBound>>,
     pub returned: BTreeSet<usize>,
+    pub borrowed_storage: BTreeSet<usize>,
     // Actual sources written to each synthetic traversal exit parameter.
     pub exits: BTreeMap<LocalId, Vec<VisitSource>>,
     // Actual captured-to-captured writebacks observed in a scoped closure body.
@@ -406,6 +444,11 @@ fn incoming_views(
             Dependency {
                 origin,
                 loan: Some(Loan {
+                    projection: None,
+                    retained_for: BTreeSet::new(),
+                    applications: vec![],
+                    forwarded: None,
+                    inherited_span: None,
                     id,
                     backing: Footprint { root, path },
                     exclusive: false,
@@ -416,6 +459,8 @@ fn incoming_views(
                 }),
                 component,
                 role: DependencyRole::Provenance,
+                carrier: None,
+                lent: None,
                 via: None,
             }
         })
@@ -424,7 +469,7 @@ fn incoming_views(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
-    program: &mut CheckedProgram,
+    checker: &mut check::Checker<'_>,
     generics: &GenericParams,
     params: &[CheckedParam],
     locals: &[CheckedLocal],
@@ -437,6 +482,7 @@ pub(super) fn check(
     once_captures: &[LocalId],
     task_inputs: Option<TaskInputs>,
 ) -> Result<Effects> {
+    let program = &mut checker.checked;
     let mut builder = Builder::new(
         program,
         generics,
@@ -469,6 +515,15 @@ pub(super) fn check(
             .values
             .insert(Slot::Local(param.local), dependencies);
     }
+    for (index, param) in params.iter().enumerate() {
+        lending::seed(
+            capture_bindings.lending.bounds(Some(index)),
+            params,
+            param,
+            &mut initial,
+        );
+    }
+    let mut effects = Effects::default();
     let analyzer = Analyzer {
         program,
         generics,
@@ -481,16 +536,37 @@ pub(super) fn check(
         captures: capture_bindings,
         is_drop,
     };
+    if capture_bindings.is_closure
+        && builder
+            .graph
+            .iter()
+            .any(|n| matches!(n.event, Event::Require { .. }))
+    {
+        // Discover definite move chains before validating requirements. The
+        // normal solve below still checks every path with the acquired facts.
+        let states = analyzer.propagate(entry, initial.clone())?;
+        effects.capture_requirements = builder.capture_requirements(params, &states);
+        for param in params {
+            if let Some(bounds) = effects.capture_requirements.get(&param.local) {
+                lending::seed(bounds, params, param, &mut initial);
+            }
+        }
+    }
+    let seed = checker.provider_checks.enabled.then(|| initial.clone());
     let states = analyzer.solve(entry, initial)?;
     let mut partial_initializations = BTreeSet::new();
-    let mut effects = Effects::default();
     let mut capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>> = BTreeMap::new();
     let mut_captures: Vec<(usize, LocalId)> = capture_bindings
         .params
         .clone()
         .map(|index| (index, &params[index]))
         .filter(|(_, param)| {
-            param.intent == ParamIntent::Mut && !capture_bindings.exit_slots.contains(&param.local)
+            (param.intent == ParamIntent::Mut
+                || ((param.intent == ParamIntent::Take || once_captures.contains(&param.local))
+                    && loans::mutable_elements(program, generics, &param.ty)
+                        .next()
+                        .is_some()))
+                && !capture_bindings.exit_slots.contains(&param.local)
         })
         .map(|(index, param)| (index, param.local))
         .collect();
@@ -538,6 +614,7 @@ pub(super) fn check(
                             .entry(local)
                             .or_default()
                             .insert(CaptureWriteback {
+                                assignment: matches!(event, Event::Assign { .. }),
                                 param: source,
                                 mode,
                             });
@@ -565,9 +642,12 @@ pub(super) fn check(
                 payload: Some(payload),
                 ..
             } => {
-                effects
-                    .returned
-                    .extend(param_sources(*payload).map(|(index, _)| index));
+                for (index, dep) in param_sources(*payload) {
+                    effects.returned.insert(index);
+                    if dep.via.is_none() {
+                        effects.borrowed_storage.insert(index);
+                    }
+                }
             }
             Event::Assign { place, value, .. }
                 if capture_bindings.exit_slots.contains(&place.root) =>
@@ -641,8 +721,28 @@ pub(super) fn check(
             );
         }
     }
+    let records = provider::records(&builder);
+    let invariants = provider::establish(&builder.graph, capture_bindings, &records, &states)?;
     let exprs = builder.exprs;
     annotate_block(block, &exprs, &builder.defers);
+    if let Some(initial) = seed {
+        checker.provider_checks.invariants.extend(invariants);
+        let body = ProviderBody {
+            entry,
+            initial,
+            graph: builder.graph,
+            records,
+            generics: generics.clone(),
+            params: params.to_vec(),
+            locals: locals.to_vec(),
+            from: from.to_vec(),
+            captures: capture_bindings.clone(),
+            task_inputs: builder.task_inputs,
+            is_drop,
+        };
+        provider::summarize_default(&body, &states, &mut checker.provider_checks.defaults);
+        checker.provider_checks.bodies.push(body);
+    }
     program
         .partial_initializations
         .extend(partial_initializations);
@@ -678,8 +778,10 @@ pub(super) struct CapturePlace {
     pub fields: Vec<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct CaptureBindings {
+    pub lending: LendingContract,
+    pub function: Option<FnId>,
     /// A closure cannot declare its own result sources, even with no captures.
     pub is_closure: bool,
     /// Ordinary capture parameters, after any bound task input and before
@@ -707,11 +809,12 @@ pub(super) fn captures<'a>(
     block: &CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
+    named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
     let no_bindings = CaptureBindings::default();
     let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
     builder.block(&mut block.clone(), None, Some(Exit::Return));
-    regions::capture_profile(builder.graph, is_outer, protected)
+    regions::capture_profile(builder.graph, is_outer, protected, named)
 }
 
 impl<'a> Builder<'a> {
@@ -741,6 +844,7 @@ impl<'a> Builder<'a> {
             ],
             full_expressions: Vec::new(),
             gpu_scopes: Vec::new(),
+            gpu_registrars: BTreeSet::new(),
             next_gpu_scope: 0,
             loops: BTreeMap::new(),
             exprs: BTreeMap::new(),
@@ -932,6 +1036,84 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
         _ => false,
     }
 }
+// Publishers contribute facts without seeing a declaration-order-dependent
+// prefix of the invariant set. Once all bodies are available, run the
+// transition analysis on the original ownership CFGs (including closures),
+// never on syntax or on a specialization.
+#[derive(Clone, Default)]
+pub(super) struct ProviderChecks {
+    pub enabled: bool,
+    invariants: Vec<Invariant>,
+    bodies: Vec<ProviderBody>,
+    defaults: provider::Summaries,
+}
+
+#[derive(Clone)]
+struct ProviderBody {
+    entry: Node,
+    initial: State,
+    records: provider::Records,
+    graph: Vec<Instruction>,
+    generics: GenericParams,
+    params: Vec<CheckedParam>,
+    locals: Vec<CheckedLocal>,
+    from: Vec<DependencySource>,
+    captures: CaptureBindings,
+    task_inputs: Option<TaskInputs>,
+    is_drop: bool,
+}
+
+impl ProviderChecks {
+    pub(super) fn validate(self, program: &mut CheckedProgram) -> Result<()> {
+        if self.invariants.is_empty() {
+            return Ok(());
+        }
+        let mut invariants = self.invariants;
+        for inv in &mut invariants {
+            inv.resolve_defaults(program, &self.defaults)?;
+        }
+        program.provider_invariants = invariants;
+        loop {
+            let mut derived = Vec::new();
+            for body in &self.bodies {
+                let live = liveness(&body.graph);
+                let states = Analyzer {
+                    program,
+                    live: &live,
+                    graph: &body.graph,
+                    generics: &body.generics,
+                    params: &body.params,
+                    locals: &body.locals,
+                    from: &body.from,
+                    captures: &body.captures,
+                    task_inputs: body.task_inputs.as_ref(),
+                    is_drop: body.is_drop,
+                }
+                .solve(body.entry, body.initial.clone())?;
+                derived.extend(provider::establish(
+                    &body.graph,
+                    &body.captures,
+                    &body.records,
+                    &states,
+                )?);
+            }
+            // Exit sites and checked record identities never change during replay.
+            assert_eq!(derived.len(), program.provider_invariants.len());
+            let mut changed = false;
+            for (current, next) in program.provider_invariants.iter_mut().zip(derived) {
+                if *current != next {
+                    let previous = current.clone();
+                    current.widen(next);
+                    changed |= *current != previous;
+                }
+            }
+            if !changed {
+                return Ok(());
+            }
+        }
+    }
+}
+
 struct Analyzer<'a> {
     captures: &'a CaptureBindings,
     program: &'a CheckedProgram,

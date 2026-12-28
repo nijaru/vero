@@ -304,11 +304,13 @@ impl<'a> Layout<'a> {
                             };
                         }
                         self.maybe_type(&p.ty);
+                        self.lending(&p.lends);
                         if let Some(value) = &p.default {
                             self.expr(value);
                         }
                     }
                     self.result_type(&f.result);
+                    self.lending(&f.lends);
                     self.predicates(&f.predicates);
                     if let Some(requires) = &f.requires {
                         let keyword = self.tokens[&requires.span.start].previous.unwrap();
@@ -394,7 +396,7 @@ impl<'a> Layout<'a> {
 
     fn type_arg(&mut self, arg: &TypeArgument) {
         match arg {
-            TypeArgument::Type(ty) => self.ty(ty),
+            TypeArgument::Type(ty) | TypeArgument::PathArg(ty) => self.ty(ty),
             TypeArgument::Constant(expr) => self.expr(expr),
             TypeArgument::Named(_, arg) => self.type_arg(arg),
         }
@@ -403,6 +405,17 @@ impl<'a> Layout<'a> {
     fn maybe_type(&mut self, ty: &Option<Type>) {
         if let Some(ty) = ty {
             self.ty(ty);
+        }
+    }
+
+    fn lending(&mut self, bounds: &[LendingClause]) {
+        if let Some(first) = bounds.first()
+            && let Some(open) = self.tokens[&first.span.start].previous
+        {
+            self.hint(open).tight_before = true;
+            if let Some(keyword) = self.tokens[&open].previous {
+                self.hint(keyword).separate_before = true;
+            }
         }
     }
 
@@ -609,8 +622,15 @@ impl<'a> Layout<'a> {
                 self.hint(expr.span.start).tight_after = true;
                 self.expr(value);
             }
-            ExprKind::Group(value)
-            | ExprKind::Field(value, _)
+            ExprKind::Group(value) => {
+                // Grouping isn't a list. Keep the close on the operand's line
+                // so trailing comments remain attached to the expression.
+                let close = self.ends[&expr.span.end];
+                self.hint(close).lines = 0;
+                self.hint(close).join = true;
+                self.expr(value);
+            }
+            ExprKind::Field(value, _)
             | ExprKind::Propagate(value)
             | ExprKind::Unary(_, value)
             | ExprKind::Comptime(value) => self.expr(value),
@@ -692,6 +712,7 @@ impl<'a> Layout<'a> {
                 self.args(options);
                 self.block(body, true);
             }
+            ExprKind::Missing => unreachable!("formatting requires a complete parse"),
             ExprKind::Literal(_) | ExprKind::Name(_) => {}
         }
     }
@@ -784,6 +805,7 @@ impl Printer<'_> {
             false
         } else if b == "(" || b == "[" {
             !(matches!(left.kind, Kind::Ident(_))
+                || (a == "take" && b == "(")
                 || (b == "[" && matches!(a, "kernel" | "impl" | "type")))
         } else {
             true

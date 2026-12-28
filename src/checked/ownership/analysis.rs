@@ -335,8 +335,16 @@ impl Analyzer<'_> {
         false
     }
 
-    fn is_drop_external(&self, dest: &Footprint, resolved_or_direct: bool) -> Option<usize> {
-        if !self.is_drop {
+    fn guards_surviving_storage(&self) -> bool {
+        self.is_drop
+            || self
+                .captures
+                .function
+                .is_some_and(|id| self.program.functions[id.0].accessor.is_some())
+    }
+
+    fn surviving_storage(&self, dest: &Footprint, resolved_or_direct: bool) -> Option<usize> {
+        if !self.guards_surviving_storage() {
             return None;
         }
         let (index, _) = self.parameter(dest.root)?;
@@ -347,13 +355,42 @@ impl Analyzer<'_> {
         }
     }
 
-    fn drop_redistribute_violation(&self, index: usize, span: Span) -> Diagnostic {
+    // Parameter identity alone cannot justify moving backing between
+    // cells behind one descriptor. Cross-parameter accessor writes still
+    // go through the ordinary <= checks; Drop has no such publication.
+    fn check_external_write<'a>(
+        &self,
+        index: usize,
+        incoming: impl IntoIterator<Item = &'a Dependency>,
+        span: Span,
+    ) -> Result<()> {
+        for dep in incoming {
+            if matches!(dep.origin, BackingOrigin::Known(Origin::Static)) {
+                continue;
+            }
+            if self.is_drop {
+                return Err(self.writeback_violation(
+                    index,
+                    dep,
+                    span,
+                    "Drop cannot publish a view dependency into surviving storage",
+                ));
+            }
+            if dep.origin == BackingOrigin::Known(Origin::Param(index)) {
+                return Err(self.redistribute_violation(index, span));
+            }
+        }
+        Ok(())
+    }
+
+    fn redistribute_violation(&self, index: usize, span: Span) -> Diagnostic {
         let param = &self.params[index];
-        let mut error = Diagnostic::invalid(
-            "V1005",
-            "Drop cannot call an operation that may redistribute view dependencies in surviving storage",
-        )
-        .at(span);
+        let message = if self.is_drop {
+            "Drop cannot call an operation that may redistribute view dependencies in surviving storage"
+        } else {
+            "accessor cleanup cannot redistribute view dependencies in surviving storage"
+        };
+        let mut error = Diagnostic::invalid("V1005", message).at(span);
         error.related.push((
             param.span,
             format!(
@@ -374,6 +411,7 @@ impl Analyzer<'_> {
             BackingOrigin::Known(Origin::Param(source)) => {
                 self.params[index].writeback_sources().any(|s| {
                     s.param == source
+                        && lending::covers(s, dep, self.params[source].local)
                         && (!s.inherited
                             || dep
                                 .via
@@ -459,6 +497,7 @@ impl Analyzer<'_> {
         };
         sources.iter().any(|source| {
             source.param == param
+                && lending::covers(source, dep, self.params[param].local)
                 && starts_with(&dep.component, &source.component)
                 && (!source.inherited
                     || dep
@@ -546,7 +585,7 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn solve(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
+    pub(super) fn propagate(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
         let mut states = vec![None; self.graph.len()];
         states[entry] = Some(initial);
         let mut pending = VecDeque::from([entry]);
@@ -610,6 +649,11 @@ impl Analyzer<'_> {
                 }
             }
         }
+        Ok(states)
+    }
+
+    pub(super) fn solve(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
+        let states = self.propagate(entry, initial)?;
         let bounded_receiver = self
             .params
             .first()
@@ -663,6 +707,62 @@ impl Analyzer<'_> {
         let validate = all_states.is_some();
         match event {
             Event::Nop | Event::ComptimeBackEdge { .. } | Event::Use(_) => {}
+            Event::Require {
+                allowed,
+                argument,
+                span,
+                bound,
+                projection,
+            } => {
+                if validate {
+                    let permitted: Dependencies = allowed
+                        .iter()
+                        .flat_map(|t| {
+                            self.transfer_deps(state, state.values.get(&t.slot), t, ExprId(0))
+                        })
+                        .collect();
+                    let values = state.values.get(argument).into_iter().flatten();
+                    let key = lending::Key::bound(bound);
+                    let mut facts = values
+                        .clone()
+                        .filter_map(|d| Some((d, d.lent.as_ref()?)))
+                        .filter(|(d, b)| d.component.is_empty() && b.path == key)
+                        .peekable();
+                    let uncovered = values.filter_map(|d| d.carrier.as_ref()).any(|carrier| {
+                        !facts
+                            .clone()
+                            .any(|(d, _)| d.carrier.as_ref() == Some(carrier))
+                    });
+                    if uncovered
+                        || facts.peek().is_none()
+                        || facts.any(|(d, b)| {
+                            (b.step && bound.sources.iter().all(|s| s.inherited))
+                                || (d.origin != BackingOrigin::Known(Origin::Static)
+                                    && !permitted.iter().any(|p| {
+                                        p.origin == d.origin
+                                            && match (&p.loan, &d.loan) {
+                                                (Some(parent), Some(child)) => {
+                                                    parent.backing == child.backing
+                                                        && (!child.exclusive || parent.exclusive)
+                                                }
+                                                (None, None) => true,
+                                                _ => false,
+                                            }
+                                    }))
+                        })
+                    {
+                        let path = bound.path.join(".");
+                        let mut err = Diagnostic::invalid(
+                            if *projection { "V1005" } else { "V1010" },
+                            format!("argument does not satisfy required {path} bound"),
+                        )
+                        .at(*span);
+                        err.related
+                            .push((bound.span, format!("{path} bound required here")));
+                        return Err(err);
+                    }
+                }
+            }
             Event::ProtectExit { place, span } => {
                 // The producer still owns the call frame, but cleanup must
                 // observe the place as moved from this point onward.
@@ -681,6 +781,16 @@ impl Analyzer<'_> {
                 state.protected.insert(place.clone(), *span);
             }
             Event::Value { out, inputs, fixed } => {
+                if let [(into, source, from)] = inputs.as_slice()
+                    && into.is_empty()
+                    && from.is_empty()
+                    && fixed.is_empty()
+                    && let Some(&receiver) = state.receivers.get(source)
+                {
+                    state.receivers.insert(*out, receiver);
+                } else {
+                    state.receivers.remove(out);
+                }
                 let mut values = fixed.clone();
                 for (into, source, from) in inputs {
                     for mut value in projected(state.values.get(source), from) {
@@ -718,6 +828,8 @@ impl Analyzer<'_> {
                 let mut values = Dependencies::new();
                 if let Some(span) = frame {
                     values.insert(Dependency {
+                        carrier: None,
+                        lent: None,
                         origin: BackingOrigin::AdapterFrame(span.file, span.start, span.end),
                         loan: None,
                         component: vec![],
@@ -1107,9 +1219,13 @@ impl Analyzer<'_> {
                             if let Some(parent) = &mut dependency.loan
                                 && !parent.lifetime_only
                                 && parent.id != id
+                                && dependency.lent.is_none()
                             {
                                 parent.parents.insert(parent.id);
                                 parent.id = id;
+                                if parent.shared_capture {
+                                    parent.inherited_span.get_or_insert(parent.span);
+                                }
                                 parent.span = span_key(*span);
                                 parent.exclusive =
                                     exclusive && !*shared_backing && !parent.shared_capture;
@@ -1145,8 +1261,15 @@ impl Analyzer<'_> {
                     };
                     if aliases.is_empty() {
                         values.insert(Dependency {
+                            carrier: None,
+                            lent: None,
                             origin: BackingOrigin::Known(self.backing_origin(place.root)),
                             loan: Some(Loan {
+                                projection: None,
+                                retained_for: BTreeSet::new(),
+                                applications: vec![],
+                                forwarded: None,
+                                inherited_span: None,
                                 id,
                                 backing: place.clone(),
                                 exclusive,
@@ -1168,8 +1291,15 @@ impl Analyzer<'_> {
                             let mut parents = parent.parents.clone();
                             parents.insert(parent.id);
                             values.insert(Dependency {
+                                carrier: None,
+                                lent: None,
                                 origin,
                                 loan: Some(Loan {
+                                    projection: None,
+                                    retained_for: BTreeSet::new(),
+                                    applications: vec![],
+                                    forwarded: None,
+                                    inherited_span: None,
                                     id,
                                     backing,
                                     exclusive,
@@ -1197,8 +1327,15 @@ impl Analyzer<'_> {
                             None
                         };
                         values.insert(Dependency {
+                            carrier: None,
+                            lent: None,
                             origin: BackingOrigin::Known(self.backing_origin(actual.root)),
                             loan: Some(Loan {
+                                projection: None,
+                                retained_for: BTreeSet::new(),
+                                applications: vec![],
+                                forwarded: None,
+                                inherited_span: None,
                                 id,
                                 backing: actual,
                                 exclusive,
@@ -1226,6 +1363,10 @@ impl Analyzer<'_> {
                     }
                 }
                 state.values.insert(*out, values);
+                if moving && place.path.is_empty() {
+                    let receiver = state.receivers.get(&slot).copied().unwrap_or(place.root);
+                    state.receivers.insert(*out, receiver);
+                }
                 if moving {
                     state.moved.insert(place.clone(), *span);
                     if let Some(values) = state.values.get_mut(&slot) {
@@ -1239,8 +1380,10 @@ impl Analyzer<'_> {
                 place,
                 deref_projections,
                 value,
+                value_span,
                 span,
                 requires_live,
+                identity_store,
                 alias,
                 replaced,
             } => {
@@ -1390,7 +1533,7 @@ impl Analyzer<'_> {
                     && canonicals.len() == 1
                     && Self::is_exact_path(&canonicals[0].path);
                 if let Some(all_states) = all_states {
-                    if self.is_drop && *alias {
+                    if *alias && self.guards_surviving_storage() {
                         let external_alias = state
                             .values
                             .get(&slot)
@@ -1402,38 +1545,22 @@ impl Analyzer<'_> {
                                 let (index, _) = self.parameter(backing.root)?;
                                 backing.path.contains(&Part::Referent).then_some(index)
                             });
-                        if let Some(index) = external_alias
-                            && let Some(dep) = incoming.iter().find(|dep| {
-                                !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                            })
-                        {
-                            return Err(self.writeback_violation(
-                                index,
-                                dep,
-                                *span,
-                                "Drop cannot publish a view dependency into surviving storage",
-                            ));
+                        if let Some(index) = external_alias {
+                            self.check_external_write(index, &incoming, *span)?;
                         }
                     }
                     for canonical in &canonicals {
                         if let Some(index) =
-                            self.is_drop_external(canonical, direct || resolved_complete)
-                            && let Some(dep) = incoming.iter().find(|dep| {
-                                !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                            })
+                            self.surviving_storage(canonical, direct || resolved_complete)
                         {
-                            return Err(self.writeback_violation(
-                                index,
-                                dep,
-                                *span,
-                                "Drop cannot publish a view dependency into surviving storage",
-                            ));
+                            self.check_external_write(index, &incoming, *span)?;
                         }
                         if let Some((index, param)) = self.parameter(canonical.root) {
                             if direct && self.captures.exit_slots.contains(&param.local) {
                                 self.check_visit_result(all_states, &incoming, *span)?;
                                 continue;
                             }
+                            self.preserve(index, &canonical.path, &incoming, *span, false)?;
                             let violation = incoming.iter().find(|dep| {
                                 if direct {
                                     param.intent == ParamIntent::Mut
@@ -1473,6 +1600,10 @@ impl Analyzer<'_> {
                                 && !definite_prefix(&dep.component, &canonical.path)
                         }
                     });
+                    state.receivers.remove(&Slot::Local(canonical.root));
+                    if !identity_store {
+                        self.widen_publications(canonical, target, &incoming, false);
+                    }
                     for dep in &incoming {
                         // Temporary access authority is not a stored fact.
                         if dep.role == DependencyRole::CallAccess {
@@ -1484,6 +1615,9 @@ impl Analyzer<'_> {
                             continue;
                         }
                         let mut forwarded = dep.clone();
+                        if let Some(loan) = &mut forwarded.loan {
+                            loan.forwarded = Some(*value_span);
+                        }
                         forwarded
                             .component
                             .splice(..0, canonical.path.iter().copied());
@@ -1555,6 +1689,9 @@ impl Analyzer<'_> {
                         })
                         .collect();
                     for dep in &payload_deps {
+                        if self.source_covers(self.from, dep) {
+                            self.verify_lent_result(dep, *span)?;
+                        }
                         if dep.role.is_token() {
                             continue;
                         }
@@ -1578,13 +1715,15 @@ impl Analyzer<'_> {
                             }
                             BackingOrigin::Known(Origin::Static) => continue,
                             BackingOrigin::Known(Origin::Param(_))
-                                if covered_keys.contains(&(
-                                    dep.component.clone(),
-                                    dep.origin,
-                                    dep.loan
-                                        .as_ref()
-                                        .map(|loan| (loan.id, loan.backing.clone())),
-                                )) =>
+                                if (self.source_covers(self.from, dep)
+                                    || !self.from.iter().any(|s| !s.operation.is_empty()))
+                                    && covered_keys.contains(&(
+                                        dep.component.clone(),
+                                        dep.origin,
+                                        dep.loan
+                                            .as_ref()
+                                            .map(|loan| (loan.id, loan.backing.clone())),
+                                    )) =>
                             {
                                 continue;
                             }
@@ -1766,12 +1905,33 @@ impl Analyzer<'_> {
                         if value.role != DependencyRole::Provenance {
                             continue;
                         }
+                        // A publication belongs to the provider itself. Only ordinary
+                        // retention is distributed over its representation carriers.
+                        if value.lent.is_some() {
+                            let mut fact = value;
+                            fact.component.clone_from(&transfer.component);
+                            deps.insert(fact);
+                            continue;
+                        }
                         for (index, (path, exclusive)) in carriers.iter().enumerate() {
                             if !starts_with(path, &transfer.component) {
                                 continue;
                             }
                             let mut dependency = value.clone();
                             dependency.component.clone_from(path);
+                            if let Some(loan) = &mut dependency.loan {
+                                loan.retained_for = sources
+                                    .iter()
+                                    .filter_map(|s| match &s.mode {
+                                        TransferMode::Publish(op, _)
+                                            if starts_with(path, &s.component) =>
+                                        {
+                                            Some(op.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect();
+                            }
                             if siblings
                                 && *exclusive
                                 && let Some(loan) = &mut dependency.loan
@@ -1935,18 +2095,9 @@ impl Analyzer<'_> {
                             (cell_deps, views)
                         };
                         self.widen_carriers(state, &dest, &[], &dest_carriers, Some(*argument));
-                        if validate && let Some(index) = self.is_drop_external(&dest, true) {
-                            if let Some(dep) = forwarded.iter().find(|dep| {
-                                !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                            }) {
-                                return Err(self.writeback_violation(
-                                    index,
-                                    dep,
-                                    *span,
-                                    "Drop cannot publish a view dependency into surviving storage",
-                                ));
-                            }
-                            return Err(self.drop_redistribute_violation(index, *span));
+                        if validate && let Some(index) = self.surviving_storage(&dest, true) {
+                            self.check_external_write(index, &forwarded, *span)?;
+                            return Err(self.redistribute_violation(index, *span));
                         }
                         let shared_dest =
                             loans::only_shared_backing(self.program, self.generics, &elem)
@@ -2019,6 +2170,7 @@ impl Analyzer<'_> {
                 }
             }
             Event::MutateArg {
+                captured_assignment,
                 place,
                 argument,
                 deref_projections,
@@ -2252,17 +2404,12 @@ impl Analyzer<'_> {
                         let destination = self.canonical_footprint(&destination);
                         if validate {
                             if let Some(index) =
-                                self.is_drop_external(&destination, resolved_complete)
-                                && let Some(dep) = published.iter().find(|dep| {
-                                    !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                                })
+                                self.surviving_storage(&destination, resolved_complete)
                             {
-                                return Err(self.writeback_violation(
-                                    index,
-                                    dep,
-                                    *span,
-                                    "Drop cannot publish a view dependency into surviving storage",
-                                ));
+                                self.check_external_write(index, &published, *span)?;
+                            }
+                            if let Some((index, _)) = self.parameter(destination.root) {
+                                self.preserve(index, &destination.path, &published, *span, true)?;
                             }
                             if let Some((index, _)) = self.parameter(destination.root)
                                 && let Some(dep) = published
@@ -2273,7 +2420,11 @@ impl Analyzer<'_> {
                                     index,
                                     dep,
                                     *span,
-                                    "call would publish an undeclared or self-referential writeback dependency",
+                                    match captured_assignment {
+                                        Some(true) => "assignment through a span would publish an undeclared view dependency",
+                                        Some(false) => "call through a span would publish an undeclared view dependency",
+                                        None => "call would publish an undeclared or self-referential writeback dependency",
+                                    },
                                 ));
                             }
                         }
@@ -2281,8 +2432,13 @@ impl Analyzer<'_> {
                             .values
                             .entry(Slot::Local(destination.root))
                             .or_default();
+                        self.widen_publications(&destination, target, &published, true);
                         for carrier in &dest_carriers {
                             for dep in &published {
+                                // Tagged growth was applied to existing publications above.
+                                if dep.lent.is_some() {
+                                    continue;
+                                }
                                 let mut dep = dep.clone();
                                 dep.component.clone_from(&destination.path);
                                 dep.component.extend_from_slice(carrier);
@@ -2327,9 +2483,9 @@ impl Analyzer<'_> {
                     if validate
                         && rebind.is_some()
                         && (!exact || multi_cell)
-                        && let Some(index) = self.is_drop_external(&dest, resolved_or_direct)
+                        && let Some(index) = self.surviving_storage(&dest, resolved_or_direct)
                     {
-                        return Err(self.drop_redistribute_violation(index, *span));
+                        return Err(self.redistribute_violation(index, *span));
                     }
                     self.widen_carriers(state, &dest, selected, carriers, *rebind);
                 }
@@ -2422,7 +2578,7 @@ impl Analyzer<'_> {
             })
     }
 
-    fn step_type(&self, ty: &Type, part: &Part) -> Type {
+    pub(super) fn step_type(&self, ty: &Type, part: &Part) -> Type {
         let ty = ty.normalize(self.program, self.generics);
         match (part, &ty) {
             (Part::Field(i), Type::Struct(id, args)) => self.program.structs[id.0]
@@ -2868,6 +3024,35 @@ impl Analyzer<'_> {
             }
             values.extend(loaded.iter().cloned());
         }
+        // An element with no retained origins (e.g. a zero-argument
+        // constructor) can still lend its inline storage. Represent the
+        // missing alternatives once, without enumerating large arrays.
+        if place.path.contains(&Part::Index(None)) && values.iter().any(|d| d.lent.is_some()) {
+            let mut ty = self.locals[place.root.0].ty.clone();
+            let mut count = 1i128;
+            for part in &place.path {
+                if matches!(part, Part::Index(None))
+                    && let Type::Array { len, .. } = &ty
+                {
+                    count = count.saturating_mul(len.as_const_integer().unwrap_or(1));
+                }
+                ty = self.step_type(&ty, part);
+            }
+            let present: BTreeSet<_> = values.iter().filter_map(|d| d.carrier.as_deref()).collect();
+            if (present.len() as i128) < count
+                && !present.iter().any(|p| p.contains(&Part::Index(None)))
+            {
+                values.insert(Dependency {
+                    carrier: Some(Box::default()),
+                    lent: None,
+                    origin: BackingOrigin::Known(Origin::Static),
+                    loan: None,
+                    component: vec![],
+                    role: DependencyRole::Provenance,
+                    via: None,
+                });
+            }
+        }
         self.annotate_loaded(prior, place, &mut values);
         values
     }
@@ -2925,7 +3110,140 @@ impl Analyzer<'_> {
                 && loan.backing.path.starts_with(&place.path)
                 && !loan.backing.path.contains(&Part::Referent)
         };
+        let nested = |mode: &TransferMode| {
+            self.transfer_deps(
+                state,
+                slot_deps,
+                &Transfer {
+                    mode: mode.clone(),
+                    ..transfer.clone()
+                },
+                operation,
+            )
+        };
         let mut values = match &transfer.mode {
+            TransferMode::Empty => return Dependencies::new(),
+            TransferMode::Apply(app, mode) => {
+                // Retain one level beyond any contract so loop joins converge
+                // without a truncated chain ever satisfying a shorter proof.
+                let depth = self
+                    .program
+                    .provider_invariants
+                    .iter()
+                    .map(|i| i.depth)
+                    .max()
+                    .unwrap_or(0);
+                return nested(mode)
+                    .into_iter()
+                    .map(|mut d| {
+                        if let Some(l) = &mut d.loan
+                            && l.applications.len() <= depth
+                        {
+                            l.applications.push(app.clone());
+                        }
+                        d
+                    })
+                    .collect();
+            }
+            TransferMode::Step(path) => {
+                let mut deps = nested(&TransferMode::WholeValue);
+                deps.insert(lending::marker(path.clone(), true));
+                return deps;
+            }
+            TransferMode::Publish(path, mode) => {
+                let mut deps = Dependencies::from([lending::marker(path.clone(), false)]);
+                for mut dep in nested(mode) {
+                    if let Some(loan) = &mut dep.loan
+                        && let Some(origin) = loan.inherited_span.take()
+                    {
+                        loan.span = origin;
+                    }
+                    let step = dep.lent.as_ref().is_some_and(|b| b.step);
+                    dep.lent = Some(lending::BoundFact {
+                        path: path.clone(),
+                        step,
+                    });
+                    deps.insert(dep);
+                }
+                return deps;
+            }
+            TransferMode::Project(path, fallback) => {
+                let mut deps = Dependencies::new();
+                let mut covered = BTreeSet::new();
+                let mut step = false;
+                for dep in slot_deps.into_iter().flatten() {
+                    if let Some(b) = &dep.lent
+                        && dep.component.is_empty()
+                        && path.starts_with(&b.path)
+                    {
+                        covered.insert(dep.carrier.as_deref());
+                        step |= b.step;
+                        let mut dep = dep.clone();
+                        dep.lent = None;
+                        deps.insert(dep);
+                    }
+                }
+
+                if covered.is_empty() {
+                    deps = nested(fallback);
+                } else if let Some(values) = slot_deps
+                    && values
+                        .iter()
+                        .any(|d| d.carrier.is_some() && !covered.contains(&d.carrier.as_deref()))
+                {
+                    // Only the matching elements can waive their maximum.
+                    // The acquisition of the indexed place is shared by all
+                    // alternatives and must reach any uncovered fallback.
+                    let uncovered = values
+                        .iter()
+                        .filter(|d| d.carrier.is_none() || !covered.contains(&d.carrier.as_deref()))
+                        .cloned()
+                        .collect();
+                    deps.extend(self.transfer_deps(
+                        state,
+                        Some(&uncovered),
+                        &Transfer {
+                            mode: *fallback.clone(),
+                            ..transfer.clone()
+                        },
+                        operation,
+                    ));
+                }
+                if step {
+                    let mut addresses = slot_deps
+                        .into_iter()
+                        .flatten()
+                        // An implicit dyn coercion acquires the same receiver
+                        // place under the inner expression's loan id.
+                        .filter(|d| {
+                            argument_address(d)
+                                || d.loan
+                                    .as_ref()
+                                    .is_some_and(|l| transfer.place.as_ref() == Some(&l.backing))
+                        })
+                        .peekable();
+                    if addresses.peek().is_none() {
+                        deps.insert(lending::marker(path.clone(), true));
+                    }
+                    deps.extend(addresses.cloned());
+                }
+                return deps
+                    .into_iter()
+                    .map(|mut d| {
+                        d.carrier = None;
+                        if let Some(l) = &mut d.loan {
+                            l.projection = transfer.place.clone().map(|mut p| {
+                                if let Some(&root) = state.receivers.get(&Slot::Local(p.root)) {
+                                    p.root = root;
+                                }
+                                (p, path.clone())
+                            });
+                            l.applications.clear();
+                        }
+                        d
+                    })
+                    .collect();
+            }
             TransferMode::ArrayStorage => {
                 // A span points to the array. Its elements' loans are reached
                 // through the store, not additional targets of the span itself.
@@ -2990,7 +3308,7 @@ impl Analyzer<'_> {
                     Some(dep)
                 })
                 .collect(),
-            TransferMode::Whole => projected(slot_deps, &[]),
+            TransferMode::Whole | TransferMode::EraseBorrow => projected(slot_deps, &[]),
             // The receiver already retains the original backing. The
             // symbolic incoming descriptor is scoped to this activation;
             // only replacements add dependencies at resumption.
@@ -3065,6 +3383,9 @@ impl Analyzer<'_> {
                 }
                 values.insert(dep);
             }
+        }
+        if !matches!(transfer.mode, TransferMode::EraseBorrow) {
+            values.retain(|d| d.lent.is_none());
         }
         if let Some((rel_start, rel_len)) = transfer.window {
             let taken = std::mem::take(&mut values);
@@ -3458,6 +3779,27 @@ impl Analyzer<'_> {
                 {
                     continue;
                 }
+                // Prefer a concrete keeping use over an implicit destructor
+                // when both hold the same incoming loan.
+                let holder = holder.and_then(|(slot, dep)| {
+                    if self.keeping_use(node, *slot, dep).is_some() {
+                        return Some((slot, dep));
+                    }
+                    slots
+                        .keys()
+                        .find_map(|other| {
+                            if !matches!(other, Slot::Local(_)) {
+                                return None;
+                            }
+                            let fact = state.values.get(other)?.iter().find(|d| {
+                                d.loan.as_ref().is_some_and(|l| {
+                                    l.id == active.id && l.backing == active.backing
+                                })
+                            })?;
+                            self.keeping_use(node, *other, fact).map(|_| (other, fact))
+                        })
+                        .or(Some((slot, dep)))
+                });
                 let message = regions::conflict_message(self.program, actual, &active.backing);
                 let mut error = Diagnostic::invalid("V1004", message).at(site);
                 let (file, start, end) = active.span;
@@ -3481,7 +3823,15 @@ impl Analyzer<'_> {
                 } else {
                     "conflicting loan acquired here".into()
                 };
-                error.related.push((Span { file, start, end }, label));
+                let acquisition = Span { file, start, end };
+                // Across a retry the acquisition and the conflicting access
+                // may be the same site. Show the intervening save instead.
+                let acquisition = if acquisition == site {
+                    active.forwarded.unwrap_or(acquisition)
+                } else {
+                    acquisition
+                };
+                error.related.push((acquisition, label));
                 error.related.extend(keeping_use);
                 return Err(error);
             }
@@ -3593,6 +3943,11 @@ impl Event {
             }
             Self::Exit { payload, .. } => payload.iter().copied().collect(),
             Self::Use(slots) => slots.clone(),
+            Self::Require {
+                argument, allowed, ..
+            } => std::iter::once(*argument)
+                .chain(allowed.iter().map(|t| t.slot))
+                .collect(),
             Self::BindAlias { source, .. } => vec![*source],
             Self::BindProjection { receiver, map, .. } => std::iter::once(*receiver)
                 .chain(map.iter().map(|(place, _)| Slot::Local(place.root)))
@@ -3761,6 +4116,10 @@ pub(super) fn liveness(graph: &[Instruction]) -> Vec<Live<'_>> {
 impl State {
     fn merge(&mut self, other: Self) -> bool {
         let mut changed = scope::merge_values(&mut self.values, other.values);
+        let len = self.receivers.len();
+        self.receivers
+            .retain(|slot, root| other.receivers.get(slot) == Some(root));
+        changed |= self.receivers.len() != len;
         let len = self.tasks.len();
         self.tasks.extend(other.tasks);
         changed |= self.tasks.len() != len;

@@ -41,6 +41,7 @@ impl Checker<'_> {
         };
         let bound = |name: &str, id| GenericParams {
             params: vec![GenericParam {
+                callable: None,
                 name: name.into(),
                 bounds: vec![trait_ref(id)],
                 implicit: false,
@@ -84,6 +85,7 @@ impl Checker<'_> {
                 defaults: vec![],
                 assoc_types: associated,
                 methods: vec![CheckedTraitMethod {
+                    lending: Default::default(),
                     name: method.into(),
                     portable: false,
                     generics,
@@ -828,13 +830,13 @@ impl Checker<'_> {
             let bytes = self.bytes()
             if bytes.is_empty() { return None }
             let head = bytes[0]
-            var code = head.widen[u32]()
+            var code = head.widen.[u32]()
             var n = 1
             if head >= 128 {
                 let mask: u8 = if head < 224 { 31 } else if head < 240 { 15 } else { 7 }
-                code = (head & mask).widen[u32]()
+                code = (head & mask).widen.[u32]()
                 while n < bytes.len() and (bytes[n] & 192) == 128 {
-                    code = (code << 6) | (bytes[n] & 63).widen[u32]()
+                    code = (code << 6) | (bytes[n] & 63).widen.[u32]()
                     n += 1
                 }
             }

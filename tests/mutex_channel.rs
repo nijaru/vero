@@ -105,7 +105,7 @@ fn main() {
     let m = Mutex.new(41)?
     var g = acquire(m)
     with mut value = g.access() { value += 1 }
-    let (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let (tx, rx) = Channel.[int].bounded(1) catch _ => { assert(false); return }
     rx.close()
     with value = g.inspect() {
         let Err(.Closed(42)) = send(tx, value) else { assert(false); return }
@@ -255,12 +255,12 @@ fn channel_storage_and_endpoint_markers_are_checked() {
 fn both[T: Send + Share]() {{}}
 fn send[T: Send]() {{}}
 fn main() {{
-    both[Mutex[Receiver[int]]]()
-    both[Sender[Receiver[int]]]()
-    send[Receiver[int]]()
-    send[SendError[Receiver[int]]]()
-    both[SendError[int]]()
-    both[RecvError]()
+    both.[Mutex[Receiver[int]]]()
+    both.[Sender[Receiver[int]]]()
+    send.[Receiver[int]]()
+    send.[SendError[Receiver[int]]]()
+    both.[SendError[int]]()
+    both.[RecvError]()
 }}
 "#
         ),
@@ -271,7 +271,7 @@ fn main() {{
         root,
         r#"fn read_receiver(rx: Receiver[int]) {}
 fn main() -> ! SpawnError {
-    let (tx, rx) = Channel[int].bounded(1) catch _ => return
+    let (tx, rx) = Channel.[int].bounded(1) catch _ => return
     scope s {
         s.spawn(|| read_receiver(rx))?;
         s.spawn(|| read_receiver(rx))?;
@@ -284,7 +284,7 @@ fn main() -> ! SpawnError {
     reject(
         root,
         r#"fn main() {
-    let x = Channel[Span[int]].bounded(1)
+    let x = Channel.[Span[int]].bounded(1)
 }
 "#,
         "let x",
@@ -296,11 +296,11 @@ fn main() -> ! SpawnError {
             &format!(
                 r#"fn send[T: Send]() {{}}
 fn main() {{
-    send[{endpoint}[Shared[int]]]()
+    send.[{endpoint}[Shared[int]]]()
 }}
 "#
             ),
-            "    send[",
+            "    send.[",
             "does not implement Send",
         );
     }
@@ -308,10 +308,10 @@ fn main() {{
         root,
         r#"fn share[T: Share]() {}
 fn main() {
-    share[SendError[Receiver[int]]]()
+    share.[SendError[Receiver[int]]]()
 }
 "#,
-        "    share[",
+        "    share.[",
         "does not implement Share",
     );
 }
@@ -425,19 +425,19 @@ pub fn submit(tx: Sender[Job], take batch: Batch, s: Scope) -> Outcome {
     if s.is_cancelled() {
         return .Stopped(take batch)
     }
-    var (ack_tx, ack_rx) = Channel[bool].bounded(1) catch _ => return .Full(take batch)
+    var (ack_tx, ack_rx) = Channel.[bool].bounded(1) catch _ => return .Full(take batch)
     let job = Job { batch: take batch, ack: take ack_tx }
     tx.try_send(take job) catch e => {
         match take e {
-            .Full(back) => return .Full(take back.batch),
-            .Closed(back) => return .Full(take back.batch),
+            .Full(back) => return .Full(take back.batch)
+            .Closed(back) => return .Full(take back.batch)
         }
     }
     match ack_rx.recv() {
-        Ok(Some(true)) => .Accepted,
-        Ok(Some(false)) => .Unconfirmed,
-        Ok(None) => .Unconfirmed,
-        Err(.Cancelled) => .Unconfirmed,
+        Ok(Some(true)) => .Accepted
+        Ok(Some(false)) => .Unconfirmed
+        Ok(None) => .Unconfirmed
+        Err(.Cancelled) => .Unconfirmed
     }
 }
 "#,
@@ -458,7 +458,7 @@ fn main() {
     let drops = Arc.new(Atomic.new(0)) catch _ => trap()
 
     # 1. try_recv reports Empty on open empty queue, Ok on item, Closed when drained.
-    var (tx0, rx0) = Channel[int].bounded(1) catch _ => trap()
+    var (tx0, rx0) = Channel.[int].bounded(1) catch _ => trap()
     let Err(.Empty) = rx0.try_recv() else { trap() }
     tx0.try_send(7) catch _ => trap()
     let Err(.Full(8)) = tx0.try_send(8) else { trap() }
@@ -468,8 +468,8 @@ fn main() {
 
     # 2. Full queue returns the exact Batch owner for local fallback; pre-handoff
     #    cancellation returns Stopped even when full without touching fallback.
-    var (tx1, rx1) = Channel[Job].bounded(1) catch _ => trap()
-    let (ack_tx, _) = Channel[bool].bounded(1) catch _ => trap()
+    var (tx1, rx1) = Channel.[Job].bounded(1) catch _ => trap()
+    let (ack_tx, _) = Channel.[bool].bounded(1) catch _ => trap()
     tx1.try_send(Job { batch: make_batch(1, drops), ack: take ack_tx }) catch _ => trap()
     var fallback = 0
     scope s {
@@ -478,8 +478,8 @@ fn main() {
             .Full(back) => {
                 assert(back.id == 2)
                 fallback += 1
-            },
-            _ => trap(),
+            }
+            _ => trap()
         }
         assert(fallback == 1)
         expect_drops(drops, 1)
@@ -487,8 +487,8 @@ fn main() {
         s.cancel()
         let cancelled = submit(tx1, make_batch(3, drops), s)
         match take cancelled {
-            .Stopped(back) => assert(back.id == 3),
-            _ => trap(),
+            .Stopped(back) => assert(back.id == 3)
+            _ => trap()
         }
         assert(fallback == 1)
         expect_drops(drops, 2)
@@ -499,7 +499,7 @@ fn main() {
     expect_drops(drops, 3)
 
     # 3. Accepted submission and lost acknowledgement across a worker boundary.
-    var (tx2, rx2) = Channel[Job].bounded(2) catch _ => trap()
+    var (tx2, rx2) = Channel.[Job].bounded(2) catch _ => trap()
     let accepted = Arc.new(Atomic.new(0)) catch _ => trap()
     scope s {
         let worker = s.spawn_with(take rx2, |rx| {
@@ -526,7 +526,7 @@ fn main() {
     expect_drops(drops, 5)
 
     # 4. Post-handoff cancellation returns Unconfirmed, never Stopped or Full.
-    var (tx3, rx3) = Channel[Job].bounded(1) catch _ => trap()
+    var (tx3, rx3) = Channel.[Job].bounded(1) catch _ => trap()
     scope s {
         let worker = s.spawn_with(take rx3, |rx| {
             var rx = take rx
@@ -571,9 +571,9 @@ fn submit(take b: Batch) -> Outcome { .Full(take b) }
 fn save(take b: Batch) {}
 fn bad(take batch: Batch) {
     match submit(take batch) {
-        .Accepted => {},
-        .Full(_) => save(take batch),
-        .Unconfirmed => {},
+        .Accepted => {}
+        .Full(_) => save(take batch)
+        .Unconfirmed => {}
     }
 }
 fn main() {}
@@ -588,9 +588,9 @@ enum Outcome { Accepted, Full(Batch), TooLarge(Batch), Unconfirmed }
 fn submit(take b: Batch) -> Outcome { .TooLarge(take b) }
 fn bad(take batch: Batch) {
     match submit(take batch) {
-        .Accepted => {},
-        .Full(_) => {},
-        .Unconfirmed => {},
+        .Accepted => {}
+        .Full(_) => {}
+        .Unconfirmed => {}
     }
 }
 fn main() {}

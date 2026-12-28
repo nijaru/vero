@@ -24,6 +24,8 @@
 [(attribute) (from_attribute)] @attribute
 (primitive_type) @type.builtin
 (type_identifier) @type
+(named_type name: (identifier) @type)
+(type_arguments (identifier) @type)
 [(struct_declaration name: (identifier) @type)
  (trait_declaration name: (identifier) @type)
  (enum_declaration name: (identifier) @type)
@@ -41,7 +43,7 @@
 (function_declaration name: (identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (field_expression member: (identifier) @function))
-(call_expression function: (bracket_expression value: (identifier) @function))
+(call_expression function: (specialization_expression value: (identifier) @function))
 [(parameter name: (identifier) @variable.parameter)
  (closure_parameter name: (identifier) @variable.parameter)]
 [(field_declaration name: (identifier) @property)

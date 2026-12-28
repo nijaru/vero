@@ -140,6 +140,7 @@ impl Specializer<'_> {
             },
         ];
         self.functions[fn_id.0] = Some(CheckedFunction {
+            lending: Default::default(),
             name: format!("__derive_cmp_{}", fn_id.0),
             accessor: None,
             inherent_on: None,

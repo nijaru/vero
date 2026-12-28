@@ -48,6 +48,7 @@ impl Specializer<'_> {
         let tail = Some(Box::new(body));
         let f = self.reserve_fn();
         self.functions[f.0] = Some(CheckedFunction {
+            lending: Default::default(),
             name: format!("__operator_{}", f.0),
             accessor: None,
             inherent_on: None,

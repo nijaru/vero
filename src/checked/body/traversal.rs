@@ -81,6 +81,7 @@ impl Body<'_, '_> {
         // Borrow places, but embed temporary producers and callbacks directly.
         // In particular a chained adapter must not point into a dead stack slot.
         let capture = |name: &str, value: CheckedExpr, access| Capture {
+            requirements: vec![],
             name: name.into(),
             intent: if access == Acquisition::Mut {
                 ParamIntent::Mut
@@ -334,6 +335,7 @@ impl Body<'_, '_> {
                 reporting: self.reporting,
                 checker: self.checker,
                 env: self.env.clone(),
+                infer_return: false,
                 ret: self.ret.clone(),
                 defining_opaque: self.defining_opaque,
                 err: self.err.clone(),
@@ -425,6 +427,7 @@ impl Body<'_, '_> {
                 None,
                 CallableMode::Serial,
                 false,
+                None,
                 None,
             )?;
             let pending = child.visit.take().unwrap().pending;

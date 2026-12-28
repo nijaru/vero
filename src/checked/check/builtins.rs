@@ -65,6 +65,11 @@ impl Checker<'_> {
             span,
         });
 
+        let real_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Real".into(),
+            ..self.checked.traits[copy_trait.0].clone()
+        });
         let clone_trait = TraitId(self.checked.traits.len());
         self.checked.traits.push(CheckedTrait {
             name: "Clone".into(),
@@ -75,6 +80,7 @@ impl Checker<'_> {
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
             methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
                 name: "clone".into(),
                 portable: false,
                 generics: GenericParams::default(),
@@ -150,6 +156,7 @@ impl Checker<'_> {
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
             methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
                 name: "drop".into(),
                 portable: false,
                 generics: GenericParams::default(),
@@ -193,6 +200,7 @@ impl Checker<'_> {
                 span,
             }],
             methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
                 name: "write_all".into(),
                 portable: false,
                 generics: GenericParams::default(),
@@ -249,6 +257,7 @@ impl Checker<'_> {
             }],
             methods: vec![
                 CheckedTraitMethod {
+                    lending: Default::default(),
                     name: "write_some".into(),
                     portable: false,
                     generics: GenericParams::default(),
@@ -282,6 +291,7 @@ impl Checker<'_> {
                     span,
                 },
                 CheckedTraitMethod {
+                    lending: Default::default(),
                     name: "write_progress".into(),
                     portable: false,
                     generics: GenericParams::default(),
@@ -339,6 +349,7 @@ impl Checker<'_> {
                     params: ["Item", "E"]
                         .into_iter()
                         .map(|name| GenericParam {
+                            callable: None,
                             name: name.into(),
                             bounds: Vec::new(),
                             implicit: false,
@@ -352,6 +363,7 @@ impl Checker<'_> {
                 supertraits: Vec::new(),
                 assoc_types: Vec::new(),
                 methods: vec![CheckedTraitMethod {
+                    lending: Default::default(),
                     name: method.into(),
                     portable: false,
                     generics: GenericParams::default(),
@@ -377,6 +389,7 @@ impl Checker<'_> {
         self.checked.builtins = Builtins {
             pool_error_enum,
             copy_trait,
+            real_trait,
             clone_trait,
             equal_trait,
             hash_trait,
@@ -675,6 +688,7 @@ impl Checker<'_> {
                 .copied()
                 .chain(consumes.then_some(output))
                 .map(|name| GenericParam {
+                    callable: None,
                     name: name.into(),
                     bounds: vec![],
                     implicit: false,
@@ -812,6 +826,7 @@ impl Checker<'_> {
             assoc_types: vec![],
             supertraits: supertrait.into_iter().map(io::trait_ref).collect(),
             methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
                 name: method.into(),
                 portable: false,
                 generics: GenericParams::default(),
@@ -844,6 +859,7 @@ impl Checker<'_> {
         );
         f.is_pub = false;
         f.generics.params.push(GenericParam {
+            callable: None,
             name: "T".into(),
             bounds: vec![io::trait_ref(trait_id)],
             implicit: false,
@@ -1033,6 +1049,7 @@ impl Checker<'_> {
         );
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
+            lending: Default::default(),
             name: "write_progress".into(),
             accessor: None,
             inherent_on: None,
@@ -1042,6 +1059,7 @@ impl Checker<'_> {
             is_builtin: true,
             generics: GenericParams {
                 params: vec![GenericParam {
+                    callable: None,
                     name: "Self".into(),
                     bounds: vec![TraitRef {
                         trait_id: progress_write_trait,

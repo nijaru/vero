@@ -191,11 +191,7 @@ impl Stack {
                 munmap(addr, len);
                 return None;
             };
-            let stack = Self {
-                base,
-                len,
-                page,
-            };
+            let stack = Self { base, len, page };
             (mprotect(
                 stack.base.as_ptr().add(page).cast(),
                 usable,
@@ -1087,6 +1083,8 @@ struct ScopeState {
     ready: usize,
     handles: HashMap<usize, Record>,
     drain: Option<Arc<Wait<()>>>,
+    draining: bool,
+    held_entry: Option<Arc<Wait<Release>>>,
 }
 
 impl ScopeState {
@@ -1105,6 +1103,7 @@ struct Scope {
 }
 
 struct ScopeFrame {
+    explicit_cancel: AtomicBool,
     scope: Arc<Scope>,
     previous: Option<Arc<CancelContext>>,
 }
@@ -1118,6 +1117,7 @@ extern "C" fn __vero_scope_enter(deadline: u64) -> *mut ScopeFrame {
     let context = CancelContext::new(current_cancel_context(), deadline);
     let previous = replace_context(Some(context.clone()));
     Box::into_raw(Box::new(ScopeFrame {
+        explicit_cancel: AtomicBool::new(false),
         scope: Arc::new(Scope {
             context,
             state: Mutex::default(),
@@ -1155,16 +1155,34 @@ unsafe extern "C" fn __vero_scope_drain(frame: *mut ScopeFrame) {
         }
         let wait = Wait::new();
         state.drain = Some(wait.clone());
+        state.draining = true;
+        let held = state.held_entry.take();
         drop(state);
+        if let Some(gate) = held {
+            gate.complete(Release::Drain);
+        }
         wait.wait();
     }
-    let ScopeFrame { scope: _, previous } = *unsafe { Box::from_raw(frame) };
+    let ScopeFrame { previous, .. } = *unsafe { Box::from_raw(frame) };
     replace_context(previous);
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_scope_cancel(frame: *const ScopeFrame) {
     unsafe { &*frame }.scope.context.cancel();
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_scope_request_cancel(frame: *const ScopeFrame) {
+    unsafe {
+        (*frame).explicit_cancel.store(true, Ordering::Release);
+        __vero_scope_cancel(frame);
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_scope_requested_cancel(frame: *const ScopeFrame) -> bool {
+    unsafe { (*frame).explicit_cancel.load(Ordering::Acquire) }
 }
 
 #[unsafe(no_mangle)]
@@ -1186,13 +1204,100 @@ unsafe extern "C" fn __vero_cleanup_exit(frame: *mut CleanupFrame) {
 
 static FAIL_AT: AtomicU64 = AtomicU64::new(0);
 
+#[derive(Clone, Copy)]
+enum Release {
+    Cancel,
+    Drain,
+}
+
+struct EntryHold {
+    at: u64,
+    release: Release,
+    receipt: std::path::PathBuf,
+    admissions: AtomicU64,
+    hits: AtomicU64,
+}
+
+static HOLD: OnceLock<EntryHold> = OnceLock::new();
+
+impl EntryHold {
+    fn select(
+        &'static self,
+        state: &mut ScopeState,
+    ) -> Option<impl FnOnce(&Arc<CancelContext>) + use<>> {
+        let admission = self.admissions.fetch_add(1, Ordering::Relaxed) + 1;
+        if admission != self.at {
+            return None;
+        }
+        let gate = Wait::new();
+        let draining = state.draining;
+        if matches!(self.release, Release::Drain) && !draining {
+            state.held_entry = Some(gate.clone());
+        }
+        Some(move |context: &Arc<CancelContext>| {
+            use std::io::Write;
+            // Registration observes cancellation even if it preceded dispatch.
+            let cancel = match self.release {
+                Release::Cancel => {
+                    let wake = gate.clone();
+                    register_cancel_waiter(
+                        context,
+                        Box::new(move || wake.complete(Release::Cancel)),
+                    )
+                }
+                Release::Drain => {
+                    if draining {
+                        gate.complete(Release::Drain);
+                    }
+                    None
+                }
+            };
+            let mode = match gate.wait() {
+                Release::Cancel => "cancel",
+                Release::Drain => "drain",
+            };
+            unregister_cancel_waiter(cancel);
+            let hits = self.hits.fetch_add(1, Ordering::Relaxed) + 1;
+            let line = format!("admission={admission} mode={mode} hits={hits}\n");
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.receipt)
+                .and_then(|mut file| file.write_all(line.as_bytes()))
+                .expect("write entry hold receipt");
+        })
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn __vero_test_enable_faults() {
+    #[cfg(vero_gpu_runtime)]
+    super::runtime_gpu::enable_probe();
     let at = std::env::var("VERO_FAIL_SPAWN_AT")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     FAIL_AT.store(at, Ordering::Relaxed);
+    let Some(at) = std::env::var("VERO_HOLD_ENTRY_AT")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&n| n > 0)
+    else {
+        return;
+    };
+    let release = match std::env::var("VERO_HOLD_ENTRY_RELEASE").as_deref() {
+        Ok("cancel") => Release::Cancel,
+        Ok("drain") => Release::Drain,
+        _ => return,
+    };
+    let receipt = std::env::var_os("VERO_HOLD_ENTRY_RECEIPT").expect("missing entry hold receipt");
+    HOLD.get_or_init(|| EntryHold {
+        at,
+        release,
+        receipt: receipt.into(),
+        admissions: AtomicU64::new(0),
+        hits: AtomicU64::new(0),
+    });
 }
 
 fn injected_refusal() -> bool {
@@ -1256,12 +1361,18 @@ unsafe extern "C" fn __vero_scope_spawn(
             result: ResultState::Running(None),
         },
     );
+    let hold = HOLD.get().and_then(|hook| hook.select(&mut state));
     drop(tree);
     drop(state);
     unsafe { env.copy_from(source) };
     let scope = scope.clone();
     let context = Some(scope.context.clone());
-    let job = Box::new(move || run_task(scope, task, env, entry, env_drop));
+    let job = Box::new(move || {
+        if let Some(wait) = hold {
+            wait(&scope.context);
+        }
+        run_task(scope, task, env, entry, env_drop)
+    });
     let fiber = Arc::new(Fiber {
         scheduler: scheduler.clone(),
         state: Mutex::new(FiberState {

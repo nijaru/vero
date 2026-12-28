@@ -28,6 +28,32 @@ unsafe extern "C" {
     fn dlsym(handle: Id, name: *const c_char) -> Id;
     fn dlclose(handle: Id) -> c_int;
 }
+// Under x86-64 translation, a colliding MCJIT section hint can produce a
+// mapping above bit 46, outside the x86-64 ASan application address space.
+// Let the kernel place ordinary anonymous JIT pages instead. Keep fixed
+// addresses, file mappings and ASan's own mmap interceptor intact.
+#[cfg(all(vero_gpu_asan, target_os = "linux", target_arch = "x86_64"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mmap(hint: Id, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> Id {
+    unsafe extern "C" {
+        fn __interceptor_mmap(
+            hint: Id,
+            len: usize,
+            prot: i32,
+            flags: i32,
+            fd: i32,
+            offset: i64,
+        ) -> Id;
+    }
+    const PRIVATE_ANON: i32 = 0x02 | 0x20;
+    let address = if flags == PRIVATE_ANON && prot == 3 && fd == -1 && offset == 0 {
+        null_mut()
+    } else {
+        hint
+    };
+    unsafe { __interceptor_mmap(address, len, prot, flags, fd, offset) }
+}
+
 struct Library(Id);
 impl Library {
     fn open() -> Result<Self, i32> {
@@ -413,6 +439,24 @@ impl Queue {
             });
             // Verify coherent storage really can be allocated on this device.
             Memory::new(&queue, 4).map_err(|_| UNAVAILABLE)?;
+            if let Some(probe) = super::probe() {
+                let kind = match properties.kind {
+                    1 => "integrated",
+                    2 => "discrete",
+                    4 => "cpu",
+                    _ => "other",
+                };
+                let name = CStr::from_ptr(properties.name.as_ptr()).to_string_lossy();
+                let name = if properties.kind == 4 && name.starts_with("llvmpipe (") {
+                    "llvmpipe"
+                } else {
+                    &name
+                };
+                probe
+                    .lock()
+                    .unwrap()
+                    .device(format!("vulkan {kind} {name}"));
+            }
             Ok(queue)
         }
     }

@@ -92,6 +92,7 @@ impl Specializer<'_> {
             span,
         }];
         self.functions[fn_id.0] = Some(CheckedFunction {
+            lending: Default::default(),
             name: format!("__derive_clone_{}", fn_id.0),
             accessor: None,
             inherent_on: None,

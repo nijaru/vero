@@ -20,6 +20,7 @@ impl Checker<'_> {
     ) -> FnId {
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
+            lending: Default::default(),
             name: decl.name().unwrap().into(),
             accessor: None,
             inherent_on,
@@ -47,8 +48,12 @@ impl Checker<'_> {
             unreachable!()
         };
         let is_accessor = matches!(f.flavor, ast::FunctionFlavor::Accessor { .. });
-        if f.flavor == ast::FunctionFlavor::Portable {
+        if let ast::FunctionFlavor::Portable(signature) = f.flavor {
             self.checked.portable_functions.insert(pending.id);
+            self.checked
+                .gpu
+                .portable_headers
+                .insert(pending.id, signature);
         }
         if f.flavor == ast::FunctionFlavor::Const && pending.self_ty.is_some() {
             return Err(unsupported(pending.decl.span, "const method"));
@@ -59,7 +64,7 @@ impl Checker<'_> {
                 ast::FunctionFlavor::Normal
                     | ast::FunctionFlavor::Pure
                     | ast::FunctionFlavor::Via(_)
-                    | ast::FunctionFlavor::Portable
+                    | ast::FunctionFlavor::Portable(_)
                     | ast::FunctionFlavor::Const
                     | ast::FunctionFlavor::Unsafe
                     | ast::FunctionFlavor::ExternC
@@ -140,6 +145,7 @@ impl Checker<'_> {
                     ));
                 }
                 let inherited = GenericParam {
+                    callable: param.callable.clone(),
                     name: param.name.clone(),
                     bounds: Vec::new(),
                     implicit: param.implicit,
@@ -200,6 +206,7 @@ impl Checker<'_> {
             .collect::<Result<_>>()?;
         let slot = env.generics.params.len();
         env.generics.params.push(GenericParam {
+            callable: None,
             name: format!("...{}", pack.name),
             bounds,
             implicit: false,
@@ -262,7 +269,7 @@ impl Checker<'_> {
             let imp = &self.checked.impls[impl_id.0];
             let tr = &self.checked.traits[trait_id.0];
             let tm = &tr.methods[method_idx];
-            if tm.portable && f.flavor != ast::FunctionFlavor::Portable {
+            if tm.portable && !matches!(f.flavor, ast::FunctionFlavor::Portable(_)) {
                 return Err(invalid(
                     pending.decl.span,
                     "trait requirement needs a portable fn implementation",
@@ -412,6 +419,7 @@ impl Checker<'_> {
                 expected_ret,
                 expected_err,
                 tm.from_sources.clone(),
+                tm.lending.clone(),
             ))
         } else {
             None
@@ -425,7 +433,7 @@ impl Checker<'_> {
                 pending.self_ty.as_ref().map(|ty| ty.normalize(&self.checked, &env.generics)),
                 Some(Type::Struct(id, _)) if self.checked.structs[id.0].is_pub
             );
-        let (params, ret, err, from) = self.resolve_fn_signature(
+        let (params, ret, err, from, lending) = self.resolve_fn_signature(
             f,
             pending.decl.span,
             &mut env,
@@ -491,9 +499,6 @@ impl Checker<'_> {
             // rebound by the provider, even in deferred cleanup.
             let receiver = &params[0];
             let dependent_access = || {
-                if receiver.regions.is_empty() {
-                    return receiver.ty.may_carry_view(&self.checked, &env.generics);
-                }
                 receiver.regions.iter().any(|grant| {
                     regions::may_carry_view(
                         &self.checked,
@@ -503,10 +508,13 @@ impl Checker<'_> {
                     )
                 })
             };
-            // With no other arguments or writable referents, one receiver
-            // grant covers every possible destination after resumption.
+            // Shared inputs can supply backing, but cannot be destinations
+            // for the replacement. Storing them still requires a declared source.
             let publish_receiver = intent == ProjectionIntent::Mut
-                && params.len() == 1
+                && params[1..].iter().all(|p| {
+                    p.intent == ParamIntent::Read
+                        && ownership::only_shared_backing(&self.checked, &env.generics, &p.ty)
+                })
                 && receiver.regions.len() <= 1
                 && matches!(ret, Type::Str | Type::Span(_))
                 && receiver.ty.may_carry_view(&self.checked, &env.generics)
@@ -585,6 +593,7 @@ impl Checker<'_> {
         checked.return_ty = ret;
         checked.result_header_err = err;
         checked.from_sources = from;
+        checked.lending = lending;
         if checked.boundary.abi() == CallableAbi::C {
             let signature = ffi::function_signature(checked);
             ffi::validate_signature(&self.checked, &signature, pending.decl.span)?;
@@ -671,6 +680,19 @@ impl Checker<'_> {
         let index = *names
             .get(term.name.as_str())
             .ok_or_else(|| invalid(term.span, format!("unknown {context} {}", term.name)))?;
+        if index == params.len() && term.name == "self" {
+            if !term.operation.is_empty()
+                || !term.selector.is_empty()
+                || context != "from parameter"
+            {
+                return Err(invalid(term.span, "invalid callable receiver dependency"));
+            }
+            return Ok(if term.inherited {
+                DependencySource::inherited(index, vec![])
+            } else {
+                DependencySource::broad(index)
+            });
+        }
         let mut ty = params[index].ty.clone();
         let mut selector: Vec<LoanProjection> = Vec::new();
         let mut label = if term.inherited {
@@ -743,13 +765,108 @@ impl Checker<'_> {
                 }
             }
         }
+        let mut bindings = Vec::new();
+        for (formal, terms) in &term.substitutions {
+            if bindings
+                .iter()
+                .any(|input: &LendingInput| &input.name == formal)
+            {
+                return Err(invalid(term.span, "duplicate formal substitution"));
+            }
+            bindings.push(LendingInput {
+                name: formal.clone(),
+                param_index: 0,
+                terms: terms
+                    .iter()
+                    .map(|t| {
+                        self.resolve_dependency_source(
+                            t,
+                            params,
+                            names,
+                            env,
+                            public_contract,
+                            context,
+                        )
+                    })
+                    .collect::<Result<_>>()?,
+            });
+        }
         Ok(DependencySource {
+            resolved: None,
+            operation: term.operation.clone(),
+            bindings,
             component: Vec::new(),
             param: index,
             inherited: term.inherited,
             selector,
             label,
         })
+    }
+
+    pub(super) fn resolve_lending(
+        &mut self,
+        parameters: &[ast::Parameter],
+        result: &[ast::LendingClause],
+        params: &[CheckedParam],
+        names: &BTreeMap<&str, usize>,
+        env: &TypeEnv,
+        public_contract: bool,
+    ) -> Result<LendingContract> {
+        let mut contract = LendingContract::default();
+        for (index, clauses) in std::iter::once((None, result)).chain(
+            parameters
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (Some(i), p.lends.as_slice())),
+        ) {
+            let mut bounds = Vec::<LendingBound>::new();
+            for clause in clauses {
+                if bounds
+                    .iter()
+                    .any(|b| b.path == clause.path && b.growth == clause.growth)
+                    || (clause.growth && index.is_none())
+                {
+                    return Err(invalid(clause.span, "invalid or duplicate lending bound"));
+                }
+                let sources = clause
+                    .terms
+                    .iter()
+                    .map(|term| {
+                        self.resolve_dependency_source(
+                            term,
+                            params,
+                            names,
+                            env,
+                            public_contract,
+                            "lending source",
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                if clause.growth
+                    && let Some(p) = index.map(|i| &params[i])
+                    && (p.intent != ParamIntent::Mut
+                        || sources
+                            .iter()
+                            .any(|s| !p.writeback_sources().any(|w| w == s)))
+                {
+                    return Err(invalid(
+                        clause.span,
+                        "lending growth requires a corresponding mutable writeback permission",
+                    ));
+                }
+                bounds.push(LendingBound {
+                    operation: None,
+                    path: clause.path.clone(),
+                    growth: clause.growth,
+                    sources,
+                    span: clause.span,
+                });
+            }
+            if !bounds.is_empty() {
+                contract.0.insert(index, bounds);
+            }
+        }
+        Ok(contract)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -763,7 +880,7 @@ impl Checker<'_> {
         allow_opaque_result: bool,
         public_contract: bool,
     ) -> Result<FnSignature> {
-        if let Some((expected_params, _, _, _)) = expected_trait
+        if let Some((expected_params, ..)) = expected_trait
             && f.parameters.len() != expected_params.len()
         {
             return Err(invalid(
@@ -796,7 +913,7 @@ impl Checker<'_> {
                     &self.checked.structs[grant.region.0.0].regions[grant.region.1].name;
                 self.note_region(p.span, region_name, grant.region);
             }
-            let trait_param = expected_trait.map(|(ep, _, _, _)| &ep[index]);
+            let trait_param = expected_trait.map(|(ep, ..)| &ep[index]);
             let intent = if !regions.is_empty() {
                 if regions
                     .iter()
@@ -876,6 +993,7 @@ impl Checker<'_> {
                         // its representation without exposing captures to the body.
                         let slot = env.generics.params.len();
                         env.generics.params.push(GenericParam {
+                            callable: None,
                             name: format!("own {}", p.name),
                             bounds: bounds.clone(),
                             implicit: true,
@@ -967,7 +1085,7 @@ impl Checker<'_> {
             }],
         };
         let explicit = bounds.iter().any(result_sources::Bound::is_explicit);
-        let (ret, err) = if let Some((_, exp_ret, exp_err, _)) = expected_trait {
+        let (ret, err) = if let Some((_, exp_ret, exp_err, ..)) = expected_trait {
             if result.is_none() {
                 (exp_ret.clone(), exp_err.clone())
             } else {
@@ -1026,10 +1144,20 @@ impl Checker<'_> {
             bounds,
             &call_ty,
         )?;
-        if let Some((_, _, _, exp_from)) = expected_trait {
+        if let Some((_, _, _, exp_from, _)) = expected_trait {
             if !explicit {
                 from = exp_from.clone();
-            } else if from != *exp_from {
+            } else if !from.iter().all(|actual| {
+                exp_from.iter().any(|maximum| {
+                    actual.param == maximum.param
+                        && (maximum.operation.is_empty()
+                            || (actual.operation.starts_with(&maximum.operation)
+                                && actual.bindings == maximum.bindings))
+                        && actual.component.starts_with(&maximum.component)
+                        && (!maximum.inherited
+                            || (actual.inherited && actual.selector.starts_with(&maximum.selector)))
+                })
+            }) {
                 return Err(invalid(
                     decl_span,
                     format!(
@@ -1040,6 +1168,14 @@ impl Checker<'_> {
                 .hint("Omit all `from` clauses to inherit the trait's result dependencies."));
             }
         }
+        let lending = self.resolve_lending(
+            &f.parameters,
+            &f.lends,
+            &params,
+            &names,
+            env,
+            public_contract,
+        )?;
         if let Some((index, _)) = self.checked.pack(&params)
             && from
                 .iter()
@@ -1051,7 +1187,7 @@ impl Checker<'_> {
                 "a pack cannot be a backing dependency source",
             ));
         }
-        Ok((params, ret, err, from))
+        Ok((params, ret, err, from, lending))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1211,7 +1347,9 @@ impl Checker<'_> {
                 )?;
                 source.component.clone_from(&component);
                 if !carries
-                    || !eligible_source_param(&self.checked, &env.generics, &params[source.param])
+                    || params
+                        .get(source.param)
+                        .is_some_and(|p| !eligible_source_param(&self.checked, &env.generics, p))
                     || from.contains(&source)
                 {
                     return Err(invalid(

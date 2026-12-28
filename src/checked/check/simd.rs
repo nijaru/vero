@@ -37,6 +37,7 @@ impl Checker<'_> {
 
         // std.simd.preferred_width[T: SimdLane]() -> int
         let lane_param = GenericParam {
+            callable: None,
             name: "T".into(),
             bounds: vec![io::trait_ref(b.simd_lane_trait)],
             implicit: false,
@@ -53,6 +54,7 @@ impl Checker<'_> {
         // Span[T].simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
         // MutSpan[T].simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
         let width_param = GenericParam {
+            callable: None,
             name: "N".into(),
             bounds: vec![],
             implicit: false,
@@ -164,6 +166,7 @@ impl Checker<'_> {
     fn register_mask_operators(&mut self) {
         use CheckedExprKind as C;
         let width = GenericParam {
+            callable: None,
             name: "N".into(),
             bounds: vec![],
             implicit: false,
@@ -245,7 +248,13 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<Type> {
         let ty = match (declaration, args) {
-            (Declaration::Simd, [TypeArgument::Type(elem), width]) => {
+            (
+                Declaration::Simd,
+                [
+                    TypeArgument::Type(elem) | TypeArgument::PathArg(elem),
+                    width,
+                ],
+            ) => {
                 let elem = self.ty_in(elem, env)?;
                 let width = self.const_argument(width, &Type::Int, env)?;
                 Type::Simd(Box::new(elem), Box::new(width))

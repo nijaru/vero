@@ -191,6 +191,7 @@ fn count_nodes<'a>(roots: impl IntoIterator<Item = &'a Type>, args: &'a [Type]) 
 /// this contract. Source labels are presentation only.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CallableEffects {
+    pub lending: super::LendingContract,
     /// Invocation only; formation and cleanup are separate operations.
     pub pure: bool,
     pub from: Vec<DependencySource>,
@@ -209,19 +210,16 @@ impl CallableEffects {
             from,
             writes,
             pure: false,
+            lending: Default::default(),
         }
     }
 
     pub(crate) fn covers(&self, actual: &Self) -> bool {
         let covers = |allowed: &[DependencySource], source: &DependencySource| {
-            allowed.iter().any(|a| {
-                a.param == source.param
-                    && source.component.starts_with(&a.component)
-                    && (!a.inherited
-                        || (source.inherited && source.selector.starts_with(&a.selector)))
-            })
+            allowed.iter().any(|a| a.covers(source))
         };
-        (!self.pure || actual.pure)
+        self.lending.accepts(&actual.lending)
+            && (!self.pure || actual.pure)
             && actual.from.iter().all(|s| covers(&self.from, s))
             && actual.writes.iter().all(|(i, terms)| {
                 self.writes
@@ -414,6 +412,8 @@ impl CallableSignature {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ClosureShape {
     pub function: FnId,
+    /// A named `take(...)` environment retains its captured backing.
+    pub named_captures: bool,
     pub type_args: Vec<Type>,
     pub signature: CallableSignature,
     pub fields: Vec<(Acquisition, Type)>,
@@ -423,6 +423,7 @@ impl ClosureShape {
     fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
         Self {
             function: self.function,
+            named_captures: self.named_captures,
             type_args: self.type_args.iter().map(&mut map).collect(),
             signature: self.signature.map_types(&mut map),
             fields: self.fields.iter().map(|(a, ty)| (*a, map(ty))).collect(),
@@ -499,6 +500,7 @@ impl TraitRef {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GenericParam {
+    pub callable: Option<(Vec<String>, CallableSignature)>,
     pub name: String,
     pub bounds: Vec<TraitRef>,
     /// True for inline `some Trait` parameters (inference-only, occupy no explicit type arg slot).
@@ -1125,6 +1127,7 @@ impl Type {
                 abstract_leaf
                     && !collect_bound_traits(program, env, &ty).iter().any(|bound| {
                         bound.trait_id == program.builtins.storable_trait
+                            || bound.trait_id == program.builtins.real_trait
                             || bound.trait_id == program.builtins.simd_lane_trait
                     })
             }
@@ -1250,16 +1253,12 @@ impl Type {
                 let effects = &sig.effects;
                 let needs_bound =
                     |ty: &Type| !sig.params.is_empty() && ty.may_carry_view(program, generics);
-                let named = !effects.from.is_empty()
+                let named = !effects.lending.0.is_empty()
+                    || !effects.from.is_empty()
                     || !effects.writes.is_empty()
                     || needs_bound(&sig.result);
-                let label = |s: &DependencySource| {
-                    let prefix = if s.inherited { "value " } else { "" };
-                    // Keep the checked selector spelling, but use positional
-                    // binders so alpha-renaming cannot change the public API.
-                    let suffix = s.label.find(['.', '[']).map_or("", |i| &s.label[i..]);
-                    format!("{prefix}arg{}{suffix}", s.param)
-                };
+                let binder_name = |i| format!("arg{i}");
+                let label = |s: &DependencySource| s.render(&binder_name);
                 let params = sig
                     .params
                     .iter()
@@ -1284,11 +1283,12 @@ impl Type {
                                 text.push_str(&format!(" <= ({})", terms.join(", ")));
                             }
                         }
+                        text.push_str(&effects.lending.render(Some(i), &binder_name));
                         text
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                let base = format!(
+                let mut base = format!(
                     "{pure}{owned}{mode}({params}) -> {}",
                     ResultDisplay {
                         program,
@@ -1301,6 +1301,7 @@ impl Type {
                     }
                     .display(&sig.result, None)
                 );
+                base.push_str(&effects.lending.render(None, &binder_name));
                 let mut markers = Vec::new();
                 if sig.send {
                     markers.push("Send");
@@ -1836,6 +1837,14 @@ fn implements_trait_depth(
 
     // 2. Built-in / structural / derived implementations for core traits.
     let b = program.builtins;
+    if target.trait_id == b.real_trait {
+        return target.args.is_empty()
+            && match &ty {
+                Type::F32 | Type::F64 => true,
+                Type::Simd(lane, _) => matches!(**lane, Type::F32 | Type::F64),
+                _ => false,
+            };
+    }
     if ty == Type::NativeHasher {
         return target.trait_id == b.hasher_trait && target.args.is_empty();
     }

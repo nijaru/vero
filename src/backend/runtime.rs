@@ -7,13 +7,13 @@ use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 use std::time::Instant;
 
+#[cfg(vero_gpu_runtime)]
+mod runtime_gpu;
 mod runtime_hosted;
 mod runtime_net;
 mod runtime_sched;
 mod runtime_sync;
 mod runtime_text;
-#[cfg(vero_gpu_runtime)]
-mod runtime_gpu;
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_instant_now_ns() -> u64 {
@@ -225,7 +225,9 @@ pub extern "C" fn __vero_pool_next_id() -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_pool_release_id(lease: u32) {
-    if lease != 0 && let Some(next) = (lease as u8).checked_add(1) {
+    if lease != 0
+        && let Some(next) = (lease as u8).checked_add(1)
+    {
         POOL_GENERATIONS[(lease >> 16) as usize - 1].store(next, Relaxed);
     }
 }
@@ -370,6 +372,8 @@ pub unsafe extern "C" fn __vero_write_stderr(ptr: *const u8, len: usize) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __vero_test_confirm(status: i32, err_ptr: *const u8, err_len: usize) {
+    #[cfg(vero_gpu_runtime)]
+    runtime_gpu::finish_probe();
     if let Some(path) = std::env::var_os("VERO_TEST_CONFIRM_PATH") {
         // The runner supplies a fresh path. A complete, length-framed record is required.
         let Ok(mut file) = std::fs::File::create(path) else {
@@ -415,7 +419,11 @@ static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __vero_report_append(
-    out: *mut u8, used: usize, limit: usize, ptr: *const u8, len: usize,
+    out: *mut u8,
+    used: usize,
+    limit: usize,
+    ptr: *const u8,
+    len: usize,
 ) -> usize {
     // Each fragment is a compiler-supplied UTF-8 name, punctuation or number.
     let text = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
@@ -519,7 +527,6 @@ mod file_io {
     unsafe fn borrow_file(handle: i64) -> ManuallyDrop<File> {
         ManuallyDrop::new(unsafe { File::from_raw_fd(fd(handle)) })
     }
-
 
     #[derive(Clone, Copy)]
     enum Input {
@@ -658,7 +665,9 @@ mod file_io {
             // Framing errors stop the stream. Decode only after consuming
             // the record so malformed UTF-8 does not poison the next one.
             let limit = self.limit?;
-            let record = self.next_record(limit).inspect_err(|&err| self.limit = Err(err))?;
+            let record = self
+                .next_record(limit)
+                .inspect_err(|&err| self.limit = Err(err))?;
             let Some(range) = record else { return Ok(None) };
             // Validate buffered records together. LF and CR are ASCII, so
             // stripping them cannot split a scalar. A partial scalar at the
@@ -677,7 +686,10 @@ mod file_io {
             Ok(Some(&self.bytes[range]))
         }
 
-        fn next_record(&mut self, limit: usize) -> Result<Option<std::ops::Range<usize>>, LineError> {
+        fn next_record(
+            &mut self,
+            limit: usize,
+        ) -> Result<Option<std::ops::Range<usize>>, LineError> {
             let mut scan = self.start;
             loop {
                 if let Some(i) = super::runtime_text::find_byte(&self.bytes[scan..], b'\n') {
@@ -716,9 +728,14 @@ mod file_io {
                 }
                 scan = self.bytes.len();
                 let refill = (limit - pending).saturating_add(1).min(REFILL);
-                self.bytes.try_reserve(refill).map_err(|_| LineError::Read)?;
+                self.bytes
+                    .try_reserve(refill)
+                    .map_err(|_| LineError::Read)?;
                 self.bytes.resize(scan + refill, 0);
-                let read = self.input.read(&mut self.bytes[scan..]).map_err(|_| LineError::Read)?;
+                let read = self
+                    .input
+                    .read(&mut self.bytes[scan..])
+                    .map_err(|_| LineError::Read)?;
                 self.bytes.truncate(scan + read);
                 self.eof = read == 0;
             }

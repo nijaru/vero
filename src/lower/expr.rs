@@ -56,6 +56,7 @@ impl Specializer<'_> {
                 DropInitialized(id) => DropInitialized(self.local(*id)),
                 ResumeAccessor(id) => ResumeAccessor(self.local(*id)),
                 DrainScope(id) => DrainScope(self.local(*id)),
+                DrainGpu(id) => DrainGpu(*id),
                 _ => step.clone(),
             })
             .collect()
@@ -389,6 +390,7 @@ impl Specializer<'_> {
                 captures
                     .iter()
                     .map(|c| Capture {
+                        requirements: c.requirements.clone(),
                         name: c.name.clone(),
                         intent: c.intent,
                         formation: c.formation,

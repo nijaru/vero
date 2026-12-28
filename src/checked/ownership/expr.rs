@@ -294,7 +294,6 @@ impl Builder<'_> {
                 self.extend_temporary(expr);
             }
             if let Some(borrower) = borrower
-                && !matches!(expr.ty, Type::Closure(_))
                 && !(matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent)
                     && Self::borrowed_cursor_root(expr).is_some())
                 && (!expr.ty.may_carry_view(self.program, self.env())
@@ -309,6 +308,8 @@ impl Builder<'_> {
                     out: Slot::Expr(expr.id),
                     inputs,
                     fixed: [Dependency {
+                        carrier: None,
+                        lent: None,
                         origin: BackingOrigin::Temporary(borrower, expr.span),
                         loan: None,
                         component: vec![],
@@ -374,7 +375,8 @@ impl Builder<'_> {
                 } else {
                     None
                 };
-                self.prepare_environment(out, captures, adapter, frame);
+                let named = matches!(&expr.ty, Type::Closure(shape) if shape.named_captures);
+                self.prepare_environment(out, captures, adapter || named, frame);
             }
             Scope {
                 registrar,
@@ -389,6 +391,8 @@ impl Builder<'_> {
             Literal(_) | Const(_) | ConstParam(_) | ConstValue(_) => {
                 let fixed = if carries {
                     [Dependency {
+                        carrier: None,
+                        lent: None,
                         origin: BackingOrigin::Known(Origin::Static),
                         loan: None,
                         component: vec![],
@@ -497,6 +501,7 @@ impl Builder<'_> {
                 if let CallTarget::Callable {
                     callee,
                     acquisition,
+                    signature,
                     ..
                 } = target
                 {
@@ -505,6 +510,29 @@ impl Builder<'_> {
                         *acquisition,
                         matches!(acquisition, Acquisition::Read | Acquisition::Mut),
                     );
+                    {
+                        for source in signature
+                            .effects
+                            .from
+                            .iter()
+                            .filter(|s| s.param == signature.params.len())
+                        {
+                            deps.push(super::Transfer {
+                                slot: Slot::Expr(callee.id),
+                                component: source.component.clone(),
+                                mode: TransferMode::Project(
+                                    lending::Key {
+                                        operation: LendingOperation::Invocation,
+                                        path: lending::key("call", &source.component),
+                                    },
+                                    Box::new(Self::mode_for_source(source)),
+                                ),
+                                place: self.places.get(&callee.id).cloned(),
+                                window: None,
+                                coerced: false,
+                            });
+                        }
+                    }
                     all.push(Slot::Expr(callee.id));
                     self.current_scope().push(Cleanup::Argument(callee.id));
                 }
@@ -535,12 +563,24 @@ impl Builder<'_> {
                     self.acquire_argument(arg, borrow, param);
                     let slot = Slot::Expr(arg.value.id);
                     all.push(slot);
-                    if backs {
-                        let place = self.places.get(&arg.value.id).cloned();
-                        deps.extend(self.source_transfers(target, arg, slot, place, slice_window));
-                    }
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
+                for arg in args.iter() {
+                    if !carriers.is_empty() && self.arg_backs(target, arg) {
+                        let slot = Slot::Expr(arg.value.id);
+                        let place = self
+                            .places
+                            .get(&Self::receiver_value(&arg.value).id)
+                            .cloned();
+                        let transfers =
+                            self.source_transfers(target, arg, slot, place, slice_window);
+                        for mut transfer in transfers {
+                            self.record_application(target, args, arg, &mut transfer);
+                            deps.push(transfer);
+                        }
+                    }
+                }
+                self.require_arguments(args, target);
                 self.cleanup.pop();
                 self.emit(Event::Use(all));
                 // Only the prelude exchange guarantees an exact transfer. Keep
@@ -557,8 +597,10 @@ impl Builder<'_> {
                         place: footprint.clone(),
                         deref_projections: self.deref_projections(place),
                         value: Slot::Expr(value.value.id),
+                        value_span: value.value.span,
                         span: dst.value.span,
                         requires_live: true,
+                        identity_store: false,
                         alias: self.locals[place.root.0].borrowed,
                         replaced: Some(out),
                     });
@@ -595,6 +637,8 @@ impl Builder<'_> {
                         out,
                         inputs: vec![],
                         fixed: [Dependency {
+                            carrier: None,
+                            lent: None,
                             origin: BackingOrigin::Known(Origin::Static),
                             loan: None,
                             component: vec![],
@@ -604,6 +648,11 @@ impl Builder<'_> {
                         .into(),
                     });
                 } else {
+                    deps.extend(self.publications(
+                        args,
+                        lending::call_bounds(self.program, target, None),
+                        false,
+                    ));
                     self.emit(Event::CallResult {
                         out,
                         sources: deps,
@@ -804,8 +853,10 @@ impl Builder<'_> {
                     arguments.push(Slot::Expr(arg.value.id));
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
+                let target = CallTarget::Function(*accessor, Vec::new());
+                self.require_arguments(args, &target);
                 self.cleanup.pop();
-                self.mutate_arguments(args, &CallTarget::Function(*accessor, Vec::new()));
+                self.mutate_arguments(args, &target);
                 let source = arguments[0];
                 let yes = self.label();
                 let no = self.label();
@@ -1046,8 +1097,10 @@ impl Builder<'_> {
         }
     }
 
-    fn mode_for_source(source: &DependencySource) -> TransferMode {
-        if !source.inherited {
+    pub(super) fn mode_for_source(source: &DependencySource) -> TransferMode {
+        if !source.operation.is_empty() {
+            TransferMode::Project(lending::Key::source(source), Box::new(TransferMode::Whole))
+        } else if !source.inherited {
             TransferMode::Whole
         } else if source.selector.is_empty() {
             TransferMode::WholeValue
@@ -1181,9 +1234,26 @@ impl Builder<'_> {
             window,
             coerced,
         };
-        let declared = |source: &DependencySource| Transfer {
-            component: source.component.clone(),
-            ..make(Self::mode_for_source(source))
+        let declared = |source: &DependencySource| {
+            let mut mode = Self::mode_for_source(source);
+            if source.param == 0 {
+                if !matches!(target, CallTarget::Callable { .. })
+                    && let Some(key) = lending::Key::call(self.program, target, &source.component)
+                {
+                    mode = TransferMode::Project(key, Box::new(mode));
+                }
+                if let Some(p) = regions::call_parameter(self.program, target, arg.parameter)
+                    && matches!(p.ty, Type::Dyn(_))
+                    && lending::call_bounds(self.program, target, Some(arg.parameter)).is_empty()
+                    && !source.operation.is_empty()
+                {
+                    mode = TransferMode::Whole;
+                }
+            }
+            Transfer {
+                component: source.component.clone(),
+                ..make(mode)
+            }
         };
         match target {
             CallTarget::Callable { signature, .. } => signature
@@ -1255,7 +1325,7 @@ impl Builder<'_> {
             CallTarget::Builtin(BuiltinOp::Get) if arg.parameter == 0 => {
                 vec![make(TransferMode::Selector(vec![Part::Index(None)]))]
             }
-            CallTarget::Erase(_) if arg.parameter == 0 => vec![make(TransferMode::Whole)],
+            CallTarget::Erase(_) if arg.parameter == 0 => vec![make(TransferMode::EraseBorrow)],
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
                 super::super::gpu::GpuOp::Span
                 | super::super::gpu::GpuOp::SpanMut
@@ -1293,6 +1363,14 @@ impl Builder<'_> {
         }
     }
 
+    // An implicit dyn coercion changes dispatch, not the receiver place.
+    fn receiver_value(value: &CheckedExpr) -> &CheckedExpr {
+        match &value.kind {
+            CheckedExprKind::Call(CallTarget::Erase(_), args) => &args[0].value,
+            _ => value,
+        }
+    }
+
     fn writeback_transfers(
         &self,
         args: &[CheckedArgument],
@@ -1306,12 +1384,35 @@ impl Builder<'_> {
                     component: Vec::new(),
                     slot: Slot::Expr(arg.value.id),
                     mode: Self::mode_for_source(source),
-                    place: self.places.get(&arg.value.id).cloned(),
+                    place: self
+                        .places
+                        .get(&Self::receiver_value(&arg.value).id)
+                        .cloned(),
                     window: Some((None, None)),
                     coerced: Self::coerced_view(arg),
                 })
             })
             .collect()
+    }
+
+    // Requirements are simultaneous, including references to later named
+    // arguments. Check acquired snapshots before mutate_arguments adds growth.
+    fn require_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
+        let projection = matches!(target, CallTarget::Function(f, _) if self.program.functions[f.0].accessor.is_some());
+        for arg in args {
+            for bound in lending::call_bounds(self.program, target, Some(arg.parameter))
+                .iter()
+                .filter(|b| !b.growth)
+            {
+                self.emit(Event::Require {
+                    allowed: self.writeback_transfers(args, &bound.sources),
+                    argument: Slot::Expr(arg.value.id),
+                    span: arg.value.span,
+                    bound: bound.clone(),
+                    projection,
+                });
+            }
+        }
     }
 
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
@@ -1320,6 +1421,16 @@ impl Builder<'_> {
             let reorder = matches!(target, CallTarget::Builtin(BuiltinOp::SequenceReorder(_)));
             let (sources, grants) = regions::call_writebacks(self.program, target, arg.parameter);
             let accesses = || regions::receiver_accesses(grants, arg.value.span);
+            let receiver = Self::receiver_value(&arg.value);
+            let incoming = || {
+                let mut incoming = self.writeback_transfers(args, sources);
+                incoming.extend(self.publications(
+                    args,
+                    lending::call_bounds(self.program, target, Some(arg.parameter)),
+                    true,
+                ));
+                incoming
+            };
             // A writable view can move an array's dependencies between
             // indices. Widen at acquisition, before the span can cross an
             // interface or be stored in a view aggregate.
@@ -1329,11 +1440,8 @@ impl Builder<'_> {
             {
                 self.writeback(place, &arg.value, &[], Vec::new(), opaque || reorder);
             } else if arg.acquisition == Acquisition::Mut
-                && let Some(place) = self.places.get(&arg.value.id).cloned()
-                && !matches!(
-                    arg.value.ty,
-                    Type::Dyn(_) | Type::Callable(_) | Type::Closure(_)
-                )
+                && let Some(place) = self.places.get(&receiver.id).cloned()
+                && !matches!(arg.value.ty, Type::Callable(_) | Type::Closure(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
                 let mut access = accesses();
@@ -1348,12 +1456,11 @@ impl Builder<'_> {
                     }
                 }
                 if bounded.is_empty() || access.iter().any(|a| a.acquisition == Acquisition::Mut) {
-                    let incoming = self.writeback_transfers(args, sources);
-                    self.writeback(place.clone(), &arg.value, &access, incoming, opaque);
+                    self.writeback(place.clone(), receiver, &access, incoming(), opaque);
                 }
                 for (destination, terms) in bounded {
                     let incoming = self.writeback_transfers(args, terms);
-                    self.writeback(place.clone(), &arg.value, &[destination], incoming, opaque);
+                    self.writeback(place.clone(), receiver, &[destination], incoming, opaque);
                 }
             } else if matches!(
                 arg.acquisition,
@@ -1363,10 +1470,11 @@ impl Builder<'_> {
             {
                 // Temporary descriptor: publication is resolved from the
                 // acquired argument snapshot into its referent cells.
-                let incoming = self.writeback_transfers(args, sources);
+                let incoming = incoming();
                 let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
                 if !carriers.is_empty() {
                     self.emit(Event::MutateArg {
+                        captured_assignment: None,
                         place: None,
                         rebind: None,
                         argument: Slot::Expr(arg.value.id),
@@ -1380,15 +1488,13 @@ impl Builder<'_> {
                 }
             } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
-                && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
                 && !sources.is_empty()
             {
                 // A take descriptor transfers ownership of the descriptor,
                 // not its referent: publication through it is a writeback
                 // into the surviving referent cells.
-                let incoming = self.writeback_transfers(args, sources);
-                self.writeback(place, &arg.value, &accesses(), incoming, false);
+                self.writeback(place, &arg.value, &accesses(), incoming(), false);
             }
             // Run element rebinding after declared writebacks so nested
             // descriptors keep their pre-call slice bounds during writeback

@@ -164,6 +164,15 @@ impl Body<'_, '_> {
     ) -> Result<CheckedPattern> {
         let ty = self.normalize(ty);
         let span = pattern.span;
+        // A unit constructor of the scrutinee tests its tag. Treating it
+        // as a binding would silently shadow every subsequent arm.
+        let unit_variant = |name: &str| match &ty {
+            Type::Enum(id, _) => self.program().enums[id.0]
+                .variants
+                .iter()
+                .any(|v| v.name == name && matches!(v.payload, VariantPayload::Unit)),
+            _ => false,
+        };
         let kind = match &pattern.kind {
             P::Wildcard => Pat::Wildcard,
             P::Literal(lit) | P::Negative(lit) => {
@@ -190,7 +199,10 @@ impl Body<'_, '_> {
             P::Path {
                 contextual: false,
                 names: path,
-            } if path.len() == 1 && crate::checked::binds_local(&path[0]) => {
+            } if path.len() == 1
+                && crate::checked::binds_local(&path[0])
+                && !unit_variant(&path[0]) =>
+            {
                 let name = &path[0];
                 if !names.insert(name.clone()) {
                     return Err(invalid(span, "duplicate pattern binding"));

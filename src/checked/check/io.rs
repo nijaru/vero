@@ -58,6 +58,7 @@ pub(super) fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
 pub(super) fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
     GenericParams {
         params: vec![GenericParam {
+            callable: None,
             name: name.into(),
             bounds,
             implicit: false,
@@ -155,6 +156,7 @@ impl Checker<'_> {
             defaults: vec![],
             assoc_types: vec![],
             methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
                 name: "flush".into(),
                 portable: false,
                 generics: GenericParams::default(),
@@ -183,6 +185,7 @@ impl Checker<'_> {
                 span,
             }],
             methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
                 name: "read".into(),
                 portable: false,
                 generics: GenericParams::default(),
@@ -641,6 +644,7 @@ pub(super) fn io_function(
 ) -> CheckedFunction {
     let span = builtin_span();
     CheckedFunction {
+        lending: Default::default(),
         name: name.into(),
         inherent_on: None,
         impl_trait: None,

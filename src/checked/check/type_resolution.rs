@@ -13,6 +13,7 @@ impl Checker<'_> {
             .map(|(i, p)| p.argument(i).shift_params(1))
             .collect();
         params.push(GenericParam {
+            callable: None,
             name: "Self".into(),
             bounds: vec![TraitRef {
                 trait_id,
@@ -24,6 +25,7 @@ impl Checker<'_> {
         });
         for gp in &tr.generics.params {
             params.push(GenericParam {
+                callable: gp.callable.clone(),
                 name: gp.name.clone(),
                 bounds: gp
                     .bounds
@@ -115,7 +117,20 @@ impl Checker<'_> {
         for (i, g) in generics.iter().enumerate().filter(|(_, g)| !g.constant) {
             let mut bounds = Vec::new();
             for b in &g.bounds {
-                bounds.push(self.resolve_trait_ref(b, env)?);
+                if let TypeKind::Callable { parameters, .. } = &b.kind {
+                    let names = parameters.iter().map(|p| p.name.clone()).collect();
+                    let mut signature = self.callable_signature(b, env)?;
+                    signature.owned = true;
+                    if env.generics.params[base + i]
+                        .callable
+                        .replace((names, signature))
+                        .is_some()
+                    {
+                        return Err(invalid(b.span, "duplicate callable bound"));
+                    }
+                } else {
+                    bounds.push(self.resolve_trait_ref(b, env)?);
+                }
             }
             env.generics.params[base + i].bounds = bounds;
         }
@@ -212,12 +227,13 @@ impl Checker<'_> {
         ))
     }
 
-    pub(super) fn callable_signature(
+    pub(in crate::checked) fn callable_signature(
         &mut self,
         ty: &ast::Type,
         env: &mut TypeEnv,
     ) -> Result<CallableSignature> {
         let TypeKind::Callable {
+            lends,
             mode,
             parameters,
             result,
@@ -264,6 +280,11 @@ impl Checker<'_> {
                     span: p.span,
                 });
             }
+            // The implicit receiver is not an invocation input. Keep it
+            // out of ordinary argument elision and ABI type resolution.
+            if abi == CallableAbi::Native {
+                names.insert("self", parameters.len());
+            }
             let mut written = (**result).clone();
             let bounds = self.result_bounds(&mut written, from.as_ref())?;
             let result = self.ty_in(&written, env)?;
@@ -279,6 +300,7 @@ impl Checker<'_> {
             )?;
             Ok(CallableSignature {
                 effects: CallableEffects {
+                    lending: self.resolve_lending(parameters, lends, &params, &names, env, true)?,
                     pure,
                     ..CallableEffects::new(&params, from)
                 },
@@ -292,7 +314,10 @@ impl Checker<'_> {
             })
         })();
         env.allow_some = saved;
-        let signature = signature?;
+        let mut signature = signature?;
+        if self.lending_resolved {
+            lending::callable(&self.checked, &env.generics, &mut signature, ty.span)?;
+        }
         if abi == CallableAbi::C {
             if let Some(pending) = &mut self.pending_c_signatures {
                 pending.push((signature.clone(), ty.span));
@@ -388,7 +413,11 @@ impl Checker<'_> {
         env: &TypeEnv,
         span: Span,
     ) {
-        if params.params.iter().any(|p| !p.bounds.is_empty()) {
+        if params
+            .params
+            .iter()
+            .any(|p| !p.bounds.is_empty() || p.callable.is_some())
+        {
             self.pending_type_bounds
                 .push((params.clone(), args.to_vec(), env.clone(), span));
         }
@@ -402,6 +431,27 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<()> {
         for (i, gp) in params.params.iter().enumerate() {
+            if let Some((_, signature)) = &gp.callable {
+                let required = signature
+                    .map_types(|t| t.substitute_and_normalize(&self.checked, &env.generics, args));
+                let witness = match &args[i] {
+                    Type::Param(slot) => env
+                        .generics
+                        .params
+                        .get(*slot)
+                        .and_then(|g| g.callable.as_ref())
+                        .map(|(_, sig)| sig),
+                    Type::Closure(shape) => Some(&shape.signature),
+                    Type::FnPointer(sig) | Type::Callable(sig) => Some(sig.as_ref()),
+                    _ => None,
+                };
+                if !witness.is_some_and(|w| required.accepts(w)) {
+                    return Err(invalid(
+                        span,
+                        "type argument does not satisfy callable bound",
+                    ));
+                }
+            }
             for bound in &gp.bounds {
                 let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
                 if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
@@ -497,6 +547,7 @@ impl Checker<'_> {
                 }
                 let idx = env.generics.params.len();
                 env.generics.params.push(GenericParam {
+                    callable: None,
                     name: format!("$some{idx}"),
                     bounds: resolved_bounds,
                     implicit: true,
@@ -608,7 +659,9 @@ impl Checker<'_> {
                             .normalize(&self.checked, &env.generics),
                         Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
                         Declaration::Mut => {
-                            let [TypeArgument::Type(arg)] = args.as_slice() else {
+                            let [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)] =
+                                args.as_slice()
+                            else {
                                 return Err(invalid(span, "Mut expects one type argument"));
                             };
                             Type::Mut(Box::new(self.ty_in(arg, env)?))
@@ -739,31 +792,36 @@ impl Checker<'_> {
                         }
                         match (name, args.as_slice()) {
                             ("Array", [elem, len]) => {
-                                let TypeArgument::Type(elem) = elem else {
+                                let (TypeArgument::Type(elem) | TypeArgument::PathArg(elem)) = elem
+                                else {
                                     return Err(invalid(span, "expected a type argument"));
                                 };
                                 let elem = Box::new(self.ty_in(elem, env)?);
                                 let len = Box::new(self.array_length_argument(len, env, span)?);
                                 Type::Array { elem, len }
                             }
-                            ("Span", [TypeArgument::Type(arg)]) => {
+                            ("Span", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
                                 Type::Span(Box::new(self.ty_in(arg, env)?))
                             }
-                            ("MutSpan", [TypeArgument::Type(arg)]) => {
+                            ("MutSpan", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
                                 Type::MutSpan(Box::new(self.ty_in(arg, env)?))
                             }
-                            ("Mut", [TypeArgument::Type(arg)]) => {
+                            ("Mut", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
                                 Type::Mut(Box::new(self.ty_in(arg, env)?))
                             }
-                            ("Option", [TypeArgument::Type(arg)]) => {
+                            ("Option", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
                                 Type::Option(Box::new(self.ty_in(arg, env)?))
                             }
-                            ("Range", [TypeArgument::Type(arg)]) => {
+                            ("Range", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
                                 Type::Range(Box::new(self.ty_in(arg, env)?))
                             }
-                            ("Result", [TypeArgument::Type(ok), TypeArgument::Type(err)]) => {
-                                Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?)
-                            }
+                            (
+                                "Result",
+                                [
+                                    TypeArgument::Type(ok) | TypeArgument::PathArg(ok),
+                                    TypeArgument::Type(err) | TypeArgument::PathArg(err),
+                                ],
+                            ) => Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?),
                             _ => {
                                 return Err(invalid(
                                     span,
@@ -836,7 +894,9 @@ impl Checker<'_> {
                     let ty = ty.substitute(&out).normalize(&self.checked, &env.generics);
                     self.const_argument(source, &ty, env)?
                 }
-                (Some(TypeArgument::Type(ty)), None) => self.ty_in(ty, env)?,
+                (Some(TypeArgument::Type(ty) | TypeArgument::PathArg(ty)), None) => {
+                    self.ty_in(ty, env)?
+                }
                 (Some(_), None) => return Err(invalid(span, "expected a type argument")),
                 (None, _) => param
                     .default
@@ -883,7 +943,9 @@ impl Checker<'_> {
         let mut resolved = Vec::with_capacity(args.len());
         for arg in args {
             match arg {
-                TypeArgument::Type(ty) => resolved.push(self.ty_in(ty, env)?),
+                TypeArgument::Type(ty) | TypeArgument::PathArg(ty) => {
+                    resolved.push(self.ty_in(ty, env)?)
+                }
                 _ => return Err(invalid(span, "expected a type argument")),
             }
         }

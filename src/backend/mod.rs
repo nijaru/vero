@@ -269,6 +269,10 @@ fn prepare_runtime_for_target(
         ("runtime_sync.rs", include_str!("runtime_sync.rs")),
         ("runtime_text.rs", include_str!("runtime_text.rs")),
         ("runtime_gpu.rs", include_str!("runtime_gpu.rs")),
+        (
+            "runtime_retirement.rs",
+            include_str!("runtime_retirement.rs"),
+        ),
         ("gpu_abi.rs", include_str!("gpu_abi.rs")),
         ("runtime_cuda.rs", include_str!("runtime_cuda.rs")),
         ("runtime_vulkan.rs", include_str!("runtime_vulkan.rs")),
@@ -292,7 +296,8 @@ fn prepare_runtime_for_target(
         .ok_or("invalid VERO_SANITIZE")?
         .to_owned();
     // Length-prefix each input so source boundaries are part of the key.
-    let mut hash_input = vec![u8::from(gpu), u8::from(hot)];
+    let gpu_asan = gpu && !library && sanitize.split(',').any(|s| s == "address");
+    let mut hash_input = vec![u8::from(gpu), u8::from(hot), u8::from(gpu_asan)];
     for input in [
         rustc_version,
         deployment.as_encoded_bytes(),
@@ -356,6 +361,9 @@ fn prepare_runtime_for_target(
     let mut rustc = Command::new(&compiler.bin);
     if gpu {
         rustc.args(["--cfg", "vero_gpu_runtime"]);
+        if gpu_asan {
+            rustc.args(["--cfg", "vero_gpu_asan"]);
+        }
     }
     let runtime = rustc
         .args([

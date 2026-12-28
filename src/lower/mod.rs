@@ -86,6 +86,7 @@ pub(crate) fn specialize_for_artifact(
     let mut spec = Specializer {
         src: program,
         out: CheckedProgram {
+            provider_invariants: vec![],
             modules: program.modules.clone(),
             aliases: Default::default(),
             structs: Vec::new(),
@@ -229,6 +230,7 @@ pub(crate) fn specialize_for_artifact(
         .into_iter()
         .map(|f| f.expect("every reserved function slot was filled"))
         .collect();
+    spec.out.specialize_gpu_requirements();
     Ok(NativeProgram {
         checked: spec.out,
         drop_hooks: spec.drop_hooks,
@@ -870,6 +872,7 @@ impl Specializer<'_> {
         let mut locals = self.lower_locals(&f.locals, src_subst);
         locals.append(&mut self.extra_locals);
         self.functions[mono_id.0] = Some(CheckedFunction {
+            lending: f.lending.clone(),
             accessor,
             name: f.name.clone(),
             inherent_on: None,

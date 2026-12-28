@@ -11,6 +11,7 @@ static const char *fault;
 static void *current;
 
 int cuInit(unsigned flags) { return 0; }
+int cuDeviceGetName(char *name, int len, int d) { if (len) name[0] = 0; return 0; }
 int cuDeviceGetCount(int *n) { *n = 1; return 0; }
 int cuDeviceGet(int *d, int ordinal) { *d = 0; return 0; }
 int cuDeviceComputeCapability(int *a, int *b, int d) { *a = 8; *b = 0; return 0; }

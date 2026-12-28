@@ -246,7 +246,7 @@ fn invalidated_owners_and_mask_coordinates_are_rejected() {
             "live loan",
         ),
         (
-            "import std.simd.Mask\nfn bad(x: Mask[2]) { let _ = x.extract(Index[3].new(1).or_trap()) }",
+            "import std.simd.Mask\nfn bad(x: Mask[2]) { let _ = x.extract(Index.[3].new(1).or_trap()) }",
             "Index[2]",
         ),
         (
@@ -275,7 +275,7 @@ fn main() {
     assert(reason.str() == "closed")
     let saved: Result[int, Failure] = denied().map_err(.Output)
     let Err(.Output(message)) = take saved else { trap() }
-    let pack = Row[Text].Pair
+    let pack = Row.[Text].Pair
     let .Pair(label, 3) = pack(take message, 3) else { trap() }
     assert(label.str() == "closed")
     let wrap: fn(take Text) -> Failure = .Input

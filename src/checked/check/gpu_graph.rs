@@ -8,6 +8,40 @@ use CheckedExprKind as C;
 struct Uses {
     edges: Vec<(FnId, Span)>,
     device: Option<Span>,
+    strict_f32: bool,
+}
+
+impl CheckedProgram {
+    /// Specialization replaces trait dispatch by the selected checked function.
+    /// Propagate requirements along those exact edges, including compute callbacks.
+    pub(crate) fn specialize_gpu_requirements(&mut self) {
+        if self.gpu.kernels.is_empty() && !self.gpu.compute_runtime {
+            return;
+        }
+        let mut callers = vec![Vec::new(); self.functions.len()];
+        let mut work = Vec::new();
+        for (i, f) in self.functions.iter().enumerate() {
+            if f.is_builtin {
+                continue;
+            }
+            let mut uses = Uses::default();
+            uses.block(self, &f.locals, &f.body);
+            if uses.strict_f32 {
+                work.push(FnId(i));
+            }
+            for (callee, _) in uses.edges {
+                callers[callee.0].push(FnId(i));
+            }
+        }
+        while let Some(id) = work.pop() {
+            if self.gpu.strict_functions.insert(id) {
+                work.extend_from_slice(&callers[id.0]);
+            }
+        }
+        for (id, kernel) in &mut self.gpu.kernels {
+            kernel.strict_f32 = self.gpu.strict_functions.contains(id);
+        }
+    }
 }
 
 pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
@@ -23,10 +57,43 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
         })
         .collect();
     let mut reachable = BTreeSet::new();
-    let mut pending: Vec<_> = program.gpu.kernels.keys().copied().collect();
-    while let Some(id) = pending.pop() {
-        if reachable.insert(id) {
-            pending.extend(uses[id.0].edges.iter().map(|(id, _)| *id));
+    for (&root, kernel) in &mut program.gpu.kernels {
+        let mut seen = BTreeSet::new();
+        let mut work = vec![root];
+        while let Some(id) = work.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            kernel.strict_f32 |= uses[id.0].strict_f32;
+            for &(callee, site) in &uses[id.0].edges {
+                if let Some(profile) = kernel.weaker_profile
+                    && program.portable_functions.contains(&callee)
+                {
+                    let f = &program.functions[callee.0];
+                    let mut error = invalid(
+                        site,
+                        format!("kernel cannot weaken strict portable function '{}'", f.name),
+                    );
+                    error
+                        .related
+                        .push((profile, "weaker numerical profile requested here".into()));
+                    error.related.push((
+                        program
+                            .gpu
+                            .portable_headers
+                            .get(&callee)
+                            .copied()
+                            .unwrap_or(f.span),
+                        "strict portable function declared here".into(),
+                    ));
+                    return Err(error);
+                }
+                work.push(callee);
+            }
+        }
+        reachable.extend(seen);
+        if let Some(site) = kernel.weaker_profile {
+            return Err(invalid(site, "unsupported kernel numerical profile"));
         }
     }
     let mut device: BTreeSet<_> = program.gpu.kernels.keys().copied().collect();
@@ -100,7 +167,10 @@ impl Uses {
                         self.block(p, locals, b);
                     }
                 }
-                CheckedStmt::Assign { place, value, .. } => {
+                CheckedStmt::Assign { place, value, op } => {
+                    if op.is_some() {
+                        self.arithmetic(&place.ty);
+                    }
                     self.place(p, locals, place);
                     self.expr(p, locals, value);
                 }
@@ -150,7 +220,19 @@ impl Uses {
         }
     }
 
+    fn arithmetic(&mut self, ty: &Type) {
+        // A generic arithmetic witness may specialize to binary32. A mere
+        // transport of bits through a buffer needs no arithmetic mode.
+        self.strict_f32 |= matches!(ty, Type::F32 | Type::Param(_) | Type::AssocProj { .. })
+            || matches!(ty, Type::Simd(lane, _) if **lane == Type::F32 || lane.has_generic());
+    }
+
     fn expr(&mut self, p: &CheckedProgram, locals: &[CheckedLocal], e: &CheckedExpr) {
+        match &e.kind {
+            C::Binary(_, operand, _) | C::Unary(_, operand) => self.arithmetic(&operand.ty),
+            C::Call(CallTarget::Builtin(_), _) => self.arithmetic(&e.ty),
+            _ => {}
+        }
         let visit = |this: &mut Self, e| this.expr(p, locals, e);
         match &e.kind {
             C::Literal(_) | C::Const(_) | C::ConstParam(_) | C::ConstValue(_) => (),
@@ -254,6 +336,28 @@ impl Uses {
             C::Call(target, args) => {
                 match target {
                     CallTarget::Function(id, _) => self.edges.push((*id, e.span)),
+                    CallTarget::TraitMethod {
+                        trait_id,
+                        method_index,
+                        ..
+                    } => {
+                        let method = &p.traits[trait_id.0].methods[*method_index];
+                        if method.portable {
+                            // Before specialization any checked witness can be selected.
+                            for imp in &p.impls {
+                                if imp.trait_ref.trait_id == *trait_id
+                                    && let Some(id) = imp
+                                        .methods
+                                        .iter()
+                                        .find(|(name, _)| *name == method.name)
+                                        .map(|(_, id)| *id)
+                                        .or_else(|| method.default_function())
+                                {
+                                    self.edges.push((id, e.span));
+                                }
+                            }
+                        }
+                    }
                     CallTarget::Callable { callee, .. } => visit(self, callee),
                     CallTarget::Builtin(BuiltinOp::Gpu(op)) if op.device_only() => {
                         self.device = Some(e.span)

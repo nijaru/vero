@@ -59,12 +59,22 @@ fn runtime_scheduler_hooks_and_worker_affinity() {
             .output()
             .unwrap(),
     );
+    // Attempt two refuses; successful admission two must be attempt three.
+    let receipt = dir.path().join("receipt");
     success(
         Command::new(probe)
             .arg("--ignored")
+            .env("VERO_WORKERS", "1")
+            .env("VERO_HOLD_ENTRY_AT", "2")
+            .env("VERO_HOLD_ENTRY_RELEASE", "drain")
+            .env("VERO_HOLD_ENTRY_RECEIPT", &receipt)
             .env("VERO_FAIL_SPAWN_AT", "2")
             .output()
             .unwrap(),
+    );
+    assert_eq!(
+        fs::read(receipt).unwrap(),
+        b"admission=2 mode=drain hits=1\n"
     );
 }
 
@@ -466,7 +476,7 @@ fn lookup(table: Table, i: int) -> int ! Lookup {
 pub fn scale(drops: Arc[Atomic[int]], middle: int) -> (pure (int) -> Result[int, Lookup]) + Send ! Setup {
     let table = Table { scores: [3, middle, 9], drops: drops.share() }
     if middle < 3 or middle > 9 { fail .Unsorted }
-    own |i| lookup(table, i)
+    own |i| -> Result[int, Lookup] { lookup(table, i) }
 }
 "#;
     write(root, "src/policy/lib.vro", policy);
@@ -638,6 +648,40 @@ fn spawn_with_keeps_writebacks_from_every_ordinary_capture() {
         &["view dependency"],
     );
     check_run(dir.path(), &source.replace("    backing[0] = 9\n", ""));
+}
+
+#[test]
+fn named_task_captures_keep_unlisted_places_borrowed() {
+    let dir = temp();
+    let source = r#"fn main() -> ! SpawnError {
+    let empty: Array[int, 0] = []
+    var v = empty[..]
+    var backing = [1, 2]
+    let item = List.of(1) catch _ => trap()
+    scope s {
+        s.spawn(take(item) || { assert(item.len() == 1); v = backing[..] })?;
+    }
+    backing[0] = 9
+    assert(v[0] == 1)
+}
+"#;
+    reject_source(dir.path(), source, "backing[0] = 9", &["loan"]);
+    let valid = source.replace("    backing[0] = 9\n", "");
+    reject_source(
+        dir.path(),
+        &valid.replace("v = backing[..]", "v = item[..]"),
+        "v = item[..]",
+        &["view dependency"],
+    );
+    reject_source(
+        dir.path(),
+        &valid
+            .replace("take(item)", "take(backing)")
+            .replace("assert(item.len() == 1)", "drop(take item)"),
+        "drop(take item)",
+        &["unlisted capture"],
+    );
+    check_run(dir.path(), &valid);
 }
 
 #[test]

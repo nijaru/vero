@@ -78,7 +78,7 @@ fn contention() -> ! AllocationError {
                 assert(false);
                 return
             };
-            while not attempting.load() {
+            for not attempting.load() {
                 pause()
             }
             # On one worker the contender gets to lock before we resume.
@@ -129,7 +129,7 @@ enum Command {
 
 fn deadline_cancels_blocked_send() {
     let drops = Arc.new(Atomic.new(0)) catch _ => trap()
-    var (tx, rx) = Channel[Command].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[Command].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -161,14 +161,14 @@ fn deadline_cancels_blocked_send() {
 }
 
 fn deadline_cancels_blocked_receive() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
     let finish = Atomic.new(false)
     scope producers {
         producers.spawn(|| {
-            while not finish.load() {
+            for not finish.load() {
                 pause()
             }
             tx.send(42) catch _ => assert(false)
@@ -198,7 +198,7 @@ fn deadline_cancels_blocked_receive() {
 
 fn already_cancelled_only_refuses_waits() {
     let drops = Arc.new(Atomic.new(0)) catch _ => trap()
-    var (tx, rx) = Channel[Item].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[Item].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -242,7 +242,7 @@ impl Drop for Zst {
 }
 
 fn zst() {
-    var (tx, rx) = Channel[Zst].bounded(2) catch _ => {
+    var (tx, rx) = Channel.[Zst].bounded(2) catch _ => {
         assert(false);
         return
     }
@@ -256,7 +256,7 @@ fn zst() {
 }
 
 fn fiber_waits() {
-    let (tx, rx) = Channel[int].bounded(1) catch _ => {
+    let (tx, rx) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -291,7 +291,7 @@ fn fiber_waits() {
 
 fn receiver_close_drains() {
     let drops = Arc.new(Atomic.new(0)) catch _ => trap()
-    var (tx, rx) = Channel[Item].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[Item].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -312,7 +312,7 @@ fn receiver_close_drains() {
             assert(false);
             return
         };
-        while not attempting.load() {
+        for not attempting.load() {
             pause()
         }
         pause()
@@ -340,7 +340,7 @@ fn receiver_close_drains() {
 fn receiver_drop_destroys_buffer_and_wakes_sender() -> ! AllocationError {
     let drops = Arc.new(Atomic.new(0))?
     let m = Mutex.new(item(drops, 1000))?
-    let (tx, rx) = Channel[Item].bounded(2) catch _ => {
+    let (tx, rx) = Channel.[Item].bounded(2) catch _ => {
         assert(false);
         return
     }
@@ -362,7 +362,7 @@ fn receiver_drop_destroys_buffer_and_wakes_sender() -> ! AllocationError {
             assert(false);
             return
         };
-        while not attempting.load() {
+        for not attempting.load() {
             pause()
         }
         pause()
@@ -375,7 +375,7 @@ fn receiver_drop_destroys_buffer_and_wakes_sender() -> ! AllocationError {
 }
 
 fn last_sender_drop_wakes_receiver() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -402,15 +402,15 @@ fn error_traits[T: Copy + Clone + Equal + Debug + Send + Share](err: SendError[T
 }
 
 fn invalid_capacity_and_errors() {
-    let Err(.InvalidCapacity) = Channel[int].bounded(0) else {
+    let Err(.InvalidCapacity) = Channel.[int].bounded(0) else {
         assert(false);
         return
     }
-    let Err(.InvalidCapacity) = Channel[int].bounded(-1) else {
+    let Err(.InvalidCapacity) = Channel.[int].bounded(-1) else {
         assert(false);
         return
     }
-    let Err(.Allocation) = Channel[int].bounded(9223372036854775807) else {
+    let Err(.Allocation) = Channel.[int].bounded(9223372036854775807) else {
         assert(false);
         return
     }
@@ -435,7 +435,7 @@ fn next(mut rx: Receiver[(int, int)]) -> (int, int) {
 }
 
 fn fifo() {
-    var (tx, rx) = Channel[(int, int)].bounded(3) catch _ => {
+    var (tx, rx) = Channel.[(int, int)].bounded(3) catch _ => {
         assert(false);
         return
     }
@@ -451,13 +451,13 @@ fn fifo() {
             assert(false);
             return
         };
-        while progress.load() < 3 {
+        for progress.load() < 3 {
             pause()
         }
         pause()
         assert(progress.load() == 3)
         assert(next(mut rx) == (0, 0))
-        while progress.load() < 4 {
+        for progress.load() < 4 {
             pause()
         }
         pause()
@@ -489,7 +489,7 @@ fn fifo() {
 }
 
 fn stress() -> ! AllocationError {
-    var (tx, rx) = Channel[int].bounded(8) catch _ => {
+    var (tx, rx) = Channel.[int].bounded(8) catch _ => {
         assert(false);
         return
     }
@@ -537,15 +537,15 @@ fn marker(a: Arc[Atomic[int]]) -> int {
 
 # A free slot proves dequeue, not processing. Only the reply confirms the write.
 fn prefetch() {
-    let (tx, commands) = Channel[int].bounded(1) catch _ => {
+    let (tx, commands) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
-    let (open, gate) = Channel[int].bounded(1) catch _ => {
+    let (open, gate) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
-    var (reply, replies) = Channel[int].bounded(1) catch _ => {
+    var (reply, replies) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -593,7 +593,7 @@ fn prefetch() {
 }
 
 fn natural_eof() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
@@ -638,11 +638,11 @@ fn natural_eof() {
 
 # Neither form of EOF waits for the producer to finish.
 fn eof_before_completion(local: bool) {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+    var (tx, rx) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }
-    let (open, gate) = Channel[int].bounded(1) catch _ => {
+    let (open, gate) = Channel.[int].bounded(1) catch _ => {
         assert(false);
         return
     }

@@ -12,7 +12,9 @@ function captures(query, kind) {
 }
 
 assert.deepEqual(captures('locals', 'local.definition'), [
-  'io', 'value', 'get', 'test', 'fetch', 'dep', 'read', 'row',
+  'io', 'value', 'get', 'test', 'fetch', 'dep', 'read', 'row', 'convert', 'n',
 ]);
-assert.deepEqual(captures('highlights', 'function'), ['main', 'read', 'print']);
+assert.deepEqual(captures('highlights', 'function'), ['main', 'read', 'parse', 'print']);
 assert.deepEqual(captures('highlights', 'property'), ['amount']);
+assert.deepEqual(captures('outline', 'name'), ['main']);
+assert.deepEqual(captures('locals', 'local.reference').filter(name => name === 'row'), ['row', 'row']);

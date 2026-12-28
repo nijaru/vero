@@ -112,7 +112,8 @@ impl Builder<'_> {
 
     pub(super) fn capture_writeback(&mut self, capture: &Capture, captures: &[Capture]) {
         self.rebind_elements(&capture.value, capture.formation, &[]);
-        if capture.formation == Acquisition::Mut
+        let moved = capture.formation == Acquisition::Move;
+        if (capture.formation == Acquisition::Mut || (moved && !capture.writebacks.is_empty()))
             && !matches!(capture.value.ty, Type::Callable(_) | Type::Closure(_))
         {
             let place = self.places[&capture.value.id].clone();
@@ -133,7 +134,26 @@ impl Builder<'_> {
                 .collect();
             // The scoped callback may run before its loan is released. Account
             // for its possible writeback now, without assuming it is invoked.
-            self.writeback(place, &capture.value, &capture.accesses, incoming, true);
+            if let Some(mut event) =
+                self.writeback_event(place, &capture.value, &capture.accesses, incoming, !moved)
+            {
+                if moved
+                    && let Event::MutateArg {
+                        place,
+                        descriptor,
+                        captured_assignment,
+                        ..
+                    } = &mut event
+                {
+                    if !*descriptor {
+                        return;
+                    }
+                    // Only the incoming descriptor's referents survive the move.
+                    *place = None;
+                    *captured_assignment = Some(capture.writebacks.iter().any(|w| w.assignment));
+                }
+                self.emit(event);
+            }
         }
     }
 
@@ -173,6 +193,7 @@ impl Builder<'_> {
         if !carriers.is_empty() {
             let sources = accesses.iter().map(|access| access.path.clone()).collect();
             Some(Event::MutateArg {
+                captured_assignment: None,
                 place: Some(place),
                 argument: Slot::Expr(value.id),
                 rebind: rebind.then_some(value.id),
@@ -583,6 +604,7 @@ pub(super) fn capture_profile<'a>(
     graph: Vec<Instruction>,
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
+    named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, CaptureProfile>> {
     let mut groups: BTreeMap<CapturePlace, CaptureProfile> = BTreeMap::new();
     let mut record = |place: Footprint, intent, span| {
@@ -625,6 +647,18 @@ pub(super) fn capture_profile<'a>(
             Event::Assign { place, span, .. } => record(place, ParamIntent::Mut, span),
             _ => {}
         }
+    }
+    // take(x) selects storage at formation, even for an unused binding.
+    // Merge field uses under x without making invocation consume it.
+    for (root, span) in named {
+        record(
+            Footprint {
+                root,
+                path: Vec::new(),
+            },
+            ParamIntent::Read,
+            span,
+        );
     }
     // Pin stable exit places until dispatch. Compare against ordinary uses
     // (including defers), not against mutually exclusive exit paths.

@@ -39,7 +39,21 @@ impl Body<'_, '_> {
                     value,
                     otherwise,
                 } => {
-                    let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+                    // A local callable annotation constrains the signature, not
+                    // the concrete environment stored in this binding.
+                    let ty = ty
+                        .as_ref()
+                        .map(|ty| match ty.kind {
+                            ast::TypeKind::Callable { mode: None, .. }
+                                if matches!(value.kind, E::Closure { .. }) =>
+                            {
+                                self.checker
+                                    .callable_signature(ty, &mut self.env)
+                                    .map(|sig| Type::Callable(Box::new(sig)))
+                            }
+                            _ => self.ty(ty),
+                        })
+                        .transpose()?;
                     let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
                     let value = self.pattern_value(value, ty.as_ref(), destructure)?;
                     if *mutable && value.is_scoped_closure_literal() {
@@ -63,7 +77,9 @@ impl Body<'_, '_> {
                     }
                     let pattern = self.pattern_for_value(
                         pattern,
-                        ty.as_ref().unwrap_or(&value.ty),
+                        ty.as_ref()
+                            .filter(|t| !matches!(t, Type::Callable(_)))
+                            .unwrap_or(&value.ty),
                         &value,
                         *mutable,
                     )?;
@@ -343,6 +359,15 @@ impl Body<'_, '_> {
                 self.loops[index].result = Some(ty.clone());
             }
             return Ok(self.route_exit(span, Exit::Break(id), value));
+        }
+        if kind == "return" && self.infer_return {
+            let value = value
+                .map(|v| self.value(v, None))
+                .transpose()?
+                .map(Box::new);
+            self.ret = value.as_ref().map_or(Type::Void, |v| v.ty.clone());
+            self.infer_return = false;
+            return Ok(self.route_exit(span, Exit::Return, value));
         }
         let (exit, ty) = match kind {
             "return" => (

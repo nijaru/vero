@@ -297,10 +297,11 @@ impl Body<'_, '_> {
         let ty = &self.normalize(&receiver.ty);
         let mut values = vec![read_receiver(receiver)];
         if matches!(ty, Type::Index(_)) && name == "widen" && args.is_empty() {
-            let Some([ast::TypeArgument::Type(dest)]) = written else {
+            let Some([ast::TypeArgument::Type(dest) | ast::TypeArgument::PathArg(dest)]) = written
+            else {
                 return Err(invalid(
                     span,
-                    "widen requires one destination type, e.g. widen[int]()",
+                    "widen requires one destination type, e.g. widen.[int]()",
                 ));
             };
             let dest = self.ty(dest)?;
@@ -422,10 +423,12 @@ impl Body<'_, '_> {
                 SimdOp::ToArray,
             ),
             ("widen", []) => {
-                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                let Some([ast::TypeArgument::Type(dest) | ast::TypeArgument::PathArg(dest)]) =
+                    written
+                else {
                     return Err(invalid(
                         span,
-                        "widen requires one destination lane type, e.g. widen[i32]()",
+                        "widen requires one destination lane type, e.g. widen.[i32]()",
                     ));
                 };
                 let dest = self.ty(dest)?;
@@ -445,10 +448,12 @@ impl Body<'_, '_> {
                 )
             }
             ("exact", []) => {
-                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                let Some([ast::TypeArgument::Type(dest) | ast::TypeArgument::PathArg(dest)]) =
+                    written
+                else {
                     return Err(invalid(
                         span,
-                        "exact requires one destination lane type, e.g. exact[u16]()",
+                        "exact requires one destination lane type, e.g. exact.[u16]()",
                     ));
                 };
                 let dest = self.ty(dest)?;
@@ -471,10 +476,12 @@ impl Body<'_, '_> {
                 )
             }
             ("round_to", []) => {
-                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                let Some([ast::TypeArgument::Type(dest) | ast::TypeArgument::PathArg(dest)]) =
+                    written
+                else {
                     return Err(invalid(
                         span,
-                        "round_to requires one floating destination lane type, e.g. round_to[f64]()",
+                        "round_to requires one floating destination lane type, e.g. round_to.[f64]()",
                     ));
                 };
                 let dest = self.ty(dest)?;

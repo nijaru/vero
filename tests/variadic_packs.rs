@@ -180,7 +180,7 @@ fn sum[P: Display, ...T: Weight](prefix: P, values: ...T, first: int, second: in
     print(prefix, total, first, second) catch _ => assert(false)
 }
 fn main() {
-    sum[int](arg(1), A { n: arg(2) }, B { n: arg(3) }, second: arg(4), first: arg(5))
+    sum.[int](arg(1), A { n: arg(2) }, B { n: arg(3) }, second: arg(4), first: arg(5))
 }
 "#;
     assert_eq!(run(&project("", source)), "1\n2\n3\n4\n5\n1 32 5 4\n");

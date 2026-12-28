@@ -374,7 +374,10 @@ impl Proof<'_> {
                     if state
                         .partition_binding
                         .is_some_and(|binding| place.root < binding)
-                        && place.projections.is_empty()
+                        && place
+                            .projections
+                            .iter()
+                            .all(|p| matches!(p, Projection::Field(_)))
                     {
                         return Err(invalid(
                             place.span,
@@ -382,12 +385,12 @@ impl Proof<'_> {
                         ));
                     }
                     let rhs = self.expr(value, state)?;
-                    if place.projections.is_empty() {
+                    if let Some(slot) = Self::local_slot(place, &mut state.locals) {
                         let value = if let Some(op) = op {
                             self.arithmetic(
                                 *op,
                                 &place.ty,
-                                state.locals[place.root.0].clone(),
+                                slot.clone(),
                                 rhs,
                                 &state.domain,
                                 place.span,
@@ -408,7 +411,7 @@ impl Proof<'_> {
                                 "GPU descriptor reassignment is not supported",
                             ));
                         }
-                        state.locals[place.root.0] = value;
+                        *slot = value;
                     } else {
                         // One evaluated address covers both halves of a compound
                         // assignment: the write already conflicts with all accesses.
@@ -451,6 +454,19 @@ impl Proof<'_> {
             }
         }
         Ok(())
+    }
+
+    // Local projections update the same fact tree that reads walk. Indexed
+    // device accesses are effects, not changes to the descriptor itself.
+    fn local_slot<'a>(place: &CheckedPlace, locals: &'a mut [Value]) -> Option<&'a mut Value> {
+        let mut slot = &mut locals[place.root.0];
+        for projection in &place.projections {
+            let (Value::Tuple(items), Projection::Field(i)) = (slot, projection) else {
+                return None;
+            };
+            slot = &mut items[*i];
+        }
+        Some(slot)
     }
 
     fn place(&mut self, place: &CheckedPlace, write: bool, state: &mut State) -> Result<Value> {
@@ -841,7 +857,14 @@ impl Proof<'_> {
         // width one. No scalar interval proof is available for that case.
         let unproved = match ty {
             Type::Simd(lane, _) => !matches!(**lane, Type::F32 | Type::F64),
-            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => true,
+            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => {
+                let env = &self.program.functions[self.stack.last().unwrap().0].generics;
+                !ty.implements_trait(
+                    self.program,
+                    env,
+                    &io::trait_ref(self.program.builtins.real_trait),
+                )
+            }
             _ => false,
         };
         if unproved
@@ -874,6 +897,13 @@ impl Proof<'_> {
         let mut values = vec![Value::Unknown(true); args.len()];
         for arg in args {
             values[arg.parameter] = self.expr_argument(&arg.value, state)?;
+            if matches!(arg.acquisition, Acquisition::Mut | Acquisition::MutSpan)
+                && let C::Place(place) = &arg.value.kind
+                && let Some(slot) = Self::local_slot(place, &mut state.locals)
+                && !matches!(slot, Value::Span(_))
+            {
+                *slot = Value::Unknown(true);
+            }
         }
         let pair =
             |a, b| Value::Tuple(vec![Value::Num(Affine::var(a)), Value::Num(Affine::var(b))]);

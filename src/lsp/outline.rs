@@ -40,91 +40,32 @@ pub(super) fn word(token: &Token) -> Option<&str> {
     }
 }
 
-fn items(source: &Source) -> Vec<Item> {
-    let tokens = tokens(&source.text, FileId(0));
-    let mut items: Vec<Item> = Vec::new();
-    let mut depth = 0usize;
-    let mut container = false;
-    let mut active: [Option<usize>; 2] = [None; 2];
-    for (i, token) in tokens.iter().enumerate() {
-        match token.kind {
-            Kind::Symbol("{") => {
-                depth += 1;
-                continue;
-            }
-            Kind::Symbol("}") => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    container = false;
-                }
-            }
-            _ => {}
-        }
-        if let Some(slot) = active.get_mut(depth)
-            && let Some(index) = *slot
-        {
-            if matches!(token.kind, Kind::Newline | Kind::Eof) {
-                *slot = None;
-            } else {
-                let item = &mut items[index];
-                item.range.end = token.span.end.max(item.selection.end);
-                if matches!(token.kind, Kind::Symbol("}" | ";")) {
-                    *slot = None;
-                }
-            }
-        }
-        if depth != 0 && !(depth == 1 && container) {
-            continue;
-        }
-        let Some(keyword) = word(token) else { continue };
-        let kind = match keyword {
-            "fn" | "accessor" if depth == 1 => 6,
-            "fn" | "test" | "accessor" => 12,
-            "struct" => 23,
-            "enum" => 10,
-            "trait" => 11,
-            "impl" => 3,
-            "const" => 14,
-            "type" => 26,
-            _ => continue,
+fn items(tree: &syntax::recovery::Recovery) -> Vec<Item> {
+    use syntax::recovery::Parent;
+    let mut items: Vec<_> = tree
+        .symbols
+        .iter()
+        .map(|(name, kind, selection, range)| Item {
+            name: name.clone(),
+            kind: *kind,
+            selection: *selection,
+            range: *range,
+        })
+        .collect();
+    for h in &tree.headers {
+        let kind = match h.parent {
+            Parent::Module => 12,
+            Parent::Member(_) => 6,
+            Parent::Uncertain => continue,
         };
-        let mut next = tokens[i + 1..].iter().peekable();
-        let Some(mut name) = next.next() else {
-            continue;
-        };
-        if keyword == "accessor"
-            && token_name(name, "always")
-            && next
-                .peek()
-                .is_some_and(|t| matches!(t.kind, Kind::Ident(_)))
-        {
-            name = next.next().unwrap();
-        }
-        let label = match (&name.kind, keyword) {
-            (_, "impl") => {
-                let end = next
-                    .take_while(|t| !matches!(t.kind, Kind::Symbol("{") | Kind::Newline))
-                    .last()
-                    .unwrap_or(name);
-                source.text[token.span.start as usize..end.span.end as usize]
-                    .trim()
-                    .to_owned()
-            }
-            (Kind::Literal(lexer::Literal::Text(s)), "test") => s.clone(),
-            (Kind::Ident(s), _) if keyword != "test" => s.clone(),
-            _ => continue,
-        };
-        if depth == 0 {
-            container = matches!(keyword, "impl" | "trait");
-        }
-        active[depth] = Some(items.len());
         items.push(Item {
-            name: label,
+            name: h.name.clone(),
             kind,
-            selection: name.span,
-            range: token.span.join(name.span),
+            selection: h.selection,
+            range: h.extent,
         });
     }
+    items.sort_by_key(|item| item.range.start);
     items
 }
 
@@ -141,12 +82,33 @@ impl Server<'_> {
     }
 
     pub(super) fn outline(&self, path: &Path) -> Value {
-        let Some(sources) = self.source(path) else {
+        let analysis = self.analysis(path);
+        let Some(id) = analysis.sources.find(path) else {
             return json!([]);
         };
-        let source = sources.get(FileId(0));
+        let source = analysis.sources.get(id);
+        let Some(tree) = analysis.recovery.get(&id) else {
+            return json!([]);
+        };
+        let mut symbols = items(tree);
+        // Keep rendered trait implementations when checking succeeded. Parentage
+        // and method selections always come from the current syntax.
+        if let Ok(program) = &analysis.checked {
+            let implementations: BTreeMap<_, _> = inspect::symbols(program, id)
+                .into_iter()
+                .filter(|s| s.kind == 3)
+                .map(|s| (s.span.start, s.name))
+                .collect();
+            for symbol in &mut symbols {
+                if symbol.kind == 3
+                    && let Some(name) = implementations.get(&symbol.range.start)
+                {
+                    symbol.name.clone_from(name);
+                }
+            }
+        }
         json!(
-            items(source)
+            symbols
                 .into_iter()
                 .map(|s| json!({"name":s.name, "kind":s.kind,
             "range":span_range(source,s.range), "selectionRange":span_range(source,s.selection)}))
@@ -207,7 +169,10 @@ impl Server<'_> {
                 continue;
             };
             let source = sources.get(FileId(0));
-            for item in items(source) {
+            let Ok((file, _)) = syntax::ast::File::parse_recovering(&source.text, FileId(0)) else {
+                continue;
+            };
+            for item in items(&file.recovery) {
                 if item.name.to_lowercase().contains(&query) {
                     symbols.push(json!({"name":item.name, "kind":item.kind,
                         "location":{"uri":self.uri(source),"range":span_range(source,item.selection)}}));

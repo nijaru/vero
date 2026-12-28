@@ -123,6 +123,7 @@ impl Body<'_, '_> {
     pub(super) fn closure(
         &mut self,
         span: Span,
+        captures: Option<&[String]>,
         mode: Option<&str>,
         parameters: &[ast::ClosureParam],
         result: Option<&ast::Type>,
@@ -186,6 +187,7 @@ impl Body<'_, '_> {
             }
             (Some(ret), err)
         } else {
+            // Context describes the invocation result, not a `!` header.
             (hint.as_ref().and_then(|h| h.resolve(self, h.result?)), None)
         };
         let effects = hint.as_ref().map(|h| h.effects);
@@ -194,6 +196,7 @@ impl Body<'_, '_> {
             reporting: false,
             checker: self.checker,
             env: self.env.clone(),
+            infer_return: ret_hint.is_none() && captures.is_some() && task.is_none(),
             ret: ret_hint.clone().unwrap_or(Type::Void),
             defining_opaque: None,
             err: err.clone(),
@@ -214,7 +217,18 @@ impl Body<'_, '_> {
             visit_places: self.visit_places.clone(),
             widen_index_at: None,
         };
-        if owned {
+        let mut selected = BTreeSet::new();
+        if let Some(names) = captures {
+            for name in names {
+                let id = child
+                    .find_local(name)
+                    .ok_or_else(|| invalid(span, format!("unknown capture '{name}'")))?;
+                if !selected.insert(id) {
+                    return Err(invalid(span, "duplicate capture"));
+                }
+                child.locals[id.0].mutable = true;
+            }
+        } else if owned {
             // A copied or moved capture occupies new storage. Whether that
             // storage may be updated depends on the invocation mode.
             for local in &mut child.locals {
@@ -253,7 +267,15 @@ impl Body<'_, '_> {
             });
         }
         let body = if let E::Block(block) = &source.kind {
-            child.block(block, ret_hint.as_ref(), true)?
+            let checked = child.block_statements(block)?;
+            if let Some(tail) = &block.tail
+                && checked.ty != Type::Never
+            {
+                let value = child.value(tail, ret_hint.as_ref())?;
+                child.complete_block(checked, value, ret_hint.as_ref(), block.span)?
+            } else {
+                child.finish_block(checked, block, ret_hint.as_ref(), true)?
+            }
         } else {
             let value = child.value(source, ret_hint.as_ref())?;
             let mut body = empty_block(source.span);
@@ -261,7 +283,13 @@ impl Body<'_, '_> {
             body.tail = Some(Box::new(value));
             body
         };
-        let ret = ret_hint.unwrap_or_else(|| body.ty.clone());
+        let ret =
+            if ret_hint.is_none() && !child.infer_return && captures.is_some() && task.is_none() {
+                child.expect(source.span, &body.ty, Some(&child.ret))?;
+                child.ret.clone()
+            } else {
+                ret_hint.unwrap_or_else(|| body.ty.clone())
+            };
         child.finish_closure(
             span,
             source.span,
@@ -273,6 +301,7 @@ impl Body<'_, '_> {
             err,
             mode,
             owned,
+            captures.map(|_| &selected),
             task,
         )
     }
@@ -290,6 +319,7 @@ impl Body<'_, '_> {
         err: Option<Type>,
         mode: CallableMode,
         owned: bool,
+        selected: Option<&BTreeSet<LocalId>>,
         task: Option<scope::Task>,
     ) -> Result<CheckedExpr> {
         let task_registrar = task.as_ref().map(|t| t.registrar);
@@ -301,6 +331,7 @@ impl Body<'_, '_> {
             let name = param.name.clone();
             params.push(param);
             Capture {
+                requirements: vec![],
                 name,
                 intent: ParamIntent::Take,
                 formation: arg.acquisition,
@@ -335,7 +366,7 @@ impl Body<'_, '_> {
                 &mut invocation.from,
             );
         }
-        let signature = CallableSignature {
+        let mut signature = CallableSignature {
             effects: invocation,
             abi: CallableAbi::Native,
             owned,
@@ -379,11 +410,22 @@ impl Body<'_, '_> {
             &body,
             |local| local.0 < outer_count || pending.contains(&local),
             protected,
+            selected.into_iter().flatten().map(|&root| (root, span)),
         )?;
         bindings.params = params.len()..params.len() + profiles.len();
         for (capture, profile) in profiles {
             let (intent, site, accesses) = profile.finish(&capture);
             let root = capture.root;
+            let owned = selected.map_or(owned, |locals| locals.contains(&root));
+            if !owned && selected.is_some() {
+                signature.owned = false;
+                if intent == ParamIntent::Take {
+                    return Err(invalid(
+                        site,
+                        "moving an unlisted capture requires naming it in take(...)",
+                    ));
+                }
+            }
             let original = child.locals[root.0].clone();
             let ty = capture.fields.iter().fold(original.ty, |ty, index| {
                 ty.project_field(child.program(), &child.env.generics, *index)
@@ -534,15 +576,32 @@ impl Body<'_, '_> {
             bindings.decl_spans.insert(local, original.span);
         }
         let env_len = params.len();
-        if !owned {
+        if task && owned {
+            // A transferred descriptor may publish inherited backing, never
+            // a borrow of storage destroyed with this environment.
+            for target in bindings.params.clone() {
+                if once_captures.contains(&params[target].local) {
+                    params[target].writeback_from = bindings
+                        .params
+                        .clone()
+                        .filter(|&source| source != target)
+                        .map(|source| DependencySource::inherited(source, Vec::new()))
+                        .collect();
+                }
+            }
+        }
+        let formation = |i: usize| sources[i - bindings.params.start].3;
+        if !signature.owned {
             let read_captures: Vec<_> = bindings
                 .params
                 .clone()
-                .filter(|&i| params[i].intent == ParamIntent::Read)
+                .filter(|&i| formation(i) == Acquisition::Read)
                 .collect();
             for target in bindings.params.clone() {
                 let param = &mut params[target];
-                if param.intent == ParamIntent::Mut && !bindings.exit_slots.contains(&param.local) {
+                if formation(target) == Acquisition::Mut
+                    && !bindings.exit_slots.contains(&param.local)
+                {
                     param.writeback_from = read_captures
                         .iter()
                         .copied()
@@ -572,17 +631,48 @@ impl Body<'_, '_> {
             .iter()
             .map(|&i| DependencySource::broad(i))
             .collect();
-        return_sources.extend(signature.effects.from.iter().cloned().map(|mut source| {
-            source.param += env_len;
-            source
-        }));
+        if owned
+            && !task
+            && !bindings.params.is_empty()
+            && signature
+                .result
+                .may_carry_view(child.program(), &child.env.generics)
+            && (effects.is_none()
+                || signature
+                    .effects
+                    .from
+                    .iter()
+                    .any(|s| s.param == signature.params.len()))
+        {
+            return_sources.extend(bindings.params.clone().map(DependencySource::broad));
+            if effects.is_none() {
+                signature
+                    .effects
+                    .from
+                    .push(DependencySource::broad(signature.params.len()));
+            }
+        }
+        return_sources.extend(
+            signature
+                .effects
+                .from
+                .iter()
+                .filter(|s| s.param < signature.params.len())
+                .cloned()
+                .map(|mut source| {
+                    source.param += env_len;
+                    source
+                }),
+        );
         let is_drop = child
             .env
             .impl_trait
             .as_ref()
             .is_some_and(|(trait_id, _)| *trait_id == child.program().builtins.drop_trait);
+        bindings.lending = signature.effects.lending.after_captures(env_len);
+        let effects_hint_inferred = effects.is_none();
         let mut effects = ownership::check(
-            &mut child.checker.checked,
+            child.checker,
             &child.env.generics,
             &params,
             &child.locals,
@@ -595,6 +685,18 @@ impl Body<'_, '_> {
             &once_captures,
             task_inputs,
         )?;
+        // For inferred environments distinguish borrowing a captured owner
+        // from forwarding an external view (or returning no capture at all).
+        if owned && !task && effects_hint_inferred {
+            let receiver = signature.params.len();
+            signature.effects.from.retain_mut(|source| {
+                if source.param != receiver {
+                    return true;
+                }
+                source.inherited = effects.borrowed_storage.range(..env_len).next().is_none();
+                effects.returned.range(..env_len).next().is_some()
+            });
+        }
         // Keep resolved LocalIds stable. Outer storage is represented only by
         // the capture parameters, never by an implicit copy of the old locals.
         for (i, local) in child.locals.iter_mut().enumerate() {
@@ -615,6 +717,7 @@ impl Body<'_, '_> {
             .map(|(i, param)| param.argument(i))
             .collect::<Vec<_>>();
         child.checker.checked.functions.push(CheckedFunction {
+            lending: bindings.lending,
             name: format!("closure@{}", span.start),
             inherent_on: None,
             accessor: None,
@@ -665,6 +768,10 @@ impl Body<'_, '_> {
         for (local, name, intent, formation, accesses, place) in sources {
             let value = child.node(place.span, place.ty.clone(), C::Place(place));
             captures.push(Capture {
+                requirements: effects
+                    .capture_requirements
+                    .remove(&local)
+                    .unwrap_or_default(),
                 name,
                 intent,
                 formation,
@@ -680,6 +787,7 @@ impl Body<'_, '_> {
             .collect();
         let ty = Type::Closure(Box::new(ClosureShape {
             function: fun,
+            named_captures: selected.is_some(),
             type_args,
             signature,
             fields,

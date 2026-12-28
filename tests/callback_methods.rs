@@ -125,9 +125,9 @@ struct State { supplier: Supplier, total: int }
 fn main() {
     var state = State { supplier: Supplier.new(), total: 0 }
     let .Ok(_) = state.supplier.step(|n| { state.total += n; Ok(.More) }) else { assert(false); return }
-    let .Ok(_) = Visit[int].step(mut state.supplier, visit: |n| { state.total += n; Ok(.More) }) else { assert(false); return }
-    let .Ok(_) = forward[int, Supplier](mut state.supplier, |n| { state.total += n * 2; Ok(.More) }) else { assert(false); return }
-    let .Err(.Refused) = forward[int, Supplier](mut state.supplier, |n| { state.total += n * 3; Err(.Refused) }) else { assert(false); return }
+    let .Ok(_) = Visit.[int].step(mut state.supplier, visit: |n| { state.total += n; Ok(.More) }) else { assert(false); return }
+    let .Ok(_) = forward.[int, Supplier](mut state.supplier, |n| { state.total += n * 2; Ok(.More) }) else { assert(false); return }
+    let .Err(.Refused) = forward.[int, Supplier](mut state.supplier, |n| { state.total += n * 3; Err(.Refused) }) else { assert(false); return }
     assert(state.supplier.current() == 4)
     assert(state.total == 21)
     state.supplier.report(|n| { state.total += n })
@@ -147,8 +147,8 @@ fn scoped_method_captures_cannot_overlap_receivers() {
         "source.report(|_| { source = Supplier.new() })",
         "source.sample(|_| { source = Supplier.new() })",
         "let _ = source.step(|_| { let _ = source.current(); Ok(.More) })",
-        "let _ = Visit[int].step(mut source, |_| { let _ = source.current(); Ok(.More) })",
-        "let _ = forward[int, Supplier](mut source, |_| { let _ = source.current(); Ok(.More) })",
+        "let _ = Visit.[int].step(mut source, |_| { let _ = source.current(); Ok(.More) })",
+        "let _ = forward.[int, Supplier](mut source, |_| { let _ = source.current(); Ok(.More) })",
     ] {
         let dir = project(&format!(
             "fn main() {{\n    var source = Supplier.new()\n    {call}\n}}\n"

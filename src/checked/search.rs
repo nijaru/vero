@@ -42,6 +42,7 @@ fn builtin_errors_render_without_caller_sources() {
 
 fn generic(name: &str, bounds: Vec<TraitRef>) -> GenericParam {
     GenericParam {
+        callable: None,
         name: name.into(),
         bounds,
         implicit: false,
@@ -193,6 +194,7 @@ impl Checker<'_> {
                         source.component = vec![Variant(VariantId::Ok), Field(0)];
                     }
                     from_sources.push(DependencySource {
+                        resolved: None,
                         component: vec![Variant(VariantId::Err), Field(0)],
                         ..DependencySource::broad(0)
                     });
@@ -207,6 +209,7 @@ impl Checker<'_> {
                 self.checked.traits[trait_id.0]
                     .methods
                     .push(CheckedTraitMethod {
+                        lending: Default::default(),
                         name: name.into(),
                         portable: false,
                         generics: method_generics,
@@ -329,6 +332,7 @@ impl Checker<'_> {
         // Keep the source only in field zero, not twice per nested adapter.
         let count = producer.generics.params.len();
         let shape = ClosureShape {
+            named_captures: false,
             function: self.push_io_function(producer),
             signature,
             type_args: (1..count).map(Type::Param).collect(),
@@ -361,6 +365,7 @@ impl Checker<'_> {
         self.checked.traits[trait_id.0]
             .methods
             .push(CheckedTraitMethod {
+                lending: Default::default(),
                 name: if map { "map" } else { "filter" }.into(),
                 portable: false,
                 generics,

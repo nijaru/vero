@@ -144,6 +144,7 @@ impl Body<'_, '_> {
                 E::Group(_)
                     | E::Closure { .. }
                     | E::Call(..)
+                    | E::Index(..)
                     | E::Propagate(_)
                     | E::Block(_)
                     | E::Unsafe(_)
@@ -156,11 +157,6 @@ impl Body<'_, '_> {
         // resolve a method's written arguments before checking its receiver.
         let (inner_callee, written_args) = match &callee.kind {
             E::Specialize(inner, raw_args) => (inner.as_ref(), Some(raw_args.clone())),
-            E::Index(inner, raw_args)
-                if matches!(inner.kind, E::Field(..)) || self.lookup_decl(inner)?.is_some() =>
-            {
-                (inner.as_ref(), Some(Self::expr_generic_args(raw_args)))
-            }
             _ => (callee, None),
         };
         let written = written_args.as_deref();
@@ -617,8 +613,8 @@ impl Body<'_, '_> {
                                 &base, name, written, args, expected, span,
                             )? {
                                 res
-                            } else if let Ok((index, ty @ Type::FnPointer(_))) =
-                                self.field(&base.ty, name, span)
+                            } else if let Ok((index, ty)) = self.field(&base.ty, name, span)
+                                && self.callable_signature(&ty).is_some()
                             {
                                 self.check_dot_collision(&recv_ty, name, None, true, span)?;
                                 let callee =
@@ -1011,6 +1007,19 @@ impl Body<'_, '_> {
                 CallHint::Boxed(sig, outer) if boxed_literal => CallHint::Closure(sig, outer),
                 _ => CallHint::argument(p, hint.as_ref(), &solved),
             };
+            let required = if let Type::Param(i) = p.ty {
+                f.generics.params.get(i).and_then(|g| g.callable.as_ref())
+            } else {
+                None
+            };
+            if required.is_some()
+                && self
+                    .known_operand_type(argument_intent(&arg.value).0)
+                    .as_ref()
+                    .is_some_and(is_scoped_callable)
+            {
+                return Err(Diagnostic::invalid("V1005","owned callable parameter requires an owned closure or plain function; a scoped callable cannot escape").at(argument_intent(&arg.value).0.span));
+            }
             let checked_arg = self.argument_with_span_view(
                 &arg.value,
                 index,
@@ -1196,6 +1205,21 @@ impl Body<'_, '_> {
                 &self.env.generics,
                 &type_args,
             );
+            if let Type::Param(i) = f.params[checked_arg.parameter].ty
+                && let Some((_, required)) =
+                    f.generics.params.get(i).and_then(|gp| gp.callable.as_ref())
+            {
+                let required = required.map_types(|t| t.substitute(&type_args));
+                if !self
+                    .callable_signature(&want)
+                    .is_some_and(|actual| required.accepts(&actual))
+                {
+                    return Err(invalid(
+                        checked_arg.value.span,
+                        "argument does not satisfy callable bound",
+                    ));
+                }
+            }
             self.verify_arg_type(checked_arg, f.params[checked_arg.parameter].intent, &want)?;
         }
         self.program()
@@ -1666,7 +1690,7 @@ impl Body<'_, '_> {
                         && shape.fields.is_empty()
                         && matches!(
                             operand.kind,
-                            E::Name(_) | E::Field(..) | E::Index(..) | E::Specialize(..)
+                            E::Name(_) | E::Field(..) | E::Specialize(..)
                         ) =>
                 {
                     shape.signature.owned = true
@@ -1699,6 +1723,7 @@ impl Body<'_, '_> {
         solved: &mut [Option<Type>],
     ) -> Result<CheckedExpr> {
         let E::Closure {
+            captures,
             mode,
             parameters,
             result,
@@ -1709,6 +1734,7 @@ impl Body<'_, '_> {
         };
         self.closure(
             source.span,
+            captures.as_deref(),
             *mode,
             parameters,
             result.as_ref(),

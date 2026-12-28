@@ -69,6 +69,8 @@ pub(super) fn admit(
         }
     }
     carried.insert(Dependency {
+        carrier: None,
+        lent: None,
         origin: BackingOrigin::GpuScope(scope, span.file, span.start, span.end),
         loan: None,
         component: path.clone(),
@@ -79,6 +81,8 @@ pub(super) fn admit(
         origin: BackingOrigin::Known(Origin::Static),
         loan: None,
         component: path,
+        carrier: None,
+        lent: None,
         role: DependencyRole::GpuTicket(site),
         via: None,
     });
@@ -182,6 +186,7 @@ impl Builder<'_> {
         }
         self.cleanup.pop();
         self.emit(Event::Use(all));
+        self.gpu_registrars.insert(*self.gpu_scopes.last().unwrap());
         self.emit(Event::GpuAdmit {
             out,
             scope: *self.gpu_scopes.last().unwrap(),

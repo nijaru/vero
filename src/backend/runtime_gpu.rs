@@ -1,5 +1,5 @@
 //! The native GPU ABI. Generated code owns the typed values and their lexical
-//! loans; a ticket owns the command buffer and retires it exactly once.
+//! loans; lexical registrations own commands independently of observers.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Argument {
@@ -18,7 +18,6 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 type Id = *mut c_void;
 
-#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 #[path = "gpu_abi.rs"]
 mod gpu_abi;
 
@@ -87,21 +86,40 @@ macro_rules! dispatch {
     };
 }
 
+include!("runtime_retirement.rs");
+
 struct Handle {
     backend: Backend,
     raw: Id,
+    stride: Option<usize>,
+}
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe {
+            dispatch!(
+                self.backend,
+                __vero_gpu_drop(self.raw, i32::from(self.stride.is_some()))
+            )
+        }
+    }
 }
 
-fn wrap(backend: Backend, raw: Id) -> Id {
+fn wrap(backend: Backend, raw: Id, stride: Option<usize>) -> Id {
     if raw.is_null() {
         return raw;
     }
-    Box::into_raw(Box::new(Handle { backend, raw })).cast()
+    Arc::into_raw(Arc::new(Handle {
+        backend,
+        raw,
+        stride,
+    }))
+    .cast_mut()
+    .cast()
 }
 
 fn open_backend(backend: Backend, status: &mut i32) -> Id {
     let raw = unsafe { dispatch!(backend, __vero_gpu_open(status)) };
-    wrap(backend, raw)
+    wrap(backend, raw, None)
 }
 
 fn open_selected(status: &mut i32) -> Id {
@@ -165,7 +183,7 @@ unsafe extern "C" fn __vero_gpu_buffer(
             dev.backend,
             __vero_gpu_buffer(dev.raw, len, stride, data, mode, status)
         );
-        wrap(dev.backend, raw)
+        wrap(dev.backend, raw, Some(stride))
     }
 }
 
@@ -176,20 +194,69 @@ unsafe extern "C" fn __vero_gpu_download(
     count: i64,
     dst: *mut u8,
     dst_len: i64,
+    head: *mut Id,
     status: *mut i32,
 ) -> Id {
     unsafe {
         let dev = &*dev.cast::<Handle>();
         let src = &*src.cast::<Handle>();
-        if dev.backend != src.backend {
+        if dev.backend != src.backend || count != dst_len || count < 0 {
             *status = ADMISSION;
             return null_mut();
         }
+        let mut read = 0;
+        let mut stage = None;
+        let mut publish = false;
+        if let Some(lock) = probe() {
+            let mut p = lock.lock().unwrap();
+            p.reads += 1;
+            read = p.reads;
+            if read == 2 && p.fault == "refuse:2" {
+                *status = ADMISSION;
+                p.hit(format!("refuse:{read}"));
+                return null_mut();
+            }
+            let hold = p.hold.filter(|_| read == 1).map(|(phase, _)| phase);
+            publish = hold == Some("publish");
+            if publish || p.fault == format!("late:{read}") {
+                let Some(size) = (count as usize).checked_mul(src.stride.unwrap()) else {
+                    *status = ADMISSION;
+                    return null_mut();
+                };
+                stage = Some(Publication {
+                    bytes: vec![0; size],
+                    destination: dst,
+                });
+            }
+            if hold == Some("hardware") {
+                let retain = |h: &Handle| {
+                    Arc::increment_strong_count(h);
+                    Arc::from_raw(h)
+                };
+                let target = stage.as_mut().map_or(dst, |s| s.bytes.as_mut_ptr());
+                let work = Work::Deferred(retain(dev), retain(src), count, target);
+                *status = OK;
+                drop(p);
+                return register(head, dev.backend, work, read, stage);
+            }
+        }
+        let target = stage.as_mut().map_or(dst, |s| s.bytes.as_mut_ptr());
         let raw = dispatch!(
             dev.backend,
-            __vero_gpu_download(dev.raw, src.raw, count, dst, dst_len, status)
+            __vero_gpu_download(dev.raw, src.raw, count, target, dst_len, status)
         );
-        wrap(dev.backend, raw)
+        if raw.is_null() {
+            return raw;
+        }
+        if let Some(p) = probe() {
+            p.lock().unwrap().copies += 1;
+        }
+        let work = if publish {
+            Work::Quiescent(dispatch!(dev.backend, __vero_gpu_wait(raw)))
+        } else {
+            Work::Submitted(raw)
+        };
+        register(head, dev.backend, work, read, stage)
     }
 }
 
@@ -206,6 +273,8 @@ unsafe extern "C" fn __vero_gpu_submit(
     predicate: *const u8,
     predicate_len: usize,
     partitioned: u64,
+    required: u32,
+    head: *mut Id,
     status: *mut i32,
 ) -> Id {
     unsafe {
@@ -216,7 +285,33 @@ unsafe extern "C" fn __vero_gpu_submit(
             Backend::Vulkan => (artifacts.spirv_bytes, artifacts.spirv_len),
             _ => (artifacts.cuda_src, artifacts.cuda_len),
         };
-        if source_len == 0 || count > 30 {
+        // These are guarantees of the selected code generator + runtime,
+        // not just the device's native float mode. New backends opt in.
+        let mut available = match dev.backend {
+            #[cfg(target_os = "linux")]
+            Backend::Cuda => gpu_abi::STRICT_F32, // --fmad=false --ftz=false
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            Backend::Metal => gpu_abi::STRICT_F32, // safe math + software underflow
+            #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+            Backend::Vulkan => gpu_abi::STRICT_F32, // SPIR-V integer significands
+            #[cfg(not(any(
+                target_os = "linux",
+                all(target_os = "macos", target_arch = "aarch64")
+            )))]
+            Backend::Unsupported => 0,
+        };
+        if let Some(lock) = probe() {
+            let mut p = lock.lock().unwrap();
+            p.attempts += 1;
+            if p.attempts == 1 && p.fault == "strict:1" {
+                available &= !gpu_abi::GRADUAL_F32;
+                if required & !available != 0 {
+                    let submitted = p.kernels;
+                    p.hit(format!("strict:1 submissions={submitted}"));
+                }
+            }
+        }
+        if source_len == 0 || count > 30 || required & !available != 0 {
             *status = ADMISSION;
             return null_mut();
         }
@@ -257,24 +352,34 @@ unsafe extern "C" fn __vero_gpu_submit(
                 status
             )
         );
-        wrap(dev.backend, raw)
+        if raw.is_null() {
+            return raw;
+        }
+        if let Some(p) = probe() {
+            p.lock().unwrap().kernels += 1;
+        }
+        register(head, dev.backend, Work::Submitted(raw), 0, None)
     }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_gpu_wait(value: Id) -> i32 {
     unsafe {
-        let value = Box::from_raw(value.cast::<Handle>());
-        dispatch!(value.backend, __vero_gpu_wait(value.raw))
+        let node = Arc::from_raw(value.cast::<Registration>());
+        retire(&node, "wait")
     }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_gpu_drop(value: Id, kind: i32) {
+    // Tag 2 is only the observer; the registration outlives it.
     if !value.is_null() {
         unsafe {
-            let value = Box::from_raw(value.cast::<Handle>());
-            dispatch!(value.backend, __vero_gpu_drop(value.raw, kind));
+            if kind == 2 {
+                drop(Arc::from_raw(value.cast::<Registration>()));
+            } else {
+                drop(Arc::from_raw(value.cast::<Handle>()));
+            }
         }
     }
 }
@@ -323,6 +428,7 @@ unsafe extern "C" fn __vero_gpu_compute(
     captures: *const Argument,
     capture_count: usize,
     artifacts: *const Artifacts,
+    required: u32,
 ) -> i32 {
     let backend = match selector {
         #[cfg(target_os = "linux")]
@@ -398,6 +504,8 @@ unsafe extern "C" fn __vero_gpu_compute(
                     ALWAYS.as_ptr(),
                     ALWAYS.len(),
                     0,
+                    required,
+                    null_mut(),
                     &mut code,
                 )
             };
@@ -471,8 +579,17 @@ unsafe extern "C" fn __vero_gpu_compute(
             )?;
         }
         let mut code = ADMISSION;
-        let ticket =
-            unsafe { __vero_gpu_download(dev.0, result.0, out_len, output, out_len, &mut code) };
+        let ticket = unsafe {
+            __vero_gpu_download(
+                dev.0,
+                result.0,
+                out_len,
+                output,
+                out_len,
+                null_mut(),
+                &mut code,
+            )
+        };
         status(code)?;
         status(unsafe { __vero_gpu_wait(ticket) })
     };
@@ -611,6 +728,14 @@ mod metal {
                     Object::new(MTLCreateSystemDefaultDevice()).ok_or(super::UNAVAILABLE)?;
                 let queue = Object::new(send!(metal.get(), c"newCommandQueue", Id))
                     .ok_or(super::UNAVAILABLE)?;
+                if let Some(probe) = super::probe() {
+                    let name = send!(metal.get(), c"name", Id);
+                    let name =
+                        CStr::from_ptr(send!(name, c"UTF8String", *const c_char)).to_string_lossy();
+                    let unified = send!(metal.get(), c"hasUnifiedMemory", bool);
+                    let kind = if unified { "integrated" } else { "discrete" };
+                    probe.lock().unwrap().device(format!("metal {kind} {name}"));
+                }
                 Ok(Device {
                     metal,
                     queue,

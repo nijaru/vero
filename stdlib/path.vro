@@ -57,7 +57,7 @@ pub fn join(base: Str, part: Str) -> Text ! AllocationError {
 # Unmatched leading parents in a relative path cannot be popped later.
 pub fn clean(path: Str) -> Text ! AllocationError {
     let absolute = is_absolute(path)
-    var parts = List[(int, int)].new()
+    var parts = List.[(int, int)].new()
     var parents = 0
     let bytes = path.bytes()
     var pos = 0

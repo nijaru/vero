@@ -129,7 +129,7 @@ fn cuda_readback_retires_before_releasing_storage_on_driver_error() {
         r#"import std.gpu
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
-    let data = d.allocate_zeroed[u8](1)?
+    let data = d.allocate_zeroed.[u8](1)?
     var host = [7u8]
     let ticket = d.download_async(data.span(), mut host)?
     let Err(e) = (take ticket).wait() else { assert(false); return }
@@ -233,11 +233,11 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
 #[test]
 fn shape_disjointness_sparse_coverage_and_admission_are_independent() {
     let fixture = Fixture::new(MAIN, KERNELS);
-    let wrong = MAIN.replace("gpu.tiled[2, 2](groups)", "gpu.tiled[3, 3](groups)");
+    let wrong = MAIN.replace("gpu.tiled.[2, 2](groups)", "gpu.tiled.[3, 3](groups)");
     fixture.write("main.vro", &wrong);
     fixture.reject(
         "main.vro",
-        "gpu.tiled[3, 3](groups)",
+        "gpu.tiled.[3, 3](groups)",
         "expected Launch[2, 2], found Launch[3, 3]",
     );
     fixture.write(
@@ -250,7 +250,7 @@ fn shape_disjointness_sparse_coverage_and_admission_are_independent() {
         "GPU disjointness proof failed",
     );
 
-    let bad = MAIN.replace("gpu.tiled[2, 2](groups)", "gpu.tiled[2, 2]((2, 2))");
+    let bad = MAIN.replace("gpu.tiled.[2, 2](groups)", "gpu.tiled.[2, 2]((2, 2))");
     fixture.write("main.vro", &bad);
     fixture.write("kernels/lib.vro", KERNELS);
     ok(fixture.cli(&["check"]));
@@ -413,7 +413,7 @@ import std.gpu
 import .kernels.Cell
 fn main() -> ! gpu.Error {
     let d = gpu.Device.open()?
-    let output = d.allocate_zeroed[Cell](1)?
+    let output = d.allocate_zeroed.[Cell](1)?
     assert(output.len() == 1)
 }
 "#,
@@ -421,7 +421,7 @@ fn main() -> ! gpu.Error {
     f.write("kernels/lib.vro", "pub struct Cell { v: u32 }\n");
     f.reject(
         "main.vro",
-        "allocate_zeroed[Cell]",
+        "allocate_zeroed.[Cell]",
         "does not implement Zeroable",
     );
     f.write(
@@ -456,30 +456,30 @@ kernel[gpu] fn bump(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[u8]) {
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
     let other = gpu.open()?
-    var data = d.allocate_filled[u8](3, 9)?
-    var empty = d.allocate_zeroed[u8](0)?
+    var data = d.allocate_filled.[u8](3, 9)?
+    var empty = d.allocate_zeroed.[u8](0)?
     var xs = mut data.span()
     match d.submit(reject_overflow, gpu.linear(1), mut xs) {
-        Ok(h) => { (take h).wait()?; assert(false) },
-        Err(e) => assert(e == .Admission),
+        Ok(h) => { (take h).wait()?; assert(false) }
+        Err(e) => assert(e == .Admission)
     }
     match d.submit(bump, gpu.linear(0), mut xs) {
-        Ok(h) => { (take h).wait()?; assert(false) },
-        Err(e) => assert(e == .Admission),
+        Ok(h) => { (take h).wait()?; assert(false) }
+        Err(e) => assert(e == .Admission)
     }
     var none = mut empty.span()
     d.submit(bump, gpu.linear(0), mut none)?.wait()?
     d.submit(bump, gpu.linear(5), mut xs)?.wait()?
     var short = [4u8; 2]
     match d.download_async(data.span(), mut short) {
-        Ok(h) => { (take h).wait()?; assert(false) },
-        Err(e) => { assert(e == .Admission); short[0] = 7 },
+        Ok(h) => { (take h).wait()?; assert(false) }
+        Err(e) => { assert(e == .Admission); short[0] = 7 }
     }
     assert(short[0] == 7 and short[1] == 4)
     var host = [0u8; 3]
     match other.download_async(data.span(), mut host) {
-        Ok(h) => { (take h).wait()?; assert(false) },
-        Err(e) => assert(e == .Admission),
+        Ok(h) => { (take h).wait()?; assert(false) }
+        Err(e) => assert(e == .Admission)
     }
     d.download_async(data.span(), mut host)?.wait()?
     assert(host[0] == 11 and host[1] == 11 and host[2] == 11)
@@ -514,7 +514,7 @@ kernel[gpu] fn apply(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
 }
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
-    var data = d.upload[f32]([3.0])?
+    var data = d.upload.[f32]([3.0])?
     var xs = mut data.span()
     d.submit(apply, gpu.linear(1), mut xs)?.wait()?
     var host = [0.0f32]
@@ -550,15 +550,15 @@ kernel[gpu] fn copy_one(grid: gpu.Grid[1, 1], src: DeviceSpan[f32], mut dst: Dev
     requires grid.groups().1 == 1
 {
     let (i, _) = grid.block().index()
-    let value = src.masked_load[1](i, i < src.len(), -1.0f32)
+    let value = src.masked_load.[1](i, i < src.len(), -1.0f32)
     let active = Mask.from([i < dst.len()])
-    dst.masked_store[1](i, active, value)
+    dst.masked_store.[1](i, active, value)
 }
 
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
-    var input = d.upload[f32]([7.0, 8.0])?
-    var output = d.allocate_zeroed[f32](3)?
+    var input = d.upload.[f32]([7.0, 8.0])?
+    var output = d.allocate_zeroed.[f32](3)?
     var dst = mut output.span()
     d.submit(copy_one, gpu.linear(4), input.span(), mut dst)?.wait()?
     var host = [0.0f32; 3]
@@ -593,14 +593,14 @@ kernel[gpu] fn copy_masked(grid: gpu.Grid[1, 1], src: DeviceSpan[f32], mut dst: 
 {
     let (bx, _) = grid.block().index()
     let base = bx * 4
-    let mask = Mask[4].from([
+    let mask = Mask.[4].from([
         base < src.len() and base < dst.len(),
         false,
         base + 2 < src.len() and base + 2 < dst.len(),
         false,
     ])
-    let value = src.masked_load[4](base, mask, Simd[f32, 4].splat(0.0))
-    dst.masked_store[4](base, mask, value * Simd[f32, 4].splat(2.0))
+    let value = src.masked_load.[4](base, mask, Simd.[f32, 4].splat(0.0))
+    dst.masked_store.[4](base, mask, value * Simd.[f32, 4].splat(2.0))
 }
 
 kernel[gpu] fn square(grid: gpu.Grid[1, 2], mut xs: DeviceMutSpan[f32]) {
@@ -609,13 +609,13 @@ kernel[gpu] fn square(grid: gpu.Grid[1, 2], mut xs: DeviceMutSpan[f32]) {
 
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
-    var input = d.upload[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])?
-    var output = d.allocate_filled[f32](7, -1.0)?
+    var input = d.upload.[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])?
+    var output = d.allocate_filled.[f32](7, -1.0)?
     var xs = mut input.span()
     assert(xs.len() == 7)
     assert(xs.span().len() == 7)
     # More elements than lanes: the final cyclic visits must not be omitted.
-    d.submit(square, gpu.tiled[1, 2]((3, 1)), mut xs)?.wait()?
+    d.submit(square, gpu.tiled.[1, 2]((3, 1)), mut xs)?.wait()?
     var dst = mut output.span()
     d.submit(copy_masked, gpu.linear(2), input.span(), mut dst)?.wait()?
     var host = [0.0f32; 7]
@@ -643,7 +643,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
     // to their admission scope; per-iteration admit+wait runs.
     fn gpu_main(body: &str, extra: &str) -> String {
         format!(
-            "import std.gpu\nimport .kernels.{{width, height}}\n\nconst cells: int = width * height\n{extra}\nfn main() -> ! gpu.Error {{\n    let device = gpu.open()?\n    var output = device.allocate_zeroed[f32](cells)?\n    var host: Array[f32, cells] = [0.0; cells]\n    var host2: Array[f32, cells] = [0.0; cells]\n{body}}}\n"
+            "import std.gpu\nimport .kernels.{{width, height}}\n\nconst cells: int = width * height\n{extra}\nfn main() -> ! gpu.Error {{\n    let device = gpu.open()?\n    var output = device.allocate_zeroed.[f32](cells)?\n    var host: Array[f32, cells] = [0.0; cells]\n    var host2: Array[f32, cells] = [0.0; cells]\n{body}}}\n"
         )
     }
     const VIEW: &str = "\nview struct Holder2 {\n    ticket: gpu.Completion[void],\n}\n";
@@ -725,7 +725,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var i = 0\n    while i < 2 {\n        let t = device.download_async(output.span(), mut host)?\n        (take t).wait()?\n        i += 1\n    }\n    host[0] = 1.0\n",
+                "    var i = 0\n    for i < 2 {\n        let t = device.download_async(output.span(), mut host)?\n        (take t).wait()?\n        i += 1\n    }\n    host[0] = 1.0\n",
                 "",
             ),
             true,
@@ -734,11 +734,11 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var ticket = device.download_async(output.span(), mut host)?\n    var i = 0\n    while i < 2 {\n        (take ticket).wait()?\n        ticket = device.download_async(output.span(), mut host2)?\n        i += 1\n    }\n    (take ticket).wait()?\n    host[0] = 1.0\n",
+                "    var ticket = device.download_async(output.span(), mut host)?\n    var i = 0\n    for i < 2 {\n        (take ticket).wait()?\n        ticket = device.download_async(output.span(), mut host2)?\n        i += 1\n    }\n    (take ticket).wait()?\n    host[0] = 1.0\n",
                 "",
             ),
             false,
-            "while i < 2",
+            "for i < 2",
             "cannot outlive its lexical admission scope",
         ),
     ];

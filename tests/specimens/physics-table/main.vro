@@ -54,7 +54,7 @@ fn verify[T: VelocityTransform + Copy + Transfer](
     let total = compute.map_reduce(
         target,
         input,
-        energy[1],
+        energy.[1],
         add,
         seed: 0.0,
         policy: .FixedTree,
@@ -65,7 +65,7 @@ fn verify[T: VelocityTransform + Copy + Transfer](
 }
 
 fn main() {
-    var particles = Table[Particle].new()
+    var particles = Table.[Particle].new()
     particles.push(Particle { x: 0.0, vx: 2.0 })?
     particles.push(Particle { x: 1.0, vx: 4.0 })?
     var rows = mut particles.span()

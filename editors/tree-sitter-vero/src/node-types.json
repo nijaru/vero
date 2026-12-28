@@ -122,6 +122,10 @@
         "named": true
       },
       {
+        "type": "incomplete_closure",
+        "named": true
+      },
+      {
         "type": "integer_literal",
         "named": true
       },
@@ -178,6 +182,10 @@
         "named": false
       },
       {
+        "type": "specialization_expression",
+        "named": true
+      },
+      {
         "type": "spread_expression",
         "named": true
       },
@@ -195,6 +203,10 @@
       },
       {
         "type": "unary_expression",
+        "named": true
+      },
+      {
+        "type": "uncertain_propagation",
         "named": true
       },
       {
@@ -342,6 +354,10 @@
       {
         "type": "self",
         "named": false
+      },
+      {
+        "type": "specialization_expression",
+        "named": true
       },
       {
         "type": "spread_expression",
@@ -629,6 +645,10 @@
         {
           "type": "named_argument",
           "named": true
+        },
+        {
+          "type": "uncertain_arguments",
+          "named": true
         }
       ]
     }
@@ -762,6 +782,10 @@
         "required": true,
         "types": [
           {
+            "type": "!=",
+            "named": false
+          },
+          {
             "type": "%",
             "named": false
           },
@@ -786,7 +810,27 @@
             "named": false
           },
           {
+            "type": "<",
+            "named": false
+          },
+          {
             "type": "<<",
+            "named": false
+          },
+          {
+            "type": "<=",
+            "named": false
+          },
+          {
+            "type": "==",
+            "named": false
+          },
+          {
+            "type": ">",
+            "named": false
+          },
+          {
+            "type": ">=",
             "named": false
           },
           {
@@ -803,6 +847,10 @@
           },
           {
             "type": "and",
+            "named": false
+          },
+          {
+            "type": "implements",
             "named": false
           },
           {
@@ -902,6 +950,10 @@
       "types": [
         {
           "type": "_statement",
+          "named": true
+        },
+        {
+          "type": "uncertain_statements",
           "named": true
         }
       ]
@@ -1011,14 +1063,6 @@
       "types": [
         {
           "type": "_expression",
-          "named": true
-        },
-        {
-          "type": "_type",
-          "named": true
-        },
-        {
-          "type": "named_type_argument",
           "named": true
         }
       ]
@@ -1236,6 +1280,10 @@
           {
             "type": "intent_type",
             "named": true
+          },
+          {
+            "type": "result_type",
+            "named": true
           }
         ]
       }
@@ -1290,6 +1338,10 @@
           {
             "type": "_head_expression",
             "named": true
+          },
+          {
+            "type": "uncertain_handler",
+            "named": true
           }
         ]
       },
@@ -1305,7 +1357,7 @@
       },
       "value": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_expression",
@@ -1317,6 +1369,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1330,23 +1392,9 @@
           {
             "type": "identifier",
             "named": true
-          },
-          {
-            "type": "self",
-            "named": false
           }
         ]
       }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "intent",
-          "named": true
-        }
-      ]
     }
   },
   {
@@ -1383,10 +1431,6 @@
         "types": [
           {
             "type": "closure_parameters",
-            "named": true
-          },
-          {
-            "type": "fn_closure_parameters",
             "named": true
           }
         ]
@@ -1591,6 +1635,22 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "const_argument",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1932,21 +1992,6 @@
     }
   },
   {
-    "type": "fn_closure_parameters",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "closure_parameter",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "for_expression",
     "named": true,
     "fields": {
@@ -1962,7 +2007,7 @@
       },
       "iterable": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_head_expression",
@@ -1972,7 +2017,7 @@
       },
       "pattern": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_pattern",
@@ -1980,6 +2025,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "let_condition",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -2197,6 +2252,11 @@
     }
   },
   {
+    "type": "identifier",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "if_expression",
     "named": true,
     "fields": {
@@ -2254,6 +2314,10 @@
       "types": [
         {
           "type": "_declaration",
+          "named": true
+        },
+        {
+          "type": "uncertain_declaration",
           "named": true
         }
       ]
@@ -2422,6 +2486,60 @@
         },
         {
           "type": "relative_prefix",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "incomplete_closure",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "uncertain_body",
+            "named": true
+          }
+        ]
+      },
+      "parameters": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "closure_parameters",
+            "named": true
+          }
+        ]
+      },
+      "result": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
+            "named": true
+          },
+          {
+            "type": "intent_type",
+            "named": true
+          },
+          {
+            "type": "result_type",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "closure_captures",
           "named": true
         }
       ]
@@ -2722,6 +2840,10 @@
             "named": false
           },
           {
+            "type": "identifier",
+            "named": true
+          },
+          {
             "type": "primitive_type",
             "named": true
           },
@@ -2766,11 +2888,35 @@
         "required": true,
         "types": [
           {
-            "type": "_expression",
+            "type": "_type",
             "named": true
           },
           {
-            "type": "_type",
+            "type": "boolean_literal",
+            "named": true
+          },
+          {
+            "type": "byte_literal",
+            "named": true
+          },
+          {
+            "type": "byte_string_literal",
+            "named": true
+          },
+          {
+            "type": "const_argument",
+            "named": true
+          },
+          {
+            "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer_literal",
             "named": true
           },
           {
@@ -2787,6 +2933,10 @@
           },
           {
             "type": "sourced_type",
+            "named": true
+          },
+          {
+            "type": "string_literal",
             "named": true
           }
         ]
@@ -3342,6 +3492,10 @@
           {
             "type": "_head_expression",
             "named": true
+          },
+          {
+            "type": "uncertain_call",
+            "named": true
           }
         ]
       }
@@ -3546,10 +3700,6 @@
             "named": false
           },
           {
-            "type": "bracket_expression",
-            "named": true
-          },
-          {
             "type": "case_expression",
             "named": true
           },
@@ -3568,6 +3718,10 @@
           {
             "type": "self",
             "named": false
+          },
+          {
+            "type": "specialization_expression",
+            "named": true
           }
         ]
       },
@@ -3961,6 +4115,36 @@
     }
   },
   {
+    "type": "specialization_expression",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_arguments",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "_head_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "spread_expression",
     "named": true,
     "fields": {
@@ -4304,11 +4488,35 @@
       "required": false,
       "types": [
         {
-          "type": "_expression",
+          "type": "_type",
           "named": true
         },
         {
-          "type": "_type",
+          "type": "boolean_literal",
+          "named": true
+        },
+        {
+          "type": "byte_literal",
+          "named": true
+        },
+        {
+          "type": "byte_string_literal",
+          "named": true
+        },
+        {
+          "type": "const_argument",
+          "named": true
+        },
+        {
+          "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "integer_literal",
           "named": true
         },
         {
@@ -4325,6 +4533,10 @@
         },
         {
           "type": "sourced_type",
+          "named": true
+        },
+        {
+          "type": "string_literal",
           "named": true
         }
       ]
@@ -4466,6 +4678,126 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "uncertain_arguments",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        },
+        {
+          "type": "named_argument",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "uncertain_body",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "block",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "uncertain_call",
+    "named": true,
+    "fields": {
+      "function": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "uncertain_declaration",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "function_declaration",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "uncertain_handler",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "uncertain_propagation",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "propagation_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "uncertain_statements",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "_statement",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -4997,10 +5329,6 @@
   {
     "type": "i8",
     "named": false
-  },
-  {
-    "type": "identifier",
-    "named": true
   },
   {
     "type": "if",

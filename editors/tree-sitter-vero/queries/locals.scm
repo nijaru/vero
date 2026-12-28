@@ -4,6 +4,7 @@
   (function_declaration)
   (block)
   (closure_expression)
+  (incomplete_closure)
   (scope_expression)
   (for_expression)
   (if_expression)
@@ -36,6 +37,7 @@
 (import_item !alias name: (identifier) @local.definition)
 
 [(_expression/identifier) (_head_expression/identifier)] @local.reference
+(closure_captures name: (identifier) @local.reference)
 (from_clause origin: (identifier) @local.reference)
 (component_clause origin: (identifier) @local.reference)
 (writeback_clause origin: (identifier) @local.reference)

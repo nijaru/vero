@@ -47,7 +47,7 @@ impl Checker<'_> {
         f.generics = io::binder("T", vec![io::trait_ref(b.storable_trait)]);
         self.check_io_body(
             &mut f,
-            &format!("fn body() {{ {name}[T].new_recover(take v) catch (err, _) => fail err }}"),
+            &format!("fn body() {{ {name}.[T].new_recover(take v) catch (err, _) => fail err }}"),
         );
         self.push_io_function(f);
     }
@@ -141,6 +141,7 @@ impl Checker<'_> {
             params: generic
                 .into_iter()
                 .map(|name| GenericParam {
+                    callable: None,
                     name: name.into(),
                     bounds: vec![],
                     implicit: false,
@@ -238,6 +239,7 @@ impl Checker<'_> {
         );
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
+            lending: Default::default(),
             name: name.into(),
             impl_generic_count,
             inherent_on,

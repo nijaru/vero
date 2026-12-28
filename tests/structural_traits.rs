@@ -60,7 +60,7 @@ fn main() {
     var rows = List.of([2, 1], [1, 3], [1, 2])?
     rows.sort()?
     assert(rows[0] == [1, 2] and rows[2] == [2, 1])
-    var nested = [List.of(2)?, List.of(1, 9)?, List[int].new()]
+    var nested = [List.of(2)?, List.of(1, 9)?, List.[int].new()]
     nested.sort()?
     assert(nested[0].is_empty() and nested[1] == List.of(1, 9)?)
     let nan = 0.0 / 0.0

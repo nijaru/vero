@@ -25,8 +25,8 @@ function expression(context, $) {
     $.parenthesized_expression, $.tuple_expression, $.array_expression, $.repeat_expression,
     $.case_expression, $.if_expression, $.with_expression, $.for_expression, $.while_expression, $.loop_expression,
     $.labeled_loop, $.match_expression, $.scope_expression, $.unsafe_expression, $.comptime_expression,
-    $.block, ...(context ? [] : [$.record_expression]),
-    ...['call_expression', 'field_expression', 'bracket_expression', 'propagation_expression',
+    $.block, ...(context ? [] : [$.record_expression, $.incomplete_closure, $.uncertain_propagation, alias($._ambiguous_closure, $.closure_expression)]),
+    ...['call_expression', 'field_expression', 'bracket_expression', 'specialization_expression', 'propagation_expression',
       'binary_expression', 'comparison_expression', 'range_expression', 'catch_expression', 'pipe_expression',
       'unary_expression', 'spread_expression', 'closure_expression', 'transfer_expression'].map(ref),
   );
@@ -46,6 +46,7 @@ function expressionRules(context) {
       field('object', e), '.', field('member', choice($.identifier, $.tuple_index, 'view')),
     ))),
     exprRule('bracket_expression', ($, e) => prec.left(PREC.postfix, seq(field('value', e), field('arguments', $.bracket_arguments)))),
+    exprRule('specialization_expression', ($, e) => prec.left(PREC.postfix, seq(field('value', e), '.', field('arguments', $.type_arguments)))),
     exprRule('propagation_expression', ($, e) => prec.left(PREC.postfix, seq(field('value', e), '?'))),
     exprRule('pipe_expression', ($, e) => prec.left(1, seq(
       field('left', e), field('operator', '|>'), field('right', e),
@@ -61,7 +62,10 @@ function expressionRules(context) {
       choice(seq('..', optionalOperand($, 'end', e)), seq('..=', field('end', e))),
     ))),
     exprRule('catch_expression', ($, e) => prec.right(PREC.catch, seq(
-      field('value', e), 'catch', field('pattern', $._pattern), '=>', field('handler', e),
+      field('value', e), 'catch', field('pattern', $._pattern), choice(
+        seq('=>', field('handler', e)),
+        ...(!context ? [seq($._missing_arrow, field('handler', $.uncertain_handler))] : []),
+      ),
     ))),
     exprRule('unary_expression', ($, e) => choice(
       prec.right(PREC.compare - 1, seq(field('operator', 'not'), field('operand', e))),
@@ -69,11 +73,7 @@ function expressionRules(context) {
     )),
     exprRule('spread_expression', ($, e) => prec.right(PREC.unary, seq('...', field('value', e)))),
     exprRule('closure_expression', ($, e) => prec.right(seq(
-      choice(
-        seq(optional(field('mode', alias($._closure_mode, $.callable_mode))), field('parameters', $.closure_parameters)),
-        seq('fn', optional($.closure_captures), field('parameters', $.fn_closure_parameters)),
-      ),
-      optional(seq('->', field('result', choice($.intent_type, $.result_type, $._type)))), field('body', e),
+      $._closure_header, field('body', e),
     ))),
     exprRule('transfer_expression', ($, e) => prec.right(seq(
       choice(
@@ -90,7 +90,7 @@ function signature($, kind) {
   const acrossLines = rule => seq(optional($._signature_line), rule);
   return seq(
     field('name', choice($.identifier, alias('view', $.identifier), alias('always', $.identifier))), optional(field('generics', $.generic_parameters)), field('parameters', $.parameters),
-    optional(acrossLines(seq('->', ...(kind === 'accessor' ? [optional($.intent), field('result', $._type)] : [field('result', choice($.intent_type, $.result_type, $._type, $.callable_result))])))),
+    optional(acrossLines(kind === 'accessor' ? $._accessor_result : $._function_result)),
     optional(acrossLines($.from_clause)), optional(acrossLines($.where_clause)),
     ...(kind === 'kernel' ? [optional(acrossLines($.requires_clause))] : []),
   );
@@ -101,19 +101,22 @@ function functionDeclaration($, bodyRequired) {
   const optionalBody = optional(body);
   const methodBody = bodyRequired ? body : optionalBody;
   return seq(repeat($.attribute), optional($._visibility), choice(
-    seq(optional(choice('const', 'unsafe', 'portable', 'pure')), 'fn', signature($),
+    seq(optional(choice('const', 'unsafe', 'portable', 'pure')), 'fn', $._signature,
       optional(seq(optional($._signature_line), 'via', field('action', $.identifier))), methodBody),
-    seq('accessor', optional('always'), signature($, 'accessor'), methodBody),
-    seq('kernel', '[', field('profile', $.identifier), ']', 'fn', signature($, 'kernel'), methodBody),
-    seq('extern', field('abi', $.string_literal), 'fn', signature($), optionalBody),
+    seq('accessor', optional('always'), $._accessor_signature, methodBody),
+    seq('kernel', '[', field('profile', $.identifier), ']', 'fn', $._kernel_signature, methodBody),
+    seq('extern', field('abi', $.string_literal), 'fn', $._signature, optionalBody),
   ));
 }
 
 module.exports = grammar({
   name: 'vero',
   word: $ => $.identifier,
-  extras: $ => [/[ \t\r\n]+/, $.comment],
-  externals: $ => [$._line_break, $._else_line, $._signature_line, $._field_comma_line, $._head_operand_end],
+  extras: $ => [/[ \t]+/, $._soft_break, $.comment],
+  externals: $ => [$._line_break, $._else_line, $._signature_line, $._field_comma_line, $._head_operand_end,
+    $._block_end, $._impl_tail, $._closure_tail, $._broken_call, $._broken_group,
+    $._bar_gap, $._arrow_gap, $._broken_const, $._open_arguments, $._equals_gap, $._in_gap, $._record_end,
+    $._call_end, $._group_end, $._soft_break, $._block_close, $._group_close],
   reserved: {
     // `read`, `test`, `accessor`, `yield`, `from`, and `requires` are contextual.
     global: _ => [
@@ -128,25 +131,20 @@ module.exports = grammar({
   conflicts: $ => [
     // A dot can continue the path or introduce a group/wildcard.
     [$.import_path],
+    // The next line can continue the signature or start the body.
+    [$._signature], [$._accessor_signature], [$._kernel_signature],
     // `mut fn(...)` is a callable mode; `mut T` an intent type.
     [$.intent, $.callable_mode],
     [$.intent, $.binding_pattern],
-    // A `fn` opening a type argument is a callable mode; only a body
-    // makes it a closure expression.
-    [$.callable_mode, $.closure_expression],
-    // Type paths can have arguments on each segment and share tokens with
-    // field and bracket expressions inside type/index argument lists.
+
+    // Type paths can have arguments on each segment.
     [$.type_segment],
+    [$.named_type, $._type_identifier],
     [$._origin],
     [$.named_type],
     [$.field_sourced_type, $._type_atom],
-    [$.field_sourced_type, $._expression],
     [$._type_atom, $.named_type],
-    [$.named_type, $._expression],
-    [$._type_identifier, $._expression_name],
-    [$._type_atom, $._expression],
     // Empty parentheses, and callable parameters before the arrow, overlap.
-    [$.tuple_type, $.tuple_expression],
     [$.tuple_type, $.callable_parameters],
     [$._expression_name, $.yield_statement],
   ],
@@ -154,7 +152,8 @@ module.exports = grammar({
 
   rules: {
     source_file: $ => separated($._declaration, $._separator),
-    _separator: $ => choice($._line_break, ';'),
+    _separator: $ => choice($._line_break, ';', $._newline),
+    _newline: _ => /\r?\n/,
     _declaration: $ => choice($._non_method_declaration, $.function_declaration, $.type_declaration, $.test_declaration),
     _non_method_declaration: $ => choice(
       $.import_declaration, $.const_declaration, $.struct_declaration, $.enum_declaration, $.trait_declaration, $.impl_declaration,
@@ -185,6 +184,13 @@ module.exports = grammar({
       optional($._visibility), 'const', field('name', $.identifier), optional(seq(':', field('type', $._type))),
       '=', field('value', $._expression),
     ),
+    // Share header productions instead of expanding every combination of
+    // line breaks, clauses, result types and optional bodies at each use.
+    _function_result: $ => seq('->', field('result', choice($.intent_type, $.result_type, $._type, $.callable_result))),
+    _accessor_result: $ => seq('->', optional($.intent), field('result', $._type)),
+    _signature: $ => signature($),
+    _accessor_signature: $ => signature($, 'accessor'),
+    _kernel_signature: $ => signature($, 'kernel'),
     function_declaration: $ => functionDeclaration($, true),
     _trait_method: $ => functionDeclaration($, false),
     parameters: $ => seq('(', commaList($.parameter), ')'),
@@ -230,7 +236,7 @@ module.exports = grammar({
       repeat($.attribute), optional($._visibility), optional('view'), 'enum', field('name', $.identifier),
       optional(field('generics', $.generic_parameters)), optional($.where_clause), field('body', $.enum_body),
     ),
-    enum_body: $ => seq('{', separated($.enum_variant, choice($._separator, ',')), '}'),
+    enum_body: $ => seq('{', separated($.enum_variant, $._line_break), '}'),
     enum_variant: $ => seq(optional($.from_attribute), field('name', $.identifier), optional(choice($.tuple_payload, $.record_payload))),
     tuple_payload: $ => seq('(', commaList($._type), ')'),
     record_payload: $ => seq('{', commaList($.field_declaration), '}'),
@@ -243,7 +249,8 @@ module.exports = grammar({
       optional($._visibility), 'impl', optional(field('generics', $.generic_parameters)), optional(seq(field('trait', $._type), 'for')),
       field('target', $._type), optional($.where_clause), field('body', $.impl_body),
     ),
-    impl_body: $ => seq('{', separated($._declaration, $._separator), '}'),
+    impl_body: $ => seq('{', separated($._declaration, $._separator), optional($.uncertain_declaration), '}'),
+    uncertain_declaration: $ => seq($._impl_tail, $.function_declaration),
     type_declaration: $ => seq($._type_header, '=', field('value', $._type)),
     _associated_type: $ => seq($._type_header, optional(seq('=', field('value', $._type)))),
     _type_header: $ => seq(
@@ -266,14 +273,23 @@ module.exports = grammar({
     named_type: $ => choice(
       field('name', $._type_identifier),
       prec.left(seq(field('name', choice($._type_identifier, $.primitive_type, 'Self')), optional($.type_arguments), '.', $.type_segment, repeat(seq('.', $.type_segment)))),
-      seq(field('name', choice($._type_identifier, $.primitive_type, 'Self')), $.type_arguments),
+      seq(field('name', choice($.identifier, $.primitive_type, 'Self')), $.type_arguments),
     ),
     type_segment: $ => seq(field('name', choice($._type_identifier, $.primitive_type, 'Self')), optional($.type_arguments)),
     _type_identifier: $ => alias($.identifier, $.type_identifier),
     primitive_type: _ => choice('int', 'uint', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64', 'bool', 'void', 'never'),
     origin_type: $ => prec(2, seq(choice('mut', 'ref'), '[', field('origin', $.identifier), ']', field('type', $._type_atom))),
     type_arguments: $ => seq('[', commaList($._type_argument), ']'),
-    _type_argument: $ => choice($.named_type_argument, $.origin_type_argument, $.sourced_type, $.marked_callable_type, prec.dynamic(1, $._type), prec.dynamic(-1, $._expression)),
+    // Bare names are unresolved paths. Only `const` opens expression grammar;
+    // a nested bracket suffix here is always a type application.
+    _type_argument: $ => choice($.named_type_argument, $.origin_type_argument, $.sourced_type, $.marked_callable_type,
+      $._type, $._literal, $.const_argument, prec(1, $.identifier), prec(1, alias($.primitive_type, $.identifier))),
+    const_argument: $ => choice(seq('const', field('value', $._expression)),
+      seq(alias($._broken_const, 'const'), field('value', alias($._incomplete_binary, $.binary_expression)))),
+    _incomplete_binary: $ => seq(field('left', $._expression),
+      field('operator', choice(...binary.flatMap(([, ...ops]) => ops), ...comparison)),
+      // A recovery operand may not skip a separator and bind the next argument.
+      field('right', alias(token.immediate(/[a-zA-Z_][a-zA-Z_0-9]*/), $.identifier))),
     origin_type_argument: $ => seq('origin', field('origin', $.identifier)),
     origin_ref: $ => prec(2, seq('origin', field('origin', $.identifier))),
     named_type_argument: $ => seq(field('name', $.identifier), '=', field('value', $._type_argument)),
@@ -283,8 +299,8 @@ module.exports = grammar({
     tuple_type: $ => seq('(', optional(seq(choice($._type, $.sourced_type), ',', commaList(choice($._type, $.sourced_type)))), ')'),
     callable_type: $ => prec.right(seq(
       optional(field('mode', $.callable_mode)), choice(
-        seq($.callable_parameters, '->', field('result', choice($.intent_type, $._type))),
-        seq($.named_callable_parameters, '->', field('result', $._type), optional($.component_clause)),
+        seq($.callable_parameters, '->', field('result', choice($.intent_type, $.result_type, $._type))),
+        seq($.named_callable_parameters, '->', field('result', choice($.result_type, $._type)), optional($.component_clause)),
       ),
     )),
     named_callable_parameters: $ => seq('(', commaList1($.callable_parameter), ')'),
@@ -300,7 +316,12 @@ module.exports = grammar({
     pack_type: $ => prec.right(PREC.unary, seq('...', $._type_atom)),
     bound_type: $ => prec.right(seq(field('mode', choice('dyn', 'opaque', 'some')), $._type_atom, repeat(seq('+', $._type_atom)))),
 
-    block: $ => seq('{', separated($._statement, $._separator), '}'),
+    block: $ => seq('{', optional($._statements), choice('}', seq($._block_end, alias($._block_close, '}')))),
+    _statements: $ => choice(repeat1($._separator), seq(repeat($._separator), $._statement, repeat(seq(repeat1($._separator), $._statement)), repeat($._separator))),
+    _closure_header: $ => seq(optional(choice($.closure_captures, field('mode', alias($._closure_mode, $.callable_mode)))),
+      field('parameters', $.closure_parameters), optional(seq('->', field('result', choice($.intent_type, $.result_type, $._type))))),
+    _ambiguous_closure: $ => seq($._closure_header, field('body', alias($._ambiguous_block, $.block))),
+    _ambiguous_block: $ => seq(alias($._closure_tail, '{'), alias($._statements, $.uncertain_statements), '}'),
     _statement: $ => choice($.binding, alias($._block_import, $.import_declaration), $.defer_statement, $.yield_statement, $.assignment, $._expression),
     _block_import: $ => seq('import', $._import_spec),
     binding: $ => seq(
@@ -324,7 +345,9 @@ module.exports = grammar({
       seq(choice($.identifier, $.primitive_type, 'Self'), repeat1(seq('.', $.identifier)))),
     _pattern_constructor: $ => choice($.variant_pattern, $.identifier, $.primitive_type, 'Self'),
     constructor_pattern: $ => seq(field('constructor', $._pattern_constructor), '(', commaList($._pattern), ')'),
-    record_pattern: $ => seq(field('constructor', $._pattern_constructor), '{', commaList(choice($.field_pattern, $.rest_pattern)), '}'),
+    _record_head: $ => seq(field('constructor', $._pattern_constructor), '{', commaList(choice($.field_pattern, $.rest_pattern))),
+    record_pattern: $ => seq($._record_head, '}'),
+    _open_record: $ => seq($._record_head, $._record_end, '}'),
     field_pattern: $ => choice(field('name', $.identifier), seq(field('field', $.identifier), ':', field('pattern', $._pattern))),
     access_pattern: $ => seq($.intent, $._pattern_atom),
     range_pattern: $ => seq(field('start', $._pattern_atom), field('operator', choice('..', '..=')), field('end', $._pattern_atom)),
@@ -333,37 +356,59 @@ module.exports = grammar({
     ...expressionRules(false),
     ...expressionRules(true),
 
-    parenthesized_expression: $ => seq('(', $._expression, ')'),
+    // Recovery tokens select productions, not repairs: keep the missing
+    // delimiter mandatory and leave disputed ownership out of value fields.
+    parenthesized_expression: $ => choice(seq('(', $._expression, ')'), seq(
+      alias($._broken_group, '('), alias($._open_catch, $.catch_expression), $._group_end, alias($._group_close, ')'),
+    )),
+    _open_catch: $ => seq($._expression, 'catch', field('pattern', $._pattern), '=>', field('handler', $.uncertain_handler)),
+    _missing_arrow: $ => seq($._arrow_gap, '=>'),
+    uncertain_handler: $ => $._expression,
+    uncertain_propagation: $ => alias($._propagate_incomplete, $.propagation_expression),
+    _propagate_incomplete: $ => seq(field('value', $.uncertain_call), '?'),
+    uncertain_call: $ => prec.left(PREC.postfix, seq(field('function', $._expression), '(', $._broken_call,
+      commaList1($._expression), optional($._call_end), ')')),
+    _opening_bar: $ => seq($._bar_gap, '|'),
+    _partial_parameters: $ => seq($._opening_bar, commaList1($.closure_parameter), '|'),
+    incomplete_closure: $ => seq($.closure_captures, field('parameters', alias($._partial_parameters, $.closure_parameters)), '->',
+      field('result', choice($.intent_type, $.result_type, $._type)), field('body', $.uncertain_body)),
+    uncertain_body: $ => $.block,
     tuple_expression: $ => seq('(', optional(seq($._expression, ',', commaList($._expression))), ')'),
     array_expression: $ => seq('[', commaList($._expression), ']'),
     repeat_expression: $ => seq('[', field('value', $._expression), ';', field('count', $._expression), ']'),
     case_expression: $ => seq('.', field('name', $.identifier)),
-    arguments: $ => seq('(', commaList(choice($.named_argument, seq(optional(choice('mut', 'take', 'ref')), $._expression))), ')'),
+    arguments: $ => seq('(', choice($.uncertain_arguments, commaList($._argument)), ')'),
+    _argument: $ => choice($.named_argument, seq(optional(choice('mut', 'take', 'ref')), $._expression)),
+    uncertain_arguments: $ => seq($._open_arguments, commaList1($._argument)),
     named_argument: $ => seq(field('name', $.identifier), ':', field('value', $._expression)),
-    bracket_arguments: $ => seq('[', commaList1(choice($._expression, prec.dynamic(-1, $._type), $.named_type_argument)), ']'),
+    bracket_arguments: $ => seq('[', commaList1($._expression), ']'),
     record_expression: $ => prec.left(PREC.postfix, seq(
-      field('constructor', choice($._expression_name, $.primitive_type, 'Self', 'self', $.case_expression, $.field_expression, $.bracket_expression)),
+      field('constructor', choice($._expression_name, $.primitive_type, 'Self', 'self', $.case_expression, $.field_expression, $.specialization_expression)),
       field('fields', $.record_fields),
     )),
     record_fields: $ => seq('{', commaList($.record_field), '}'),
     record_field: $ => seq(field('name', $.identifier), optional(seq(':', field('value', $._expression)))),
     closure_parameters: $ => choice('||', seq('|', commaList($.closure_parameter), '|')),
-    fn_closure_parameters: $ => seq('(', commaList($.closure_parameter), ')'),
-    closure_captures: $ => seq('[', commaList(seq(optional($.intent), field('name', choice($.identifier, alias('read', $.identifier), 'self')))), ']'),
+    closure_captures: $ => prec(1, seq('take', '(', commaList(field('name', $.identifier)), ')')),
     closure_parameter: $ => seq(optional($.intent), field('name', choice($.identifier, alias('read', $.identifier))), optional(seq(':', field('type', choice($.intent_type, $._type))))),
-    let_condition: $ => seq('let', field('pattern', $._pattern), '=', optional('ref'), field('value', $._head_expression)),
+    _missing_equals: $ => seq($._equals_gap, '='),
+    _missing_in: $ => seq($._in_gap, 'in'),
+    let_condition: $ => seq('let', field('pattern', $._pattern), choice('=', $._missing_equals), optional('ref'), field('value', $._head_expression)),
     _condition: $ => choice($.let_condition, $._head_expression),
     with_expression: $ => seq('with', optional('mut'), field('pattern', $.binding_pattern), '=', field('value', $._head_expression), field('body', $.block)),
     if_expression: $ => prec.right(seq(
       'if', field('condition', $._condition), field('consequence', $.block),
       optional(seq(optional($._else_line), 'else', field('alternative', choice($.block, $.if_expression, alias($._comptime_if, $.comptime_expression))))),
     )),
-    for_expression: $ => seq('for', field('pattern', $._pattern), optional('?'), 'in', field('iterable', $._head_expression), field('body', $.block)),
+    for_expression: $ => seq('for', choice($.let_condition, seq(choice(
+      seq(field('pattern', $._pattern), optional('?'), choice('in', $._missing_in)),
+      seq(field('pattern', alias($._open_record, $.record_pattern)), choice('in', alias($.identifier, 'in'))),
+    ), field('iterable', $._head_expression))), field('body', $.block)),
     while_expression: $ => seq('while', field('condition', $._condition), field('body', $.block)),
     loop_expression: $ => seq('loop', field('body', $.block)),
     labeled_loop: $ => seq(field('label', $.label), ':', choice($.loop_expression, $.for_expression, $.while_expression)),
     match_expression: $ => seq('match', optional('move'), field('value', $._head_expression), field('body', $.match_body)),
-    match_body: $ => seq('{', commaList($.match_arm), '}'),
+    match_body: $ => seq('{', separated($.match_arm, choice($._line_break, $._newline)), '}'),
     match_arm: $ => seq(field('pattern', $._pattern), optional(seq('if', field('guard', $._head_expression))), '=>', field('value', $._expression)),
     scope_expression: $ => seq('scope', choice(seq(field('name', $.identifier), optional($.arguments)), seq('.', 'cleanup', $.arguments)), field('body', $.block)),
     unsafe_expression: $ => seq('unsafe', field('body', $.block)),

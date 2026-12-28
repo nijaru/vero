@@ -194,6 +194,7 @@ impl Checker<'_> {
         let list = matches!(owner, Type::List(_));
         let bounds = |required: Option<TraitId>| GenericParams {
             params: vec![GenericParam {
+                callable: None,
                 name: "T".into(),
                 bounds: if list {
                     vec![trait_ref(b.storable_trait)]
@@ -367,6 +368,7 @@ impl Checker<'_> {
     pub(super) fn register_sequence_traits(&mut self) {
         let b = self.checked.builtins;
         let count = GenericParam {
+            callable: None,
             name: "N".into(),
             bounds: vec![],
             implicit: false,
@@ -387,6 +389,7 @@ impl Checker<'_> {
         ] {
             let generics = |bound| {
                 let mut params = vec![GenericParam {
+                    callable: None,
                     name: "T".into(),
                     bounds: vec![io::trait_ref(bound)],
                     implicit: false,

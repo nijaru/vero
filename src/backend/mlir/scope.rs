@@ -8,6 +8,8 @@ const PTR: &str = "!llvm.ptr";
 pub(super) const RUNTIME: &str = r#"  llvm.func @__vero_scope_enter(i64) -> !llvm.ptr
   llvm.func @__vero_scope_drain(!llvm.ptr)
   llvm.func @__vero_scope_cancel(!llvm.ptr)
+  llvm.func @__vero_scope_request_cancel(!llvm.ptr)
+  llvm.func @__vero_scope_requested_cancel(!llvm.ptr) -> i1
   llvm.func @__vero_scope_is_cancelled(!llvm.ptr) -> i1
   llvm.func @__vero_cleanup_enter(i64) -> !llvm.ptr
   llvm.func @__vero_cleanup_exit(!llvm.ptr)
@@ -119,7 +121,7 @@ impl<'p> Function<'_, 'p> {
         Some(if query {
             self.call("__vero_scope_is_cancelled", &[scope], "i1")
         } else {
-            self.call("__vero_scope_cancel", &[scope], UNIT)
+            self.call("__vero_scope_request_cancel", &[scope], UNIT)
         })
     }
 

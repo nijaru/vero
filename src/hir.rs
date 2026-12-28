@@ -45,6 +45,7 @@ pub struct Module {
 
 #[derive(Debug, Default)]
 pub struct HirFile {
+    pub recovery: syntax::recovery::Recovery,
     pub module: PathBuf,
     pub declarations: Vec<Decl>,
     pub imports: BTreeMap<String, Binding>,
@@ -477,6 +478,7 @@ impl BodySites<'_> {
     fn expr(&mut self, expr: &Expr) {
         use ExprKind::*;
         match &expr.kind {
+            Missing => unreachable!("incomplete expression admitted to HIR"),
             Name(_) | Case(_) | Literal(_) => {}
             Block(body) | Unsafe(body) => self.block(body),
             Group(e)
@@ -763,6 +765,7 @@ impl Builder<'_> {
                 HirFile {
                     module: path.to_owned(),
                     declarations: ast.declarations,
+                    recovery: ast.recovery,
                     ..HirFile::default()
                 },
             );
@@ -829,6 +832,13 @@ impl Builder<'_> {
                     Binding::Standard(Vec::new())
                 } else if let Some(dependency) = current.dependencies.get(name) {
                     Binding::Module(self.graph.package(dependency).root.clone())
+                } else if current.name.is_some() && current.modules.contains_key(&module.join(name))
+                {
+                    let real = self
+                        .import_route(module.join(name))
+                        .map_err(|_| ImportFailure::Root(name.clone()))?;
+                    self.validate_route(&package, &real, *span)?;
+                    Binding::Module(real)
                 } else {
                     // An unresolved file-local alias still shadows the module's
                     // export, just as an explicit export shadows a wildcard.

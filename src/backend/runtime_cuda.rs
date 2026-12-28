@@ -63,6 +63,7 @@ api!(Driver, &[c"libcuda.so.1"], {
     init: c"cuInit"(c_uint) -> Code;
     device_count: c"cuDeviceGetCount"(*mut c_int) -> Code;
     device: c"cuDeviceGet"(*mut c_int, c_int) -> Code;
+    name: c"cuDeviceGetName"(*mut c_char, c_int, c_int) -> Code;
     capability: c"cuDeviceComputeCapability"(*mut c_int, *mut c_int, c_int) -> Code;
     attribute: c"cuDeviceGetAttribute"(*mut c_int, c_int, c_int) -> Code;
     retain: c"cuDevicePrimaryCtxRetain"(*mut Id, c_int) -> Code;
@@ -173,6 +174,27 @@ impl Queue {
             if let Ok(queue) = Self::create(api, ordinal)
                 && queue.can_allocate()
             {
+                if let Some(probe) = super::probe() {
+                    let mut name = [0; 256];
+                    let mut integrated = 0;
+                    unsafe {
+                        check(
+                            (api.driver.name)(name.as_mut_ptr(), 256, queue.device),
+                            UNAVAILABLE,
+                        )?;
+                        check(
+                            (api.driver.attribute)(&mut integrated, 18, queue.device),
+                            UNAVAILABLE,
+                        )?;
+                        let kind = if integrated == 0 {
+                            "discrete"
+                        } else {
+                            "integrated"
+                        };
+                        let name = CStr::from_ptr(name.as_ptr()).to_string_lossy();
+                        probe.lock().unwrap().device(format!("cuda {kind} {name}"));
+                    }
+                }
                 return Ok(queue);
             }
         }

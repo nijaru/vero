@@ -44,7 +44,7 @@ fn append(mut v: int, digit: int) { v = v * 10 + digit }
 
 impl[K: Equal] Tally[K] {
     pub fn new(take keys: Array[K, 2], direct: bool) -> Self {
-        Tally { inner: MiniMap[K, int].new(take keys, [0, 1]), fallback: 9, direct: direct }
+        Tally { inner: MiniMap.[K, int].new(take keys, [0, 1]), fallback: 9, direct: direct }
     }
 
     pub fn mark(mut self, digit: int) { self.inner.mark_last(digit, append) }
@@ -94,11 +94,11 @@ fn update[K: Equal](mut tally: Tally[K], key: K, refuse: bool) -> void ! CountEr
 
 fn exercise() {
     let key = Key { code: 2 }
-    var hit = Tally[Key].new([Key { code: 1 }, Key { code: 2 }], false)
+    var hit = Tally.[Key].new([Key { code: 1 }, Key { code: 2 }], false)
     update(mut hit, key, false) catch _ => { assert(false) }
     assert(hit.current() == 234567)
 
-    var failed = Tally[Key].new([Key { code: 1 }, Key { code: 2 }], false)
+    var failed = Tally.[Key].new([Key { code: 1 }, Key { code: 2 }], false)
     var caught = false
     update(mut failed, key, true) catch .Refused(n, witness) => {
         assert(n == 2 and witness == 92)
@@ -107,19 +107,19 @@ fn exercise() {
     }
     assert(caught)
 
-    var miss = Tally[int].new([1, 2], false)
+    var miss = Tally.[int].new([1, 2], false)
     update(mut miss, 3, true) catch _ => { assert(false) }
     assert(miss.current() == 1567)
 
-    var direct = Tally[int].new([1, 2], true)
+    var direct = Tally.[int].new([1, 2], true)
     if let mut n = direct.entry(3) { assert(n == 9); n = 10 } else { assert(false) }
     assert(direct.current() == 16)
     if let mut n = direct.entry(3) { assert(n == 10) } else { assert(false) }
 }
 
 fn disjoint() {
-    var a = Tally[int].new([1, 2], false)
-    var b = Tally[int].new([1, 2], false)
+    var a = Tally.[int].new([1, 2], false)
+    var b = Tally.[int].new([1, 2], false)
     var retry = true
     let captured = loop {
         defer a.mark(7)
@@ -164,8 +164,8 @@ fn update_both(mut a: Tally[int], mut b: Tally[int], fail_acquisition: bool) -> 
 }
 
 fn stacked_failures() {
-    var a = Tally[int].new([1, 2], false)
-    var b = Tally[int].new([1, 2], false)
+    var a = Tally.[int].new([1, 2], false)
+    var b = Tally.[int].new([1, 2], false)
     var caught = 0
     update_both(mut a, mut b, true) catch .Refused(n, witness) => {
         assert(n == 40 and witness == 50)
@@ -435,7 +435,7 @@ impl Pair {
 fn main() {
     var pair = Pair { first: 1, second: 2 }
     var attempts = 0
-    if let mut v = pair.select[int](b: 2, attempts: mut attempts, a: 2) {
+    if let mut v = pair.select.[int](b: 2, attempts: mut attempts, a: 2) {
         assert(v == 1)
         v += 3
     } else { assert(false) }

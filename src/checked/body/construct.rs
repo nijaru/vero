@@ -15,10 +15,12 @@ impl Body<'_, '_> {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
             match arg {
-                ast::TypeArgument::Type(ty) if pointee => {
+                ast::TypeArgument::Type(ty) | ast::TypeArgument::PathArg(ty) if pointee => {
                     out.push(self.checker.raw_pointee(ty, &mut self.env)?)
                 }
-                ast::TypeArgument::Type(ty) => out.push(self.ty(ty)?),
+                ast::TypeArgument::Type(ty) | ast::TypeArgument::PathArg(ty) => {
+                    out.push(self.ty(ty)?)
+                }
                 _ => {
                     return Err(invalid(
                         Span {
@@ -68,49 +70,18 @@ impl Body<'_, '_> {
         }
     }
 
-    pub(super) fn expr_generic_args(args: &[ast::Expr]) -> Vec<ast::TypeArgument> {
-        args.iter()
-            .map(|arg| match expr_to_ast_type(arg) {
-                Ok(ty) => ast::TypeArgument::Type(ty),
-                Err(_) => ast::TypeArgument::Constant(arg.clone()),
-            })
-            .collect()
-    }
-
-    pub(super) fn resolve_expr_type_args(
-        &mut self,
-        args: &[ast::Expr],
-        pointee: bool,
-    ) -> Result<Vec<Type>> {
-        let mut out = Vec::with_capacity(args.len());
-        for arg in args {
-            let ast_ty = expr_to_ast_type(arg)?;
-            out.push(if pointee {
-                self.checker.raw_pointee(&ast_ty, &mut self.env)?
-            } else {
-                self.ty(&ast_ty)?
-            });
-        }
-        Ok(out)
-    }
-
-    /// Parse a nominal head expression such as `Foo`, `Foo[int]`, `Self`, or `mod.Foo[int]`.
+    /// Resolve a nominal head such as `Foo`, `Foo.[int]`, `Self`, or `mod.Foo.[int]`.
     /// Returns the declaration and written type arguments for a type or trait head.
     fn alias_head(&mut self, expr: &ast::Expr) -> Result<Option<Type>> {
         let head = match &expr.kind {
-            E::Specialize(inner, _) | E::Index(inner, _) => inner.as_ref(),
+            E::Specialize(inner, _) => inner.as_ref(),
             _ => expr,
         };
         let Some(Declaration::Alias(id)) = self.lookup_decl(head)? else {
             return Ok(None);
         };
-        let converted;
         let args = match &expr.kind {
             E::Specialize(_, args) => args.as_slice(),
-            E::Index(_, args) => {
-                converted = Self::expr_generic_args(args);
-                &converted
-            }
             _ => &[],
         };
         self.checker
@@ -215,43 +186,6 @@ impl Body<'_, '_> {
                                 matches!(decl, Declaration::RawPtr(_)),
                             )?
                         };
-                    return Ok(Some((decl, Some(args))));
-                }
-            }
-            E::Index(inner, raw_args) => {
-                if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
-                    if matches!(
-                        decl,
-                        Declaration::Index | Declaration::Simd | Declaration::Mask
-                    ) {
-                        let args = raw_args
-                            .iter()
-                            .enumerate()
-                            .map(|(i, arg)| {
-                                if matches!(decl, Declaration::Simd) && i == 0 {
-                                    Ok(TypeArgument::Type(expr_to_ast_type(arg)?))
-                                } else {
-                                    Ok(TypeArgument::Constant(arg.clone()))
-                                }
-                            })
-                            .collect::<Result<Vec<_>>>()?;
-                        let ty = self
-                            .checker
-                            .simd_head(decl, &args, &mut self.env, expr.span)?;
-                        return Ok(Some((decl, Some(simd_type_arguments(ty)))));
-                    }
-                    let args = if let Some(args) = self.written_generic_args(
-                        decl,
-                        &Self::expr_generic_args(raw_args),
-                        expr.span,
-                    )? {
-                        args
-                    } else {
-                        self.resolve_expr_type_args(
-                            raw_args,
-                            matches!(decl, Declaration::RawPtr(_)),
-                        )?
-                    };
                     return Ok(Some((decl, Some(args))));
                 }
             }
@@ -681,6 +615,7 @@ impl Body<'_, '_> {
             CallableMode::Serial,
             hint.is_some_and(|s| s.owned),
             None,
+            None,
         )
     }
 
@@ -752,24 +687,6 @@ pub(super) fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
                 name: name.clone(),
                 arguments: Vec::new(),
             });
-            TypeKind::Path(segs)
-        }
-        E::Index(base, args) => {
-            let mut segs = match expr_to_ast_type(base)?.kind {
-                TypeKind::Path(segs) => segs,
-                _ => return Err(invalid(span, "expected a type name")),
-            };
-            let converted = args
-                .iter()
-                .map(|a| {
-                    if matches!(a.kind, E::Literal(_)) {
-                        Ok(TypeArgument::Constant(a.clone()))
-                    } else {
-                        Ok(TypeArgument::Type(expr_to_ast_type(a)?))
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?;
-            segs.last_mut().unwrap().arguments = converted;
             TypeKind::Path(segs)
         }
         E::Specialize(base, args) => {

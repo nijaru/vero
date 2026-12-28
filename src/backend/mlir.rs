@@ -76,7 +76,15 @@ pub(super) fn lower_with_ffi(
 ) -> Result<(String, String)> {
     let program = &native.checked;
     let cyclic = cyclic_functions(&call_graph(program));
-    let mut module = Module::new(native, sources, triple, false, None, &cyclic);
+    let mut module = Module::new(
+        native,
+        sources,
+        triple,
+        matches!(entry, Entry::Tests(_)),
+        false,
+        None,
+        &cyclic,
+    );
     for (index, function) in program.functions.iter().enumerate() {
         if program.gpu.device_functions.contains(&FnId(index)) {
             continue;
@@ -160,7 +168,15 @@ pub(super) fn lower_cgus_with_ffi(
     let mut units = Vec::with_capacity(groups.len() + 1);
     let mut all_drop_types = Vec::new();
     for (cgu_index, (group_name, fn_ids)) in groups.into_iter().enumerate() {
-        let mut module = Module::new(native, sources, triple, true, Some(&fn_symbols), &cyclic);
+        let mut module = Module::new(
+            native,
+            sources,
+            triple,
+            matches!(entry, Entry::Tests(_)),
+            true,
+            Some(&fn_symbols),
+            &cyclic,
+        );
         let mut defined = BTreeSet::new();
         for index in fn_ids {
             defined.insert(FnId(index));
@@ -201,7 +217,15 @@ pub(super) fn lower_cgus_with_ffi(
     }
 
     // Emit the glue CGU: entry point, vtables, and all drop glue definitions.
-    let mut glue = Module::new(native, sources, triple, true, Some(&fn_symbols), &cyclic);
+    let mut glue = Module::new(
+        native,
+        sources,
+        triple,
+        matches!(entry, Entry::Tests(_)),
+        true,
+        Some(&fn_symbols),
+        &cyclic,
+    );
     for ty in &all_drop_types {
         let _ = glue.drop_id(ty);
     }
@@ -313,6 +337,7 @@ impl<'p> Module<'p> {
         native: &'p NativeProgram,
         sources: &'p SourceMap,
         triple: &str,
+        test_entry: bool,
         external_symbols: bool,
         fn_symbols: Option<&'p [String]>,
         cyclic: &'p BTreeSet<usize>,
@@ -320,6 +345,7 @@ impl<'p> Module<'p> {
         let program = &native.checked;
         Self {
             program,
+            test_entry,
             drop_paths: &native.drop_paths,
             drop_hooks: &native.drop_hooks,
             debug_hooks: &native.debug_hooks,
@@ -562,6 +588,7 @@ impl<'p> Module<'p> {
 }
 
 struct Module<'p> {
+    test_entry: bool,
     program: &'p CheckedProgram,
     drop_paths: &'p BTreeMap<DropBody, crate::lower::DropPaths>,
     drop_hooks: &'p BTreeMap<Type, FnId>,
@@ -632,7 +659,8 @@ struct Frame<'p> {
     locals: Vec<Value>,
     local_types: &'p [CheckedLocal],
     indirect_slots: BTreeSet<crate::checked::LocalId>,
-    defers: BTreeMap<DeferId, &'p CheckedExpr>,
+    defers: BTreeMap<DeferId, (&'p CheckedExpr, usize)>,
+    gpu_scopes: Vec<(usize, Value)>,
     loops: BTreeMap<LoopId, LoopTarget>,
     suspension: Option<Suspension>,
     projections: Vec<ProjectionContinuation>,

@@ -330,8 +330,8 @@ pub fn relay[T: Storable, E: Storable](project: (int) -> Result[T?, E], consume:
     fs::write(
         root.join("app/main.vro"),
         r#"import .helpers.{apply, combine, merge, relay}
-fn widen(x: u8) -> int { x.widen[int]() }
-fn narrow(n: int) -> u8? ! int { Some(n.exact[u8]().or_trap()) }
+fn widen(x: u8) -> int { x.widen.[int]() }
+fn narrow(n: int) -> u8? ! int { Some(n.exact.[u8]().or_trap()) }
 fn callbacks() -> ! int {
     var sum = 0
     let stored = |n: int| narrow(n)
@@ -353,34 +353,34 @@ impl Apply for Runner {
 }
 fn via[A: Apply](runner: A, byte: u8) -> int {
     assert(runner.both(|x| widen(x), |y: u8| widen(y), 7) == 14)
-    runner.apply(|n| n.widen[int](), byte)
+    runner.apply(|n| n.widen.[int](), byte)
 }
 fn main() {
     let Ok(()) = callbacks() else { assert(false); return }
     let byte: u8 = 9
     assert(via(Runner {}, byte) == 9)
-    let first = apply(|x| x.widen[int](), byte)
-    let last = apply(x: byte, project: |x| x.widen[int]())
+    let first = apply(|x| x.widen.[int](), byte)
+    let last = apply(x: byte, project: |x| x.widen.[int]())
     assert(first == 9 and last == first)
-    assert(apply(|x| x.widen[int](), 7u8) == 7)
-    assert(apply(|x| x.widen[int](), -3i16) == -3)
-    assert(apply(|xs| xs[1].widen[int](), [0, byte, 2]) == 9)
+    assert(apply(|x| x.widen.[int](), 7u8) == 7)
+    assert(apply(|x| x.widen.[int](), -3i16) == -3)
+    assert(apply(|xs| xs[1].widen.[int](), [0, byte, 2]) == 9)
     let rows = [[0, 1], [2, byte]]
     let cell = apply(|xs| widen(xs[0][1]), rows)
     assert(apply(|xs| widen(xs[0][1]), [[0, 1], [2, byte]]) == cell)
     assert(apply(|xs| widen(xs[1][1]), [[2, byte], [0, 1]]) == cell)
-    assert(apply(|xs: Array[u8, 3]| xs[2].widen[int](), [0, 1, 2]) == 2)
+    assert(apply(|xs: Array[u8, 3]| xs[2].widen.[int](), [0, 1, 2]) == 2)
     let text = text("abc")?
     assert(apply(|xs: Array[Str, 1]| xs[0].len(), [text]) == 3)
     assert(apply(|x| x.len(), "example") == 7)
     assert(apply(|x| x.len(), b"abc") == 3)
-    assert(apply(|x| x.widen[int](), b'A') == 65)
+    assert(apply(|x| x.widen.[int](), b'A') == 65)
     assert(apply(|x| if x { 1 } else { 0 }, true) == 1)
     let named = apply(widen, 7)
     let pointer: fn(u8) -> int = widen
     let stored = apply(pointer, 8)
-    let typed = apply(|n: u8| n.widen[int]() + 1, 9)
-    let mixed = combine(|base, n: u8| base + n.widen[int](), 11)
+    let typed = apply(|n: u8| n.widen.[int]() + 1, 9)
+    let mixed = combine(|base, n: u8| base + n.widen.[int](), 11)
     let merged = merge(|a, b: u8| if a < b { 1 } else { 2 }, 5, 6)
     let by_result = merge(|a, b| -> u8 { a + b }, 3, 4)
     assert(merged == 1u8 and by_result == 7u8)
@@ -402,7 +402,7 @@ fn inferred_callbacks_still_require_a_consistent_contract() {
     );
     reject(
         &format!(
-            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += n.widen[int]() }}, || -> u8 {{ sum.exact[u8]().or_trap() }}) }}"
+            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += n.widen.[int]() }}, || -> u8 {{ sum.exact.[u8]().or_trap() }}) }}"
         ),
         "V1004",
         "conflicts with a live loan",
@@ -514,7 +514,7 @@ pure fn apply[T](x: T, f: pure (T) -> int) -> int { f(x) }
 fn reader(limit: int) -> (pure (int) -> Result[int, int]) + Send ! int {
     if limit < 0 { fail 1 }
     print("prepared") catch _ => assert(false)
-    own |x| if x > limit { Err(2) } else { Ok(x) }
+    own |x| -> Result[int, int] { if x > limit { Err(2) } else { Ok(x) } }
 }
 fn choose(left: bool) -> pure (a: Str, b: Str) -> Str from (value a, value b) {
     own |a, b| if left { a } else { b }
@@ -811,8 +811,8 @@ fn fail_targets_the_outer_result_but_only_a_fallible_header_wraps_success() {
     let cases = r#"
 fn main() {
     assert(invoke(|| fail 7) == Err(7))
-    assert(invoke(|| Ok(Err(7))) == Ok(Err(7)))
-    assert(invoke(|| Err(7)) == Err(7))
+    assert(invoke(|| -> Result[Result[int, int], int] { Ok(Err(7)) }) == Ok(Err(7)))
+    assert(invoke(|| -> Result[Result[int, int], int] { return Err(7) }) == Err(7))
     assert(invoke(|| -> Result[Result[int, int], int] { Err(7) }) == Err(7))
     assert(invoke(|| -> Result[int, int] ! int { Err(7) }) == Ok(Err(7)))
     assert(invoke(|| -> Result[int, int] ! int { fail 7 }) == Err(7))
@@ -850,7 +850,7 @@ pub fn named(n: int) -> Check {
     Ok(n == 2)
 }
 pub fn stored(limit: int) -> Box[own (int) -> Check] ! AllocationError {
-    Box.new(own |n| {
+    Box.new(own |n| -> Check {
         if n < 0 { fail n }
         Ok(n == limit)
     })?
@@ -910,9 +910,9 @@ fn main() {
     disjoint(mut pair.visited, || { defer add(mut pair.accumulated) })
     assert(pair.visited == 3)
     assert(pair.accumulated == 3)
-    let .Ok(n) = use_callback(|x| { if x == 0 { return Ok(5) }; Ok(parse(x)?) }, 0) else { assert(false); return }
+    let .Ok(n) = use_callback(|x| -> Result[int, int] { if x == 0 { return Ok(5) }; Ok(parse(x)?) }, 0) else { assert(false); return }
     assert(n == 5)
-    let .Err(n) = use_callback(|x| Ok(parse(x)?), -1) else { assert(false); return }
+    let .Err(n) = use_callback(|x| -> Result[int, int] { Ok(parse(x)?) }, -1) else { assert(false); return }
     assert(n == 42)
     var count = 0
     var saved = b"old"
@@ -923,6 +923,21 @@ fn main() {
 }
 "#).unwrap();
     success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn borrowing_another_capture_does_not_extend_owned_temporary_storage() {
+    reject(
+        r#"fn main() {
+    let item = List.of(1) catch _ => trap()
+    let n = 1
+    let data = (take(item) || { assert(n == 1); item[..] })()
+    assert(data[0] == 1)
+}
+"#,
+        "V1005",
+        "view of temporary storage",
+    );
 }
 
 #[test]

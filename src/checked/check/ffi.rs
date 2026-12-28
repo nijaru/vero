@@ -79,7 +79,7 @@ impl Checker<'_> {
                 "C integer aliases do not take type arguments",
             )),
             Declaration::RawPtr(mutable) | Declaration::RawSpan(mutable) => {
-                let [TypeArgument::Type(arg)] = args else {
+                let [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)] = args else {
                     return Err(invalid(
                         span,
                         "raw pointer or span requires one element type",
@@ -115,7 +115,10 @@ pub(super) fn boundary(decl: &ast::Decl) -> FunctionBoundary {
 
 pub(super) fn function_signature(f: &CheckedFunction) -> CallableSignature {
     CallableSignature {
-        effects: CallableEffects::new(&f.params, f.from_sources.clone()),
+        effects: CallableEffects {
+            lending: f.lending.clone(),
+            ..CallableEffects::new(&f.params, f.from_sources.clone())
+        },
         abi: f.boundary.abi(),
         owned: false,
         send: false,

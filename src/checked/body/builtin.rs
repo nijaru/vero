@@ -234,7 +234,9 @@ impl Body<'_, '_> {
                 if elem == Some(&Type::U8)
                     && matches!(base.ty, Type::Span(_) | Type::MutSpan(_)) =>
             {
-                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                let Some([ast::TypeArgument::Type(dest) | ast::TypeArgument::PathArg(dest)]) =
+                    written
+                else {
                     return Err(invalid(
                         span,
                         format!(

@@ -196,6 +196,7 @@ impl Body<'_, '_> {
             }
             E::Name(_) | E::Case(_) => return self.named(expr, expected),
             E::Closure {
+                captures,
                 mode,
                 parameters,
                 result,
@@ -203,6 +204,7 @@ impl Body<'_, '_> {
             } => {
                 return self.closure(
                     span,
+                    captures.as_deref(),
                     *mode,
                     parameters,
                     result.as_ref(),
@@ -274,14 +276,19 @@ impl Body<'_, '_> {
             {
                 return self.specialized_function_value(id, args, expected, span);
             }
+            E::Specialize(base, _) => {
+                if let E::Name(name) = &base.kind
+                    && self.find_local(name).is_none()
+                    && self.lookup(base)?.is_none()
+                {
+                    return Err(invalid(base.span, format!("unknown name '{name}'")));
+                }
+                self.expr(base, None)?;
+                return Err(invalid(span, "expected a generic function"));
+            }
             E::Index(base, args) => {
-                if let Some(Declaration::Function(id)) = self.lookup_decl(base)? {
-                    return self.specialized_function_value(
-                        id,
-                        &Self::expr_generic_args(args),
-                        expected,
-                        span,
-                    );
+                if matches!(self.lookup_decl(base)?, Some(Declaration::Function(_))) {
+                    return Err(invalid(span, "function does not support indexing"));
                 }
                 let base = self.expr_with_access(base, None, exclusive)?;
                 let [arg] = args.as_slice() else {
@@ -888,6 +895,22 @@ impl Body<'_, '_> {
                 ),
             ));
         }
+        // A sealed Real witness specializes directly to scalar or lane arithmetic.
+        if matches!(op, Add | Mul)
+            && left.ty.has_generic()
+            && left.ty == right.ty
+            && left.ty.implements_trait(
+                self.program(),
+                &self.env.generics,
+                &io::trait_ref(self.program().builtins.real_trait),
+            )
+        {
+            return Ok(self.node(
+                span,
+                left.ty.clone(),
+                C::Binary(op, Box::new(left), Box::new(right)),
+            ));
+        }
         // Primitive comparisons and operators stay as direct BinaryOp.
         let primitive_cmp = self.is_simd_lane(&lhs_ty) || matches!(lhs_ty, Type::Bool | Type::Str);
         if matches!(op, Eq | Ne) && !primitive_cmp {
@@ -1181,7 +1204,9 @@ impl Body<'_, '_> {
             }
             signature.effects.pure = want.effects.pure;
             if !want.effects.covers(&signature.effects) {
-                let dependency = if signature.effects.writes.is_empty() {
+                let dependency = if !want.effects.lending.accepts(&signature.effects.lending) {
+                    "lending"
+                } else if signature.effects.writes.is_empty() {
                     "return backing"
                 } else {
                     "writeback"
@@ -1208,6 +1233,7 @@ impl Body<'_, '_> {
             (
                 Type::Closure(Box::new(ClosureShape {
                     function: id,
+                    named_captures: false,
                     type_args: args,
                     signature,
                     fields: vec![],

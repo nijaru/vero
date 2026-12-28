@@ -18,6 +18,7 @@ pub(super) struct DrainLoan {
     pending: bool,
 }
 
+#[derive(Clone)]
 pub(in crate::checked) struct TaskInputs {
     pub registrar: Option<LocalId>,
     pub borrowed: BTreeSet<LocalId>,
@@ -115,11 +116,24 @@ impl Builder<'_> {
                 &capture.accesses,
                 false,
             );
-            prepared.push((
-                Slot::Expr(capture.value.id),
-                capture.formation,
-                capture.value.span,
-            ));
+            let argument = Slot::Expr(capture.value.id);
+            for bound in &capture.requirements {
+                self.emit(Event::Require {
+                    argument,
+                    allowed: vec![Transfer {
+                        slot: argument,
+                        component: vec![],
+                        mode: TransferMode::WholeValue,
+                        place: self.places.get(&capture.value.id).cloned(),
+                        window: Some((None, None)),
+                        coerced: false,
+                    }],
+                    bound: bound.clone(),
+                    span: capture.value.span,
+                    projection: false,
+                });
+            }
+            prepared.push((argument, capture.formation, capture.value.span));
         }
         for capture in captures.iter() {
             self.capture_writeback(capture, captures);
@@ -299,6 +313,8 @@ impl Analyzer<'_> {
             }
         }
         deps.insert(Dependency {
+            carrier: None,
+            lent: None,
             origin: BackingOrigin::Known(Origin::Static),
             loan: None,
             component: vec![],
@@ -483,8 +499,24 @@ pub(super) fn merge_values(
 ) -> bool {
     let mut changed = false;
     for (slot, deps) in prior.iter_mut() {
-        let other = incoming.remove(slot).unwrap_or_default();
+        let mut other = incoming.remove(slot).unwrap_or_default();
         let len = deps.len();
+        // A refinement must be published on both branches. Within each
+        // common component, union origins and step markers as usual.
+        if deps.iter().chain(&other).any(|d| d.lent.is_some()) {
+            // The slot and exact owner projection together identify the
+            // provider, even for siblings implementing the same trait.
+            let key = |d: &Dependency| {
+                d.lent
+                    .as_ref()
+                    .map(|b| (d.component.clone(), b.path.clone()))
+            };
+            let keys = |ds: &Dependencies| ds.iter().filter_map(key).collect::<BTreeSet<_>>();
+            let left = keys(deps);
+            let right = keys(&other);
+            deps.retain(|d| key(d).is_none_or(|k| right.contains(&k)));
+            other.retain(|d| key(d).is_none_or(|k| left.contains(&k)));
+        }
         deps.retain(|dep| !dep.role.is_token() || other.contains(dep));
         changed |= deps.len() != len;
         if other

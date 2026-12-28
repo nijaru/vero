@@ -35,7 +35,9 @@ impl GpuType {
 pub(crate) struct GpuProgram {
     pub types: BTreeMap<StructId, (GpuType, Vec<Type>)>,
     pub kernels: BTreeMap<FnId, Kernel>,
+    pub portable_headers: BTreeMap<FnId, Span>,
     pub device_functions: std::collections::BTreeSet<FnId>,
+    pub strict_functions: std::collections::BTreeSet<FnId>,
     pub compute_runtime: bool,
 }
 
@@ -56,6 +58,8 @@ impl GpuProgram {
 #[derive(Clone, Debug)]
 pub(crate) struct Kernel {
     pub shape: [Type; 2],
+    pub weaker_profile: Option<Span>,
+    pub strict_f32: bool,
     pub requires: Option<Admission>,
     pub partitioned: Vec<usize>,
 }

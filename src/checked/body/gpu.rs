@@ -93,7 +93,6 @@ impl Body<'_, '_> {
             (0, [kernel, forwarded @ ..]) => {
                 let (head, written) = match &kernel.value.kind {
                     E::Specialize(head, args) => (head.as_ref(), Some(args.clone())),
-                    E::Index(head, args) => (head.as_ref(), Some(Self::expr_generic_args(args))),
                     _ => (&kernel.value, None),
                 };
                 let not_kernel = || {
@@ -167,6 +166,7 @@ impl Body<'_, '_> {
                 let [r, c] = shape else { unreachable!() };
                 let shape = [r.clone(), c.clone()];
                 let E::Closure {
+                    captures,
                     mode,
                     parameters,
                     result,
@@ -183,6 +183,7 @@ impl Body<'_, '_> {
                     .map(|n| (ParamIntent::Read, Type::Index(Box::new(n.clone()))));
                 let cell = self.closure(
                     cell.value.span,
+                    captures.as_deref(),
                     mode.as_deref(),
                     parameters,
                     result.as_ref(),

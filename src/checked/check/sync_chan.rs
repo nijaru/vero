@@ -15,6 +15,7 @@ impl Checker<'_> {
         for error_id in [send_error, try_send_error] {
             let err = &mut self.checked.enums[error_id.0];
             err.generics.params.push(GenericParam {
+                callable: None,
                 name: "T".into(),
                 bounds: vec![],
                 implicit: false,

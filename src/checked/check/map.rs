@@ -29,6 +29,7 @@ impl Checker<'_> {
                 "Hasher",
                 vec![],
                 CheckedTraitMethod {
+                    lending: Default::default(),
                     name: "write".into(),
                     portable: false,
                     generics: GenericParams::default(),
@@ -52,10 +53,12 @@ impl Checker<'_> {
                 "Hash",
                 vec![bound(equal)],
                 CheckedTraitMethod {
+                    lending: Default::default(),
                     name: "hash".into(),
                     portable: false,
                     generics: GenericParams {
                         params: vec![GenericParam {
+                            callable: None,
                             name: "H".into(),
                             bounds: vec![bound(hasher)],
                             implicit: false,

@@ -40,6 +40,7 @@ impl Checker<'_> {
         use ParamIntent::{Read, Take};
         let b = self.checked.builtins;
         let binder = |name: &str, copy: bool| GenericParam {
+            callable: None,
             name: name.into(),
             bounds: [Some(b.transfer_trait), copy.then_some(b.copy_trait)]
                 .into_iter()

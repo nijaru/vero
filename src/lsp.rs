@@ -178,6 +178,9 @@ struct Document {
 }
 
 struct Analysis {
+    recovery: BTreeMap<FileId, syntax::recovery::Recovery>,
+    #[cfg(candidate_facts)]
+    snapshots: BTreeMap<FileId, (String, Option<i64>, Vec<[u32; 2]>)>,
     sources: SourceMap,
     checked: Result<CheckedProgram>,
     syntax_errors: Vec<Diagnostic>,
@@ -190,6 +193,17 @@ struct Analysis {
 
 impl Analysis {
     fn run(checks: &CheckSession<'_>, graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
+        Self::analyze_documents(checks, graph, overlays, &BTreeMap::new())
+    }
+    fn analyze_documents(
+        checks: &CheckSession<'_>,
+        graph: Result<PackageGraph>,
+        overlays: &Overlay,
+        _documents: &BTreeMap<PathBuf, Document>,
+    ) -> Self {
+        let mut recovery = BTreeMap::new();
+        #[cfg(candidate_facts)]
+        let mut snapshots = BTreeMap::new();
         let mut sources = SourceMap::default();
         let mut inputs = Inputs::default();
         let mut scope = completion::Scope::default();
@@ -235,12 +249,32 @@ impl Analysis {
                         .cloned(),
                 );
             })?;
+            for (&id, file) in &hir.files {
+                recovery.insert(id, file.recovery.clone());
+                #[cfg(candidate_facts)]
+                if let Some(doc) = _documents.get(&sources.get(id).path) {
+                    snapshots.insert(
+                        id,
+                        (
+                            doc.uri.clone(),
+                            doc.version,
+                            file.declarations
+                                .iter()
+                                .map(|d| [d.span.start, d.span.end])
+                                .collect(),
+                        ),
+                    );
+                }
+            }
             scope = completion::Scope::new(&hir, &graph.selected);
             let checked = checks.check(&hir, &graph)?;
             record_names = hir.record_names;
             Ok(checked)
         });
         Self {
+            recovery,
+            #[cfg(candidate_facts)]
+            snapshots,
             sources,
             checked,
             syntax_errors,
@@ -336,9 +370,9 @@ impl Server<'_> {
             Err(_) => AnalysisKey::InvalidTarget(path.to_owned()),
         };
         self.targets.insert(path.to_owned(), key.clone());
-        self.analyses
-            .entry(key)
-            .or_insert_with(|| Analysis::run(&self.checks, graph, &self.overlays));
+        self.analyses.entry(key).or_insert_with(|| {
+            Analysis::analyze_documents(&self.checks, graph, &self.overlays, &self.documents)
+        });
     }
 
     fn analysis(&self, path: &Path) -> &Analysis {
@@ -604,6 +638,28 @@ impl Server<'_> {
         method: &str,
         params: &Value,
     ) -> std::result::Result<Value, (i32, &'static str)> {
+        #[cfg(candidate_facts)]
+        if method == "vero/candidateRecovery" {
+            let absent = (-32602, "no published analysis for document");
+            let path = params["textDocument"]["uri"]
+                .as_str()
+                .and_then(uri_to_path)
+                .ok_or(absent)?;
+            let analysis = self
+                .targets
+                .get(&path)
+                .and_then(|key| self.analyses.get(key))
+                .ok_or(absent)?;
+            let file = analysis.sources.find(&path).ok_or(absent)?;
+            let (uri, version, decls) = analysis.snapshots.get(&file).ok_or(absent)?;
+            let syntax=analysis.syntax_errors.iter().filter_map(|e| {
+                let s=e.primary?;
+                (s.file==file).then(||json!({"primary":[s.start,s.end],"message":e.message,"code":e.code,"related":e.related.iter().map(|(s,_)|[s.start,s.end]).collect::<Vec<_>>()}))
+            }).collect::<Vec<_>>();
+            return Ok(
+                json!({"uri":uri,"version":version,"decls":decls,"syntax":syntax,"facts":analysis.recovery.get(&file).ok_or(absent)?.observe()}),
+            );
+        }
         if method == "workspace/symbol" {
             return Ok(self.workspace_symbols(params["query"].as_str().unwrap_or_default()));
         }
@@ -655,13 +711,10 @@ impl Server<'_> {
         if method == "textDocument/completion" {
             return Ok(self.complete(&path, analysis, cursor.unwrap()));
         }
-        if cursor.is_none() && !analysis.syntax_errors.is_empty() {
+        let Some((line, character)) = cursor else {
             return Ok(self.outline(&path));
-        }
+        };
         let (Ok(program), Some(file)) = (&analysis.checked, analysis.sources.find(&path)) else {
-            if cursor.is_none() {
-                return Ok(self.outline(&path));
-            }
             return Ok(if method == "textDocument/references" {
                 json!([])
             } else {
@@ -670,9 +723,6 @@ impl Server<'_> {
         };
         let source = analysis.sources.get(file);
         let tokens = lexer::lex(&source.text, file).unwrap_or_default();
-        let Some((line, character)) = cursor else {
-            return Ok(document_symbols(program, source, file, &tokens));
-        };
         let Some(offset) = source.utf16_offset(line, character) else {
             return Ok(if method == "textDocument/references" {
                 json!([])
@@ -974,20 +1024,6 @@ fn token_name(token: &Token, name: &str) -> bool {
         Kind::Keyword(spelling) => *spelling == name,
         _ => false,
     }
-}
-
-fn document_symbols(
-    program: &CheckedProgram,
-    source: &Source,
-    file: FileId,
-    tokens: &[Token],
-) -> Value {
-    json!(inspect::symbols(program, file).into_iter().map(|symbol| {
-        let range = span_range(source, symbol.span);
-        let selection = name_span(tokens, symbol.span, &symbol.name)
-            .or_else(|| tokens_in(tokens, symbol.span).next().map(|t| t.span)).unwrap_or(symbol.span);
-        json!({"name": symbol.name, "kind": symbol.kind, "range": range, "selectionRange": span_range(source, selection)})
-    }).collect::<Vec<_>>())
 }
 
 fn target_at(

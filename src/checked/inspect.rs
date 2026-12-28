@@ -181,6 +181,16 @@ pub fn render(
                     .or_else(|| entry["name"].as_str())
                     .unwrap()
                     .to_owned();
+                if entry["kind"] == "trait"
+                    && let Some(methods) = entry["methods"].as_array()
+                {
+                    text.push_str(" {");
+                    for method in methods {
+                        text.push_str("\n    ");
+                        text.push_str(method["signature"].as_str().unwrap());
+                    }
+                    text.push_str("\n}");
+                }
                 if entry["view"] == true {
                     show_loan_carriers(&mut text, &entry["loan_carriers"]);
                 }
@@ -248,10 +258,16 @@ fn render_impl(
                 .iter()
                 .find_map(|(n, id)| (n == &method.name).then_some(*id))
                 .or(method.default_function())?;
-            Some(
-                json!({"name": method.name, "may_suspend": program.functions[id.0].may_suspend,
-                "portable": program.portable_functions.contains(&id)}),
-            )
+            let f = &program.functions[id.0];
+            let mut effects = json!({"name": method.name, "may_suspend": f.may_suspend,
+                "portable": program.portable_functions.contains(&id)});
+            if !f.lending.0.is_empty() {
+                effects["parameters"] = json!(f.params.iter().map(|p| &p.name).collect::<Vec<_>>());
+                effects["lending"] = json!(f.lending.0.keys().map(|&input| json!({
+                    "parameter": input, "contract": f.lending.display(input, &f.params).trim()
+                })).collect::<Vec<_>>());
+            }
+            Some(effects)
         })
         .collect();
     json!({
@@ -671,6 +687,7 @@ fn declaration(
                     [name] => signature.push_str(&format!(" <= {name}")),
                     names => signature.push_str(&format!(" <= ({})", names.join(", "))),
                 }
+                signature.push_str(&function.lending.display(Some(p.local.0), &function.params));
                 if let Some(default) = param_default(p) {
                     signature.push_str(&format!(" = {default}"));
                 }
@@ -699,6 +716,7 @@ fn declaration(
                 &function.params,
                 &function.from_sources,
             );
+            let result = result + &function.lending.display(None, &function.params);
             let receiver = function.params.first().filter(|p| p.name == "self");
             let receiver_json = receiver.map(|p| {
                 let mut value = regions::receiver_json(program, p);
@@ -891,6 +909,7 @@ fn declaration(
             let gen_str = format_generics(&names, &item.generics, 0);
             let mut scope = GenericParams::default();
             scope.params.push(GenericParam {
+                callable: None,
                 name: "Self".into(),
                 bounds: Vec::new(),
                 implicit: false,
@@ -928,10 +947,11 @@ fn declaration(
                             [name] => text.push_str(&format!(" <= {name}")),
                             names => text.push_str(&format!(" <= ({})", names.join(", "))),
                         }
+                        text.push_str(&m.lending.display(Some(p.local.0),&m.params));
                         text
                     }).collect::<Vec<_>>().join(", ");
                     let generics = format_generics(&names, &mscope, scope.params.len());
-                    let result = result_signature(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources);
+                    let result = result_signature(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources) + &m.lending.display(None,&m.params);
                     let flavor = if m.portable { "portable fn" } else { "fn" };
                     let mut method = json!({
                         "name": m.name,

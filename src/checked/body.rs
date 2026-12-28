@@ -87,6 +87,7 @@ pub(super) fn check(
             allow_some: false,
             infer_signature_constraints: false,
         },
+        infer_return: false,
         ret: ret.clone(),
         defining_opaque: match ret {
             Type::Opaque(id, _) => Some(id),
@@ -141,8 +142,11 @@ pub(super) fn check(
         .impl_trait
         .as_ref()
         .is_some_and(|(trait_id, _)| *trait_id == body.checker.checked.builtins.drop_trait);
+    let lending = function
+        .map(|id| body.checker.checked.functions[id.0].lending.clone())
+        .unwrap_or_default();
     ownership::check(
-        &mut body.checker.checked,
+        body.checker,
         &body.env.generics,
         params,
         &body.locals,
@@ -153,7 +157,11 @@ pub(super) fn check(
             .as_ref()
             .is_some_and(|(_, contract)| contract.always),
         is_drop,
-        &ownership::CaptureBindings::default(),
+        &ownership::CaptureBindings {
+            lending,
+            function,
+            ..Default::default()
+        },
         &[],
         None,
     )?;
@@ -175,6 +183,7 @@ fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'
         scopes: Scopes::new(checker.import_site),
         checker,
         env,
+        infer_return: false,
         ret: Type::Void,
         defining_opaque: None,
         err: None,
@@ -338,6 +347,7 @@ struct Body<'a, 'h> {
     // Only projections rooted in self may be forwarded by yield.
     projection_roots: BTreeMap<LocalId, LocalId>,
     guard_bindings: BTreeSet<LocalId>,
+    infer_return: bool,
     outer_count: Option<usize>,
     visit: Option<Visit>,
     visit_places: BTreeMap<LocalId, CheckedPlace>,
@@ -434,6 +444,14 @@ impl Body<'_, '_> {
                     t.substitute_and_normalize(self.program(), &self.env.generics, args)
                 })
             }),
+            Type::Param(i) => self
+                .env
+                .generics
+                .params
+                .get(*i)?
+                .callable
+                .as_ref()
+                .map(|(_, sig)| sig.clone()),
             _ => callable_signature(ty).cloned(),
         }
     }

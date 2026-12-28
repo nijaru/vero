@@ -110,7 +110,7 @@ fn compound_update_pins_the_place_but_allows_reads_until_writeback() {
         reject(
             rhs,
             &format!(
-                "fn change(mut n: int) -> int {{ n = 1; 1 }}\nfn main() -> ! AllocationError {{\n    var a = List[int].new()\n    a.push(0)?\n    a[0] +=\n        {rhs}\n}}"
+                "fn change(mut n: int) -> int {{ n = 1; 1 }}\nfn main() -> ! AllocationError {{\n    var a = List.[int].new()\n    a.push(0)?\n    a[0] +=\n        {rhs}\n}}"
             ),
             "V1004",
             "conflicts with a live loan",
@@ -1639,25 +1639,25 @@ fn typed_builtins_and_control_paths_check_together() {
         tmp.path(),
         "control.vro",
         r#"
-const width: int = 8u8.widen[int]()
+const width: int = 8u8.widen.[int]()
 const label: Str = "é"
 const ready: bool = true
 @derive(Debug)
 enum Error { Lost }
 
 fn header(input: Span[u8]) -> (u16, u32, u64) ! SliceError {
-    let a = input.read_le[u16](0).or_trap()
-    let _ = input.read_be[u16](0).or_trap()
-    let b = input.read_be[u32](0).or_trap()
-    let _ = input.read_le[u32](0).or_trap()
-    let c = input.read_le[u64](0).or_trap()
-    let _ = input.read_be[u64](0).or_trap()
-    let _ = input.read_le[u16](0)?
-    let _ = input.read_be[u16](0)?
-    let _ = input.read_le[u32](0)?
-    let _ = input.read_be[u32](0)?
-    let _ = input.read_le[u64](0)?
-    let _ = input.read_be[u64](0)?
+    let a = input.read_le.[u16](0).or_trap()
+    let _ = input.read_be.[u16](0).or_trap()
+    let b = input.read_be.[u32](0).or_trap()
+    let _ = input.read_le.[u32](0).or_trap()
+    let c = input.read_le.[u64](0).or_trap()
+    let _ = input.read_be.[u64](0).or_trap()
+    let _ = input.read_le.[u16](0)?
+    let _ = input.read_be.[u16](0)?
+    let _ = input.read_le.[u32](0)?
+    let _ = input.read_be.[u32](0)?
+    let _ = input.read_le.[u64](0)?
+    let _ = input.read_be.[u64](0)?
     (a, b, c)
 }
 
@@ -1694,8 +1694,8 @@ fn main() {
     assert(text.bytes().len() == 2)
     let prefix = bytes[..].try_slice(0..=2) catch _ => return
     let byte = prefix.get(0) ?? return
-    let _ = byte.widen[int]()
-    let narrowed = 200.exact[u8]() catch _ => return
+    let _ = byte.widen.[int]()
+    let narrowed = 200.exact.[u8]() catch _ => return
     let Some(value) = choose(Some(narrowed)) else { return }
     let _ = match ordinary(.Ok(value)) {
         Ok(v) => v,
@@ -3351,7 +3351,7 @@ fn main() {
     var xs = buf[..]
     var sum = 0
     while xs.len() > 0 {
-        sum += xs[0].widen[int]()
+        sum += xs[0].widen.[int]()
         xs = xs[1..]
     }
     assert(sum == 6)
@@ -3405,6 +3405,11 @@ fn main() {
 
     let narrower = caller.replace("(value b, value a)", "value a");
     let (ok, diagnostic) = probe_pkg(api, &narrower);
+    assert!(ok, "{diagnostic}");
+
+    // The trait publishes a maximum: widening it is still an error.
+    let restricted = api.replacen("(value a, value b)", "value a", 1);
+    let (ok, diagnostic) = probe_pkg(&restricted, caller);
     assert!(
         !ok && diagnostic.contains("dependencies do not match"),
         "{diagnostic}"
@@ -3903,7 +3908,7 @@ fn main() {{
     }
     reject(
         "empty case is still a view",
-        "view enum Token { Word(Str), Empty }\nfn main() { let _ = List[Token].new() }",
+        "view enum Token { Word(Str), Empty }\nfn main() { let _ = List.[Token].new() }",
         "V1006",
         "List cannot store",
         2,
@@ -4145,7 +4150,7 @@ fn packet1d_audit_regressions() {
         "T2 id_span list mutate",
         false,
         probe_single(
-            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var xs = List[u8].new()\n    xs.push(1)?\n    xs.push(2)?\n    let v = id_span(xs)\n    xs.push(3)?\n    assert(v[0] == 1)\n}\n",
+            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var xs = List.[u8].new()\n    xs.push(1)?\n    xs.push(2)?\n    let v = id_span(xs)\n    xs.push(3)?\n    assert(v[0] == 1)\n}\n",
         ),
         &mut failures,
     );
@@ -5844,7 +5849,7 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "temporary GPU backing",
             "V1005",
-            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var host = [0.0f32]\n    let t = device.download_async(device.allocate_zeroed[f32](1)?.span(), mut host)?\n    (take t).wait()?\n}\nfn main() { assert(true) }\n",
+            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var host = [0.0f32]\n    let t = device.download_async(device.allocate_zeroed.[f32](1)?.span(), mut host)?\n    (take t).wait()?\n}\nfn main() { assert(true) }\n",
             "device.download_async(",
             &[(
                 "device.download_async(",
@@ -5854,7 +5859,7 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "GPU completion outlives lexical scope",
             "V1005",
-            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var dst = device.allocate_zeroed[f32](1)?\n    var host = [0.0f32]\n    var host2 = [0.0f32]\n    var ticket = device.download_async(dst.span(), mut host)?\n    var i = 0\n    while i < 1 {\n        (take ticket).wait()?\n        ticket = device.download_async(dst.span(), mut host2)?\n        i += 1\n    }\n    (take ticket).wait()?\n}\nfn main() { assert(true) }\n",
+            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var dst = device.allocate_zeroed.[f32](1)?\n    var host = [0.0f32]\n    var host2 = [0.0f32]\n    var ticket = device.download_async(dst.span(), mut host)?\n    var i = 0\n    while i < 1 {\n        (take ticket).wait()?\n        ticket = device.download_async(dst.span(), mut host2)?\n        i += 1\n    }\n    (take ticket).wait()?\n}\nfn main() { assert(true) }\n",
             "while i < 1",
             &[(
                 "ticket = device.download_async(dst.span(), mut host2)?",
