@@ -7,7 +7,7 @@ pub enum ParseError {
     Unexpected(int),
     LiteralOverflow(int),
     TooDeep(int),
-    @from Storage(AllocationError),
+    Storage(AllocationError),
 }
 
 @derive(Copy, Debug)
@@ -38,14 +38,14 @@ struct Name {
     end: int,
 }
 
-fn slot(input: Str, names: Span[Name], label: Str) -> int? {
+fn slot(input: Str, names: [Name], label: Str) -> int? {
     for i in 0..names.len() {
         let other = names[i]
         if label == input.slice(other.start..other.end) {
             return Some(i)
         }
     }
-    None
+    return None
 }
 
 struct Parser {
@@ -58,7 +58,7 @@ struct Parser {
 
 impl Parser {
     fn new(line: int, pos: int) -> Self {
-        Self { line, pos, parameters: List[Name].new(), free: List[Name].new(), code: List[Op].new() }
+        return Self { line, pos, parameters: List.[Name].new(), free: List.[Name].new(), code: List.[Op].new() }
     }
     fn parenthesized(mut self, input: Str, depth: int, arguments: bool) -> int ! ParseError {
         if depth == 64 {
@@ -67,7 +67,7 @@ impl Parser {
         self.pos += 1
         self.expression(input, depth + 1)?
         var count = 1
-        while arguments and input.get(self.pos) == Some(b',') {
+        for arguments and input.get(self.pos) == Some(b',') {
             self.pos += 1
             self.expression(input, depth + 1)?
             count += 1
@@ -76,25 +76,25 @@ impl Parser {
             fail .ExpectedClose(self.pos)
         }
         self.pos += 1
-        count
+        return count
     }
     fn emit(mut self, take op: Op) -> ! ParseError {
-        self.code.push(take op)?
+        self.code.push(take op) catch cause => fail .Storage(take cause)
     }
     fn space(mut self, input: Str) {
-        while self.pos < input.len() and input.bytes()[self.pos].is_ascii_whitespace() {
+        for self.pos < input.len() and input.bytes()[self.pos].is_ascii_whitespace() {
             self.pos += 1
         }
     }
     fn name(mut self, input: Str) -> bool {
         let start = self.pos
-        while let Some(b) = input.get(self.pos) {
+        for let Some(b) = input.get(self.pos) {
             if b != b'_' and not b.is_ascii_alphabetic() and not (self.pos > start and b.is_ascii_digit()) {
                 break
             }
             self.pos += 1
         }
-        self.pos != start
+        return self.pos != start
     }
     # Resolve local names to slots. Only the outermost program reads source bytes.
     fn load(mut self, input: Str, name: Name) -> ! ParseError {
@@ -112,7 +112,7 @@ impl Parser {
             return
         }
         let index = self.free.len()
-        self.free.push(name)?
+        self.free.push(name) catch cause => fail .Storage(take cause)
         self.emit(.Capture(index))?
     }
     fn function(mut self, input: Str, depth: int) -> ! ParseError {
@@ -121,7 +121,7 @@ impl Parser {
             fail .ExpectedParameter(self.pos)
         }
         var child = Parser.new(self.line, self.pos + 1)
-        loop {
+        for {
             child.space(input)
             let start = child.pos
             if not child.name(input) or input.slice(start..child.pos) == "fn" {
@@ -130,7 +130,7 @@ impl Parser {
             if slot(input, child.parameters, input.slice(start..child.pos)).is_some() {
                 fail .DuplicateParameter(start)
             }
-            child.parameters.push(Name { start, end: child.pos })?
+            child.parameters.push(Name { start, end: child.pos }) catch cause => fail .Storage(take cause)
             child.space(input)
             let delimiter = input.get(child.pos)
             if delimiter == Some(b')') {
@@ -149,7 +149,7 @@ impl Parser {
             self.load(input, child.free[child.free.len() - 1 - i])?
         }
         let n = child.free.len()
-        let body = Shared.new(take child.code)?
+        let body = Shared.new(take child.code) catch cause => fail .Storage(take cause)
         self.emit(.Function(take body, child.parameters.len(), n))?
     }
     fn atom(mut self, input: Str, depth: int) -> ! ParseError {
@@ -171,7 +171,7 @@ impl Parser {
             }
             return
         }
-        while self.pos < input.len() and input.bytes()[self.pos].is_ascii_digit() {
+        for self.pos < input.len() and input.bytes()[self.pos].is_ascii_digit() {
             self.pos += 1
         }
         if self.pos == start {
@@ -183,7 +183,7 @@ impl Parser {
     fn call(mut self, input: Str, depth: int) -> ! ParseError {
         self.atom(input, depth)?
         self.space(input)
-        while input.get(self.pos) == Some(b'(') {
+        for input.get(self.pos) == Some(b'(') {
             let at = self.pos
             let count = self.parenthesized(input, depth, arguments: true)?
             let site = Site { line: self.line, byte: at }
@@ -193,7 +193,7 @@ impl Parser {
     }
     fn product(mut self, input: Str, depth: int) -> ! ParseError {
         self.call(input, depth)?
-        while input.get(self.pos) == Some(b'*') {
+        for input.get(self.pos) == Some(b'*') {
             let at = self.pos
             self.pos += 1
             self.call(input, depth)?
@@ -203,7 +203,7 @@ impl Parser {
     }
     fn expression(mut self, input: Str, depth: int) -> ! ParseError {
         self.product(input, depth)?
-        while let Some(op) = input.get(self.pos) {
+        for let Some(op) = input.get(self.pos) {
             let at = self.pos
             if op != b'+' and op != b'-' {
                 break
@@ -248,5 +248,5 @@ pub fn parse(input: Str, line: int) -> Statement ! ParseError from input {
     if parser.pos != input.len() {
         fail .Unexpected(parser.pos)
     }
-    Statement { binding, code: take parser.code }
+    return Statement { binding, code: take parser.code }
 }

@@ -5,46 +5,46 @@ import .route.{Action, Endpoint, Route}
 fn rebuilt(take route: Route, take host: Text) -> Route {
     var listener = take route.listener
     listener.host = take host
-    Route { label: take route.label, listener: take listener, action: take route.action }
+    return Route { label: take route.label, listener: take listener, action: take route.action }
 }
 
 test "changing a listener preserves the route and its validated port" -> void ! Failure {
     let old = "{\"name\":\"primary\",\"bind\":{\"host\":\"localhost\",\"port\":8443},\"delivery\":{\"redirect\":\"/health\"}}"
     let expected = "{\"name\":\"primary\",\"bind\":{\"host\":\"edge\",\"port\":8443},\"delivery\":{\"redirect\":\"/health\"}}"
-    var route = decode(old)?
+    var route = decode(old) catch cause => fail .Codec(take cause)
     let Err(.Empty) = try_rehost(mut route, "") else {
         assert(false);
         return
     }
-    assert(encode(route)?.str() == old)
-    let original_host = text(route.listener.host.str())?
+    assert((encode(route) catch cause => fail .Allocation(take cause)).str() == old)
+    let original_host = text(route.listener.host.str()) catch cause => fail .Allocation(take cause)
     let Ok(_) = try_rehost(mut route, "edge") else {
         assert(false);
         return
     }
-    assert(encode(route)?.str() == expected)
+    assert((encode(route) catch cause => fail .Allocation(take cause)).str() == expected)
     let restored = rehost(take route, take original_host)
-    assert(encode(restored)?.str() == old)
-    let other = rebuilt(decode(expected)?, text("localhost")?)
-    assert(encode(other)?.str() == old)
+    assert((encode(restored) catch cause => fail .Allocation(take cause)).str() == old)
+    let other = rebuilt(decode(expected) catch cause => fail .Codec(take cause), text("localhost") catch cause => fail .Allocation(take cause))
+    assert((encode(other) catch cause => fail .Allocation(take cause)).str() == old)
 }
 
 fn endpoint(host: Str, port: u16) -> Endpoint ! Failure {
-    Endpoint.new(text(host)?, port) catch e => fail .Codec(.Endpoint(take e))
+    return Endpoint.new(text(host) catch cause => fail .Allocation(take cause), port) catch e => fail .Codec(.Endpoint(take e))
 }
 
 fn redirects(route: Route, host: Str, path: Str) -> bool {
     let Action.Moved(target) = route.action else {
         return false
     }
-    route.listener.host.str() == host and target.str() == path
+    return route.listener.host.str() == host and target.str() == path
 }
 
 test "transfer a redirect and keep the old listener serving a maintenance page" -> void ! Failure {
-    var old = Route { label: text("primary")?, listener: endpoint("blue", 8443)?, action: Action.Moved(text("/orders")?) }
-    let next = Route { label: text("replacement")?, listener: endpoint("green", old.listener.port())?, action: take old.action }
+    var old = Route { label: text("primary") catch cause => fail .Allocation(take cause), listener: endpoint("blue", 8443)?, action: Action.Moved(text("/orders") catch cause => fail .Allocation(take cause)) }
+    let next = Route { label: text("replacement") catch cause => fail .Allocation(take cause), listener: endpoint("green", old.listener.port())?, action: take old.action }
     assert(old.label.str() == "primary" and old.listener.host.str() == "blue")
-    old.action = Action.Moved(text("/maintenance")?)
+    old.action = Action.Moved(text("/maintenance") catch cause => fail .Allocation(take cause))
     assert(redirects(next, "green", "/orders"))
     assert(redirects(old, "blue", "/maintenance"))
     assert(next.listener.port() == old.listener.port())

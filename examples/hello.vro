@@ -1,9 +1,9 @@
-fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
+fn heading(bytes: [u8]) -> Str? ! Utf8Error from bytes {
     let text = Str.try_from_bytes(bytes)?
     if text.is_empty() {
         return None
     }
-    Some(text)
+    return Some(text)
 }
 
 fn main() {

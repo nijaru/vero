@@ -66,7 +66,7 @@ pub enum Entry[T: Storable] { Pair { first: T, second: T }, Single(T) }
 import .model.Entry
 struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn item(id: int) -> Item { Item { id } }
+fn item(id: int) -> Item { return Item { id } }
 fn stop() -> Item ! int { fail 7 }
 fn interrupted() -> void ! int {
     let entries = List.of(
@@ -142,7 +142,7 @@ enum Problem[E] { Input(E), Pair(E, E) }
 struct Fault { id: int }
 impl Drop for Fault { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn forward(take e: Fault) -> Fault { return e }
-fn wrap[E](take e: E) -> Problem[E] { .Input(take e) }
+fn wrap[E](take e: E) -> Problem[E] { return .Input(take e) }
 fn stop() -> Fault ! int { fail 7 }
 fn interrupted() -> ! int {
     let e = Fault { id: 2 }
@@ -162,7 +162,7 @@ fn main() {
     for expr in [
         "wrap(e)",
         "Problem.Input(e)",
-        "Problem[Fault].Input(e)",
+        "Problem.[Fault].Input(e)",
         "Some((e))",
         "if true { Ok(e) } else { Err(0) }",
         "if true { Ok(0) } else { Err(e) }",
@@ -195,9 +195,9 @@ fn branch_context_flows_back_without_reordering_effects() {
     }
     assert(count == 1 and taken == None)
     let byte: u8 = 7
-    let chosen = if let Some(byte) = Some(true) { assert(byte); 1 } else { byte }
+    let chosen = if let Some(flag) = Some(true) { assert(flag); 1 } else { byte }
     assert(chosen == 1u8)
-    let numeric = match Some(byte) { None => 0, Some(byte) => byte }
+    let numeric = match Some(byte) { None => 0, Some(value) => value }
     assert(numeric == byte)
     let nested = if true { Some(Some(1)) } else { Some(Some(byte)) }
     assert(nested == Some(Some(1u8)))
@@ -246,7 +246,7 @@ fn main() {
     var trace = 0
     let byte: u8 = 7
     let row = [
-        ({ trace = trace * 10 + 1; let byte = true; assert(byte); None }),
+        ({ trace = trace * 10 + 1; let flag = true; assert(flag); None }),
         { trace = trace * 10 + 2; Some(0) },
         { trace = trace * 10 + 3; Some(byte) },
         { trace = trace * 10 + 4; None },
@@ -347,7 +347,7 @@ fn result_constructors_join_success_and_error_payloads_separately() {
     let root = dir.path();
     source(
         root,
-        r#"fn read() -> u8 ! int { 7 }
+        r#"fn read() -> u8 ! int { return 7 }
 fn main() {
     var trace = 0
     let samples = [
@@ -359,14 +359,14 @@ fn main() {
     var total = 0
     for sample in samples {
         match sample {
-            Ok(n) => { total += n.widen[int]() },
+            Ok(n) => { total += n.widen.[int]() },
             Err(code) => { total -= code },
         }
     }
     assert(total == 5)
     let first = if true { Err(2) } else { Ok(7u8) }
     let second = match first {
-        Ok(n) => Err(n.widen[int]()),
+        Ok(n) => Err(n.widen.[int]()),
         Err(code) => { let n = code; Ok(n) },
     }
     assert(second == Ok(2))
@@ -379,8 +379,8 @@ fn main() {
     success(vero(root, &["run", "main.vro"]));
     source(
         root,
-        r#"fn Ok(n: int) -> int { n }
-fn Err(n: int) -> int { -n }
+        r#"fn Ok(n: int) -> int { return n }
+fn Err(n: int) -> int { return -n }
 fn main() { let xs = [Ok(7), Err(2)]; assert(xs[1] == -2) }"#,
     );
     success(vero(root, &["run", "main.vro"]));
@@ -420,23 +420,23 @@ fn inference_and_coverage_errors_identify_the_conflicting_source() {
             "type Str does not implement Storable",
         ),
         (
-            "fn bad(xs: List[Text], seed: Str) { let _ = xs.fold(seed, |acc, n| n.str()) }",
+            "fn fold(xs: List[Text], seed: Str, step: (acc: Str, n: Text) -> Str from acc) {}\nfn bad(xs: List[Text], seed: Str) { fold(xs, seed, |acc, n| n.str()) }",
             "the callback signature does not allow its result to borrow from 'n'",
         ),
         (
-            "fn pick(a: Str, take b: Str) -> Str { b }",
+            "fn pick(a: Str, take b: Str) -> Str { return b }",
             "include 'value b'",
         ),
         (
-            "fn pick(a: Option[bool]) -> int { match a { .None => 0, .Some(true) => 1 } }",
+            "fn pick(a: Option[bool]) -> int { return match a { .None => 0, .Some(true) => 1 } }",
             "not all .Some cases are covered",
         ),
         (
-            "fn bad[T: Clone](rows: List[T]) -> List[T] ! AllocationError { rows.try_clone() catch .Storage(e) => fail e }",
+            "fn bad[T: Clone](rows: List[T]) -> List[T] ! AllocationError { return rows.try_clone() catch .Storage(e) => fail e }",
             "non-exhaustive catch: not all .Item cases are covered",
         ),
         (
-            "fn pick(a: u8) -> int { match a { 0..10 => 0, 11..=255 => 1 } }",
+            "fn pick(a: u8) -> int { return match a { 0..10 => 0, 11..=255 => 1 } }",
             "missing 10",
         ),
     ] {
@@ -459,8 +459,8 @@ fn contextual_names_survive_imports_bindings_tests_and_formatting() {
         root.join("src/helper/lib.vro"),
         r#"
 pub struct Item { pub read: int, pub test: int }
-pub fn read(read item: Item) -> int { item.read }
-pub fn test(read: int, test: int) -> int { read + test }
+pub fn read(read item: Item) -> int { return item.read }
+pub fn test(read: int, test: int) -> int { return read + test }
 "#,
     )
     .unwrap();
@@ -472,7 +472,7 @@ fn sum() -> int {
     let (read, test) = (read(item), item.test)
     let n = test
     assert(n == 23)
-    read + test
+    return read + test
 }
 fn main() { assert(test(sum(), 1) == 43) }
 test "contextual names" { assert(sum() == 42) }
@@ -487,7 +487,7 @@ test "contextual names" { assert(sum() == 42) }
 }
 
 #[test]
-fn from_variants_check_once_and_wrap_affine_errors() {
+fn explicit_conversions_check_once_and_wrap_affine_errors() {
     let dir = fixture();
     let root = dir.path();
     source(
@@ -497,30 +497,30 @@ fn from_variants_check_once_and_wrap_affine_errors() {
 struct Detail { id: int }
 impl Drop for Detail { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 @derive(Debug)
-pub enum AppError[T] { @from
+pub enum AppError[T] {
     Inner(T), Empty }
 fn parse() -> int ! Detail { fail Detail { id: 71 } }
-fn success() -> int ! Detail { 2 }
+fn success() -> int ! Detail { return 2 }
 fn run() -> int ! AppError[Detail] {
     defer print("leaving") catch _ => assert(false)
-    parse()?
+    return parse() catch e => fail .Inner(take e)
 }
-fn explicit() -> Result[int, AppError[Detail]] { Ok(parse()?) }
-fn declared[T](take source: Result[int, T]) -> int ! AppError[T] { (take source)? }
+fn explicit() -> Result[int, AppError[Detail]] { return Ok(parse() catch e => return Err(.Inner(take e))) }
+fn declared[T](take source: Result[int, T]) -> int ! AppError[T] { return (take source) catch e => fail .Inner(take e) }
 fn main() {
     let Err(.Inner(d)) = run() else { assert(false); return }
     assert(d.id == 71)
     drop(take d)
-    let Err(.Inner(d)) = explicit() else { assert(false); return }
-    drop(take d)
-    let Err(.Inner(n)) = declared[int](Err(9)) else { assert(false); return }
+    let Err(.Inner(explicit_detail)) = explicit() else { assert(false); return }
+    drop(take explicit_detail)
+    let Err(.Inner(n)) = declared.[int](Err(9)) else { assert(false); return }
     assert(n == 9)
-    let cb = own || -> int ! AppError[Detail] { parse()? }
-    let Err(.Inner(d)) = cb() else { assert(false); return }
-    drop(take d)
+    let cb = own || -> Result[int, AppError[Detail]] { return parse().map_err(AppError.[Detail].Inner) }
+    let Err(.Inner(callback_detail)) = cb() else { assert(false); return }
+    drop(take callback_detail)
 }
-test "fallible header can use from" -> ! AppError[Detail] {
-    let n = success()?
+test "fallible header maps errors explicitly" -> ! AppError[Detail] {
+    let n = success() catch e => fail .Inner(take e)
     assert(n == 2)
 }
 "#,
@@ -529,13 +529,13 @@ test "fallible header can use from" -> ! AppError[Detail] {
     assert!(
         fs::read_to_string(root.join("main.vro"))
             .unwrap()
-            .contains("@from Inner(T)")
+            .contains("Inner(T)")
     );
     success(vero(root, &["fmt", "--check", "main.vro"]));
     let api: Value =
         serde_json::from_str(&success(vero(root, &["inspect", "main.vro", "--api"]))).unwrap();
     assert!(
-        api.to_string().contains(r#""attributes":["from"]"#),
+        api.to_string().contains("Inner") && !api.to_string().contains(r#""attributes":["from"]"#),
         "{api}"
     );
     assert_eq!(
@@ -547,54 +547,58 @@ test "fallible header can use from" -> ! AppError[Detail] {
     // Shared binders cannot be solved independently for the two cases.
     source(
         root,
-        "enum Disjoint[T] { @from A((T, int)), @from B((bool, T)) }\nfn main() {}",
+        "enum Disjoint[T] { A((T, int)), B((bool, T)) }\nfn main() {}",
     );
     success(vero(root, &["check", "main.vro"]));
 
     for (program, reason) in [
-        ("enum Bad { @from Unit }", "single-payload tuple variant"),
+        // Neither shape nor uniqueness of a payload permits implicit conversion.
         (
-            "enum Bad { @from Pair(int, int) }",
-            "single-payload tuple variant",
+            "enum Bad { Unit }\nfn bad() -> ! Bad { fail 1 }",
+            "expected Bad",
         ),
         (
-            "enum Bad { @from Named { value: int } }",
-            "single-payload tuple variant",
+            "enum Bad { Pair(int, int) }\nfn bad() -> ! Bad { fail (1, 2) }",
+            "expected Bad",
         ),
         (
-            "enum Bad { @from A(Array[int, 1 + 1]), @from B(Array[int, 2]) }",
-            "duplicate @from payload type: Array[int, 2]",
+            "enum Bad { Named { value: int } }\nfn bad() -> ! Bad { fail 1 }",
+            "expected Bad",
         ),
         (
-            "enum E[T, U] { @from A(T), @from B(U) }",
-            "overlapping @from payload types",
+            "enum Bad { A(Array[int, const 1 + 1]), B(Array[int, 2]) }\nfn bad() -> ! Bad { fail [1, 2] }",
+            "expected Bad",
         ),
         (
-            "enum E[T] { @from Dynamic(T), @from Fixed(int) }",
-            "overlapping @from payload types: T and int are not guaranteed to be distinct",
+            "enum E[T, U] { A(T), B(U) }\nfn bad[T, U](take x: T) -> ! E[T, U] { fail take x }",
+            "expected E",
         ),
         (
-            "enum E[T] { @from A((T, int)), @from B((bool, int)) }",
-            "overlapping @from payload types",
+            "enum E[T] { Dynamic(T), Fixed(int) }\nfn bad[T]() -> ! E[T] { fail 1 }",
+            "expected E",
         ),
         (
-            "trait Source { type Error }\nenum E[T: Source] { @from A(T.Error), @from B(int) }",
-            "overlapping @from payload types",
+            "enum E[T] { A((T, int)), B((bool, int)) }\nfn bad[T]() -> ! E[T] { fail (true, 1) }",
+            "expected E",
+        ),
+        (
+            "trait Source { type Error }\nenum E[T: Source] { A(T.Error), B(int) }\nfn bad[T: Source]() -> ! E[T] { fail 1 }",
+            "expected E",
         ),
         (
             "fn f() -> int ! int { fail 1 }\nfn g[E]() -> int ! E { f()? }",
             "cannot propagate int as E",
         ),
         (
-            "fn read(x: int?) -> int { x? }",
+            "fn read(x: int?) -> int { return x? }",
             "cannot propagate None without an Option return",
         ),
         (
-            "import std.io.stdin\nfn scan() -> ! int { for line? in stdin().lines() {} }",
+            "import std.io.stdin\nfn scan() -> ! int { for step in stdin().lines() { let line = step?} }",
             "cannot propagate IoError as int",
         ),
         (
-            "enum E { @from Wrap(int) }\nfn g() -> int ! E { fail 1 }",
+            "enum E { Wrap(int) }\nfn g() -> int ! E { fail 1 }",
             "expected E",
         ),
     ] {
@@ -610,8 +614,8 @@ fn text_coercions_and_views_keep_their_backing() {
     source(
         root,
         r#"
-fn borrow(text: Str) -> Str from text { text }
-fn read_owner(text: Text) -> Str from text { borrow(text) }
+fn borrow(text: Str) -> Str from text { return text }
+fn read_owner(text: Text) -> Str from text { return borrow(text) }
 fn main() {
     let owner = text(" xx,é\nzz ")?
     let tuple = (text("field")?,)
@@ -643,15 +647,17 @@ fn main() {
     );
     success(vero(root, &["run", "main.vro"]));
     for body in [
-        "let text = text(\"x\") catch _ => trap(); text",
-        "text(\"x\") catch _ => trap()",
-        "let b = TextBuilder.new(); b",
-        "let text = text(\"x\") catch _ => trap(); borrow(text)",
-        "let text = text(\"x\") catch _ => trap(); text.trim()",
+        "let text = text(\"x\") catch _ => trap(); return text",
+        "return text(\"x\") catch _ => trap()",
+        "let b = TextBuilder.new(); return b",
+        "let text = text(\"x\") catch _ => trap(); return borrow(text)",
+        "let text = text(\"x\") catch _ => trap(); return text.trim()",
     ] {
         source(
             root,
-            &format!("fn borrow(s: Str) -> Str from s {{ s }}\nfn escape() -> Str {{ {body} }}"),
+            &format!(
+                "fn borrow(s: Str) -> Str from s {{ return s }}\nfn escape() -> Str {{ {body} }}"
+            ),
         );
         failure(vero(root, &["check", "main.vro"]), "backing");
     }
@@ -735,7 +741,7 @@ fn entry_or_insert_drops_only_unstored_owners_and_yields_the_slot() {
 import std.collections.Hasher
 import std.ops.Hash
 struct Key { key: int, stamp: int }
-impl Equal for Key { fn eq(self, other: Self) -> bool { self.key == other.key } }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return self.key == other.key } }
 impl Hash for Key {
     fn hash[H: Hasher](self, mut h: H) { print("hash", self.stamp) catch _ => assert(false); h.write(b"collision") }
 }
@@ -743,7 +749,7 @@ impl Drop for Key { fn drop(mut self) { print("key", self.stamp) catch _ => asse
 struct Item { value: int }
 impl Drop for Item { fn drop(mut self) { print("value", self.value) catch _ => assert(false) } }
 fn main() {
-    var map = Map[Key, Item].new()
+    var map = Map.[Key, Item].new()
     let first = Key { key: 1, stamp: 10 }
     let original = Item { value: 100 }
     with mut item = map.entry_or_insert(take first, take original) { item.value += 1 }?
@@ -764,7 +770,7 @@ fn main() {
     source(
         root,
         r#"fn main() {
-        var map = Map[int, int].new()
+        var map = Map.[int, int].new()
         with mut n = map.entry_or_insert(1, 2) { map.insert(3, n)? }?
     }"#,
     );
@@ -781,11 +787,11 @@ fn sort_families_preserve_every_element_across_sizes_and_receivers() {
     source(
         root,
         r#"
-fn sort[T: Order](mut a: MutSpan[T]) { a.sort_unstable() }
+fn sort[T: Order](mut a: [T]) { a.sort_unstable() }
 fn main() {
     for n in 0..130 {
-        var a = List[int].new()
-        var b = List[int].new()
+        var a = List.[int].new()
+        var b = List.[int].new()
         for i in 0..n {
             let v = (i * 17 + n) % 23
             a.push(v)?
@@ -799,7 +805,7 @@ fn main() {
             assert(a[i] == b[i])
         }
         let descending = true
-        b.sort_unstable(by: |x, y| { if descending { Order.cmp(y, x) } else { Order.cmp(x, y) } })
+        b.sort_unstable(by: |x, y| { return if descending { Order.cmp(y, x) } else { Order.cmp(x, y) } })
         for i in 0..n { assert(b[i] == a[n - 1 - i]) }
     }
     var pair = [2, 1]
@@ -827,10 +833,10 @@ fn reorder_affine_elements_stably_and_copy_spans_into_lists() {
 struct Cell { value: int }
 struct Item { key: int, id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn compare(a: Item, b: Item) -> Ordering { Order.cmp(a.key, b.key) }
-fn sort_generic[T: Order](mut span: MutSpan[T]) -> ! AllocationError { span.sort()? }
+fn compare(a: Item, b: Item) -> Ordering { return Order.cmp(a.key, b.key) }
+fn sort_generic[T: Order](mut span: [T]) -> ! AllocationError { span.sort()? }
 fn main() {
-    var table = Table[Cell].new()
+    var table = Table.[Cell].new()
     table.push(Cell { value: 5 })?
     var rows = mut table.span()
     rows.value[0] += 2
@@ -857,21 +863,21 @@ fn main() {
     span.reverse()
     span.sort(by: |a, b| Order.cmp(a, b))?
     assert(span[0] == 1 and span[2] == 3)
-    var empty = List[int].from([])?
+    var empty = List.[int].from([])?
     empty.sort()?
     empty.sort_unstable()
-    var other = List[int].new()
+    var other = List.[int].new()
     let Ok(()) = empty.append(mut other) else { assert(false); return }
     empty.reverse()
     assert(empty.is_empty())
 
-    var items = List[Item].new()
+    var items = List.[Item].new()
     items.push(Item { key: 2, id: 10 })?
     items.push(Item { key: 1, id: 20 })?
     items.push(Item { key: 2, id: 30 })?
     items.push(Item { key: 1, id: 40 })?
     let descending = false
-    items.sort(by: |a, b| { if descending { compare(b, a) } else { compare(a, b) } })?
+    items.sort(by: |a, b| { return if descending { compare(b, a) } else { compare(a, b) } })?
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     let pointer: fn(Item, Item) -> Ordering = compare
     items.sort(by: pointer)?
@@ -892,7 +898,7 @@ fn main() {
         root,
         r#"struct X { value: int }
     impl Drop for X { fn drop(mut self) {} }
-    fn bad(items: Span[X]) { let xs = List.from(items) }"#,
+    fn bad(items: [X]) { let xs = List.from(items) }"#,
     );
     failure(vero(root, &["check", "main.vro"]), "Copy");
     source(
@@ -913,12 +919,12 @@ fn main() {
             root,
             &format!(
                 r#"
-            fn flip(mut s: MutSpan[Str]) {{ s.reverse() }}
+            fn flip(mut s: [Str]) {{ s.reverse() }}
             fn escape() -> Str {{
                 let owner = text("local") catch _ => trap()
                 var xs = ["static", owner.str()]
                 {reorder}
-                xs[0]
+                return xs[0]
             }}
         "#
             ),
@@ -936,7 +942,7 @@ fn main() {
             var xs = [["static", owner.str()]]
             var s = mut xs[..]
             s[0].reverse()
-            xs[0][0]
+            return xs[0][0]
         }
     "#,
     );
@@ -954,7 +960,7 @@ fn ascii_matches_the_byte_contract_over_the_full_domain() {
         root,
         r#"fn main() {
     var byte = 0u8
-    loop {
+    for {
         print(byte.is_ascii_digit(), byte.is_ascii_whitespace(), byte.is_ascii_alphabetic(), byte.is_ascii_alphanumeric(), byte.to_ascii_lowercase(), byte.to_ascii_uppercase())?
         if byte == 255 { break }
         byte += 1
@@ -991,7 +997,7 @@ fn main() {
         and b'Z'.is_ascii_alphabetic()
         or false)
     var count = 0
-    while yes
+    for yes
         and count < 2 {
         count += 1
     }
@@ -1053,7 +1059,7 @@ fn standard_readers_use_the_read_trait_spelling() {
     let root = dir.path();
     for (module, reader) in [("fs", "File"), ("io", "Stdin"), ("net", "TcpStream")] {
         let program = format!(
-            "import std.{module}.{reader}\nfn consume(mut input: {reader}, mut buf: MutSpan[u8]) {{ let _ = input.read(mut buf) }}\nfn main() {{}}"
+            "import std.{module}.{reader}\nfn consume(mut input: {reader}, mut buf: [u8]) {{ let _ = input.read(mut buf) }}\nfn main() {{}}"
         );
         source(root, &program);
         success(vero(root, &["check", "main.vro"]));
@@ -1102,18 +1108,18 @@ fn whole_file_operations_have_one_canonical_fs_spelling() {
 fn modern_day_one_program_runs_natively() {
     const DAY_ONE: &str = r#"import std.{fs, io}
 @derive(Debug)
-enum Error { @from File(io.IoError), @from Number(ParseIntError), @from Storage(AllocationError), Columns }
+enum Error { File(io.IoError), Number(ParseIntError), Storage(AllocationError), Columns }
 
 fn main() -> ! Error {
-    let input = fs.read("input.txt")?
-    var left = List[int].new()
-    var right = List[int].new()
+    let input = fs.read("input.txt") catch e => fail .File(e)
+    var left = List.[int].new()
+    var right = List.[int].new()
     for line in input.lines() {
         let Some((a, b)) = line.split_once("   ") else { fail .Columns }
-        left.push(int.parse(a)?)?
-        right.push(int.parse(b)?)?
+        left.push(int.parse(a) catch e => fail .Number(e)) catch e => fail .Storage(e)
+        right.push(int.parse(b) catch e => fail .Number(e)) catch e => fail .Storage(e)
     }
-    left.sort()?; right.sort()?
+    left.sort() catch e => fail .Storage(e); right.sort() catch e => fail .Storage(e)
     var distance = 0
     for i in 0..left.len() { distance += max(left[i], right[i]) - min(left[i], right[i]) }
     print(distance) catch _ => assert(false)

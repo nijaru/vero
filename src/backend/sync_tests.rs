@@ -103,11 +103,11 @@ fn main() {
         Ok(_) => assert(false),
         Err((.Refused, owner)) => { assert(owner.id == 2); drop(take owner) },
     }
-    let a = Arc.new(Probe { id: 3 })?
-    let w = a.downgrade()
-    drop(take a)
-    if let Some(_) = w.upgrade() { assert(false) }
-    drop(take w)
+    let arc = Arc.new(Probe { id: 3 })?
+    let weak = arc.downgrade()
+    drop(take arc)
+    if let Some(_) = weak.upgrade() { assert(false) }
+    drop(take weak)
     match Arc.new_recover(Probe { id: 4 }) {
         Ok(_) => assert(false),
         Err((.Refused, owner)) => { assert(owner.id == 4); let retry = Arc.new(take owner)?; drop(take retry) },

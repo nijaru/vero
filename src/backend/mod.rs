@@ -1095,9 +1095,20 @@ fn validate_native_target(triple: &str, os: &str, arch: &str) -> Result<(), Stri
 }
 
 #[cfg(test)]
-fn codegen_units(source: &str) -> Vec<(String, String)> {
+fn codegen_units(source: &str, helper: Option<&str>) -> Vec<(String, String)> {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
-    let input = dir.path().join("main.vro");
+    let input = if let Some(helper) = helper {
+        fs::write(
+            dir.path().join("vero.toml"),
+            "[package]\nname = 'callbacks'\nentry = 'src'\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("src/helper")).unwrap();
+        fs::write(dir.path().join("src/helper/lib.vro"), helper).unwrap();
+        dir.path().join("src/main.vro")
+    } else {
+        dir.path().join("main.vro")
+    };
     fs::write(&input, source).unwrap();
     let graph = crate::pkg::load(
         dir.path(),
@@ -1178,12 +1189,20 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
 fn traversal_unit_sees_both_scalar_callbacks() {
     let units = codegen_units(
         r#"
+import .helper.sum
 fn widen(x: u8) -> u64 { return x.widen.[u64]() }
-fn sum(xs: [u8]) -> u64 {
-    return xs.map(widen).fold(0, |s, n| s.wrapping_add(n))
-}
-fn main() { assert(sum("abc".bytes()) == 294) }
+fn add(s: u64, n: u64) -> u64 { return s.wrapping_add(n) }
+fn main() { assert(sum("abc".bytes(), widen, add) == 294) }
 "#,
+        Some(
+            r#"
+pub fn sum(xs: [u8], map: (u8) -> u64, combine: (u64, u64) -> u64) -> u64 {
+    var result = 0u64
+    for byte in xs { result = combine(result, map(byte)) }
+    return result
+}
+"#,
+        ),
     );
     // Static dispatch alone still left two out-of-line calls per byte.
     assert!(units.iter().any(|(_, ir)| {
@@ -1205,9 +1224,10 @@ fn mask_operator_body_is_visible_to_the_calling_unit() {
     let units = codegen_units(
         r#"
 import std.simd.Mask
-fn combine(a: Mask[32], b: Mask[32]) -> u64 { (a & b).to_bits() }
+fn combine(a: Mask[32], b: Mask[32]) -> u64 { return (a & b).to_bits() }
 fn main() { assert(combine(Mask.from([true; 32]), Mask.from([false; 32])) == 0) }
 "#,
+        None,
     );
     // A declaration alone forces all lanes through the aggregate ABI.
     assert!(units.iter().any(|(_, ir)| ir.lines().any(|line| {

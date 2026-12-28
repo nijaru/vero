@@ -32,14 +32,14 @@ const WIDTH = triangular(3)
 pub const fn triangular(n: int) -> int {
     var accum = 0
     for i in 0..=n { accum += i }
-    accum
+    return accum
 }
 struct Cells[T, const N: int = WIDTH] { contents: Array[T, N] }
-fn fill[const N: int = WIDTH]() -> Array[int, N] { [7; N] }
-fn length[T, const N: int](values: Array[T, N]) -> int { N }
-fn interior[const N: int](values: Array[int, N + 2]) -> int { N }
-fn limit[const N: int = WIDTH](val: int = N + 1) -> int { val }
-fn relay[const N: int]() -> int { limit[N]() }
+fn fill[const N: int = WIDTH]() -> Array[int, N] { return [7; N] }
+fn length[T, const N: int](values: Array[T, N]) -> int { return N }
+fn interior[const N: int](values: Array[int, const N + 2]) -> int { return N }
+fn limit[const N: int = WIDTH](val: int = N + 1) -> int { return val }
+fn relay[const N: int]() -> int { return limit.[N]() }
 fn main() {
     let values: Array[int, 4] = fill()
     let other: Cells[int] = Cells { contents: fill() }
@@ -48,7 +48,7 @@ fn main() {
     assert(length([0, 1, 2]) == 3)
     assert(interior(values) == 2)
     assert(limit() == 7)
-    assert(relay[8]() == 9)
+    assert(relay.[8]() == 9)
     let runtime_input = length(values)
     assert(triangular(runtime_input) == 10)
 }
@@ -70,13 +70,13 @@ const SKIP = false and (1 / 0 == 0)
 const TOTAL = factorial(5)
 const fn factorial(n: int) -> int {
     if n == 0 { return 1 }
-    n * factorial(n - 1)
+    return n * factorial(n - 1)
 }
-fn choose[const B: bool = SKIP]() -> bool { B }
+fn choose[const B: bool = SKIP]() -> bool { return B }
 fn main() {
     assert(TOTAL == 120)
     assert(not choose())
-    assert(choose[true]())
+    assert(choose.[true]())
 }
 "#,
     );
@@ -89,7 +89,7 @@ fn imported_const_fn_is_available_for_types_and_runtime_calls() {
         r#"
 import .sizes.{square, Width}
 fn main() {
-    let values: Array[int, square(2)] = [5; Width]
+    let values: Array[int, const square(2)] = [5; Width]
     assert(values.len() == square(2))
 }
 "#,
@@ -105,7 +105,7 @@ fn main() {
         dir.path().join("src/sizes/lib.vro"),
         r#"
 pub const Width = square(2)
-pub const fn square(n: int) -> int { n * n }
+pub const fn square(n: int) -> int { return n * n }
 "#,
     )
     .unwrap();
@@ -120,35 +120,35 @@ fn const_rejects_type_confusion_effects_overflow_and_source_limits() {
             "const generic parameter requires",
         ),
         (
-            "fn f[const N: int]() -> N { N }\nfn main() {}",
+            "fn f[const N: int]() -> N { return N }\nfn main() {}",
             "is a value, not a type",
         ),
         (
-            "fn f[const N: int]() {}\nfn main() { f[true]() }",
+            "fn f[const N: int]() {}\nfn main() { f.[true]() }",
             "expected int, found bool",
         ),
         (
-            "fn runtime() -> int { 2 }\nconst fn f() -> int { runtime() }\nfn main() {}",
+            "fn runtime() -> int { return 2 }\nconst fn f() -> int { return runtime() }\nfn main() {}",
             "requires a const fn call",
         ),
         (
-            "const fn f(n: i8) -> i8 { n + 1 }\nconst X = f(127)\nfn main() {}",
+            "const fn f(n: i8) -> i8 { return n + 1 }\nconst X = f(127)\nfn main() {}",
             "out of range",
         ),
         (
-            "fn f[const N: int]() -> Array[int, N - 2] { [0; N - 2] }\nfn main() { let _ = f[1]() }",
+            "fn f[const N: int]() -> Array[int, const N - 2] { return [0; N - 2] }\nfn main() { let _ = f.[1]() }",
             "array length must be a nonnegative integer",
         ),
         (
-            "const fn f(n: int) -> int { f(n + 1) }\nconst X = f(0)\nfn main() {}",
+            "const fn f(n: int) -> int { return f(n + 1) }\nconst X = f(0)\nfn main() {}",
             "implementation_limit",
         ),
         (
-            "const fn f() -> int { loop {} }\nconst X = f()\nfn main() {}",
+            "const fn f() -> int { for {} }\nconst X = f()\nfn main() {}",
             "constant evaluation exceeds 100000 steps",
         ),
         (
-            "const A = f(1)\nconst B = f(2)\nconst fn f(n: int) -> int { B + n }\nfn main() {}",
+            "const A = f(1)\nconst B = f(2)\nconst fn f(n: int) -> int { return B + n }\nfn main() {}",
             "cyclic constant dependency",
         ),
     ] {

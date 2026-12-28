@@ -51,7 +51,7 @@ pub fn text(path: Str, content: Str) -> ! IoError {
     fs.write(text: content, path: path, atomic: true)?
 }
 
-pub fn binary(path: Str, content: Span[u8]) -> ! IoError {
+pub fn binary(path: Str, content: [u8]) -> ! IoError {
     fs.write_bytes(path, content, atomic: true)?
 }
 "#,

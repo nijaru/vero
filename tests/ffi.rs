@@ -67,7 +67,7 @@ extern "C" fn arg_count() -> int {
     let argv = env.args()
     if let Some(_) = argv.program_bytes() { return -1 }
     if let Some(_) = argv.get_bytes(0) { return -2 }
-    env.args().len()
+    return env.args().len()
 }
 "#,
     );
@@ -118,7 +118,7 @@ import std.path
 import support.used
 pub import support.{renamed as exposed, Item}
 pub import .facade.*
-pub fn selected() -> i64 { used() }
+pub fn selected() -> i64 { return used() }
 "#,
     );
     write(
@@ -132,7 +132,7 @@ pub fn selected() -> i64 { used() }
         "src/nest/leaf/lib.vro",
         r#"
 extern "C" fn from_leaf() -> i64
-pub fn leaf() -> i64 { unsafe { from_leaf() } }
+pub fn leaf() -> i64 { return unsafe { from_leaf() } }
 "#,
     );
     write(
@@ -143,14 +143,14 @@ extern "C" fn from_selected_callee() -> i64
 extern "C" fn from_reexport() -> i64
 extern "C" fn from_method() -> i64
 extern "C" fn from_unreachable() -> i64
-pub fn used() -> i64 { unsafe { from_selected_callee() } }
-pub fn renamed() -> i64 { unsafe { from_reexport() } }
-pub fn unused() -> i64 { unsafe { from_unreachable() } }
+pub fn used() -> i64 { return unsafe { from_selected_callee() } }
+pub fn renamed() -> i64 { return unsafe { from_reexport() } }
+pub fn unused() -> i64 { return unsafe { from_unreachable() } }
 pub struct Item { value: i64 }
 impl Item {
-    pub fn value(self) -> i64 { self.value + unsafe { from_method() } }
+    pub fn value(self) -> i64 { return self.value + unsafe { from_method() } }
 }
-extern "C" fn explicit_publication() -> i64 { 123 }
+extern "C" fn explicit_publication() -> i64 { return 123 }
 "#,
     );
     ok(&mut vero(root, &["build", "src", "-o", "facade.a"]));
@@ -273,29 +273,29 @@ import std.mem.{Ptr, MutPtr}
 import std.ffi.{CVoid, CChar}
 import std.collections.Map
 
-fn null[T]() -> Ptr[T] { Ptr[T].null() }
-fn erase[T](ptr: Ptr[T]) -> Ptr[CVoid] { ptr.cast[CVoid]() }
-fn same[T: Equal](a: T, b: T) -> bool { a == b }
-unsafe fn next[T](ptr: Ptr[T]) -> Ptr[T] { ptr.offset(1) }
+fn null[T]() -> Ptr[T] { return Ptr.[T].null() }
+fn erase[T](ptr: Ptr[T]) -> Ptr[CVoid] { return ptr.cast.[CVoid]() }
+fn same[T: Equal](a: T, b: T) -> bool { return a == b }
+unsafe fn next[T](ptr: Ptr[T]) -> Ptr[T] { return ptr.offset(1) }
 fn call_native(pointer: unsafe fn(Ptr[u8]) -> Ptr[u8], p: Ptr[u8]) -> Ptr[u8] {
-    unsafe { pointer(p) }
+    return unsafe { pointer(p) }
 }
-fn identity(p: Ptr[u8]) -> Ptr[u8] { p }
+fn identity(p: Ptr[u8]) -> Ptr[u8] { return p }
 
-fn reborrow(data: Span[u8]) -> Span[u8] from data {
-    unsafe { Span.from_raw_parts[Span[u8]](data, data.as_ptr(), data.len()) }
+fn reborrow(data: [u8]) -> view [u8] from data {
+    return unsafe { Ptr.from_raw_parts.[view [u8]](data, data.as_ptr(), data.len()) }
 }
-fn static_span() -> Span[u8] {
-    unsafe { Span.from_static_raw_parts(b"ab".as_ptr(), 2) }
+fn static_span() -> view [u8] {
+    return unsafe { Ptr.from_static_raw_parts(b"ab".as_ptr(), 2) }
 }
 
 test "raw operations" {
-    assert(null[u8]().is_null())
-    let empty = MutPtr[CVoid].null().cast[u8]().as_ptr()
+    assert(null.[u8]().is_null())
+    let empty = MutPtr.[CVoid].null().cast.[u8]().as_ptr()
     assert(empty.is_null())
     let p = b"hello".as_ptr()
-    assert(erase(p).cast[u8]() == p.clone())
-    assert(not p.cast[CChar]().is_null())
+    assert(erase(p).cast.[u8]() == p.clone())
+    assert(not p.cast.[CChar]().is_null())
     assert(same(p, call_native(identity, p)))
     let advanced = unsafe { next(p) }
     assert(p < advanced)
@@ -304,7 +304,7 @@ test "raw operations" {
     let copied = reborrow(static_span())
     assert(copied[1] == b'b')
 
-    var map = Map[Ptr[u8], int].new()
+    var map = Map.[Ptr[u8], int].new()
     map.insert(p, 8) catch _ => assert(false)
     assert(map.contains(p))
 
@@ -319,7 +319,7 @@ test "raw operations" {
         assert(ptr.offset(1).read_copy() == 2)
     }
     let len = bytes.len()
-    var raw = unsafe { MutSpan.from_raw_parts(mut bytes, ptr, len) }
+    var raw = unsafe { MutPtr.from_raw_parts(mut bytes, ptr, len) }
     assert(raw[0] == 4)
     raw[1] = 5
     assert(raw[1] == 5)
@@ -335,31 +335,31 @@ fn unsafe_permissions_close_lexically_and_are_not_erased() {
     let header = r#"
 import std.ffi.{Ptr, MutPtr}
 extern "C" fn foreign(p: Ptr[u8]) -> u8
-unsafe fn local(p: Ptr[u8]) -> u8 { p.read() }
+unsafe fn local(p: Ptr[u8]) -> u8 { return p.read() }
 "#;
     for (body, message) in [
-        ("local(Ptr[u8].null())", "calling an unsafe fn"),
-        ("foreign(Ptr[u8].null())", "calling an extern"),
-        ("let f = local\nf(Ptr[u8].null())", "calling an unsafe fn"),
-        ("let f = foreign\nf(Ptr[u8].null())", "calling an extern"),
-        ("Ptr[u8].null().read()", "read requires an unsafe context"),
+        ("local(Ptr.[u8].null())", "calling an unsafe fn"),
+        ("foreign(Ptr.[u8].null())", "calling an extern"),
+        ("let f = local\nf(Ptr.[u8].null())", "calling an unsafe fn"),
+        ("let f = foreign\nf(Ptr.[u8].null())", "calling an extern"),
+        ("Ptr.[u8].null().read()", "read requires an unsafe context"),
         (
-            "MutPtr[u8].null().write(1)",
+            "MutPtr.[u8].null().write(1)",
             "write requires an unsafe context",
         ),
         (
-            "Ptr[u8].null().offset(1)",
+            "Ptr.[u8].null().offset(1)",
             "offset requires an unsafe context",
         ),
         (
-            "Span.from_raw_parts(b\"\", Ptr[u8].null(), 0)",
+            "Ptr.from_raw_parts(b\"\", Ptr.[u8].null(), 0)",
             "from_raw_parts requires an unsafe context",
         ),
         (
-            "Span.from_static_raw_parts(Ptr[u8].null(), 0)",
+            "Ptr.from_static_raw_parts(Ptr.[u8].null(), 0)",
             "from_static_raw_parts requires an unsafe context",
         ),
-        ("unsafe {}\nforeign(Ptr[u8].null())", "calling an extern"),
+        ("unsafe {}\nforeign(Ptr.[u8].null())", "calling an extern"),
         ("let f: fn(Ptr[u8]) -> u8 = foreign", "expected fn("),
         ("let f: fn(Ptr[u8]) -> u8 = local", "expected fn("),
         (
@@ -379,9 +379,10 @@ unsafe fn local(p: Ptr[u8]) -> u8 { p.read() }
 #[test]
 fn rejects_erased_backing_and_overlapping_loans() {
     let shared = r#"
-fn bad() -> Span[u8] {
+import std.ffi.{Ptr, MutPtr}
+fn bad() -> view [u8] {
     let bytes: Array[u8, 1] = [1]
-    unsafe { Span.from_raw_parts(bytes, bytes[..].as_ptr(), 1) }
+    return unsafe { Ptr.from_raw_parts(bytes, bytes[..].as_ptr(), 1) }
 }
 "#;
     let escape = rejects(shared, "returned view would escape");
@@ -391,18 +392,20 @@ fn bad() -> Span[u8] {
     );
     rejects(
         r#"
-fn bad(a: Span[u8], b: Span[u8]) -> Span[u8] from a {
-    unsafe { Span.from_raw_parts(b, b.as_ptr(), b.len()) }
+import std.ffi.{Ptr, MutPtr}
+fn bad(a: [u8], b: [u8]) -> view [u8] from a {
+    return unsafe { Ptr.from_raw_parts(b, b.as_ptr(), b.len()) }
 }
 "#,
         "returned view would escape",
     );
     let exclusive = r#"
+import std.ffi.{Ptr, MutPtr}
 fn bad() {
     var bytes: Array[u8, 1] = [1]
     var owner = mut bytes[..]
     let p = owner.as_mut_ptr()
-    var loan = unsafe { MutSpan.from_raw_parts(mut owner, p, 1) }
+    var loan = unsafe { MutPtr.from_raw_parts(mut owner, p, 1) }
     owner[0] = 2
     loan[0] = 3
 }
@@ -413,16 +416,17 @@ fn bad() {
         "conflicting loan acquired here and still held by 'loan'"
     );
     let acquisition_order = r#"
+import std.ffi.{Ptr, MutPtr}
 fn bad() {
     var bytes: Array[u8, 1] = [1]
     var owner = mut bytes[..]
-    var loan = unsafe { MutSpan.from_raw_parts(mut owner, owner.as_mut_ptr(), 1) }
+    var loan = unsafe { MutPtr.from_raw_parts(mut owner, owner.as_mut_ptr(), 1) }
     loan[0] = 3
 }
 "#;
     rejects(acquisition_order, "conflicts with a live loan");
     rejects(
-        "fn bad(s: MutSpan[u8]) { s.as_mut_ptr() }",
+        "fn bad(s: view mut [u8]) { s.as_mut_ptr() }",
         "immutable place",
     );
 }
@@ -443,7 +447,7 @@ fn validates_opaque_pointees_repr_and_c_signatures() {
             "only permitted as a raw pointer pointee",
         ),
         (
-            "unsafe fn next[T](p: Ptr[T]) -> Ptr[T] { p.offset(1) }\nfn bad() { unsafe { next(Ptr[CVoid].null()) } }",
+            "unsafe fn next[T](p: Ptr[T]) -> Ptr[T] { return p.offset(1) }\nfn bad() { unsafe { next(Ptr.[CVoid].null()) } }",
             "cannot infer",
         ),
         (
@@ -459,7 +463,7 @@ fn validates_opaque_pointees_repr_and_c_signatures() {
             "CVoid has no dereference",
         ),
         (
-            "fn bad(p: Ptr[CVoid]) { unsafe { Span.from_static_raw_parts(p, 0) } }",
+            "fn bad(p: Ptr[CVoid]) { unsafe { Ptr.from_static_raw_parts(p, 0) } }",
             "CVoid cannot be an element",
         ),
         (
@@ -469,7 +473,7 @@ fn validates_opaque_pointees_repr_and_c_signatures() {
         ("@repr(Rust)\nstruct Bad { x: int }", "expected `C`"),
         ("@repr(C)\nenum Bad { Bad }", "attribute is misplaced"),
         ("extern \"C\" fn bad[T](p: Ptr[T])", "non-generic"),
-        ("extern \"C\" fn bad(x: Span[u8])", "not C-compatible"),
+        ("extern \"C\" fn bad(x: [u8])", "not C-compatible"),
         ("extern \"C\" fn bad(mut x: i32)", "by value"),
         (
             "extern \"C\" fn bad() -> void ! i32",
@@ -488,7 +492,7 @@ fn validates_opaque_pointees_repr_and_c_signatures() {
             "not C-compatible",
         ),
         (
-            "fn bad(f: extern \"C\" fn(Span[u8]) -> void) {}",
+            "fn bad(f: extern \"C\" fn(view [u8]) -> void) {}",
             "not C-compatible",
         ),
     ] {
@@ -540,8 +544,8 @@ import std.ffi.{Ptr, CVoid}
 @repr(C)
 pub struct Pair { pub x: u8, pub y: u64 }
 pub extern "C" fn imported(pair: Pair) -> Ptr[CVoid]
-pub unsafe fn invoke(pair: Pair) -> Ptr[CVoid] { imported(pair) }
-pub fn wrapped(pair: Pair) -> Ptr[CVoid] { unsafe { invoke(pair) } }
+pub unsafe fn invoke(pair: Pair) -> Ptr[CVoid] { return imported(pair) }
+pub fn wrapped(pair: Pair) -> Ptr[CVoid] { return unsafe { invoke(pair) } }
 "#,
     );
     let output = ok(&mut vero(dir.path(), &["inspect", "api.vro", "--api"]));
@@ -610,7 +614,7 @@ extern "C" fn pass(f: extern "C" fn(Large) -> Large, x: Large) -> Large
 extern "C" fn hfa(v: Hfa) -> Hfa
 extern "C" fn narrow(x: i8) -> i8
 extern "C" fn callback(x: Large) -> Large {
-    Large { tag: x.tag, value: x.value + 2, flag: x.flag }
+    return Large { tag: x.tag, value: x.value + 2, flag: x.flag }
 }
 
 test "roundtrip" {
@@ -626,9 +630,9 @@ test "roundtrip" {
     assert(f.x == 3.0 and f.y == 1.0 and f.z == 2.0)
     assert(unsafe { narrow(-5) } == -6)
     let i: CInt = -10
-    assert(10.exact[CUInt]().or_trap() == 10)
-    assert(i.widen[CLong]() == -10 and 20.exact[CULong]().or_trap() == 20)
-    assert(2.exact[CSize]().or_trap() == 2 and 1.exact[CChar]().or_trap() == 1)
+    assert(10.exact.[CUInt]().or_trap() == 10)
+    assert(i.widen.[CLong]() == -10 and 20.exact.[CULong]().or_trap() == 20)
+    assert(2.exact.[CSize]().or_trap() == 2 and 1.exact.[CChar]().or_trap() == 1)
 }
 "#,
     );
@@ -744,7 +748,11 @@ fn compute_only_binary_does_not_pull_hosted_runtime_symbols() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
     let dir = temp();
-    write(dir.path(), "compute.vro", "fn main() -> i64 { 40 + 2 }\n");
+    write(
+        dir.path(),
+        "compute.vro",
+        "fn main() -> i64 { return 40 + 2 }\n",
+    );
     ok(&mut vero(
         dir.path(),
         &["build", "compute.vro", "-o", "compute"],

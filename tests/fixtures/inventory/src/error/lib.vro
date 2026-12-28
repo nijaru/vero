@@ -11,7 +11,7 @@ pub enum Failure {
     Json(JsonError),
     Fields(FieldsError),
     Number(int, ParseIntError),
-    @from Allocation(AllocationError),
+    Allocation(AllocationError),
     Output(IoError),
     ArrayRequired(int),
     NameRequired(int),

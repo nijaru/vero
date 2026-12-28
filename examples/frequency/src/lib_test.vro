@@ -1,11 +1,11 @@
 import std.io.Read
 
 test "a selection and its lines give the same counts" -> ! Problem {
-    var selection = text("red blue\nred\u{2003}茶")?
-    var all = Map[Text, int].new()
+    var selection = text("red blue\nred\u{2003}茶") catch cause => fail .Storage(take cause)
+    var all = Map.[Text, int].new()
     add_words(mut all, selection.str())?
     drop(take selection)
-    var lines = Map[Text, int].new()
+    var lines = Map.[Text, int].new()
     add_words(mut lines, "red blue")?
     add_words(mut lines, "red 茶")?
     assert(all == lines)
@@ -37,7 +37,7 @@ struct Input {
 
 impl Read for Input {
     type Error = Fault
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
+    fn read(mut self, mut buf: [u8]) -> int ! Fault {
         if self.at == self.data.len() and self.stop {
             fail .Stop
         }
@@ -54,19 +54,19 @@ impl Read for Input {
         var out = mut buf[..n]
         out.copy_from(self.data[self.at..self.at + n])
         self.at += n
-        n
+        return n
     }
 }
 
 test "every read boundary agrees with whole text" -> ! ScanError[Fault] {
     let sample = " one\u{000b}茶\u{2003}😀 two\r\none 茶"
-    var expected = Map[Text, int].new()
-    add_words(mut expected, sample)?
+    var expected = Map.[Text, int].new()
+    add_words(mut expected, sample) catch cause => fail .Count(take cause)
     for cut in 0..sample.len() + 1 {
         var data = Bytes.new()
         data.extend(sample.bytes()) catch e => fail .Count(.Storage(e))
         var input = Input { data: take data, at: 0, cut, stop: false }
-        var actual = Map[Text, int].new()
+        var actual = Map.[Text, int].new()
         count(mut actual, mut input)?
         assert(actual == expected)
     }
@@ -76,7 +76,7 @@ test "only EOF finishes an unterminated word" -> ! AllocationError {
     var data = Bytes.new()
     data.extend(b"first partial")?
     var input = Input { data: take data, at: 0, cut: 8, stop: true }
-    var counts = Map[Text, int].new()
+    var counts = Map.[Text, int].new()
     let Err(.Read(.Stop)) = count(mut counts, mut input) else {
         assert(false);
         return

@@ -32,10 +32,10 @@ fn exercise(source: &str) {
 fn text_probes_borrow_utf8_bytes_and_never_replace_the_resident_key() {
     exercise(
         r#"
-fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? from value m { m.get(key) }
+fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? from value m { return m.get(key) }
 fn main() {
-    var m = Map[Text, int].new()
-    var s = Set[Text].new()
+    var m = Map.[Text, int].new()
+    var s = Set.[Text].new()
     let backing = text("!héllo?")?
     let key = backing.str().slice(1..7)
     m.insert(text("héllo")?, 41)?
@@ -70,10 +70,14 @@ fn specialized_probes_and_folds_have_no_heap_copy_or_virtual_call() {
     // Inspect the unoptimized lowering, before dead branches can disappear.
     let dir = project(
         r#"
-import std.collections.Each
 import std.map.Key
-fn lookup[K: Key](m: Map[K, int], key: K.Query) -> int? { m.get(key) }
-fn sum(xs: some Each[int]) -> int { xs.fold(0, |a, x| a + x) }
+fn lookup[K: Key](m: Map[K, int], key: K.Query) -> int? { return m.get(key) }
+fn fold_range(start: int, end: int, step: (int, int) -> Result[int, int]) -> int ! int {
+    var sum = 0
+    for n in start..end { sum = step(sum, n)? }
+    return sum
+}
+fn sum(end: int) -> int { return fold_range(0, end, |a, n| Ok(a + n)) catch _ => trap() }
 fn probe(mut m: Map[Text, int], mut s: Set[Text], k: Str) {
     assert(not m.contains(k) and lookup(m, k) == None)
     if let v = m.inspect(k) { assert(false) }
@@ -82,13 +86,17 @@ fn probe(mut m: Map[Text, int], mut s: Set[Text], k: Str) {
     if let Some(_) = s.remove(k) { assert(false) }
 }
 fn main() {
-    var m = Map[Text, int].new()
-    var s = Set[Text].new()
+    var m = Map.[Text, int].new()
+    var s = Set.[Text].new()
     probe(mut m, mut s, "needle")
-    assert(sum(0..4) == 6)
-    assert((0..4).any(|x| x == 2))
-    assert((0..4).all(|x| x < 4))
-    let Ok(3) = (1..3).try_fold(0, |a, n| -> int ! int { a + n }) else { assert(false); return }
+    assert(sum(4) == 6)
+    var any = false
+    for n in 0..4 { if n == 2 { any = true; break } }
+    assert(any)
+    var all = true
+    for n in 0..4 { if n >= 4 { all = false; break } }
+    assert(all)
+    let Ok(3) = fold_range(1, 3, |a, n| Ok(a + n)) else { assert(false); return }
 }
 "#,
     );
@@ -136,7 +144,7 @@ pub struct Receipt { pub group: int, pub left: int }
 pub fn save[K: Key](mut rows: Map[K, Receipt], id: K.Query, left: int) -> Receipt? ! AllocationError {
     let old = rows.get(id)
     rows.set(id, Receipt { group: 3, left })?
-    old
+    return old
 }
 "#).unwrap();
     fs::write(
@@ -146,7 +154,7 @@ import .desk.{Receipt, save}
 import std.map.set
 
 fn main() {
-    var orders = Map[u64, Receipt].new()
+    var orders = Map.[u64, Receipt].new()
     let None = save(mut orders, u64.max, 9)? else { assert(false); return }
     let None = save(mut orders, 0, 6)? else { assert(false); return }
     let Some(prior) = save(mut orders, u64.max, 3)? else { assert(false); return }
@@ -157,7 +165,7 @@ fn main() {
     for (_, row) in orders { digits = digits * 10 + row.left }
     assert(digits == 36)
 
-    var names = Map[Text, Receipt].new()
+    var names = Map.[Text, Receipt].new()
     var name = text("Lima")?
     let None = save(mut names, name.str(), 4)? else { assert(false); return }
     let Some(before) = save(mut names, "Lima", 2)? else { assert(false); return }
@@ -166,7 +174,7 @@ fn main() {
     let Some(old) = names.get("Lima") else { assert(false); return }
     assert(old.left == 2 and not names.contains(name))
 
-    var counts = Map[int, int].new()
+    var counts = Map.[int, int].new()
     set(mut counts, -1, 6)?
     counts.set(-1, 7)?
     assert(counts.len() == 1 and counts.get(-1) == Some(7))
@@ -187,7 +195,7 @@ fn map_order_survives_growth_replacement_removal_and_reuse() {
     exercise(
         r#"
 fn main() {
-    var m = Map[int, int].new()
+    var m = Map.[int, int].new()
     for i in 0..128 { m.insert(i, i)? }
     for i in 0..128 { m.insert(i, i + 1)? }
     m.retain(|k, v| k % 2 == 1)
@@ -220,9 +228,9 @@ fn main() {
 fn ordered_list_edits_and_span_searches() {
     exercise(
         r#"
-fn search[T: Order](xs: Span[T], x: T) -> int ! int { xs.binary_search(x)? }
+fn search[T: Order](xs: [T], x: T) -> int ! int { return xs.binary_search(x)? }
 fn main() {
-    var xs = List[int].new()
+    var xs = List.[int].new()
     assert(xs.first() == None and xs.last() == None)
     let Err(0) = xs.binary_search(3) else { assert(false); return }
     assert(xs[..].position(|x| true) == None)
@@ -243,7 +251,7 @@ fn main() {
     let shared = xs[..]
     assert(shared.first() == Some(3) and shared.last() == Some(7))
     var calls = 0
-    assert(shared.position(|n| { calls += 1; n > 1 }) == Some(0) and calls == 1)
+    assert(shared.position(|n| { calls += 1; return n > 1 }) == Some(0) and calls == 1)
     var span = mut xs[..]
     span.fill(8)
     assert(span.first() == Some(8) and span.last() == Some(8))
@@ -256,7 +264,7 @@ fn main() {
     let words = List.of(text("cat")?, text("dog")?)?
     let Ok(1) = search(words, text("dog")?) else { assert(false); return }
     assert(words[..].position(|s| s.str() == "owl") == None)
-    var empty = List[int].new()
+    var empty = List.[int].new()
     var slice = mut empty[..]
     assert(slice.first() == None and slice.last() == None)
     slice.fill(1)
@@ -270,8 +278,8 @@ fn main() {
 fn span_copies_preserve_element_dependencies() {
     exercise(
         r#"
-fn fill(mut xs: MutSpan[Str] <= value label, label: Str) { xs.fill(label) }
-fn copy(mut xs: MutSpan[Str] <= value labels[*], labels: Span[Str]) { xs.copy_from(labels) }
+fn fill(mut xs: [Str] <= value label, label: Str) { xs.fill(label) }
+fn copy(mut xs: [Str] <= value labels[*], labels: [Str]) { xs.copy_from(labels) }
 fn main() {
     let word = text("word")?
     var dst = ["", ""]
@@ -294,14 +302,14 @@ struct Item { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Item { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
 fn main() {
     let drops = Arc.new(Atomic.new(0))?
-    var xs = List[Item].with_capacity(8)?
+    var xs = List.[Item].with_capacity(8)?
     for i in 0..8 { xs.insert(i, Item { id: i, drops: drops.share() })? }
     let cap = xs.capacity()
     let removed = xs.remove(2)
     assert(removed.id == 2 and xs[2].id == 3)
     with d = drops.inspect() { assert(d.load() == 0) }
     var visits = 0
-    xs.retain(|item| { visits += 1; item.id % 2 == 1 })
+    xs.retain(|item| { visits += 1; return item.id % 2 == 1 })
     assert(visits == 7 and xs.len() == 4)
     for i in 0..4 { assert(xs[i].id == 2 * i + 1) }
     with d = drops.inspect() { assert(d.load() == 3) }
@@ -326,7 +334,7 @@ fn key_updates_hash_once_per_operation() {
         r#"
 import std.collections.Hasher
 struct Key { calls: Arc[Atomic[int]] }
-impl Equal for Key { fn eq(self, other: Self) -> bool { true } }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return true } }
 impl Hash for Key {
     fn hash[H: Hasher](self, mut h: H) {
         with n = self.calls.inspect() { n.fetch_add(1); }
@@ -335,7 +343,7 @@ impl Hash for Key {
 }
 fn main() {
     let calls = Arc.new(Atomic.new(0))?
-    var m = Map[Key, int].with_capacity(4)?
+    var m = Map.[Key, int].with_capacity(4)?
     with mut v = m.entry_or_insert(Key { calls: calls.share() }, 1) { v += 1 }?
     with mut v = m.entry_or_insert_with(Key { calls: calls.share() }, || 0) { v += 1 }?
     let key = Key { calls: calls.share() }
@@ -353,18 +361,18 @@ fn lazy_entries_and_retention_with_collisions_and_affine_keys() {
         r#"
 import std.collections.Hasher
 struct Key { id: int, drops: Arc[Atomic[int]] }
-impl Equal for Key { fn eq(self, other: Self) -> bool { self.id == other.id } }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return self.id == other.id } }
 impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { h.write(b"collision") } }
 impl Drop for Key { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
-fn make(id: int, drops: Arc[Atomic[int]]) -> Key { Key { id: id, drops: drops.share() } }
+fn make(id: int, drops: Arc[Atomic[int]]) -> Key { return Key { id: id, drops: drops.share() } }
 fn main() {
     let keys = Arc.new(Atomic.new(0))?
     let vals = Arc.new(Atomic.new(0))?
-    var m = Map[Key, Key].with_capacity(16)?
+    var m = Map.[Key, Key].with_capacity(16)?
     let cap = m.capacity()
     var calls = 0
     for i in 0..32 {
-        with mut v = m.entry_or_insert_with(make(i % 16, keys), || { calls += 1; make(i, vals) }) {
+        with mut v = m.entry_or_insert_with(make(i % 16, keys), || { calls += 1; return make(i, vals) }) {
             assert(v.id == i)
             v.id += 16
         }?
@@ -373,7 +381,7 @@ fn main() {
     with d = keys.inspect() { assert(d.load() == 16) }
     with d = vals.inspect() { assert(d.load() == 0) }
     var seen = 0
-    m.retain(|k, v| { seen += 1; assert(v.id == k.id + 32); k.id % 4 == 0 })
+    m.retain(|k, v| { seen += 1; assert(v.id == k.id + 32); return k.id % 4 == 0 })
     assert(m.len() == 4 and seen == 16)
     with d = keys.inspect() { assert(d.load() == 28) }
     with d = vals.inspect() { assert(d.load() == 12) }
@@ -409,8 +417,8 @@ impl Drop for Token { fn drop(mut self) { with d = self.drops.inspect() { d.fetc
 struct Row { a: Token, b: Token }
 fn main() {
     let d = Arc.new(Atomic.new(0))?
-    var t = Table[Row].new()
-    var p = Pool[Token].new()
+    var t = Table.[Row].new()
+    var p = Pool.[Token].new()
     assert(t.is_empty() and p.is_empty())
     for i in 0..4 { t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } })? }
     let cap = t.capacity()
@@ -438,7 +446,7 @@ fn main() {
     drop(take p)
     drop(take old)
     with n = d.inspect() { assert(n.load() == 14) }
-    var ids = Pool[int].new()
+    var ids = Pool.[int].new()
     for i in 0..300 {
         let Ok(id) = ids.insert(i) else { assert(false); return }
         assert(ids.len() == 1)
@@ -447,7 +455,7 @@ fn main() {
     }
     let x = Set.of(1, 2)?
     let y = Set.of(2, 3)?
-    assert(not x.is_subset(y) and Set[int].new().is_subset(x))
+    assert(not x.is_subset(y) and Set.[int].new().is_subset(x))
     assert(x.union(y)? == Set.of(1, 2, 3)?)
     assert(x.intersection(y)? == Set.of(2)? and x.difference(y)? == Set.of(1)?)
 }
@@ -457,35 +465,47 @@ fn main() {
 
 #[test]
 fn folds_retain_the_seed_not_the_collection() {
-    let source = r#"import std.collections.Each
-struct Steps { n: int }
-impl Pull[int] for Steps {
+    let source = r#"struct Steps { n: int }
+impl Cursor[int] for Steps {
     fn next(mut self) -> int? {
         if self.n == 2 { return None }
         self.n += 1
-        Some(self.n)
+        return Some(self.n)
     }
 }
-fn keep(xs: some Each[int], seed: Str) -> Str from value seed {
-    xs.fold(seed, |a, n| a)
+fn fold(xs: [int], seed: Str, step: (a: Str, n: int) -> Str from value a) -> Str from value seed {
+    var result = seed
+    for n in xs { result = step(result, n) }
+    return result
+}
+fn keep(xs: [int], seed: Str) -> Str from value seed { return fold(xs, seed, |a, n| a) }
+fn checked(xs: [int], seed: Str, step: (a: Str, n: int) -> Result[Str, Str] from value a) -> Result[Str, Str] from value seed {
+    var result = seed
+    for n in xs { result = step(result, n)? }
+    return Ok(result)
+}
+fn first_failure(mut stream: some Cursor[int], seed: Str, step: (a: Str, n: int) -> Result[Str, Str] from value a) -> Result[Str, Str] from value seed {
+    var result = seed
+    for n in mut stream { result = step(result, n)? }
+    return Ok(result)
 }
 fn main() {
     let steps = List.of(1, 2)?
     let word = text("xxseed")?
     assert(keep(steps, word.str()) == "xxseed")
-    assert(steps.fold(word.str(), |a, n| a.strip_prefix("x") ?? a) == "seed")
-    let Err(rest) = steps.try_fold(word.str(), |a, n| -> Str ! Str {
-        if n == 2 { fail a }
-        a.strip_prefix("x") ?? a
+    assert(fold(steps, word.str(), |a, n| a.strip_prefix("x") ?? a) == "seed")
+    let Err(rest) = checked(steps, word.str(), |a, n| {
+        if n == 2 { return Err(a) }
+        return Ok(a.strip_prefix("x") ?? a)
     }) else { assert(false); return }
     assert(rest == "xseed")
     var stream = Steps { n: 0 }
-    let Err(first) = stream.try_fold(word.str(), |a, n| -> Str ! Str { fail a }) else { assert(false); return }
+    let Err(first) = first_failure(mut stream, word.str(), |a, n| Err(a)) else { assert(false); return }
     assert(first == "xxseed" and stream.n == 1)
     var backing = text("seed")?
-    let xs = List[int].new()
+    let xs = List.[int].new()
     let result = keep(xs, backing.str())
-    let Ok(other) = xs.try_fold(backing.str(), |a, n| -> Str ! int { "visited" }) else { assert(false); return }
+    let Ok(other) = checked(xs, backing.str(), |a, n| Ok("visited")) else { assert(false); return }
     drop(take xs)
     assert(result == "seed" and other == result)
 }
@@ -510,41 +530,67 @@ fn main() {
 }
 
 #[test]
-fn folds_specialize_through_each_and_preserve_failure_source() {
+fn folds_specialize_through_cursor_and_preserve_failure_source() {
     exercise(
         r#"
-import std.collections.Each
-fn total(xs: some Each[int]) -> int { xs.fold(0, |a, n| a + n) }
-fn checked(xs: some Each[int]) -> int ! int { xs.try_fold(0, add)? }
-fn count[T](xs: some Each[T]) -> int { xs.fold(0, |a, x| a + 1) }
-fn add(take a: int, n: int) -> int ! int { if n == 3 { fail n }; a + n }
-struct Broken { n: int }
-impl Each[int, int] for Broken {
-    fn each(self, visit) { if let .Stop = visit(self.n) { return }; fail 42 }
+fn total(xs: [int]) -> int { var sum = 0; for x in xs { sum += x }; return sum }
+fn range_sum(start: int, end: int, seed: int) -> int {
+    var result = seed
+    for n in start..end { result += n }
+    return result
+}
+fn checked(xs: [int], step: (take int, int) -> Result[int, int]) -> int ! int {
+    var sum = 0
+    for x in xs { sum = step(sum, x)? }
+    return sum
+}
+fn count[T](xs: [T]) -> int { var n = 0; for _ in xs { n += 1 }; return n }
+fn add(take a: int, n: int) -> int ! int { if n == 3 { fail n }; return a + n }
+struct Broken { n: int, sent: bool }
+impl Cursor[Result[int, int]] for Broken {
+    fn next(mut self) -> Result[int, int]? {
+        if self.sent { return Some(Err(42)) }
+        self.sent = true
+        return Some(Ok(self.n))
+    }
+}
+fn attempt(take source: some Cursor[Result[int, int]], step: (take int, int) -> Result[int, int]) -> Result[int, int] ! int {
+    var sum = 0
+    for item in take source {
+        let n = item?
+        sum = step(sum, n) catch e => return Err(e)
+    }
+    return Ok(sum)
+}
+fn collect(step: (take List[int], int) -> Result[List[int], int]) -> List[int] ! int {
+    var values = List.[int].new()
+    var n = 0
+    for { values = step(take values, n)?; n += 1 }
 }
 fn main() {
     let xs = List.of(1, 2, 3, 4)?
-    assert(total(xs) == 10 and total(xs[..]) == 10 and total(1..5) == 10)
+    assert(total(xs) == 10 and total(xs[..]) == 10 and range_sum(1, 5, 0) == 10)
     assert(count(List.of(text("x")?)?) == 1)
-    assert((0..0).fold(7, |a, n| a + n) == 7)
-    let built = xs.fold(List[int].new(), |take a, n| { a.push(n) catch _ => assert(false); take a })
+    assert(range_sum(0, 0, 7) == 7)
+    var built = List.[int].new()
+    for n in xs { built.push(n)? }
     assert(built == xs)
-    let Err(3) = checked(xs[..]) else { assert(false); return }
-    let Err(3) = xs.try_fold(0, add) else { assert(false); return }
-    let Ok(3) = (1..3).try_fold(0, add) else { assert(false); return }
+    let Err(3) = checked(xs[..], add) else { assert(false); return }
+    let Err(3) = checked(xs, add) else { assert(false); return }
+    let Ok(3) = checked([1, 2], add) else { assert(false); return }
     var calls = 0
-    let Err(3) = (0..).try_fold(List[int].new(), |take a, n| -> List[int] ! int {
+    let Err(3) = collect(|take a, n| {
         calls += 1
-        if n == 3 { fail a.len() }
+        if n == 3 { return Err(a.len()) }
         a.push(n) catch _ => assert(false)
-        take a
+        return Ok(take a)
     }) else { assert(false); return }
     assert(calls == 4)
-    let source = Broken { n: 3 }
-    let Err(42) = source.fold(0, |a, n| a + n) else { assert(false); return }
-    let Ok(Err(3)) = source.try_fold(0, add) else { assert(false); return }
-    let other = Broken { n: 1 }
-    let Err(42) = other.try_fold(0, add) else { assert(false); return }
+    let source = Broken { n: 3, sent: false }
+    let Err(42) = attempt(take source, |take a, n| Ok(a + n)) else { assert(false); return }
+    let Ok(Err(3)) = attempt(Broken { n: 3, sent: false }, add) else { assert(false); return }
+    let other = Broken { n: 1, sent: false }
+    let Err(42) = attempt(take other, add) else { assert(false); return }
 }
 "#,
     );
@@ -594,19 +640,19 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
         ),
         (
             "fn bad(mut xs: List[int]) {",
-            "xs.retain(|x| { xs.clear(); true })",
+            "xs.retain(|x| { xs.clear(); return true })",
             "}",
             "conflict",
         ),
         (
             "fn bad(xs: List[Text]) -> Str {",
-            "xs.fold(\"\", |acc, x| x.str())",
+            "for x in xs { return x.str() }; return \"\"",
             "}",
-            "returned view",
+            "loop exit carries a view dependency that cannot outlive the visit",
         ),
         (
             "fn bad(mut m: Map[int, int]) {",
-            "m.retain(|k, v| { m.clear(); true })",
+            "m.retain(|k, v| { m.clear(); return true })",
             "}",
             "conflict",
         ),
@@ -617,7 +663,7 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
             "Order",
         ),
         (
-            "fn bad[T](xs: Span[T], x: T) {",
+            "fn bad[T](xs: [T], x: T) {",
             "let _ = xs.binary_search(x)",
             "}",
             "Order",
@@ -629,7 +675,7 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
             "Copy",
         ),
         (
-            "fn bad(mut xs: MutSpan[Text], x: Text) {",
+            "fn bad(mut xs: [Text], x: Text) {",
             "xs.fill(x)",
             "}",
             "Copy",
@@ -641,13 +687,13 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
             "Text",
         ),
         (
-            "fn bad(mut xs: MutSpan[Str], labels: Span[Str]) {",
+            "fn bad(mut xs: [Str], labels: [Str]) {",
             "xs.copy_from(labels)",
             "}",
             "writeback",
         ),
         (
-            "fn bad(mut xs: MutSpan[Str], label: Str) {",
+            "fn bad(mut xs: [Str], label: Str) {",
             "xs.fill(label)",
             "}",
             "writeback",
@@ -677,15 +723,15 @@ fn bump(mut counts: Map[Text, int], word: Str) -> ! AllocationError {
 }
 
 fn main() {
-    var counts = Map[Text, int].new()
+    var counts = Map.[Text, int].new()
     bump(mut counts, "alpha")?
     bump(mut counts, "alpha")?
     var calls = 0
-    with mut count = counts.entry_or_insert_with("alpha", || { calls += 1; 99 }) {
+    with mut count = counts.entry_or_insert_with("alpha", || { calls += 1; return 99 }) {
         count += 10
     }?
     assert(calls == 0 and counts.get("alpha") == Some(12))
-    with mut count = counts.entry_or_insert_with("beta", || { calls += 1; 7 }) {
+    with mut count = counts.entry_or_insert_with("beta", || { calls += 1; return 7 }) {
         count += 1
     }?
     assert(calls == 1 and counts.get("beta") == Some(8))

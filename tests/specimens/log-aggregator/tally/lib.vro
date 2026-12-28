@@ -64,7 +64,8 @@ pub fn scan(path: Str) -> (int, int) ! LogError {
     var file = File.open(path) catch e => fail .File(e)
     var counts = Tally.new()
     var lines = file.lines()
-    for let Some(line) = lines.next() catch e => fail .File(e) {
+    for item in mut lines {
+        let line = item catch e => fail .File(e)
         if let Some(level) = level_of(line) {
             counts.add(level)?
         }

@@ -2,21 +2,21 @@ import std.compute
 import std.simd.Simd
 
 portable fn narrow(x: i8) -> i8 {
-    let lanes = Simd[i8, 3].splat(x)
-    let counts = Simd[i8, 3].splat(-1)
-    lanes.wrapping_shr(counts).count_ones().reduce_max()
+    let lanes = Simd.[i8, 3].splat(x)
+    let counts = Simd.[i8, 3].splat(-1)
+    return lanes.wrapping_shr(counts).count_ones().reduce_max()
 }
 
 portable fn wide(x: u64) -> u64 {
-    x.wrapping_sub(1).wrapping_shl(65).count_ones()
+    return x.wrapping_sub(1).wrapping_shl(65).count_ones()
 }
 
 portable fn signed_wide(x: i64) -> i64 {
-    x.count_ones()
+    return x.count_ones()
 }
 
 portable fn product(x: u16) -> u16 {
-    x.wrapping_mul(x)
+    return x.wrapping_mul(x)
 }
 
 fn verify(target: compute.Target) -> ! compute.Error {

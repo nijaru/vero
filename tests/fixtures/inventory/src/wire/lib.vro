@@ -9,11 +9,11 @@ pub enum WireError {
     NegativeSize(int),
     TooManyRows,
     DuplicateName(Text),
-    @from Allocation(AllocationError),
+    Allocation(AllocationError),
 }
 
 fn entry_error(pos: int, take err: EntryError) -> WireError {
-    match take err {
+    return match take err {
         .InvalidName => .InvalidName(pos),
         .NegativeSize => .NegativeSize(pos),
         .TooManyRows => .TooManyRows,
@@ -44,27 +44,27 @@ pub fn encode(rows: List[Entry]) -> Bytes ! WireError {
         check_size(rows[i].size) catch e => fail entry_error(i, take e)
         length += 10 + name.len()
     }
-    var out = Bytes.with_capacity(length)?
-    out.extend_reserved(rows.len().exact[u32]().or_trap().to_le_bytes())
+    var out = Bytes.with_capacity(length) catch cause => fail .Allocation(take cause)
+    out.extend_reserved(rows.len().exact.[u32]().or_trap().to_le_bytes())
     for row in rows {
         let name = row.name.str()
-        out.extend_reserved(name.len().exact[u16]().or_trap().to_le_bytes())
+        out.extend_reserved(name.len().exact.[u16]().or_trap().to_le_bytes())
         out.extend_reserved(name.bytes())
-        out.extend_reserved(row.size.widen[i64]().to_le_bytes())
+        out.extend_reserved(row.size.widen.[i64]().to_le_bytes())
     }
-    take out
+    return take out
 }
 
-pub fn decode(bytes: Span[u8]) -> List[Entry] ! WireError {
-    let raw_count = bytes.read_le[u32](0) catch _ => fail .Truncated(0)
-    let count = raw_count.exact[int]() catch _ => fail .TooManyRows
+pub fn decode(bytes: [u8]) -> List[Entry] ! WireError {
+    let raw_count = bytes.read_le.[u32](0) catch _ => fail .Truncated(0)
+    let count = raw_count.exact.[int]() catch _ => fail .TooManyRows
     if count > MAX_ROWS {
         fail .TooManyRows
     }
     var pos = 4
-    var rows = List[Entry].with_capacity(count)?
+    var rows = List.[Entry].with_capacity(count) catch cause => fail .Allocation(take cause)
     for _ in 0..count {
-        let name_len = (bytes.read_le[u16](pos) catch _ => fail .Truncated(pos)).widen[int]()
+        let name_len = (bytes.read_le.[u16](pos) catch _ => fail .Truncated(pos)).widen.[int]()
         pos += 2
         let name_pos = pos
         let raw = bytes.try_slice(pos..pos + name_len) catch _ => fail .Truncated(name_pos)
@@ -72,17 +72,17 @@ pub fn decode(bytes: Span[u8]) -> List[Entry] ! WireError {
         let name = Str.try_from_bytes(raw) catch e => fail .InvalidUtf8(name_pos, take e)
         check_name(name) catch e => fail entry_error(name_pos, take e)
         let size_pos = pos
-        let raw_size = bytes.read_le[i64](pos) catch _ => fail .Truncated(size_pos)
+        let raw_size = bytes.read_le.[i64](pos) catch _ => fail .Truncated(size_pos)
         if raw_size < 0 {
             fail .NegativeSize(size_pos)
         }
-        let size = raw_size.exact[int]() catch _ => fail .NegativeSize(size_pos)
+        let size = raw_size.exact.[int]() catch _ => fail .NegativeSize(size_pos)
         pos += 8
-        rows.push(Entry { name: text(name)?, size: size })?
+        rows.push(Entry { name: text(name) catch cause => fail .Allocation(take cause), size: size }) catch cause => fail .Allocation(take cause)
     }
     if pos != bytes.len() {
         fail .TrailingBytes(pos)
     }
     normalize(mut rows) catch e => fail entry_error(pos, take e)
-    take rows
+    return take rows
 }

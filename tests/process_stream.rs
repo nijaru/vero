@@ -43,8 +43,8 @@ import std.fs.File
 import std.io.{IoError, Write}
 import std.process.{Command, OutputChannel}
 
-pub fn forward(cmd: Command, visit: (OutputChannel, Span[u8]) -> Result[Control, IoError]) -> Option[i32] ! IoError {
-    cmd.stream(visit)?
+pub fn forward(cmd: Command, visit: (OutputChannel, view [u8]) -> Result[Control, IoError]) -> Option[i32] ! IoError {
+    return cmd.stream(visit)?
 }
 
 pub fn stream_to_files(cmd: Command) -> i32 ! IoError {
@@ -62,14 +62,14 @@ pub fn stream_to_files(cmd: Command) -> i32 ! IoError {
             .Stdout => { out_count += chunk.len(); out_nonzero += nonzero; out.write_all(chunk)? },
             .Stderr => { err_count += chunk.len(); err_nonzero += nonzero; err.write_all(chunk)? },
         }
-        Ok(.More)
+        return Ok(.More)
     })?
     out.close()?
     err.close()?
     assert(out_count == 262145 and err_count == 262145)
     assert(out_nonzero == 1 and err_nonzero == 1)
     let Some(code) = status else { assert(false); return -1 }
-    code
+    return code
 }
 
 pub fn collect_to_files(cmd: Command) -> i32 ! IoError {
@@ -81,7 +81,7 @@ pub fn collect_to_files(cmd: Command) -> i32 ! IoError {
     err.write_all(output.stderr)?
     out.close()?
     err.close()?
-    output.status
+    return output.status
 }
 "#,
     )
@@ -152,17 +152,17 @@ import std.fs.{exists, File, write}
 import std.io.{IoError, Write}
 import std.process.{Command, OutputChannel}
 
-fn only_stop(channel: OutputChannel, chunk: Span[u8]) -> Control { .Stop }
-fn unexpected_chunk(channel: OutputChannel, chunk: Span[u8]) -> Control ! IoError {
+fn only_stop(channel: OutputChannel, chunk: [u8]) -> Control { return .Stop }
+fn unexpected_chunk(channel: OutputChannel, chunk: view [u8]) -> Result[Control, IoError] {
     assert(false)
-    .More
+    return Ok(.More)
 }
 
 fn child_alive() -> bool ! IoError {
     let probe = Command.new("/bin/sh", ["-c", "read pid < child.pid && [ -n \"$pid\" ] || exit 2; kill -0 \"$pid\" 2>/dev/null"])?
     let output = probe.output()?
     assert(output.status == 0 or output.status == 1)
-    output.success()
+    return output.success()
 }
 
 fn main() -> void ! IoError {
@@ -173,15 +173,15 @@ fn main() -> void ! IoError {
 
     assert(cmd.stream(|channel, chunk| {
         assert(child_alive()?)
-        Ok(only_stop(channel, chunk))
+        return Ok(only_stop(channel, chunk))
     })? == None)
     assert(not child_alive()?)
 
     var file = File.create("visited")?
-    let Err(.InvalidUtf8) = cmd.stream(|channel, chunk| -> Control ! IoError {
+    let Err(.InvalidUtf8) = cmd.stream(|channel, chunk| -> Result[Control, IoError] {
         assert(channel == .Stdout)
-        file.write_all(chunk)?
-        fail .InvalidUtf8
+        file.write_all(chunk) catch e => return Err(e)
+        return Err(.InvalidUtf8)
     }) else { assert(false); return }
     file.close()?
     assert(not child_alive()?)
@@ -234,13 +234,13 @@ fn main() -> void ! IoError {
     let Err(.Timeout) = cmd.stream(|channel, chunk| {
         calls += 1
         pause()?
-        Ok(.More)
+        return Ok(.More)
     }, timeout_ms: 750) else { assert(false); return }
     assert(calls == 1 and probe.output()?.success())
 
     remove_file("visit")?
     write("finish", "")?
-    assert(cmd.stream(|channel, chunk| { assert(false); Ok(.More) })? == Some(19))
+    assert(cmd.stream(|channel, chunk| { assert(false); return Ok(.More) })? == Some(19))
 }
 "#,
     )
@@ -270,12 +270,12 @@ fn main() -> void ! IoError {
 "#;
     for (body, cause, span) in [
         (
-            "let _ = cmd.stream(|channel, chunk| { saved = chunk; Ok(.More) })?",
+            "let _ = cmd.stream(|channel, chunk| { saved = chunk; return Ok(.More) })?",
             "cannot retain a view of 'chunk' in 'saved'",
             "saved",
         ),
         (
-            "let _ = cmd.stream(|channel, chunk| { cmd.stdin_bytes(chunk)?; Ok(.More) })?",
+            "let _ = cmd.stream(|channel, chunk| { cmd.stdin_bytes(chunk)?; return Ok(.More) })?",
             "access conflicts with a live loan",
             "cmd",
         ),

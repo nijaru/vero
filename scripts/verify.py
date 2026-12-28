@@ -249,6 +249,7 @@ def installed_tests(vero, cwd, minimum):
         or results[-1]["passed"] < minimum
     ):
         sys.exit(f"{cwd.name}: expected at least {minimum} passing tests: {events!r}")
+    print(f"{cwd.name}: {results[-1]['passed']} passed", flush=True)
 
 
 def installed(temp, examples):
@@ -257,10 +258,19 @@ def installed(temp, examples):
     run("cargo", "install", "--locked", "--path", ".", "--root", prefix)
     vero = prefix / "bin/vero"
     (temp / "examples").mkdir()
-    hello = "examples/hello.vro"
-    shutil.copyfile(ROOT / hello, temp / hello)
-    run(vero, "check", hello, cwd=temp)
-    run(vero, "fmt", "--check", hello, cwd=temp)
+    for name, expected in [
+        ("hello", b"Vero\n"),
+        ("views", b"Ada\nGrace\n"),
+        ("readings", b"42\nInvalid reading\n"),
+        ("jobs", b"build\ntest\n"),
+    ]:
+        source = f"examples/{name}.vro"
+        shutil.copyfile(ROOT / source, temp / source)
+        run(vero, "check", source, cwd=temp)
+        run(vero, "fmt", "--check", source, cwd=temp)
+        actual = subprocess.check_output([vero, "run", source], cwd=temp)
+        if actual != expected:
+            sys.exit(f"unexpected {name} output: {actual!r}")
     run(vero, "init", "demo", cwd=temp)
     demo = temp / "demo"
     # Exercise bundled source, then extract the generated greeting into a
@@ -331,9 +341,16 @@ def installed(temp, examples):
         subprocess.check_output([vero, "inspect", "--api", "src"], cwd=temp / "ledger")
     )
     declarations = {item["name"]: item for item in api["declarations"]}
+    entries = declarations["Ledger.entries"]
+    if current:
+        module = json.dumps(
+            declarations["Entry"]["origin"][:2], ensure_ascii=False, separators=(",", ":")
+        )
+        if entries["return_type"] != f"view [{module}::Entry]":
+            sys.exit(f"unexpected Ledger.entries return type: {entries['return_type']}")
     if (
         api["schema_version"] != 1
-        or declarations["Ledger.entries"]["from"] != ["self"]
+        or entries["from"] != ["self"]
         or [p["intent"] for p in declarations["Ledger.post"]["params"]]
         != ["mut", "take"]
     ):
@@ -342,7 +359,6 @@ def installed(temp, examples):
         )
 
     for cwd, args, expected in [
-        (temp, [hello], b"Vero\n"),
         (demo, [], b"Hello, Vero!\n"),
         (
             temp / "ledger",

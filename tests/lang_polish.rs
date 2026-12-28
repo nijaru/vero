@@ -42,9 +42,9 @@ fn discarded_parameters_keep_argument_order_and_ownership_but_bind_no_name() {
         r#"
 struct Token { id: int }
 impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn make(id: int) -> Token { print(id) catch _ => assert(false); Token { id } }
+fn make(id: int) -> Token { print(id) catch _ => assert(false); return Token { id } }
 fn consume(take _: Token, take _: Token) { print(0) catch _ => assert(false) }
-fn apply(f: (_: int, _: int) -> int) -> int { f(1, 2) }
+fn apply(f: (_: int, _: int) -> int) -> int { return f(1, 2) }
 fn main() {
     let _count = 3
     assert(apply(|_, _| _count) == 3)
@@ -56,10 +56,10 @@ fn main() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"1\n2\n0\n2\n1\n");
     for source in [
-        "fn f(_: int) -> int { _ }",
+        "fn f(_: int) -> int { return _ }",
         "fn f() { let g = |_: int| _ }",
         "fn f(_: int) {}\nfn main() { f(_: 1) }",
-        "fn f(_: Str) -> Str from _ { \"\" }",
+        "fn f(_: Str) -> Str from _ { return \"\" }",
     ] {
         reject(source, "`_` discards a binding");
     }
@@ -76,7 +76,7 @@ fn intrinsic_labels_bind_operands_without_reordering_effects() {
         r#"
 import std.math
 import std.simd.Simd
-fn mark(mut order: int, n: int) -> int { order = order * 10 + n; n }
+fn mark(mut order: int, n: int) -> int { order = order * 10 + n; return n }
 fn main() {
     let Ok(3) = int.parse(s: "3") else { assert(false); return }
     let Ok(31) = int.parse(radix: 16, s: "1f") else { assert(false); return }
@@ -92,8 +92,8 @@ fn main() {
     assert(math.clamp(hi: mark(mut order, 4), x: mark(mut order, 9), lo: mark(mut order, 2)) == 4)
     assert(order == 492)
     assert(2.0.mul_add(b: 1.0, a: 3.0) == 7.0)
-    var v = Simd[i32, 4].splat(value: 1)
-    let i = Index[4].new(i: 2).or_trap()
+    var v = Simd.[i32, 4].splat(value: 1)
+    let i = Index.[4].new(i: 2).or_trap()
     v = v.replace(value: 7, lane: i)
     assert(v.extract(lane: i) == 7)
     var xs = List.from(items: [2, 1])?
@@ -103,7 +103,7 @@ fn main() {
     assert(xs.sort(by: |a, b| a.cmp(b)).is_ok())
     assert(xs[..].try_slice(range: 0..1).is_ok())
     assert(xs.contains(target: 1))
-    var m = Map[int, int].new()
+    var m = Map.[int, int].new()
     m.insert(key: 1, value: 2)?
     assert(m.get(key: 1) == Some(2))
 }
@@ -172,29 +172,45 @@ fn main() {
 fn adapters_specialize_and_forward_stop_without_allocating() {
     let dir = project(
         r#"
-import std.collections.Each
-fn consume(xs: some Each[int]) -> int { xs.fold(0, |s, x| s + x) }
-fn selected(xs: Span[int]) -> opaque Each[int] from xs {
-    xs.filter(|x| x > 1).map(|x| x + 1)
+view struct Selected { xs: view [int], i: int }
+impl Cursor[int] for Selected {
+    fn next(mut self) -> int? {
+        for self.i < self.xs.len() {
+            let n = self.xs[self.i]
+            self.i += 1
+            if n > 1 { return Some(n + 1) }
+        }
+        return None
+    }
 }
-fn sum(xs: some Each[int], f: (int) -> int) -> int {
-    let pipeline = xs.filter(pred: |x| x > 0).map(f: f)
-    consume(pipeline)
+fn consume(take xs: some Cursor[int]) -> int {
+    var total = 0
+    for n in take xs { total += n }
+    return total
 }
-fn first(xs: some Each[int]) -> int {
-    for v in xs.map(|x| x * 2) { return v }
-    -1
+fn selected(xs: [int]) -> opaque Cursor[int] from xs { return Selected { xs, i: 0 } }
+fn sum(xs: [int], f: (int) -> int) -> int {
+    var result = 0
+    for x in xs { if x > 0 { result += f(x) } }
+    return result
+}
+fn first(start: int) -> int {
+    for v in start.. { return v * 2 }
+    return -1
 }
 fn main() {
     let xs = [-1, 0, 2, 3, 4]
     let factor = 2
-    assert(xs.filter(|x| x > 0).map(|x| x * 2).fold(0, |s, x| s + x) == 18)
+    assert(sum(xs, |x| x * 2) == 18)
     assert(sum(xs, |x| x * factor) == 18)
     assert(consume(selected(xs)) == 12)
-    assert(first(3..) == 6)
+    assert(first(3) == 6)
     var calls = 0
     var total = 0
-    for v in xs.filter(|x| x > 0).map(|x| { calls += 1; x * 2 }) {
+    let double = |x: int| { calls += 1; return x * 2 }
+    for item in xs {
+        if item <= 0 { continue }
+        let v = double(item)
         total += v
         if v == 6 { break }
     }
@@ -207,14 +223,21 @@ fn main() {
 }
 
 const CURSOR: &str = r#"
-struct Cursor { next: int }
-impl Pull[int, int] for Cursor {
-    fn next(mut self) -> int? ! int {
-        if self.next == 5 { fail 77 }
+struct Numbers { next: int }
+impl Cursor[Result[int, int]] for Numbers {
+    fn next(mut self) -> Result[int, int]? {
+        if self.next == 5 { return Some(Err(77)) }
         let n = self.next
         self.next += 1
-        Some(n)
+        return Some(Ok(n))
     }
+}
+fn step(mut input: Numbers, keep: (int) -> bool) -> Result[int?, int] {
+    for item in mut input {
+        let n = item catch e => return Err(e)
+        if keep(n) { return Ok(Some(n * 2)) }
+    }
+    return Ok(None)
 }
 "#;
 
@@ -223,14 +246,23 @@ fn stream_adapters_drop_moved_fresh_and_unvisited_sources_once() {
     let source = [
         CURSOR,
         r#"
-impl Drop for Cursor { fn drop(mut self) { print(self.next) catch _ => assert(false) } }
+impl Drop for Numbers { fn drop(mut self) { print(self.next) catch _ => assert(false) } }
+struct Filter { source: Numbers }
+impl Cursor[int] for Filter {
+    fn next(mut self) -> int? { return step(mut self.source, |n| n > 0) catch _ => trap() }
+}
 fn main() {
-    let cursor = Cursor { next: 0 }
-    var taken = (take cursor).filter(|n| n > 0).map(|n| n * 2)
-    let Ok(Some(2)) = taken.find_map(|n| Some(n)) else { assert(false); return }
+    let cursor = Numbers { next: 0 }
+    var taken = Filter { source: take cursor }
+    let Some(2) = taken.next() else { assert(false); return }
     drop(take taken)
-    let Ok(true) = Cursor { next: 0 }.map(|n| n + 1).any(|n| n == 4) else { assert(false); return }
-    let unused = Cursor { next: 0 }.filter(|_| true)
+    var matched = false
+    for item in (Numbers { next: 0 }) {
+        let n = item?
+        if n + 1 == 4 { matched = true; break }
+    }
+    assert(matched)
+    let unused = Filter { source: Numbers { next: 0 } }
 }
 "#,
     ]
@@ -249,20 +281,31 @@ fn stream_adapters_resume_without_upgrading_the_shared_predicate() {
     let source = [
         CURSOR,
         r#"
-fn over(n: int) -> pure (int) -> bool { own |x| x > n }
+fn over(n: int) -> pure (int) -> bool { return own |x| x > n }
 fn main() {
     let keep = over(1)
     let xs = [1, 2, 3]
-    let replay = xs.filter(keep).map(|x| x * 2)
-    assert(replay.fold(0, |a, x| a + x) == 10)
-    var cursor = Cursor { next: 0 }
-    var forward = cursor.filter(keep).map(|x| x * 2)
-    let Ok(Some(4)) = forward.find_map(|x| Some(x)) else { assert(false); return }
-    assert(replay.fold(0, |a, x| a + x) == 10)
-    let Ok(Some(6)) = forward.find_map(|x| Some(x)) else { assert(false); return }
-    drop(take forward)
+    let replay = || {
+        var total = 0
+        for x in xs { if keep(x) { total += x * 2 } }
+        return total
+    }
+    assert(replay() == 10)
+    var cursor = Numbers { next: 0 }
+    let forward = || step(mut cursor, keep)
+    let Ok(Some(4)) = forward() else { assert(false); return }
+    assert(replay() == 10)
+    let Ok(Some(6)) = forward() else { assert(false); return }
     assert(cursor.next == 4)
-    let Err(77) = cursor.map(|x| x + 1).fold(0, |a, x| a + x) else { assert(false); return }
+    let finish = || -> Result[int, int] {
+        var total = 0
+        for item in mut cursor {
+            let n = item catch e => return Err(e)
+            total += n + 1
+        }
+        return Ok(total)
+    }
+    let Err(77) = finish() else { assert(false); return }
     assert(cursor.next == 5)
 }
 "#,
@@ -304,23 +347,25 @@ fn assert_static_traversal(dir: &TempDir) {
 #[test]
 fn imported_adapters_specialize_for_each_callers_callback() {
     let dir = project(
-        r#"import std.collections.Each
-import .stats.{positives, apply, sizes}
+        r#"import .stats.{positives, apply, sizes}
 fn main() {
     let xs = [-2, 3, 4]
-    let ys = positives(xs)
     let n = 2
-    assert(apply(ys, |x| x * n) == 28)
-    assert(apply(ys, |x| x + 2) == 18)
-    assert(apply(xs, |x| x + 1) == 8)
+    assert(apply(positives(xs), |x| x * n) == 28)
+    assert(apply(positives(xs), |x| x + 2) == 18)
+    assert(apply(positives([-2, 3]), |x| x + 2) == 8)
+    assert(apply(positives([-2]), |x| x + 2) == 0)
     let words = List.of(text("four")?, text("two")?)?
     assert(consume(sizes(words[..])) == 7)
-    let lengths = sizes(take words)
-    assert(consume(lengths) == 7)
-    assert(consume(lengths) == 7)
+    assert(apply(sizes(words[..]), |x| x + 1) == 9)
+    let lengths = own || consume(sizes(words[..]))
+    assert(lengths() == 7)
+    assert(lengths() == 7)
 }
-fn consume(xs: some Each[int]) -> int {
-    xs.fold(0, |total, n| total + n)
+fn consume(take xs: some Cursor[int]) -> int {
+    var total = 0
+    for n in take xs { total += n }
+    return total
 }"#,
     );
     fs::write(
@@ -331,15 +376,32 @@ fn consume(xs: some Each[int]) -> int {
     fs::create_dir(dir.path().join("stats")).unwrap();
     fs::write(
         dir.path().join("stats/lib.vro"),
-        r#"import std.collections.Each
-pub fn sizes(take xs: some Each[Text]) -> opaque Each[int] from value xs {
-    (take xs).map(|s| s.len())
+        r#"view struct Sizes { words: view [Text], i: int }
+impl Cursor[int] for Sizes {
+    fn next(mut self) -> int? {
+        if self.i == self.words.len() { return None }
+        let n = self.words[self.i].len()
+        self.i += 1
+        return Some(n)
+    }
 }
-pub fn positives(xs: Span[int]) -> opaque Each[int] from xs {
-    xs.filter(|n| n > 0).map(|n| n * 2)
+pub fn sizes(xs: [Text]) -> opaque Cursor[int] from xs { return Sizes { words: xs, i: 0 } }
+view struct Positives { xs: view [int], i: int }
+impl Cursor[int] for Positives {
+    fn next(mut self) -> int? {
+        for self.i < self.xs.len() {
+            let x = self.xs[self.i]
+            self.i += 1
+            if x > 0 { return Some(x * 2) }
+        }
+        return None
+    }
 }
-pub fn apply(xs: some Each[int], f: (int) -> int) -> int {
-    xs.map(f).fold(0, |s, x| s + x)
+pub fn positives(xs: [int]) -> opaque Cursor[int] from xs { return Positives { xs, i: 0 } }
+pub fn apply(take xs: some Cursor[int], f: (int) -> int) -> int {
+    var sum = 0
+    for x in take xs { sum += f(x) }
+    return sum
 }"#,
     )
     .unwrap();
@@ -349,9 +411,8 @@ pub fn apply(xs: some Each[int], f: (int) -> int) -> int {
     fs::write(
         dir.path().join("main.vro"),
         r#"import .stats.sizes
-import std.collections.Each
-fn bad(xs: Span[Text], pred: (Text) -> bool) -> opaque Each[int] from xs, pred {
-    sizes(xs.filter(pred))
+fn bad(xs: [Text], pred: (Text) -> bool) -> () -> int {
+    return own || if pred(xs[0]) { 1 } else { 0 }
 }
 fn main() {}
 "#,
@@ -361,38 +422,39 @@ fn main() {}
     let error = String::from_utf8(out.stderr).unwrap();
     assert!(!out.status.success());
     assert!(
-        error.contains("scoped traversal adapter cannot escape"),
+        error.contains("owned closure cannot capture a scoped callable"),
         "{error}"
     );
-    assert!(
-        error.contains("adapter borrows this call's storage here"),
-        "{error}"
-    );
+    assert!(error.contains("pred(xs[0])"), "{error}");
 }
 
 #[test]
 fn stop_precedes_producer_failure_and_mapped_owners_live_through_visits() {
     run(&project(
         r#"
-import std.collections.{Each, Control}
-struct Input {}
-impl Each[int, int] for Input {
-    fn each(self, visit) -> ! int {
-        if let .Stop = visit(1) { return }
-        if let .Stop = visit(2) { return }
-        fail 77
+struct Input { n: int }
+impl Cursor[Result[int, int]] for Input {
+    fn next(mut self) -> Result[int, int]? {
+        self.n += 1
+        if self.n > 2 { return Some(Err(77)) }
+        return Some(Ok(self.n))
     }
 }
-fn first(input: Input) -> int ! int {
-    for x in input.filter(|n| n > 1).map(|n| n + 4) { return x }?
-    0
+fn first(mut input: Input) -> int ! int {
+    for item in mut input { let n = item?; if n > 1 { return n + 4 } }
+    return 0
+}
+fn sum(mut input: Input) -> int ! int {
+    var total = 0
+    for item in mut input { total += item? * 2 }
+    return total
 }
 fn main() {
-    let input = Input {}
-    let Ok(6) = first(input) else { assert(false); return }
-    let Err(77) = input.map(|x| x * 2).fold(0, |a,x| a + x) else { assert(false); return }
-    let p = List.of(text("a")?, text("bbb")?)?.filter(|s| s.len() > 1).map(|s| s.str())
-    for s in p { assert(s == "bbb") }
+    var input = Input { n: 0 }
+    let Ok(6) = first(mut input) else { assert(false); return }
+    assert(input.n == 2)
+    let Err(77) = sum(Input { n: 0 }) else { assert(false); return }
+    for s in take List.of(text("a")?, text("bbb")?)? { if s.len() > 1 { assert(s.str() == "bbb") } }
 }
 "#,
     ));
@@ -404,41 +466,44 @@ fn adapters_preserve_source_and_visit_loans() {
         r#"
 fn main() {
     let s = "abc\ndef"
-    let parts = s.lines().map(|line| line.slice(1..))
-    assert(parts.fold(0, |n, p| n + p.len()) == 4)
-    assert(parts.fold(0, |n, p| n + p.len()) == 4)
+    let total = || {
+        var length = 0
+        for line in s.lines() { length += line.slice(1..).len() }
+        return length
+    }
+    assert(total() == 4)
+    assert(total() == 4)
 }
 "#,
     ));
     reject(
-        "import std.collections.Each\nfn bad(xs: Span[int], f: (int) -> int) -> opaque Each[int] from xs, f { xs.map(f) }\nfn main() {}",
-        "scoped traversal adapter cannot escape",
+        "fn bad(f: (int) -> int) -> (int) -> int { return own |n| f(n) }\nfn main() {}",
+        "owned closure cannot capture a scoped callable",
     );
     reject(
-        "fn main() { var xs = List.of(1)?; let p = xs.filter(|x| true); xs.push(2)?; for x in p {} }",
+        "fn main() { var xs = List.of(1)?; let p = xs[..].chunks(1); xs.push(2)?; for x in take p {} }",
         "live loan",
     );
     reject(
-        "fn main() { var xs = List.of(1)?; let p = (take xs).map(|n| n); xs.clear(); for n in p {} }",
+        "fn main() { var xs = List.of(1)?; let p = take xs; xs.clear(); for n in p {} }",
         "moved or partially moved",
     );
     reject(
-        r#"import std.collections.Each
-fn forward(take xs: some Each[int]) -> opaque Each[int] from value xs {
-    (take xs).map(|n| n)
+        r#"fn forward(take xs: some Cursor[view [int]]) -> opaque Cursor[view [int]] from value xs {
+    return take xs
 }
-fn main() { var xs = List.of(1)?; let p = forward(xs[..]); xs.clear(); for n in p {} }"#,
+fn main() { var xs = List.of(1)?; let p = forward(xs[..].chunks(1)); xs.clear(); for n in take p {} }"#,
         "live loan",
     );
     reject(
-        "fn main() { var s = \"\"; for x in \"a\".lines().map(|line| line) { s = x }; print(s) catch _ => assert(false) }",
-        "escape",
+        "fn main() { var s = \"\"; for x in \"a\".lines() { s = x }; print(s) catch _ => assert(false) }",
+        "access conflicts with a live loan",
     );
 }
 
 #[test]
 fn declaration_recovery_keeps_offsets_and_live_navigation() {
-    let source = "fn bad() { let x = }\nfn good() -> int { 42 }\nfn also_bad() { let y = }\nfn main() { assert(good() == 42) }\n";
+    let source = "fn bad() { let x = }\nfn good() -> int { return 42 }\nfn also_bad() { let y = }\nfn main() { assert(good() == 42) }\n";
     let nested =
         "impl Foo { fn bad() { let x = }\nfn member() {} }\nfn broken() {\nfn survivor() {}";
     let (ast, errors) = vero::syntax::ast::File::parse_recovering(nested, FileId(0)).unwrap();

@@ -5,8 +5,8 @@ import std.json.{JsonError, parse, quote}
 
 @derive(Debug)
 pub enum Error {
-    @from File(IoError),
-    @from Alloc(AllocationError),
+    File(IoError),
+    Alloc(AllocationError),
     BadRecord(int),
     Tail(int),
     Full,
@@ -19,14 +19,14 @@ struct Scan {
 }
 
 fn record_error(at: int, err: JsonError) -> Error {
-    match err {
+    return match err {
         .Allocation(reason) => .Alloc(reason),
         _ => .BadRecord(at),
     }
 }
 
 # Bytes following the last LF are not a record, even if they parse as JSON.
-fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
+fn scan(data: [u8], emit: bool) -> Scan ! Error {
     var start = 0
     var count = 0
     for i in 0..data.len() {
@@ -38,40 +38,40 @@ fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
                 fail .BadRecord(start)
             }
             if emit {
-                let message = value.decode_string()? ?? fail .BadRecord(start)
-                print(message.len(), ":", message, sep: "")?
+                let message = (value.decode_string() catch cause => fail .Alloc(take cause)) ?? fail .BadRecord(start)
+                print(message.len(), ":", message, sep: "") catch cause => fail .File(take cause)
             }
             count += 1
             start = i + 1
         }
     }
-    Scan { end: start, count: count }
+    return Scan { end: start, count: count }
 }
 
 pub fn replay(path: Str, limit: int) -> ! Error {
-    let bytes = fs.read_bytes(path, max_bytes: limit)?
+    let bytes = fs.read_bytes(path, max_bytes: limit) catch cause => fail .File(take cause)
     let result = scan(bytes[..], true)?
-    print("records:", result.count)?
+    print("records:", result.count) catch cause => fail .File(take cause)
     if result.end < bytes.len() {
-        print("tail:", result.end)?
+        print("tail:", result.end) catch cause => fail .File(take cause)
     }
 }
 
 pub fn repair(path: Str, limit: int) -> ! Error {
-    let bytes = fs.read_bytes(path, max_bytes: limit)?
+    let bytes = fs.read_bytes(path, max_bytes: limit) catch cause => fail .File(take cause)
     let result = scan(bytes[..], false)?
     if result.end < bytes.len() {
-        fs.write_bytes(path, bytes[..result.end], atomic: true)?
+        fs.write_bytes(path, bytes[..result.end], atomic: true) catch cause => fail .File(take cause)
     }
 }
 
 pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
-    let record = quote(message)?
+    let record = quote(message) catch cause => fail .Alloc(take cause)
     if record.len() >= limit {
         fail .Full
     }
-    let log = fs.File.open_append(path)?
-    let bytes = fs.read_bytes(path, max_bytes: limit)?
+    let file = fs.File.open_append(path) catch cause => fail .File(take cause)
+    let bytes = fs.read_bytes(path, max_bytes: limit) catch cause => fail .File(take cause)
     let result = scan(bytes[..], false)?
     if result.end != bytes.len() {
         fail .Tail(result.end)
@@ -79,12 +79,12 @@ pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
     if bytes.len() >= limit - record.len() {
         fail .Full
     }
-    var out = Writer.new(take log, record.len() + 1)?
-    out.write_all(record.bytes())?
-    out.write_all(b"\n")?
+    var out = Writer.new(take file, record.len() + 1) catch cause => fail .Alloc(take cause)
+    out.write_all(record.bytes()) catch cause => fail .File(take cause)
+    out.write_all(b"\n") catch cause => fail .File(take cause)
     var log = (take out).into_inner() catch (err, _) => fail .File(err)
     if sync {
-        log.sync_all()?
+        log.sync_all() catch cause => fail .File(take cause)
     }
-    log.close()?
+    log.close() catch cause => fail .File(take cause)
 }

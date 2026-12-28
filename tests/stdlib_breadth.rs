@@ -86,13 +86,13 @@ pub enum Fault { Stop }
 pub struct Source { pub at: int, pub stop: int }
 impl Read for Source {
     type Error = Fault
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
+    fn read(mut self, mut buf: [u8]) -> int ! Fault {
         if self.at == self.stop { self.stop = -1; fail .Stop }
         let data = b"abc\nd\ne"
         let n = min(2, min(data.len() - self.at, buf.len()))
         for i in 0..n { buf[i] = data[self.at + i] }
         self.at += n
-        n
+        return n
     }
 }
 "#,
@@ -119,11 +119,11 @@ impl Drop for Fault {
 struct Source { id: int, first: bool }
 impl Read for Source {
     type Error = Fault
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
+    fn read(mut self, mut buf: [u8]) -> int ! Fault {
         if not self.first { fail Fault { id: self.id } }
         self.first = false
         buf[0] = b'x'
-        1
+        return 1
     }
 }
 fn main() {
@@ -165,7 +165,7 @@ pub import std.io.{Read, ReadExactError, read_exact}
 pub fn frame[R: Read](mut input: R) -> Array[u8, 2] ! ReadExactError[R.Error] {
     var bytes: Array[u8, 2] = [0; 2]
     read_exact(mut input, mut bytes)?
-    bytes
+    return bytes
 }
 "#,
     )
@@ -182,7 +182,7 @@ import std.net.{SocketAddr, TcpListener, TcpStream}
 struct Broken {}
 impl Read for Broken {
     type Error = IoError
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError { fail .UnexpectedEof }
+    fn read(mut self, mut buf: [u8]) -> int ! IoError { fail .UnexpectedEof }
 }
 
 fn main() {
@@ -230,7 +230,7 @@ import std.io.{{Read, read_exact}}
 struct Bad {{}}
 impl Read for Bad {{
     type Error = int
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! int {{ {count} }}
+    fn read(mut self, mut buf: [u8]) -> int ! int {{ return {count} }}
 }}
 fn main() {{
     var bad = Bad {{}}
@@ -314,7 +314,7 @@ fn main() -> ! IoError {
             assert(replay.stdout[..] == out.stdout[..])
             visited = true
         }
-        Ok(.More)
+        return Ok(.More)
     })?
     assert(visited and streamed == Some(status))
     cmd.stdin_bytes(b"")?
@@ -326,7 +326,7 @@ fn main() -> ! IoError {
     let captured = big.output()?
     assert(captured.stdout.len() == 524288 and captured.stdout[262144..] == bytes[..])
     var count = 0
-    let code = big.stream(|channel, chunk| { count += chunk.len(); Ok(.More) })?
+    let code = big.stream(|channel, chunk| { count += chunk.len(); return Ok(.More) })?
     assert(code == Some(0) and count == 524288)
     var closed = Command.new("/bin/sh", ["-c", "exec 0<&-; exit 0"])?
     closed.stdin_bytes(bytes[..])?
@@ -478,7 +478,7 @@ fn main() {
 #[test]
 fn integer_bit_methods_cover_native_and_fixed_widths() {
     let mut src = String::from(
-        "portable fn rot(x: i8) -> i8 { x.rotate_right(-1) }\nfn main() {\nassert(rot(-128) == 1)\n",
+        "portable fn rot(x: i8) -> i8 { return x.rotate_right(-1) }\nfn main() {\nassert(rot(-128) == 1)\n",
     );
     for ty in [
         "int", "uint", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
@@ -488,6 +488,7 @@ fn integer_bit_methods_cover_native_and_fixed_widths() {
         writeln!(
             src,
             r#"
+    {{
     let x: {ty} = 5
     let zero: {ty} = 0
     assert(x.count_ones() == 2)
@@ -496,7 +497,8 @@ fn integer_bit_methods_cover_native_and_fixed_widths() {
     assert(x.rotate_left({bits}) == x and x.rotate_right(0) == x)
     assert(x.rotate_right(3).rotate_left(3) == x and x.rotate_left(1) == 10)
     assert(x.swap_bytes() == {swapped} and x.swap_bytes().swap_bytes() == x)
-    assert(text(x)?.str() == "5")"#
+    assert(text(x)?.str() == "5")
+    }}"#
         )
         .unwrap();
         if ty.starts_with('i') {
@@ -511,24 +513,30 @@ fn integer_bit_methods_cover_native_and_fixed_widths() {
 fn span_groups_borrow_affine_items_stop_early_and_keep_the_owner_live() {
     let dir = project(
         r#"
-fn count[T](xs: Span[T]) -> int {
+fn count[T](xs: [T]) -> int {
     var n = 0
     for part in xs.chunks(2) { n += part.len() }
-    n
+    return n
 }
 fn main() {
     let data = [1, 2, 3, 4, 5]
     let xs = data[..]
     let pairs = xs.windows(2)
     var i = 0
-    for pair in pairs {
+    for pair in take pairs {
         assert(pair.len() == 2 and pair[0] == i + 1 and pair[1] == i + 2)
         i += 1
     }
     assert(i == 4)
-    assert(pairs.fold(0, |n, pair| n + pair[0]) == 10)
-    assert(xs.chunks(2).fold(0, |n, part| n * 10 + part.len()) == 221)
-    assert(xs.chunks(int.max).fold(0, |n, part| n + part.len()) == 5)
+    var total = 0
+    for pair in xs.windows(2) { total += pair[0] }
+    assert(total == 10)
+    var sizes = 0
+    for part in xs.chunks(2) { sizes = sizes * 10 + part.len() }
+    assert(sizes == 221)
+    var covered = 0
+    for part in xs.chunks(int.max) { covered += part.len() }
+    assert(covered == 5)
     for _ in xs.windows(int.max) { assert(false) }
     for _ in xs[..0].chunks(1) { assert(false) }
     let words = List.of(text("one")?, text("two")?, text("three")?)?
@@ -540,7 +548,7 @@ fn main() {
     run(&dir);
     for method in ["chunks", "windows"] {
         let src = format!(
-            "fn main() {{\n var xs = List.of(1, 2)?\n let groups = xs[..].{method}(1)\n xs.clear()\n for x in groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
+            "fn main() {{\n var xs = List.of(1, 2)?\n let groups = xs[..].{method}(1)\n xs.clear()\n for x in take groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
         );
         let rejection = vero(&project(&src), "check");
         assert!(!rejection.status.success());

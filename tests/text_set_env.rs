@@ -38,10 +38,10 @@ entry = "src"
     fs::write(
         root.join("src/scan/lib.vro"),
         r#"pub fn line(mut rest: Str) -> Str? from value rest {
-    rest.next_line()
+    return rest.next_line()
 }
-pub fn raw(mut rest: Span[u8]) -> Span[u8]? from value rest {
-    rest.next_line(crlf: true)
+pub fn raw(mut rest: view [u8]) -> view [u8]? from value rest {
+    return rest.next_line(crlf: true)
 }
 "#,
     )
@@ -187,15 +187,15 @@ import std.env.args
 import std.fs.read_bytes
 import std.text.{Bytes, Text, Str, ParseIntError}
 
-fn retain[T: Clone](value: T) -> T { value.clone() }
+fn retain[T: Clone](value: T) -> T { return value.clone() }
 
 fn verify_parse() {
     let Ok(n) = i64.parse("-9223372036854775808") else { assert(false); return }
     assert(n == i64.min)
-    let Ok(n) = u64.parse("+18446744073709551615") else { assert(false); return }
-    assert(n == u64.max)
-    let Ok(n) = i8.parse("-80", radix: 16) else { assert(false); return }
-    assert(n == i8.min)
+    let Ok(parsed_u64) = u64.parse("+18446744073709551615") else { assert(false); return }
+    assert(parsed_u64 == u64.max)
+    let Ok(parsed_i8) = i8.parse("-80", radix: 16) else { assert(false); return }
+    assert(parsed_i8 == i8.min)
     let Err(.Overflow) = i8.parse("128") else { assert(false); return }
     let Err(.Empty) = int.parse("") else { assert(false); return }
     let Err(.InvalidDigit) = int.parse("+") else { assert(false); return }
@@ -229,12 +229,12 @@ fn main() {
     assert("abc".starts_with("a") and "abc".ends_with("bc") and "abc".contains("b"))
     let Some(s) = "abc".strip_prefix("a") else { assert(false); return }
     assert(s == "bc")
-    let Some(s) = "abc".strip_suffix("bc") else { assert(false); return }
-    assert(s == "a")
-    let Some((a, b)) = "abc".split_once("") else { assert(false); return }
-    assert(a == "" and b == "abc")
-    let Some((a, b)) = "abc".bytes().split_once(b'b') else { assert(false); return }
-    assert(a.len() == 1 and a[0] == b'a' and b.len() == 1 and b[0] == b'c')
+    let Some(head) = "abc".strip_suffix("bc") else { assert(false); return }
+    assert(head == "a")
+    let Some((prefix, suffix)) = "abc".split_once("") else { assert(false); return }
+    assert(prefix == "" and suffix == "abc")
+    let Some((before, after)) = "abc".bytes().split_once(b'b') else { assert(false); return }
+    assert(before.len() == 1 and before[0] == b'a' and after.len() == 1 and after[0] == b'c')
     var count = 0
     for part in "a,,c,".split(",") { count += 1; print(part, end: "|") catch _ => assert(false) }
     assert(count == 4)
@@ -269,7 +269,10 @@ fn main() {
     let None = argv.get_bytes(2) else { assert(false); return }
     let Ok(Some(first)) = argv.get(0) else { assert(false); return }
     assert(first == "hello")
-    for a in argv { print(a, end: "|") catch _ => assert(false) } catch _ => assert(false)
+    for i in 0..argv.len() {
+        let Ok(Some(arg)) = argv.get(i) else { assert(false); return }
+        print(arg, end: "|") catch _ => assert(false)
+    }
     for a in argv.bytes() { print(a.len(), end: "|") catch _ => assert(false) }
     let Ok(()) = print() else { assert(false); return }
     print("a", 1, true, end: "!", sep: ":") catch _ => assert(false)
@@ -331,14 +334,14 @@ fn affine_hash_traversal() {
         root.join("main.vro"),
         r#"
 fn main() {
-    var set = Set[Text].with_capacity(1)?
+    var set = Set.[Text].with_capacity(1)?
     assert(set.insert(text("hi")?)?)
     set.reserve(100)?
     assert(set.capacity() >= 101)
     assert(not set.insert(text("hi")?)?)
     assert(set.insert(text("bye")?)?)
     assert(set.len() == 2 and set.contains(text("hi")?))
-    var another = Set[Text].new()
+    var another = Set.[Text].new()
     let Ok(true) = another.insert_recover(text("hi")?) else { assert(false); return }
     assert(another != set)
     another.insert(text("bye")?)?
@@ -347,7 +350,7 @@ fn main() {
     assert(removed.str() == "hi")
     for s in set { assert(not s.is_empty()) }
     for s in take set { drop(take s); break }
-    var m = Map[Text, Text].with_capacity(1)?
+    var m = Map.[Text, Text].with_capacity(1)?
     m.insert(text("city")?, text(f"Lima{4}")?)?
     m.reserve(100)?
     assert(m.capacity() >= 101)
@@ -362,7 +365,7 @@ fn main() {
     m.each_entry(|k, mut v| {
         assert(k.str() == "city" and v.str() == "ok")
         v = text("done") catch _ => trap()
-        .Stop
+        return .Stop
     })
     for (k, v) in take m { assert(k.str() == "city" and v.str() == "done"); break }
 }
@@ -389,14 +392,14 @@ impl Drop for Value {
     fn drop(mut self) { print("value", self.id) catch _ => assert(false) }
 }
 fn main() {
-    var set = Set[Key].new()
+    var set = Set.[Key].new()
     set.insert(Key { id: 1 })?
     set.insert(Key { id: 2 })?
     for key in set { assert(key.id >= 1) }
     print("consume set") catch _ => assert(false)
     for key in take set { assert(key.id >= 1); break }
     print("set drained") catch _ => assert(false)
-    var map = Map[Key, Value].new()
+    var map = Map.[Key, Value].new()
     map.insert(Key { id: 3 }, Value { id: 3 })?
     map.insert(Key { id: 4 }, Value { id: 4 })?
     for (key, value) in map { assert(key.id == value.id) }
@@ -444,7 +447,7 @@ impl Display for Label {
 struct Writer { seen: TextBuilder, calls: int }
 impl Write for Writer {
     type Error = Refusal
-    fn write_all(mut self, bytes: Span[u8]) -> void ! Refusal {
+    fn write_all(mut self, bytes: [u8]) -> void ! Refusal {
         self.calls += 1
         if self.calls > 2 { fail .Full }
         let Ok(text) = Str.try_from_bytes(bytes) else { assert(false); return }
@@ -479,23 +482,23 @@ fn dependent_views_cannot_escape() {
     for (name, source) in [
         (
             "text",
-            "fn escape() -> Str { let owner = text(\"ephemeral\") catch _ => trap(); owner.str() }",
+            "fn escape() -> Str { let owner = text(\"ephemeral\") catch _ => trap(); return owner.str() }",
         ),
         (
             "bytes",
-            "fn escape() -> Str ! Utf8Error { var bytes = Bytes.new(); bytes.push(65) catch _ => assert(false); Str.try_from_bytes(bytes)? }",
+            "fn escape() -> Str ! Utf8Error { var bytes = Bytes.new(); bytes.push(65) catch _ => assert(false); return Str.try_from_bytes(bytes)? }",
         ),
         (
             "builder",
-            "fn escape() -> Str { var b = TextBuilder.new(); b.append(\"ephemeral\") catch _ => assert(false); b.str() }",
+            "fn escape() -> Str { var b = TextBuilder.new(); b.append(\"ephemeral\") catch _ => assert(false); return b.str() }",
         ),
         (
             "split",
-            "fn escape() -> opaque Each[Str] { let t = text(\",\") catch _ => trap(); \"hi,bye\".split(t.str()) }",
+            "fn escape() -> opaque Cursor[Str] { let t = text(\",\") catch _ => trap(); return \"hi,bye\".split(t.str()) }",
         ),
         (
             "map",
-            "fn escape() -> opaque Each[int] { let m = Map[int, int].new(); m.keys() }",
+            "fn escape() -> Str { let m = Map.[Text, int].new(); for key in m.keys() { return key.str() }; return \"\" }",
         ),
     ] {
         fs::write(root.join("lib.vro"), source).unwrap();

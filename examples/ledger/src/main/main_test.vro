@@ -1,6 +1,7 @@
 import ".." as ledger
 
 struct Interrupted {
+    sent: bool,
     reason: Text
 }
 
@@ -8,18 +9,19 @@ struct Fault {
     message: Text
 }
 
-impl Each[Str, Fault] for Interrupted {
-    fn each(self, visit) {
-        if let .Stop = visit("deposit:50") {
-            return
+impl Cursor[Result[Str, Fault]] for Interrupted {
+    fn next(mut self) -> Result[Str, Fault]? from self {
+        if self.sent {
+            return Some(Err(Fault { message: self.reason.clone() }))
         }
-        fail Fault { message: self.reason.clone() }
+        self.sent = true
+        return Some(Ok("deposit:50"))
     }
 }
 
 test "input failure rolls back a batch" -> ! AllocationError {
     var book = ledger.Ledger.new()
-    let Err(.Input(fault)) = book.post_batch(Interrupted { reason: text("disconnected")? }) else {
+    let Err(.Input(fault)) = book.post_batch(Interrupted { sent: false, reason: text("disconnected")? }) else {
         assert(false)
         return
     }
@@ -28,26 +30,28 @@ test "input failure rolls back a batch" -> ! AllocationError {
 }
 
 view struct Feed {
+    sent: bool,
     line: Str
 }
 
-impl Each[Str, ledger.LedgerError] for Feed {
-    fn each(self, visit) {
-        if let .Stop = visit(self.line) {
-            return
+impl Cursor[Result[Str, ledger.LedgerError]] for Feed {
+    fn next(mut self) -> Result[Str, ledger.LedgerError]? from self {
+        if self.sent {
+            return Some(Err(.BalanceOverflow))
         }
-        fail .BalanceOverflow
+        self.sent = true
+        return Some(Ok(self.line))
     }
 }
 
 test "input and posting errors stay distinct even with the same type" -> ! ledger.LedgerError {
     var book = ledger.Ledger.new()
     book.post(ledger.Entry.parse("opening:1")?)?
-    let Err(.Input(.BalanceOverflow)) = book.post_batch(Feed { line: "deposit:1" }) else {
+    let Err(.Input(.BalanceOverflow)) = book.post_batch(Feed { sent: false, line: "deposit:1" }) else {
         assert(false)
         return
     }
-    let Err(.Posting(.BalanceOverflow)) = book.post_batch(Feed { line: "deposit:9223372036854775807" }) else {
+    let Err(.Posting(.BalanceOverflow)) = book.post_batch(Feed { sent: false, line: "deposit:9223372036854775807" }) else {
         assert(false)
         return
     }

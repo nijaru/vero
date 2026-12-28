@@ -1,12 +1,28 @@
 import ".." as ledger
 import ledger.Ledger
 import std.buffer
-import std.env.args
+import std.env.{Args, args}
 import std.io.Output
 import std.process.report
 
 enum CliError {
     Usage
+}
+
+struct Arguments {
+    values: Args,
+    index: int
+}
+
+impl Cursor[Result[Str, Utf8Error]] for Arguments {
+    fn next(mut self) -> Result[Str, Utf8Error]? from self {
+        let index = self.index
+        self.index += 1
+        let Some(value) = self.values.get(index) catch e => return Some(Err(e)) else {
+            return None
+        }
+        return Some(Ok(value))
+    }
 }
 
 fn main() {
@@ -16,7 +32,7 @@ fn main() {
         return
     }
     var book = Ledger.new()
-    book.post_batch(argv)?
+    book.post_batch(Arguments { values: argv, index: 0 })?
     var out = buffer.stdout(4096)?
     for entry in book.entries() {
         print(f"{entry.label()}: {entry.cents()} cents", to: mut out)?

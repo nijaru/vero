@@ -1,15 +1,15 @@
 enum ReadingError {
-    @from Field(ParseIntError),
-    @from Sum(NumericError),
+    Field(ParseIntError),
+    Sum(NumericError),
 }
 
 fn total(line: Str) -> int ! ReadingError {
     var sum = 0
     for field in line.split(",") {
-        let reading = int.parse(field)?
-        sum = sum.try_add(reading)?
+        let reading = int.parse(field) catch cause => fail .Field(take cause)
+        sum = sum.try_add(reading) catch cause => fail .Sum(take cause)
     }
-    sum
+    return sum
 }
 
 fn main() {

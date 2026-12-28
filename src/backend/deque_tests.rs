@@ -51,7 +51,7 @@ impl Drop for Item {
         print(self.id, end: ",") catch _ => assert(false)
     }
 }
-fn make(id: int) -> Item { Item { id: id, text: text("kept") catch _ => trap() } }
+fn make(id: int) -> Item { return Item { id: id, text: text("kept") catch _ => trap() } }
 fn check(q: Deque[Item]) {
     assert(q.len() == 4)
     var n = 2
@@ -59,7 +59,7 @@ fn check(q: Deque[Item]) {
     assert(n == 6)
 }
 fn main() {
-    var q = Deque[Item].new()
+    var q = Deque.[Item].new()
     let Err((.Refused, first)) = q.push_front_recover(make(99)) else { assert(false); return }
     assert(q.is_empty() and first.id == 99)
     drop(take first)

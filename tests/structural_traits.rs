@@ -24,7 +24,7 @@ fn structural_dispatch() {
         r#"import std.collections.Hasher
 struct Count { n: int }
 impl Hasher for Count {
-    fn write(mut self, bytes: Span[u8]) { self.n += bytes.len() }
+    fn write(mut self, bytes: [u8]) { self.n += bytes.len() }
 }
 fn ordered[T: Order + Hash + Debug](x: T, y: T) {
     assert(x != y and x == x and x < y and x <= y and x <= x)
@@ -67,14 +67,14 @@ fn main() {
     assert([1.0, nan].partial_cmp([1.0, 2.0]) == None)
     assert([1.0, nan] < [2.0, 0.0])
     let source = text("first")?
-    let a = Map.of((1, source.str()), (2, "second"))?
-    var b = Map.of((2, "second"), (1, "first"))?
-    assert(a == b)
-    b.insert(1, "changed")?
-    assert(a != b)
-    b.remove(1)
-    b.insert(3, "first")?
-    assert(a != b)
+    let left_map = Map.of((1, source.str()), (2, "second"))?
+    var right_map = Map.of((2, "second"), (1, "first"))?
+    assert(left_map == right_map)
+    right_map.insert(1, "changed")?
+    assert(left_map != right_map)
+    right_map.remove(1)
+    right_map.insert(3, "first")?
+    assert(left_map != right_map)
     let m = Map.of((1, text("a")?), (2, text("b")?))?
     assert(m == Map.of((2, text("b")?), (1, text("a")?))?)
     assert(m != Map.of((2, text("c")?), (1, text("a")?))?)
@@ -95,9 +95,9 @@ fn clone_and_try_clone() {
         r#"import std.ops.TryClone as Fallible
 import std.ops.CloneError
 import std.text
-fn copy[T: Fallible](source: T) -> T ! T.Error from source { source.try_clone()? }
-fn infallible(n: int) -> int { copy(n)? }
-fn copy_items[T: Copy](source: List[T]) -> List[T] ! CloneError[T.Error] { source.try_clone()? }
+fn copy[T: Fallible](source: T) -> T ! T.Error from source { return source.try_clone()? }
+fn infallible(n: int) -> int { return copy(n)? }
+fn copy_items[T: Copy](source: List[T]) -> List[T] ! CloneError[T.Error] { return source.try_clone()? }
 @derive(Copy)
 struct Token { value: int }
 @derive(Clone)
@@ -109,9 +109,9 @@ impl TryClone for Explicit {
     fn try_clone(self) -> Self ! int { fail self.code }
 }
 fn copy_rows(rows: List[Row]) -> List[Row] ! AllocationError {
-    snapshot(rows) catch .Storage(e) => fail e
+    return snapshot(rows) catch .Storage(e) => fail e
 }
-fn snapshot[T: Clone](rows: List[T]) -> List[T] ! CloneError[T.Error] { rows.try_clone()? }
+fn snapshot[T: Clone](rows: List[T]) -> List[T] ! CloneError[T.Error] { return rows.try_clone()? }
 struct Refusing { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Refusing {
     fn drop(mut self) { with n = self.drops.inspect() { n.fetch_add(1); } }
@@ -120,7 +120,7 @@ impl TryClone for Refusing {
     type Error = AllocationError
     fn try_clone(self) -> Self ! AllocationError {
         if self.id == 2 { fail .Refused }
-        Refusing { id: self.id, drops: self.drops.share() }
+        return Refusing { id: self.id, drops: self.drops.share() }
     }
 }
 fn main() {
@@ -163,7 +163,7 @@ fn main() {
     assert(again == boxed)
     let built = text.build(|mut b| b.append("ok"))?
     assert(built.str() == "ok")
-    let Err(.Refused) = text.build(|mut b| { b.append("partial") catch e => return Err(e); Err(.Refused) }) else { assert(false); return }
+    let Err(.Refused) = text.build(|mut b| { b.append("partial") catch e => return Err(e); return Err(.Refused) }) else { assert(false); return }
 }
 "#,
     );
@@ -253,12 +253,12 @@ fn exchanging_views_does_not_erase_the_backing() {
         "let _ = replace(mut saved, local)",
     ] {
         let source = format!(
-            r#"fn escape() -> Span[u8] {{
+            r#"fn escape() -> view [u8] {{
     var saved = b""
     let bytes = [65u8]
     var local = bytes[..]
     {transfer}
-    saved
+    return saved
 }}
 fn main() {{}}"#
         );

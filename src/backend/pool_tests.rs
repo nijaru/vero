@@ -34,7 +34,7 @@ fn empty_pool_mlir_does_not_declare_an_allocator() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let (checked, sources) = check_fixture(
         dir.path(),
-        "fn main() { let p = Pool[int].new(); drop(take p) }",
+        "fn main() { let p = Pool.[int].new(); drop(take p) }",
     );
     let mlir = emit_mlir(&checked, &sources).unwrap();
     assert!(mlir.contains("llvm.call @__vero_pool_next_id"));
@@ -91,10 +91,10 @@ impl Drop for Owner {
     }
 }
 fn owner(n: int) -> Owner {
-    Owner { n: n, stamp: Map.of((0, n)) catch _ => trap() }
+    return Owner { n: n, stamp: Map.of((0, n)) catch _ => trap() }
 }
 fn main() -> ! PoolError {
-    var pool = Pool[Owner].new()
+    var pool = Pool.[Owner].new()
     let keep = pool.insert(owner(0))?
     for i in 1..8 { let _ = pool.insert(owner(i))? }
     let pending = owner(8)
@@ -108,7 +108,7 @@ fn main() -> ! PoolError {
         pool.insert(take returned)?
     }
     assert(caught)
-    var empty = Pool[Owner].new()
+    var empty = Pool.[Owner].new()
     let Err(.Allocation) = empty.insert(owner(9)) else { trap() }
     assert(empty.is_empty())
     if let v = pool.inspect(added) { assert(v.n == 8) } else { assert(false) }

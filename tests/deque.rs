@@ -35,20 +35,20 @@ fn deque_native_wrap_growth_and_ownership() {
     fs::write(
         root.join("src/visits/visits.vro"),
         r#"
-import std.collections.{Each, EachMut, EachTake}
+import std.collections.Deque
 pub import std.collections.Deque as Queue
 
-pub fn checksum[S: Each[int]](source: S) -> int {
+pub fn checksum(source: Deque[int]) -> int {
     var result = 0
     for x in source { result = result * 10 + x }
-    result
+    return result
 }
-pub fn bump[S: EachMut[int]](mut source: S) {
+pub fn bump(mut source: Deque[int]) {
     for mut x in source { x += 1 }
 }
-pub fn take_first[S: EachTake[int]](take source: S) -> int {
+pub fn take_first(take source: Deque[int]) -> int {
     for x in take source { return x }
-    -1
+    return -1
 }
 "#,
     )
@@ -79,7 +79,7 @@ fn ints() -> ! AllocationError {
 }
 
 fn texts() -> ! AllocationError {
-    var q = Queue[Text].with_capacity(4)?
+    var q = Queue.[Text].with_capacity(4)?
     assert(q.capacity() >= 4)
     if let item = q.inspect_front() { assert(false) }
     for i in 0..4 { q.push_back(text(f"item {i}")?)? }
@@ -124,10 +124,10 @@ impl Drop for Tracked {
         print(self.id, end: ",") catch _ => assert(false)
     }
 }
-fn item(id: int) -> Tracked { Tracked { id: id, text: text("owned") catch _ => trap() } }
+fn item(id: int) -> Tracked { return Tracked { id: id, text: text("owned") catch _ => trap() } }
 
 fn destruction() -> ! AllocationError {
-    var q = Queue[Tracked].new()
+    var q = Queue.[Tracked].new()
     for i in 1..5 { q.push_back(item(i))? }
     let Some(a) = q.pop_front() else { assert(false); return }
     drop(take a)
@@ -138,7 +138,7 @@ fn destruction() -> ! AllocationError {
     q.push_back(item(8))?
     q.push_front(item(11))?
     for owned in take q { assert(owned.id == 11); break }
-    var tail = Queue[Tracked].new()
+    var tail = Queue.[Tracked].new()
     tail.push_front(item(9))?
     tail.push_front(item(10))?
 }
@@ -171,17 +171,17 @@ fn deque_rejects_invalid_storage_and_element_access() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     for (body, diagnostic) in [
-        ("let _ = Deque[Str].new()", "V1006"),
+        ("let _ = Deque.[Str].new()", "V1006"),
         (
-            "let q = Deque[Text].new(); let _ = q.front()",
+            "let q = Deque.[Text].new(); let _ = q.front()",
             "method front requires Text to implement Copy",
         ),
         (
-            "let q = Deque[int].new(); let _ = q[..]",
+            "let q = Deque.[int].new(); let _ = q[..]",
             "type does not support indexing",
         ),
         (
-            "var result = \"safe\"; { let q = Deque[Text].new(); if let item = q.inspect_front() { result = item.str() } }; assert(result == \"safe\")",
+            "var result = \"safe\"; { let q = Deque.[Text].new(); if let item = q.inspect_front() { result = item.str() } }; assert(result == \"safe\")",
             "V1005",
         ),
     ] {
@@ -212,7 +212,7 @@ fn deque_rejects_structural_changes_during_end_loans() {
         ("inspect_back", "q.clear()"),
     ] {
         let source = format!(
-            "import std.collections.Deque\nfn main() {{\n    var q = Deque[Text].new()\n    q.push_back(text(\"held\") catch _ => trap())?\n    if let item = q.{accessor}() {{\n        let held = item.str()\n        {mutation}\n        assert(held == \"held\")\n    }}\n}}\n"
+            "import std.collections.Deque\nfn main() {{\n    var q = Deque.[Text].new()\n    q.push_back(text(\"held\") catch _ => trap())?\n    if let item = q.{accessor}() {{\n        let held = item.str()\n        {mutation}\n        assert(held == \"held\")\n    }}\n}}\n"
         );
         fs::write(root.join("main.vro"), source).unwrap();
         let out = vero(root, &["check", "main.vro", "--message-format", "json"]);

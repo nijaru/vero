@@ -2,20 +2,24 @@ import ..record.{LogRecord, ParseError}
 
 @derive(Debug)
 enum TestError {
-    @from Record(ParseError),
-    @from Index(IndexError),
+    Record(ParseError),
+    Index(IndexError),
 }
 
 test "merge weights means by request and keeps the first peak" -> ! TestError {
     var first = Summary.new()
-    first.add(LogRecord.parse("10 INFO web 200 3 hit")?)?
-    first.add(LogRecord.parse("11 ERROR api 404 6 missing")?)?
-    first.add(LogRecord.parse("12 WARN api 503 12 busy")?)?
+    first.add(LogRecord.parse("10 INFO web 200 3 hit") catch cause => fail .Record(take cause)) catch cause => fail .Index(take cause)
+    first.add(LogRecord.parse("11 ERROR api 404 6 missing") catch cause => fail .Record(take cause)) catch cause => fail .Index(take cause)
+    first.add(LogRecord.parse("12 WARN api 503 12 busy") catch cause => fail .Record(take cause)) catch cause => fail .Index(take cause)
     var second = Summary.new()
-    second.add(LogRecord.parse("1 INFO api 200 12 ok")?)?
-    let report = (take first).merge(take second)?.report()?
+    second.add(LogRecord.parse("1 INFO api 200 12 ok") catch cause => fail .Record(take cause)) catch cause => fail .Index(take cause)
+    let report = ((take first).merge(take second) catch cause => fail .Index(take cause)).report() catch cause => fail .Index(take cause)
     assert(report.len() == 2)
-    assert(report.fold(0, |n, row| n + row.requests) == 4)
+    var requests = 0
+    for row in report {
+        requests += row.requests
+    }
+    assert(requests == 4)
     for row in report {
         assert(row.service.str() == "api" and row.requests == 3 and row.errors == 1)
         assert(row.mean_ms == 10.0 and row.max_ms == 12.0 and row.peak_at == 12)
@@ -25,22 +29,26 @@ test "merge weights means by request and keeps the first peak" -> ! TestError {
 
 test "equal peaks within a file keep the first request, not the earliest time" -> ! TestError {
     var summary = Summary.new()
-    summary.add(LogRecord.parse("9 INFO api 200 0 ok")?)?
-    summary.add(LogRecord.parse("2 INFO api 200 0 ok")?)?
-    let report = (take summary).report()?
-    assert(report.fold(0, |_, row| row.peak_at) == 9)
+    summary.add(LogRecord.parse("9 INFO api 200 0 ok") catch cause => fail .Record(take cause)) catch cause => fail .Index(take cause)
+    summary.add(LogRecord.parse("2 INFO api 200 0 ok") catch cause => fail .Record(take cause)) catch cause => fail .Index(take cause)
+    let report = (take summary).report() catch cause => fail .Index(take cause)
+    assert(report[report.len() - 1].peak_at == 9)
 }
 
 test "failed add leaves the previous totals intact" -> ! TestError {
     var index = Summary.new()
-    let record = LogRecord.parse("0 ERROR api 500 1e308 overload")?
-    index.add(record)?
+    let record = LogRecord.parse("0 ERROR api 500 1e308 overload") catch cause => fail .Record(take cause)
+    index.add(record) catch cause => fail .Index(take cause)
     let Err(.LatencyOverflow) = index.add(record) else {
         assert(false)
         return
     }
-    let report = (take index).report()?
-    assert(report.fold(0, |n, row| n + row.errors) == 1)
+    let report = (take index).report() catch cause => fail .Index(take cause)
+    var errors = 0
+    for row in report {
+        errors += row.errors
+    }
+    assert(errors == 1)
 }
 
 test "count overflow is recoverable" {

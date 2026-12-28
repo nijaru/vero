@@ -132,14 +132,14 @@ fn kv_server_client_error_wakes_parked_worker_with_outer_sender_live() {
     main_src.push_str(
         r#"
 fn exit_while_worker_parked() -> void ! FlowError {
-    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
-    var (cmd_tx, cmd_rx) = Channel[Command].bounded(2) catch _ => fail .Channel
-    var (rep_tx, rep_rx) = Channel[Reply].bounded(2) catch _ => fail .Channel
+    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new()) catch e => fail .Storage(e)
+    var (cmd_tx, cmd_rx) = Channel.[Command].bounded(2) catch _ => fail .Channel
+    var (rep_tx, rep_rx) = Channel.[Reply].bounded(2) catch _ => fail .Channel
     scope s {
         let worker = s.spawn(own || {
             var store = take store
             var cmd_rx = take cmd_rx
-            while let Some(cmd) = cmd_rx.recv() catch _ => break {
+            for let Some(cmd) = cmd_rx.recv() catch _ => break {
                 if let .Stop = cmd {
                     break
                 }

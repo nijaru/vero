@@ -39,9 +39,9 @@ fn main() -> ! IoError {
     assert(input.read(mut one)? == 1 and one[0] == b'!')
     drop(take input)
     var lines = stdin().lines()
-    assert(lines.find(|line| line == "first\r")? == Some("first\r"))
+    let Some(Ok("first\r")) = lines.next() else { assert(false); return }
     var output: Stdout = stdout()
-    for line? in mut lines { print(line, to: mut output)? }
+    for step in mut lines { let line = step?; print(line, to: mut output)? }
     drop(take lines)
     var rest = stdin()
     assert(rest.read(mut one)? == 0 and one[0] == b'!')
@@ -133,41 +133,41 @@ import std.fs.File
 import std.io.{stdin, stdout, IoError, Output, Write}
 
 struct Config { limit: uint? }
-fn index(mut checked: int) -> int { checked += 1; 0 }
+fn index(mut checked: int) -> int { checked += 1; return 0 }
 
 fn main() -> ! IoError {
     var seen = false
-    for line? in stdin().lines(limit: 0) {
+    for step in stdin().lines(limit: 0) { let line = step?
         assert(line.is_empty())
         seen = true
         break
     }
     assert(seen)
     var lines = stdin().lines(2)
-    assert(lines.find(|line| line == "a\r")? == Some("a\r"))
-    assert(lines.find(|line| line == "bc")? == Some("bc"))
-    let Err(.TooLarge) = lines.find(|_| true) else { assert(false); return }
-    let Err(.TooLarge) = lines.find(|_| true) else { assert(false); return }
+    let Some(Ok("a\r")) = lines.next() else { assert(false); return }
+    let Some(Ok("bc")) = lines.next() else { assert(false); return }
+    let Some(Err(.TooLarge)) = lines.next() else { assert(false); return }
+    assert(lines.next() == None)
     drop(take lines)
     var next: Array[u8, 1] = [0]
     var input = stdin()
     assert(input.read(mut next)? == 1 and next[0] == b'g')
     var normalized = (take input).lines(crlf: true)
-    assert(normalized.next()? == Some("er"))
-    assert(normalized.next()? == Some(""))
-    assert(normalized.next()? == Some("rest\r"))
-    assert(normalized.next()? == None)
+    let Some(Ok("er")) = normalized.next() else { assert(false); return }
+    let Some(Ok("")) = normalized.next() else { assert(false); return }
+    let Some(Ok("rest\r")) = normalized.next() else { assert(false); return }
+    assert(normalized.next() == None)
 
     var raw = File.open("input")?
     var limited = raw.lines(limit: 1, crlf: true)
-    assert(limited.next()? == Some(""))
-    let Err(.TooLarge) = limited.next() else { assert(false); return }
+    let Some(Ok("")) = limited.next() else { assert(false); return }
+    let Some(Err(.TooLarge)) = limited.next() else { assert(false); return }
 
     var file = File.open("tail")?
     let configured = Config { limit: 4 }
     var tail = file.lines(limit: configured.limit)
-    assert(tail.find(|line| line == "tail")? == Some("tail"))
-    assert(tail.find(|_| true)? == None)
+    let Some(Ok("tail")) = tail.next() else { assert(false); return }
+    assert(tail.next() == None)
 
     var checked = 0
     var output = [stdout()]
@@ -214,11 +214,11 @@ import std.fs.{File, read_bytes}
 import std.fs
 import std.io.{IoError, stdin}
 
-fn consume[S: Pull[Str, IoError]](mut cursor: S, visit: (Str) -> void) -> ! IoError {
-    for line? in mut cursor { visit(line) }
+fn consume[S: Cursor[Result[Str, IoError]]](mut cursor: S, visit: (Str) -> void) -> ! IoError {
+    for step in mut cursor { let line = step?; visit(line) }
 }
 
-fn exercise[S: Pull[Str, IoError]](mut cursor: S) -> ! IoError {
+fn exercise[S: Cursor[Result[Str, IoError]]](mut cursor: S) -> ! IoError {
     var visits = 0
     let first = consume(mut cursor, |line| {
         visits += 1
@@ -227,14 +227,14 @@ fn exercise[S: Pull[Str, IoError]](mut cursor: S) -> ! IoError {
     let Err(.InvalidUtf8) = first else { assert(false); return }
     assert(visits == 1)
 
-    let Err(.InvalidUtf8) = cursor.find(|_| { assert(false); true }) else { assert(false); return }
+    let Some(Err(.InvalidUtf8)) = cursor.next() else { assert(false); return }
     let second = consume(mut cursor, |line| {
         visits += 1
         assert(line == "suffix\r")
     })
     let Err(.InvalidUtf8) = second else { assert(false); return }
     assert(visits == 2)
-    assert(cursor.find(|_| true)? == None)
+    assert(cursor.next() == None)
 }
 
 fn main() -> ! IoError {
@@ -243,9 +243,10 @@ fn main() -> ! IoError {
     var refill = File.open("refill")?
     {
         var lines = refill.lines()
-        assert(lines.find(|s| s.len() == 4095)? != None)
-        let Err(.InvalidUtf8) = lines.find(|_| true) else { assert(false); return }
-        assert(lines.find(|_| true)? == Some("ok"))
+        let Some(Ok(long)) = lines.next() else { assert(false); return }
+        assert(long.len() == 4095)
+        let Some(Err(.InvalidUtf8)) = lines.next() else { assert(false); return }
+        let Some(Ok("ok")) = lines.next() else { assert(false); return }
     }
     refill.close()?
     var file = File.open("input")?
@@ -255,7 +256,7 @@ fn main() -> ! IoError {
     }
     file.close()?
     var closed = file.lines(limit: None)
-    let Err(.Read) = closed.find(|_| true) else { assert(false); return }
+    let Some(Err(.Read)) = closed.next() else { assert(false); return }
 
     var cursor = stdin().lines()
     exercise(mut cursor)?
@@ -294,11 +295,11 @@ import std.io.{stdin, IoError}
 import std.query.{max_by, QueryError}
 
 struct Single { done: bool }
-impl Pull[Str, IoError] for Single {
-    fn next(mut self) -> Str? ! IoError from self {
+impl Cursor[Result[Str, IoError]] for Single {
+    fn next(mut self) -> Result[Str, IoError]? from self {
         if self.done { return None }
         self.done = true
-        Some("")
+        return Some(Ok(""))
     }
 }
 
@@ -311,9 +312,9 @@ fn main() -> ! QueryError {
     let Err(.Read(.InvalidUtf8)) = max_by(mut lines, |s| s.len()) else { assert(false); return }
     var ranked = 0
     var tested = 0
-    let winner = max_by(mut lines, |s| { ranked += 1; s.len() }, where: |s| {
+    let winner = max_by(mut lines, |s| { ranked += 1; return s.len() }, where: |s| {
         tested += 1
-        s.starts_with("WARN ")
+        return s.starts_with("WARN ")
     })?
     assert(tested == 3 and ranked == 2)
     drop(take lines)
@@ -351,10 +352,10 @@ fn main() {
     let Err(.Read(.Read)) = max_by(mut lines, |s| {
         visits += 1
         assert(s == "ok")
-        s.len()
+        return s.len()
     }) else { assert(false); return }
     assert(visits == 1)
-    let Err(.Read) = lines.next() else { assert(false); return }
+    assert(lines.next() == None)
 }
 "#,
     )
@@ -416,20 +417,20 @@ pub fn best(take input: Stdin) -> Text? ! QueryError {
     var lines = (take input).lines(limit: 16)
     var winner: Text? = None
     var longest = 0
-    loop {
-        let next = lines.next() catch e => {
+    for {
+        let Some(step) = lines.next() else { break }
+        let line = step catch e => {
             if let .InvalidUtf8 = e {
                 continue
             }
             fail .Read(take e)
         }
-        let Some(line) = next else { break }
         if line.starts_with("WARN ") and line.len() > longest {
             longest = line.len()
             winner = Some(text(line) catch e => fail .Save(take e))
         }
     }
-    take winner
+    return take winner
 }
 "#,
     )
@@ -468,10 +469,16 @@ fn line_projection_failure_is_a_match_not_a_read_failure() {
         root.join("src/policy/lib.vro"),
         r#"import std.io.IoError
 
-fn message(item: Str) -> Str from value item { item.slice(2..) }
+fn message(item: Str) -> Str from value item { return item.slice(2..) }
 
-pub fn warnings(mut lines: some Pull[Str, IoError]) -> opaque Pull[Str, IoError] from lines {
-    lines.filter(|s| s.starts_with("W ")).map(message)
+pub fn warnings[E](mut lines: some Cursor[Result[Str, IoError]], project: (Str) -> Option[Result[Text, E]]) -> Option[Result[Text, E]] ! IoError {
+    for item in mut lines {
+        let line = item?
+        if line.starts_with("W ") {
+            if let Some(value) = project(message(line)) { return Some(take value) }
+        }
+    }
+    return None
 }
 "#,
     )
@@ -482,17 +489,15 @@ import .policy.warnings
 fn project(line: Str) -> Option[Result[Text, int]] {
     if line == "skip" { return None }
     if line == "bad" { return Some(Err(line.len())) }
-    Some(Ok(text(line) catch _ => trap()))
+    return Some(Ok(text(line) catch _ => trap()))
 }
 fn main() {
     var input = stdin().lines()
-    var selected = warnings(mut input)
-    let Some(Err(3)) = selected.find_map(project)? else { assert(false); return }
-    let Some(Ok(saved)) = selected.find_map(project)? else { assert(false); return }
-    let Err(.InvalidUtf8) = selected.find_map(project) else { assert(false); return }
-    drop(take selected)
-    assert(input.find(|_| true)? == Some("last"))
-    assert(input.find_map(project)?.is_none())
+    let Some(Err(3)) = warnings(mut input, project)? else { assert(false); return }
+    let Some(Ok(saved)) = warnings(mut input, project)? else { assert(false); return }
+    let Err(.InvalidUtf8) = warnings(mut input, project) else { assert(false); return }
+    let Some(Ok("last")) = input.next() else { assert(false); return }
+    assert(warnings(mut input, project)?.is_none())
     drop(take input)
     assert(saved.str() == "keep")
 }
@@ -535,8 +540,12 @@ fn line_search_lends_the_match_until_the_next_pull() {
     let root = dir.path();
     let policy = r#"import std.io.IoError
 
-pub fn warning(mut lines: some Pull[Str, IoError], prefix: Str) -> Str? ! IoError from lines {
-    lines.find(|line| line.starts_with(prefix))?
+pub fn warning(mut lines: some Cursor[Result[Str, IoError]], prefix: Str) -> Str? ! IoError from lines {
+    for let Some(item) = lines.next() {
+        let line = item?
+        if line.starts_with(prefix) { return Some(line) }
+    }
+    return None
 }
 "#;
     let main = r#"import std.io.stdin
@@ -549,9 +558,9 @@ fn main() {
     let Some(second) = warning(mut lines, "WARN ")? else { return }
     print(first.str())?
     print(second)?
-    let Err(.InvalidUtf8) = lines.find(|_| true) else { assert(false); return }
-    assert(lines.next()? == Some("tail"))
-    assert(lines.find(|_| true)? == None)
+    let Some(Err(.InvalidUtf8)) = lines.next() else { assert(false); return }
+    let Some(Ok("tail")) = lines.next() else { assert(false); return }
+    assert(lines.next() == None)
 }
 "#;
     fs::write(root.join("src/policy/lib.vro"), policy).unwrap();
@@ -567,21 +576,26 @@ fn main() {
     // A temporary cursor lives through the comparison, not the next statement.
     let immediate = r#"import std.io.stdin
 fn main() {
-    assert(stdin().lines().find(|_| true)? == Some("abc"))
+    assert(stdin().lines().next() == Some(Ok("abc")))
 }
 "#;
     fs::write(root.join("src/main.vro"), immediate).unwrap();
     success(build_warning_command(root)(b"abc\n"));
 
     let temporary = immediate.replace(
-        "assert(stdin().lines().find(|_| true)? == Some(\"abc\"))",
-        "let result = stdin().lines().find(|_| true)?; assert(result == Some(\"abc\"))",
+        "assert(stdin().lines().next() == Some(Ok(\"abc\")))",
+        "let result = stdin().lines().next(); assert(result == Some(Ok(\"abc\")))",
     );
     let retained = main
         .replace("text(line)?", "line")
         .replace("first.str()", "first");
-    let escaped = policy.replace("    lines.find(|line| line.starts_with(prefix))?",
-        "    var saved = \"\"\n    lines.find(|line| { saved = line; line.starts_with(prefix) })?;\n    Some(saved)");
+    let escaped = policy
+        .replace(
+            "    for let Some(item) = lines.next()",
+            "    var saved = \"\"\n    for item in mut lines",
+        )
+        .replace("return Some(line)", "saved = line; break")
+        .replace("return None", "return Some(saved)");
     for (caller, provider, code, offset) in [
         (
             retained.as_str(),
@@ -592,8 +606,8 @@ fn main() {
         (
             main,
             escaped.as_str(),
-            "V1005",
-            escaped.find("saved = line").unwrap(),
+            "V1004",
+            escaped.rfind("lines {").unwrap(),
         ),
         (
             temporary.as_str(),
@@ -608,7 +622,7 @@ fn main() {
             .args(["check", "--message-format", "json"])
             .output()
             .unwrap();
-        assert!(!out.status.success());
+        assert!(!out.status.success(), "accepted {caller} with {provider}");
         let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
         assert_eq!(error["code"], code, "{error}");
         assert_eq!(error["primary"]["byte_start"], offset, "{error}");
@@ -621,8 +635,8 @@ fn warning_selection_survives_policy_extraction() {
     let root = dir.path();
     let policy = r#"import std.io.IoError
 import std.query.{max_by, QueryError}
-pub fn best(mut lines: some Pull[Str, IoError], prefix: Str = "WARN ") -> Text? ! QueryError {
-    max_by(mut lines, |s| s.len(), where: |s| s.starts_with(prefix))?
+pub fn best(mut lines: some Cursor[Result[Str, IoError]], prefix: Str = "WARN ") -> Text? ! QueryError {
+    return max_by(mut lines, |s| s.len(), where: |s| s.starts_with(prefix))?
 }
 "#;
     fs::write(root.join("src/policy/lib.vro"), policy).unwrap();
@@ -661,9 +675,9 @@ fn main() {
     }
 
     let bad = policy.replace(
-        "    max_by(mut lines, |s| s.len()",
+        "    return max_by(mut lines, |s| s.len()",
         r#"    var saved = ""
-    max_by(mut lines, |s| { saved = s; s.len() }"#,
+    return max_by(mut lines, |s| { saved = s; return s.len() }"#,
     );
     fs::write(root.join("src/policy/lib.vro"), &bad).unwrap();
     let out = cli(root)
@@ -703,7 +717,7 @@ fn main() -> ! IoError {
     var lines = (take input).lines()
     var one: Array[u8, 1] = [0]
     let _ = input.read(mut one)?
-    for _? in mut lines {}
+    for step in mut lines { let _ = step?}
 }
 "#,
     )
@@ -733,33 +747,33 @@ fn exercise() -> ! SliceError {
     assert(signed[..] == b"\x80\x00")
     let single = (-1i8).to_le_bytes()
     assert(single[0] == 255)
-    let wide = bytes.read_be[u64](1)?.to_le_bytes()
+    let wide = bytes.read_be.[u64](1)?.to_le_bytes()
     assert(wide[..] == b"hgfedcba")
     let full = u64.max.to_be_bytes()
-    assert(full[..].read_be[u64](0)? == u64.max)
+    assert(full[..].read_be.[u64](0)? == u64.max)
     let native = int.min.to_le_bytes()
     assert(native.len() == 8 and native[7] == 128)
-    assert(bytes.read_be[u16](1)? == 0x6162)
-    assert(bytes.read_le[u16](1)? == 0x6261)
-    assert(bytes.read_be[u32](1)? == 0x61626364)
-    assert(bytes.read_le[u32](1)? == 0x64636261)
-    assert(bytes.read_be[u64](1)? == 0x6162636465666768)
-    assert(bytes.read_le[u64](1)? == 0x6867666564636261)
-    assert(bytes.read_be[u16](7)? == 0x6768 and bytes.read_le[u32](5)? == 0x68676665)
+    assert(bytes.read_be.[u16](1)? == 0x6162)
+    assert(bytes.read_le.[u16](1)? == 0x6261)
+    assert(bytes.read_be.[u32](1)? == 0x61626364)
+    assert(bytes.read_le.[u32](1)? == 0x64636261)
+    assert(bytes.read_be.[u64](1)? == 0x6162636465666768)
+    assert(bytes.read_le.[u64](1)? == 0x6867666564636261)
+    assert(bytes.read_be.[u16](7)? == 0x6768 and bytes.read_le.[u32](5)? == 0x68676665)
     let neg_word = (-2i32).to_le_bytes()
-    assert(neg_word[..].read_le[i32](0)? == -2i32)
+    assert(neg_word[..].read_le.[i32](0)? == -2i32)
     let neg_wide = (-42i64).to_be_bytes()
-    assert(neg_wide[..].read_be[i64](0)? == -42i64)
+    assert(neg_wide[..].read_be.[i64](0)? == -42i64)
     let f32_bytes = 1.5f32.to_bits().to_le_bytes()
-    assert(f32_bytes[..].read_le[f32](0)? == 1.5f32)
+    assert(f32_bytes[..].read_le.[f32](0)? == 1.5f32)
     let f64_bytes = (-3.25f64).to_bits().to_be_bytes()
-    assert(f64_bytes[..].read_be[f64](0)? == -3.25f64)
-    let Err(_) = bytes.read_be[u16](-1) else { assert(false); return }
-    let Err(_) = bytes.read_le[u16](int.min) else { assert(false); return }
-    let Err(_) = bytes.read_be[u32](int.max) else { assert(false); return }
-    let Err(_) = bytes.read_le[u32](6) else { assert(false); return }
-    let Err(_) = bytes.read_be[u64](2) else { assert(false); return }
-    let Err(_) = "".bytes().read_le[u64](0) else { assert(false); return }
+    assert(f64_bytes[..].read_be.[f64](0)? == -3.25f64)
+    let Err(_) = bytes.read_be.[u16](-1) else { assert(false); return }
+    let Err(_) = bytes.read_le.[u16](int.min) else { assert(false); return }
+    let Err(_) = bytes.read_be.[u32](int.max) else { assert(false); return }
+    let Err(_) = bytes.read_le.[u32](6) else { assert(false); return }
+    let Err(_) = bytes.read_be.[u64](2) else { assert(false); return }
+    let Err(_) = "".bytes().read_le.[u64](0) else { assert(false); return }
 }
 fn main() -> ! SliceError { exercise()? }
 test "all byte orders and widths" -> ! SliceError { exercise()? }
@@ -771,7 +785,7 @@ test "all byte orders and widths" -> ! SliceError { exercise()? }
     }
     fs::write(
         root.join("bounds.vro"),
-        "test \"bad endian offset\" { let _ = \"a\".bytes().read_be[u64](int.max).or_trap() }\n",
+        "test \"bad endian offset\" { let _ = \"a\".bytes().read_be.[u64](int.max).or_trap() }\n",
     )
     .unwrap();
     let out = cli(root).args(["test", "bounds.vro"]).output().unwrap();
@@ -797,8 +811,8 @@ fn sized_lists_initialize_once_preserve_owners_and_recover_on_refusal() {
     fs::write(
         root.join("src/buffers/lib.vro"),
         r#"
-pub fn repeated[T: Copy](n: int, value: T) -> List[T] ! AllocationError { List[T].filled(n, value)? }
-pub fn add[T: Copy](mut xs: List[T], items: Span[T]) -> ! AllocationError {
+pub fn repeated[T: Copy](n: int, value: T) -> List[T] ! AllocationError { return List.[T].filled(n, value)? }
+pub fn add[T: Copy](mut xs: List[T], items: [T]) -> ! AllocationError {
     xs.extend(items)?
 }
 pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.reserve(n)? }
@@ -812,7 +826,7 @@ pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.reserve(n)? }
 import .buffers.{repeated, grow, add}
 struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn tick(mut calls: int) -> int { calls += 1; calls }
+fn tick(mut calls: int) -> int { calls += 1; return calls }
 fn main() {
     var calls = 0
     var xs = List.filled(0, tick(mut calls))?
@@ -841,13 +855,13 @@ fn main() {
     assert(bytes.capacity() == 0)
     bytes.extend(b"a\x00b")?
     assert(bytes[..] == b"a\x00b")
-    let Ok(zs) = List[int].filled(3, 5) else { assert(false); return }
+    let Ok(zs) = List.[int].filled(3, 5) else { assert(false); return }
     assert(zs.len() == 3 and zs[2] == 5)
-    let Err(.Refused) = List[int].filled(int.max, 5) else { assert(false); return }
-    let Err(.Refused) = List[int].with_capacity(int.max) else { assert(false); return }
-    let Ok(empty) = List[Item].with_capacity(0) else { assert(false); return }
+    let Err(.Refused) = List.[int].filled(int.max, 5) else { assert(false); return }
+    let Err(.Refused) = List.[int].with_capacity(int.max) else { assert(false); return }
+    let Ok(empty) = List.[Item].with_capacity(0) else { assert(false); return }
     assert(empty.is_empty())
-    var items = List[Item].with_capacity(1)?
+    var items = List.[Item].with_capacity(1)?
     assert(items.is_empty())
     items.push(Item { id: 1 })?
     items.reserve(20)?
@@ -861,17 +875,17 @@ fn main() {
     let out = success(cli(root).arg("run").output().unwrap());
     assert_eq!(out.stdout, b"2\n1\n");
     for (body, reason) in [
-        ("let xs = List[Text].filled(2, text(\"owner\")?)", "Copy"),
+        ("let xs = List.[Text].filled(2, text(\"owner\")?)", "Copy"),
         (
-            "var xs = List[Text].new(); xs.resize(2, text(\"owner\")?)",
+            "var xs = List.[Text].new(); xs.resize(2, text(\"owner\")?)",
             "Copy",
         ),
         (
-            "var xs = List[Text].new(); let ys = List[Text].new(); xs.extend(ys)",
+            "var xs = List.[Text].new(); let ys = List.[Text].new(); xs.extend(ys)",
             "Copy",
         ),
         (
-            "var xs = List[Text].new(); let ys = List[Text].new(); xs.extend_reserved(ys)",
+            "var xs = List.[Text].new(); let ys = List.[Text].new(); xs.extend_reserved(ys)",
             "Copy",
         ),
         (
@@ -880,7 +894,7 @@ fn main() {
         ),
         ("var xs = Bytes.new(); xs.extend_reserved(xs[..])", "V1004"),
         (
-            "var xs = List[int].new(); xs.reserve(1)",
+            "var xs = List.[int].new(); xs.reserve(1)",
             "Result must be used",
         ),
         (
@@ -908,7 +922,7 @@ fn list_mutators_transfer_and_destroy_only_the_owned_elements() {
         r#"
 struct Item { id: int, label: Text }
 impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
-fn item(id: int) -> Item ! AllocationError { Item { id, label: text(f"item:{id}")? } }
+fn item(id: int) -> Item ! AllocationError { return Item { id, label: text(f"item:{id}")? } }
 
 fn main() {
     var left = List.of(item(1)?, item(2)?, item(3)?)?
@@ -988,10 +1002,10 @@ struct Marker { id: int }
 impl Drop for Marker { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
 struct Row { name: Text, value: Text, marker: Marker }
 fn row(id: int, name: Str) -> Row ! AllocationError {
-    Row { name: text(name)?, value: text(f"value:{name}")?, marker: Marker { id } }
+    return Row { name: text(name)?, value: text(f"value:{name}")?, marker: Marker { id } }
 }
 fn main() {
-    var rows = Table[Row].new()
+    var rows = Table.[Row].new()
     rows.push(row(1, "first")?)?
     rows.push(row(2, "middle")?)?
     rows.push(row(3, "last")?)?
@@ -1084,7 +1098,7 @@ mod hosted {
             root.join("app/paths/lib.vro"),
             r#"
     pub import std.path.{parent, file_name, extension, stem}
-    pub fn final_part(p: Str) -> Option[Str] from p { file_name(p) }
+    pub fn final_part(p: Str) -> Option[Str] from p { return file_name(p) }
     "#,
         )
         .unwrap();
@@ -1164,8 +1178,8 @@ mod hosted {
             var f: fs.File = fs.File.open("tree/nested/名")?
             f.close()?
         }
-        let raw = fs.read_bytes("tree/nested/名")?
-        assert(raw.len() == 2)
+        let named_bytes = fs.read_bytes("tree/nested/名")?
+        assert(named_bytes.len() == 2)
         let Err(.Argument) = fs.read_dir("missing", -1) else { assert(false); return }
         let Err(.TooLarge) = fs.read_dir("tree/nested", max_entries: 1) else { assert(false); return }
         let items = fs.read_dir("tree/nested", max_entries: 2)?
@@ -1199,7 +1213,7 @@ mod hosted {
         fs::create_dir(root.join("app/input")).unwrap();
         fs::write(
             root.join("app/input/lib.vro"),
-            "import std.fs\nimport std.io.IoError\npub fn load(path: Str) -> Text ! IoError { fs.read(path)? }\n",
+            "import std.fs\nimport std.io.IoError\npub fn load(path: Str) -> Text ! IoError { return fs.read(path)? }\n",
         )
         .unwrap();
         fs::write(root.join("target-file"), "abc").unwrap();
@@ -1269,7 +1283,7 @@ mod hosted {
                 r#"
     fn bad() -> Option[Str] {
         let local = text("a/b") catch _ => trap()
-        final_part(local)
+        return final_part(local)
     }
     "#,
                 "final_part(local)",
@@ -1491,11 +1505,11 @@ mod hosted {
             root.join("main.vro"),
             r#"
     import std.process.exit
-    fn stop() -> i64 { exit(code: 47) }
+    fn stop() -> i64 { return exit(code: 47) }
     fn main() -> i64 {
         defer print("must not run") catch _ => assert(false)
         print("before exit") catch _ => assert(false)
-        stop()
+        return stop()
     }
     "#,
         )
@@ -1565,7 +1579,7 @@ mod math {
     fn next(mut step: int, expected: int, value: f64) -> f64 {
         assert(step == expected)
         step += 1
-        value
+        return value
     }
 
     fn main() {
@@ -1588,8 +1602,8 @@ mod math {
         assert(next(mut step, 3, 1.5).clamp(next(mut step, 4, 1.0), next(mut step, 5, 2.0)) == 1.5)
         let n = args().len()
         assert(n == 1 and step == 6)
-        verify_f32(n.round_to[f32]())
-        verify_f64(n.round_to[f64]())
+        verify_f32(n.round_to.[f32]())
+        verify_f64(n.round_to.[f64]())
     }
     "#;
         let checks = r#"
@@ -1708,9 +1722,9 @@ mod math {
                 "(1.0).atan2()",
             ),
             (
-                "fn main() { let _ = m.sin[f32](1.0) }",
+                "fn main() { let _ = m.sin.[f32](1.0) }",
                 "do not take type arguments",
-                "m.sin[f32](1.0)",
+                "m.sin.[f32](1.0)",
             ),
             (
                 "fn main() { let _ = m.sin(angle: 1.0) }",
@@ -1719,12 +1733,12 @@ mod math {
             ),
             ("const X = m.log2(2.0)", "not const fn calls", "m.log2(2.0)"),
             (
-                "fn root[T](x: T) -> T { m.sqrt(x) }\nfn main() { let _ = root[f32](4.0) }",
+                "fn root[T](x: T) -> T { return m.sqrt(x) }\nfn main() { let _ = root.[f32](4.0) }",
                 "requires f32 or f64",
                 "x",
             ),
             (
-                "portable fn f(x: f64) -> f64 { x.sin() }",
+                "portable fn f(x: f64) -> f64 { return x.sin() }",
                 "not a checked nontrapping portable operation",
                 "x.sin()",
             ),
@@ -1817,8 +1831,8 @@ fn span_u8_byte_search_and_available_parallelism() {
         &source,
         r#"import std.sync.available_parallelism
 
-fn drop_header(data: Span[u8]) -> Span[u8]? from data {
-    data.strip_prefix(b"\xff\xfe:")
+fn drop_header(data: [u8]) -> view [u8]? from data {
+    return data.strip_prefix(b"\xff\xfe:")
 }
 
 fn main() {

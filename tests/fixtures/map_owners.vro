@@ -13,7 +13,7 @@ struct OwnedValue {
 
 impl Equal for OwnedKey {
     fn eq(self, other: Self) -> bool {
-        self.code == other.code
+        return self.code == other.code
     }
 }
 
@@ -40,15 +40,15 @@ impl Drop for OwnedValue {
 }
 
 fn marker(n: int) -> Map[int, int] {
-    Map.of((0, n)) catch _ => trap()
+    return Map.of((0, n)) catch _ => trap()
 }
 
 fn key(i: int) -> OwnedKey {
-    OwnedKey { code: i, marker: marker(i) }
+    return OwnedKey { code: i, marker: marker(i) }
 }
 
 fn value(i: int) -> OwnedValue {
-    OwnedValue { current: i, marker: marker(i) }
+    return OwnedValue { current: i, marker: marker(i) }
 }
 
 fn fail_total(total: int) -> void ! int {
@@ -71,7 +71,7 @@ fn early(mut m: Map[OwnedKey, OwnedValue]) -> void ! int {
 }
 
 fn ownership(refusal: bool) -> ! AllocationError {
-    var m = Map[OwnedKey, OwnedValue].new()
+    var m = Map.[OwnedKey, OwnedValue].new()
     m.insert(key(1), value(10))?
     m.insert(key(1), value(20))?
     let lookup = key(1)

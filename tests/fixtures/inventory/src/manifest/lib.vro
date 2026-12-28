@@ -4,15 +4,15 @@ import std.fs
 import std.json.{FieldsError, JsonError, Schema, Value, parse, write_string}
 
 fn json_failure(take err: JsonError) -> Failure {
-    match take err {
-        .Allocation(e) => .Allocation(take e),
+    return match take err {
+        .Allocation(cause) => .Allocation(take cause),
         other => .Json(take other),
     }
 }
 
 fn fields_failure(take err: FieldsError) -> Failure {
-    match take err {
-        .Allocation(e) => .Allocation(take e),
+    return match take err {
+        .Allocation(cause) => .Allocation(take cause),
         other => .Fields(take other),
     }
 }
@@ -35,29 +35,28 @@ fn read_size(value: Value) -> int ! Failure {
     }
     let parsed = int.parse(raw) catch e => fail .Number(value.offset(), e)
     check_size(parsed) catch _ => fail .SizeRequired(value.offset())
-    parsed
+    return parsed
 }
 
 fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {
     var fields = value.fields_with(index) catch e => fail fields_failure(take e)
-    var name: Text? = None
+    var pending_name: Text? = None
     var size: int? = None
-    loop {
-        let step = fields.next() catch e => fail fields_failure(take e)
-        let Some(pair) = step else {
+    for {
+        let Some(step) = fields.next() else {
             break
         }
-        let (is_name, field) = pair
+        let (is_name, field) = (take step) catch e => fail fields_failure(take e)
         if is_name {
-            let decoded = field.decode_string()? ?? fail .NameRequired(field.offset())
+            let decoded = (field.decode_string() catch cause => fail .Allocation(take cause)) ?? fail .NameRequired(field.offset())
             check_name(decoded) catch _ => fail .InvalidName(field.offset())
-            name = Some(take decoded)
+            pending_name = Some(take decoded)
         } else {
             size = Some(read_size(field)?)
         }
     }
-    let name = (take name) ?? fail .MissingField(value.offset())
-    Entry { name: take name, size: size ?? fail .MissingField(value.offset()) }
+    let name = (take pending_name) ?? fail .MissingField(value.offset())
+    return Entry { name: take name, size: size ?? fail .MissingField(value.offset()) }
 }
 
 pub fn decode(input: Str) -> List[Entry] ! Failure {
@@ -65,22 +64,22 @@ pub fn decode(input: Str) -> List[Entry] ! Failure {
     let root = doc.root()
     var items = root.items() ?? fail .ArrayRequired(root.offset())
     let index = Schema.new([("name", true), ("size", false)]) catch e => fail fields_failure(take e)
-    var rows = List[Entry].new()
+    var rows = List.[Entry].new()
     for item in mut items {
         if rows.len() == MAX_ROWS {
             fail .TooManyRows(item.offset())
         }
         let row = read_entry(item, index)?
-        rows.push(take row)?
+        rows.push(take row) catch cause => fail .Allocation(take cause)
     }
     normalize(mut rows) catch e => fail match take e {
         .DuplicateName(name) => .DuplicateName(take name),
-        .Allocation(e) => .Allocation(take e),
+        .Allocation(cause) => .Allocation(take cause),
         .InvalidName => .InvalidName(0),
         .NegativeSize => .SizeRequired(0),
         .TooManyRows => .TooManyRows(0),
     }
-    take rows
+    return take rows
 }
 
 pub fn load(path: Str) -> List[Entry] ! Failure {
@@ -88,7 +87,7 @@ pub fn load(path: Str) -> List[Entry] ! Failure {
     # manifests before reading (in particular, don't open a named pipe).
     let _ = fs.file_size(path).map_err(Failure.ManifestFile)?
     let input = fs.read(path, max_bytes: MAX_BYTES).map_err(Failure.ManifestFile)?
-    decode(input)?
+    return decode(input)?
 }
 
 pub fn encode(rows: List[Entry]) -> Text ! AllocationError {
@@ -105,5 +104,5 @@ pub fn encode(rows: List[Entry]) -> Text ! AllocationError {
         out.append("}")?
     }
     out.append("]")?
-    (take out).finish()
+    return (take out).finish()
 }

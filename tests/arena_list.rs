@@ -33,40 +33,40 @@ fn use_then_reset(mut arena: Arena) -> int ! AllocationError {{
     let point = arena.alloc(Point {{ x: 7 }})?
     let x = point.x
     arena.reset()
-    x
+    return x
 }}
 fn make(arena: Region) -> Allocated[Point] ! AllocationError from arena {{
-    arena.alloc[Point](Point {{ x: 2 }})?
+    return arena.alloc.[Point](Point {{ x: 2 }})?
 }}
-fn read_with(f: () -> int) -> int {{ f() }}
+fn read_with(f: () -> int) -> int {{ return f() }}
 fn main() -> ! RequestError {{
     assert(request_work()? == 10)
-    var arena = Region.new(16)?
-    assert(use_then_reset(mut arena)? == 7)
-    var a = make(arena)?
-    let b = make(arena)?
+    var arena = (Region.new(16) catch e => fail .Storage(e))
+    assert((use_then_reset(mut arena) catch e => fail .Storage(e)) == 7)
+    var a = (make(arena) catch e => fail .Storage(e))
+    let b = (make(arena) catch e => fail .Storage(e))
     a.x = 9
     assert(read_with(|| a.x + b.x) == 11)
     arena.reset()
-    assert(make(arena)?.x == 2)
+    assert((make(arena) catch e => fail .Storage(e)).x == 2)
     arena.reset()
-    let byte = arena.alloc(1u8)?
-    let aligned = make(arena)?
+    let byte = (arena.alloc(1u8) catch e => fail .Storage(e))
+    let aligned = (make(arena) catch e => fail .Storage(e))
     assert(aligned.x == 2)
     drop(take byte)
     arena.reset()
     let Err(.Refused) = Arena.new(int.max) else {{ trap() }}
-    let tight = Arena.new(2)?
-    let first = tight.alloc(1u8)?
+    let tight = (Arena.new(2) catch e => fail .Storage(e))
+    let first = (tight.alloc(1u8) catch e => fail .Storage(e))
     let Err(.Refused) = tight.alloc(10) else {{ trap() }}
-    let last = tight.alloc(2u8)?
+    let last = (tight.alloc(2u8) catch e => fail .Storage(e))
     drop(take last)
     drop(take first)
-    var empty = Arena.new(0)?
+    var empty = (Arena.new(0) catch e => fail .Storage(e))
     let Err(.Refused) = empty.alloc(1) else {{ trap() }}
     match empty.alloc_recover(Point {{ x: 4 }}) {{
         Ok(_) => assert(false),
-        Err((.Refused, point)) => {{ empty.reset(); let retry = arena.alloc(take point)?; assert(retry.x == 4) }},
+        Err((.Refused, point)) => {{ empty.reset(); let retry = (arena.alloc(take point) catch e => fail .Storage(e)); assert(retry.x == 4) }},
     }}
 }}
 "#
@@ -85,13 +85,13 @@ fn native_list_operations_and_traversal() {
         r#"
 import std.collections.List as Items
 
-fn add_first(mut span: MutSpan[int]) { span[0] += 1 }
-fn first(span: Span[int]) -> int { span[0] }
-fn size[T](span: Span[T]) -> int { span.len() }
-fn split(mut xs: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) from xs {
-    mut xs.split_at(mid)
+fn add_first(mut span: [int]) { span[0] += 1 }
+fn first(span: [int]) -> int { return span[0] }
+fn size[T](span: [T]) -> int { return span.len() }
+fn split(mut xs: List[int], mid: int) -> (view mut [int], view mut [int]) from xs {
+    return mut xs.split_at(mid)
 }
-fn make_view(xs: List[int]) -> Span[int] from xs { xs[..] }
+fn make_view(xs: List[int]) -> view [int] from xs { return xs[..] }
 
 fn exercise() -> ! AllocationError {
     var xs: Items[int] = Items.new()
@@ -149,10 +149,10 @@ fn container_interfaces_across_modules() {
         r#"
 pub struct Record { pub items: Array[int, 1], secret: int }
 pub fn put(arena: Arena) -> ArenaVal[Record] ! AllocationError from arena {
-    arena.alloc(Record { items: [9], secret: 10 })?
+    return arena.alloc(Record { items: [9], secret: 10 })?
 }
-pub fn split(mut items: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) from items {
-    mut items.split_at(mid)
+pub fn split(mut items: List[int], mid: int) -> (view mut [int], view mut [int]) from items {
+    return mut items.split_at(mid)
 }
 "#,
     )
@@ -162,7 +162,7 @@ fn main() {
     var arena = Arena.new(16)?
     let record = put(arena)?
     let span = record.items[..]
-    var items = List[int].new()
+    var items = List.[int].new()
     items.push(span[0])?
     items.push(10)?
     arena.reset()
@@ -235,7 +235,7 @@ fn invalid_dependencies_are_rejected_by_check() {
 struct Point { x: int, items: Array[int, 1] }
 struct Tracked { id: int }
 impl Drop for Tracked { fn drop(mut self) { assert(self.id > 0) } }
-view struct Window { items: Span[int] }
+view struct Window { items: view [int] }
 fn main() {}
 "#;
     for (body, code) in [
@@ -272,7 +272,7 @@ fn main() {}
             "V1001",
         ),
         (
-            "fn bad() -> ArenaVal[int] { let arena = Arena.new(8) catch _ => trap(); arena.alloc(1) catch _ => trap() }",
+            "fn bad() -> ArenaVal[int] { let arena = Arena.new(8) catch _ => trap(); return arena.alloc(1) catch _ => trap() }",
             "V1005",
         ),
         (
@@ -284,14 +284,14 @@ fn main() {}
             "V1004",
         ),
         ("fn bad(mut xs: List[int]) { xs.push(1) }", "V1010"),
-        ("fn bad() { let xs = List[Option[Window]].new() }", "V1006"),
-        ("fn bad[T]() { let xs = List[T].new() }", "V1006"),
+        ("fn bad() { let xs = List.[Option[Window]].new() }", "V1006"),
+        ("fn bad[T]() { let xs = List.[T].new() }", "V1006"),
         (
-            "fn bad(arena: Arena, slice: Span[int]) { let x = arena.alloc(slice) catch _ => trap() }",
-            "Span[int] does not implement Storable",
+            "fn bad(arena: Arena, slice: [int]) { let x = arena.alloc(slice) catch _ => trap() }",
+            "view [int] does not implement Storable",
         ),
         (
-            "fn bad(arena: Arena, slice: Span[int]) { let x = arena.alloc_recover(slice) }",
+            "fn bad(arena: Arena, slice: [int]) { let x = arena.alloc_recover(slice) }",
             "V1006",
         ),
     ] {
@@ -314,11 +314,11 @@ fn arena_capacity_and_list_bounds_trap() {
     for (body, message) in [
         ("let arena = Arena.new(-1)?", "negative arena capacity"),
         (
-            "let xs = List[int].new(); assert(xs[0] == 0)",
+            "let xs = List.[int].new(); assert(xs[0] == 0)",
             "index out of bounds",
         ),
         (
-            "var xs = List[int].new(); let halves = xs.split_at(-1)",
+            "var xs = List.[int].new(); let halves = xs.split_at(-1)",
             "split index out of bounds",
         ),
     ] {

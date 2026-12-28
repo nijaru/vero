@@ -27,12 +27,15 @@ fn success(out: Output) {
 const SELECTOR: &str = r#"
 import std.io.IoError
 
-pub fn first_fixture[S: Pull[Str, IoError]](mut cursor: S) -> Option[Text] ! IoError {
+pub fn first_fixture[S: Cursor[Result[Str, IoError]]](mut cursor: S) -> Option[Text] ! IoError {
     var selected: Option[Text] = None
-    if let Some(name) = cursor.find(|name| name.ends_with(".fixture"))? {
+    for step in mut cursor {
+        let name = step?
+        if not name.ends_with(".fixture") { continue }
         selected = Some(text(name) catch _ => trap())
+        break
     }
-    selected
+    return selected
 }
 "#;
 
@@ -45,14 +48,14 @@ fn fixture_id(name: Str) -> int {
     if name == "one.fixture" { return 1 }
     if name == "two.fixture" { return 2 }
     assert(name == "三.fixture")
-    3
+    return 3
 }
 
 fn exercise() -> ! IoError {
     var cursor: DirEntries = entries("fixtures")?
     let Some(first) = first_fixture(mut cursor)? else { assert(false); return }
     var second = text("") catch _ => trap()
-    for name? in mut cursor {
+    for step in mut cursor { let name = step?
         if name == "README" { continue }
         second = text(name) catch _ => trap()
         break
@@ -61,19 +64,19 @@ fn exercise() -> ! IoError {
     let b = fixture_id(second.str())
     assert(a != b)
     var remaining = 0
-    for name? in mut cursor {
+    for step in mut cursor { let name = step?
         if name == "README" { continue }
         let c = fixture_id(name)
         assert(c != a and c != b)
         remaining += 1
     }
     assert(remaining == 1)
-    for _? in mut cursor { assert(false) }
-    assert(cursor.find(|_| true)? == None)
+    for step in mut cursor { let _ = step?; assert(false) }
+    assert(cursor.next() == None)
 
     var empty = entries("empty")?
-    for _? in mut empty { assert(false) }
-    for _? in mut empty { assert(false) }
+    for step in mut empty { let _ = step?; assert(false) }
+    for step in mut empty { let _ = step?; assert(false) }
 
     let Err(.InvalidPath) = entries("") else { assert(false); return }
     let Err(.InvalidPath) = entries("fixtures\0ignored") else { assert(false); return }
@@ -120,8 +123,8 @@ fn directory_cursor_cross_module_stop_resume_and_escape() {
     fs::write(
         root.join("app/selector/lib.vro"),
         SELECTOR.replace(
-            "    selected\n",
-            "    var retained = \"\"\n    for name? in mut cursor { retained = name }\n    assert(retained.is_empty())\n    selected\n",
+            "    return selected\n",
+            "    var retained = \"\"\n    for step in mut cursor { let name = step?; retained = name }\n    assert(retained.is_empty())\n    return selected\n",
         ),
     )
     .unwrap();
@@ -143,12 +146,12 @@ import std.io.IoError
 
 fn read_bad() -> ! IoError {
     var cursor = entries("%BAD%")?
-    for _? in mut cursor {}
+    for step in mut cursor { let _ = step?}
     assert(false)
 }
 
-fn count_valid(mut cursor: some Pull[Str, IoError], mut before: int) -> ! IoError {
-    for name? in mut cursor {
+fn count_valid(mut cursor: some Cursor[Result[Str, IoError]], mut before: int) -> ! IoError {
+    for step in mut cursor { let name = step?
         assert(name.starts_with("fixture-"))
         before += 1
     }
@@ -160,12 +163,12 @@ fn main() -> ! IoError {
     let Err(.InvalidUtf8) = count_valid(mut cursor, mut before) else { assert(false); return }
     assert(before == %BEFORE%)
     var after = 0
-    for name? in mut cursor {
+    for step in mut cursor { let name = step?
         assert(name.starts_with("fixture-"))
         after += 1
     }
     assert(after == %AFTER%)
-    for _? in mut cursor { assert(false) }
+    for step in mut cursor { let _ = step?; assert(false) }
     drop(take cursor)
 
     let baseline = read_dir("/dev/fd")?.len()
@@ -197,23 +200,23 @@ fn expected(name: Str) -> EntryKind {
     if name == "dir" { return .Directory }
     if name == "sock" { return .Other }
     assert(name == "link" or name == "dangling")
-    .Symlink
+    return .Symlink
 }
 
 fn main() -> ! IoError {
     var cursor = entries("items")?
     var count = 0
-    while let Some((name, kind)) = cursor.next_with_kind()? {
+    for let Some((name, kind)) = cursor.next_with_kind()? {
         assert(kind == expected(name))
         count += 1
     }
     assert(count == 5)
-    assert(cursor.next()? == None)
+    assert(cursor.next() == None)
 
     var raw = entries_bytes("items")?
-    let Some(_) = raw.next()? else { trap() }
+    let Some(Ok(_)) = raw.next() else { trap() }
     var saved = EntryKind.Unknown
-    while let Some((name, kind)) = raw.next_with_kind()? {
+    for let Some((name, kind)) = raw.next_with_kind()? {
         assert(name.len() > 0)
         saved = kind
         count -= 1
@@ -234,7 +237,7 @@ import std.io.IoError
 fn main() -> ! IoError {
     var cursor = entries("items")?
     let Some((name, _)) = cursor.next_with_kind()? else { return }
-    let _ = cursor.next()?
+    let _ = cursor.next()
     assert(name.len() > 0)
 }
 "#,
@@ -254,7 +257,7 @@ import std.fs.File
 import std.io.IoError
 
 fn descriptors() -> int ! IoError {
-    read_dir("/dev/fd")?.len()
+    return read_dir("/dev/fd")?.len()
 }
 
 fn main() -> ! IoError {
@@ -264,7 +267,7 @@ fn main() -> ! IoError {
         {
             var scoped = entries("fixtures")?
             assert(descriptors()? == baseline + 1)
-            for name? in mut scoped {
+            for step in mut scoped { let name = step?
                 assert(name == "fixture")
                 break
             }
@@ -352,15 +355,15 @@ fn raw_entries_yield_non_utf8_names_while_text_entries_reject_them() {
 import std.fs.{entries, entries_bytes}
 import std.io.IoError
 
-fn count_valid(mut text: some Pull[Str, IoError], mut seen: int) -> ! IoError {
-    for name? in mut text { seen += 1 }
+fn count_valid(mut text: some Cursor[Result[Str, IoError]], mut seen: int) -> ! IoError {
+    for step in mut text { let name = step?; seen += 1 }
 }
 
 fn main() -> ! IoError {
     var raw = entries_bytes("fixtures")?
     var count = 0
     var saw_bad = false
-    for name? in mut raw {
+    for step in mut raw { let name = step?
         count += 1
         if name.len() == 5 and name[0] == 255 { saw_bad = true }
     }
@@ -368,7 +371,7 @@ fn main() -> ! IoError {
 
     var hints = entries_bytes("fixtures")?
     saw_bad = false
-    while let Some((name, kind)) = hints.next_with_kind()? {
+    for let Some((name, kind)) = hints.next_with_kind()? {
         assert(kind == .File)
         if name.len() == 5 and name[0] == 255 { saw_bad = true }
     }
@@ -378,9 +381,9 @@ fn main() -> ! IoError {
     var seen = 0
     let Err(.InvalidUtf8) = count_valid(mut text, mut seen) else { assert(false); return }
     # The invalid entry is consumed; the remaining name still visits.
-    for _? in mut text { seen += 1 }
+    for step in mut text { let _ = step?; seen += 1 }
     assert(seen == 1)
-    for _? in mut text { assert(false) }
+    for step in mut text { let _ = step?; assert(false) }
 }
 "#,
     )

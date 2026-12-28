@@ -4,11 +4,11 @@ import std.text.ParseIntError
 
 @derive(Debug)
 pub enum CodecError {
-    @from Json(JsonError),
-    @from Fields(FieldsError),
-    @from Storage(AllocationError),
-    @from Number(ParseIntError),
-    @from Endpoint(EndpointError),
+    Json(JsonError),
+    Fields(FieldsError),
+    Storage(AllocationError),
+    Number(ParseIntError),
+    Endpoint(EndpointError),
     Shape,
     Missing,
     Duplicate,
@@ -29,29 +29,30 @@ enum RouteTag {
 }
 
 fn read_text(value: Value) -> Text ! CodecError {
-    value.decode_string()? ?? fail .Shape
+    return (value.decode_string() catch cause => fail .Storage(take cause)) ?? fail .Shape
 }
 
 fn read_endpoint(value: Value) -> Endpoint ! CodecError {
-    var fields = value.fields([("host", EndpointTag.Host), ("port", EndpointTag.Port)])?
-    var host: Text? = None
+    var fields = value.fields([("host", EndpointTag.Host), ("port", EndpointTag.Port)]) catch cause => fail .Fields(take cause)
+    var pending_host: Text? = None
     var port: u16? = None
-    for pair? in mut fields {
+    for step in mut fields {
+        let pair = (take step) catch cause => fail .Fields(take cause)
         let (tag, field) = pair
         match tag {
             .Host => {
-                host = Some(read_text(field)?)
+                pending_host = Some(read_text(field)?)
             },
             .Port => {
                 if field.kind() != .Number {
                     fail .Shape
                 }
-                port = Some(u16.parse(field.raw())?)
+                port = Some(u16.parse(field.raw()) catch cause => fail .Number(take cause))
             },
         }
     }
-    let host = (take host) ?? fail .Missing
-    Endpoint.new(take host, port ?? fail .Missing)?
+    let host = (take pending_host) ?? fail .Missing
+    return Endpoint.new(take host, port ?? fail .Missing) catch cause => fail .Endpoint(take cause)
 }
 
 fn read_action(value: Value) -> Action ! CodecError {
@@ -67,41 +68,42 @@ fn read_action(value: Value) -> Action ! CodecError {
         fail .Unknown
     }
     # Only one tag is allowed; a different second tag is a shape error.
-    if let Some((key, _)) = tags.next() {
-        if read_text(key)?.str() == tag {
+    if let Some((extra, _)) = tags.next() {
+        if read_text(extra)?.str() == tag {
             fail .Duplicate
         }
         fail .Shape
     }
-    take action
+    return take action
 }
 
 pub fn decode(input: Str) -> Route ! CodecError {
-    let doc = parse(input)?
+    let doc = parse(input) catch cause => fail .Json(take cause)
     let root = doc.root()
     # The wire name predates the label member's rename.
-    var fields = root.fields([("name", RouteTag.Label), ("bind", RouteTag.Listener), ("delivery", RouteTag.Action)])?
-    var label: Text? = None
-    var listener: Endpoint? = None
-    var action: Action? = None
-    for pair? in mut fields {
+    var fields = root.fields([("name", RouteTag.Label), ("bind", RouteTag.Listener), ("delivery", RouteTag.Action)]) catch cause => fail .Fields(take cause)
+    var pending_label: Text? = None
+    var pending_listener: Endpoint? = None
+    var pending_action: Action? = None
+    for step in mut fields {
+        let pair = (take step) catch cause => fail .Fields(take cause)
         let (tag, value) = pair
         match tag {
             .Label => {
-                label = Some(read_text(value)?)
+                pending_label = Some(read_text(value)?)
             },
             .Listener => {
-                listener = Some(read_endpoint(value)?)
+                pending_listener = Some(read_endpoint(value)?)
             },
             .Action => {
-                action = Some(read_action(value)?)
+                pending_action = Some(read_action(value)?)
             },
         }
     }
-    let label = (take label) ?? fail .Missing
-    let listener = (take listener) ?? fail .Missing
-    let action = (take action) ?? fail .Missing
-    Route { label: take label, listener: take listener, action: take action }
+    let label = (take pending_label) ?? fail .Missing
+    let listener = (take pending_listener) ?? fail .Missing
+    let action = (take pending_action) ?? fail .Missing
+    return Route { label: take label, listener: take listener, action: take action }
 }
 
 fn write_endpoint(mut out: TextBuilder, endpoint: Endpoint) -> ! AllocationError {
@@ -130,5 +132,5 @@ pub fn encode(route: Route) -> Text ! AllocationError {
         },
     }
     out.append("}}")?
-    (take out).finish()
+    return (take out).finish()
 }

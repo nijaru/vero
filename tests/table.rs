@@ -27,16 +27,17 @@ fn advance(mut rows: WriteRows[Particle]) {
         rows.x[i] += rows.vx[i] * 0.5
     }
 }
-fn blend(mut x: MutSpan[f32], vx: Span[f32]) { x[0] += vx[0] }
+fn blend(mut x: [f32], vx: [f32]) { x[0] += vx[0] }
 fn together(mut a: WriteRows[Particle], mut b: WriteRows[Particle]) {
     a.x[0] += 2.0
     b.x[0] += 3.0
 }
-fn velocity(rows: ReadRows[Particle]) -> Span[f32] from rows { rows.vx }
+fn velocity(rows: ReadRows[Particle]) -> view [f32] from rows { return rows.vx }
 fn physics() -> ! AllocationError {
     var particles: Particles[Particle] = Table.new()
     particles.push(Particle { x: 0.0, vx: 2.0 })?
     particles.push(row: Particle { x: 1.0, vx: 4.0 })?
+    {
     var rows = mut particles.span()
     advance(mut rows)
     let x = rows.x
@@ -46,11 +47,12 @@ fn physics() -> ! AllocationError {
     particles.push(Particle { x: 6.0, vx: 8.0 })?
     assert(v == 1.0)
 
+    }
     var rows = mut particles.span()
     blend(mut rows.x, rows.vx)
     var (left, right) = mut particles.split_at(mid: 1)
     together(mut left, mut right)
-    var x: MutSpan[f32] = mut right.x
+    var x: view mut [f32] = mut right.x
     let vx = right.vx
     x[1] += vx[1]
     assert(left.x[0] == 5.0 and x[0] == 6.0 and x[1] == 14.0)
@@ -65,15 +67,15 @@ fn physics() -> ! AllocationError {
 }
 
 struct Generic[T] { field: T }
-fn count[T](t: Table[Generic[T]]) -> int { t.len() }
+fn count[T](t: Table[Generic[T]]) -> int { return t.len() }
 struct Tagged[T] { value: int }
 fn increment[T](mut rows: MutTableSpan[Tagged[T]]) {
     rows.value[0] += 1
 }
 fn generic_row() -> ! AllocationError {
-    assert(count(Table[Generic[Text]].new()) == 0)
+    assert(count(Table.[Generic[Text]].new()) == 0)
     var t: Table[Tagged[f32]] = Table.new()
-    t.push(Tagged[f32] { value: 41 })?
+    t.push(Tagged.[f32] { value: 41 })?
     var rows = mut t.span()
     increment(mut rows)
     assert(t.value[0] == 42)
@@ -82,9 +84,9 @@ fn generic_row() -> ! AllocationError {
 struct Marker { id: int }
 impl Drop for Marker { fn drop(mut self) { assert(self.id > 0) } }
 struct Row { a: Marker, b: Marker }
-fn row(id: int) -> Row { Row { a: Marker { id }, b: Marker { id: id * 10 } } }
+fn row(id: int) -> Row { return Row { a: Marker { id }, b: Marker { id: id * 10 } } }
 fn removed() -> ! AllocationError {
-    var table = Table[Row].with_capacity(1)?
+    var table = Table.[Row].with_capacity(1)?
     table.push(row(1))?
     table.reserve(16)?
     assert(table.capacity() >= 17 and table.len() == 1)
@@ -107,7 +109,7 @@ fn removed() -> ! AllocationError {
 struct Empty {}
 struct Zero { unit: Empty, n: int }
 fn empty() -> ! AllocationError {
-    var t = Table[Empty].new()
+    var t = Table.[Empty].new()
     assert(t.is_empty() and t.len() == 0)
     assert(t.span().is_empty())
     assert((mut t.span()).is_empty())
@@ -116,7 +118,7 @@ fn empty() -> ! AllocationError {
     let e = t.swap_remove(0)
     let (none, one) = t.split_at(0)
     assert(none.len() == 0 and one.len() == 1)
-    var z = Table[Zero].with_capacity(3)?
+    var z = Table.[Zero].with_capacity(3)?
     z.push(Zero { unit: Empty {}, n: 91 })?
     z.push(Zero { unit: Empty {}, n: 92 })?
     let (first, second) = z.split_at(1)
@@ -147,22 +149,23 @@ fn native_table_cli_routes() {
 fn checker_rejects_invalid_table_rows_and_incompatible_loans() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let preamble = "struct Particle { x: f32, vx: f32 }\nfn use_columns(mut x: MutSpan[f32], v: Span[f32]) {}\n";
+    let preamble =
+        "struct Particle { x: f32, vx: f32 }\nfn use_columns(mut x: [f32], v: [f32]) {}\n";
     let table =
-        "var particles = Table[Particle].new()\nparticles.push(Particle { x: 1.0, vx: 2.0 })?\n";
+        "var particles = Table.[Particle].new()\nparticles.push(Particle { x: 1.0, vx: 2.0 })?\n";
     for (source, message) in [
         (format!("fn main() {{\n{table}var rows = mut particles.span()\nlet velocities = rows.vx\nparticles.push(Particle {{ x: 0.0, vx: 0.0 }})?\nassert(velocities[0] == 2.0)\n}}"), "conflicts with a live loan"),
         (format!("fn main() {{\n{table}var rows = mut particles.span()\nuse_columns(mut rows.x, rows.x)\n}}"), "conflicts with a live loan"),
-        (format!("fn main() {{\n{table}var rows = mut particles.span()\nvar x: MutSpan[f32] = mut rows.x\nlet v = rows.x\nx[0] += v[0]\n}}"), "conflicts with a live loan"),
+        (format!("fn main() {{\n{table}var rows = mut particles.span()\nvar x: view mut [f32] = mut rows.x\nlet v = rows.x\nx[0] += v[0]\n}}"), "conflicts with a live loan"),
         (format!("fn main() {{\n{table}var rows = particles.span()\nrows.x[0] = 3.0\n}}"), "cannot mutate an immutable place"),
         ("struct Custom {}\nimpl Drop for Custom { fn drop(mut self) {} }\nstruct Holder { table: Table[Custom] }".into(), "cannot have custom Drop"),
-        ("view struct View { x: Span[int] }\nfn nope(t: TableSpan[View]) {}".into(), "cannot carry dependent views"),
-        ("fn main() { let t = Table[int].new() }".into(), "must be a nominal struct"),
-        ("fn main() { let t = Table[int].with_capacity(1) }".into(), "must be a nominal struct"),
+        ("view struct View { x: view [int] }\nfn nope(t: TableSpan[View]) {}".into(), "cannot carry dependent views"),
+        ("fn main() { let t = Table.[int].new() }".into(), "must be a nominal struct"),
+        ("fn main() { let t = Table.[int].with_capacity(1) }".into(), "must be a nominal struct"),
         (format!("fn main() {{\n{table}let rows = particles.span()\nparticles.reserve(10)?\nassert(rows.len() == 1)\n}}"), "conflicts with a live loan"),
         ("fn nope[T](t: Table[T]) {}".into(), "must be a nominal struct"),
-        ("struct Generic[T] { field: T }\nfn nope[T]() { let _ = Table[Generic[T]].new() }".into(), "cannot store a dependent view"),
-        ("fn bad() { let x = Table[Particle].new().span().x; assert(x.len() == 0) }".into(), "temporary"),
+        ("struct Generic[T] { field: T }\nfn nope[T]() { let _ = Table.[Generic[T]].new() }".into(), "cannot store a dependent view"),
+        ("fn bad() { let x = Table.[Particle].new().span().x; assert(x.len() == 0) }".into(), "temporary"),
     ] {
         fs::write(root.join("main.vro"), format!("{preamble}{source}\n")).unwrap();
         let output = vero(root, &["check", "main.vro"]);
@@ -183,20 +186,20 @@ fn invalid_table_indices_trap() {
         r#"
         struct Row {}
         test "negative removal" -> ! AllocationError {
-            var t = Table[Row].new()
+            var t = Table.[Row].new()
             t.push(Row {})?
             let _ = t.swap_remove(-1)
         }
         test "end removal" {
-            var t = Table[Row].new()
+            var t = Table.[Row].new()
             let _ = t.swap_remove(0)
         }
         test "negative split" {
-            let t = Table[Row].new()
+            let t = Table.[Row].new()
             let _ = t.span().split_at(-1)
         }
         test "past end split" {
-            var t = Table[Row].new()
+            var t = Table.[Row].new()
             var rows = mut t.span()
             let _ = rows.split_at(1)
         }
@@ -239,7 +242,7 @@ fn column_visibility_is_checked_across_modules() {
         "pub struct Particle { x: f32, pub vx: f32 }\n",
     )
     .unwrap();
-    let source = "import .rows.Particle\nfn main() { let t = Table[Particle].new(); assert(t.span().vx.len() == 0) }\n";
+    let source = "import .rows.Particle\nfn main() { let t = Table.[Particle].new(); assert(t.span().vx.len() == 0) }\n";
     fs::write(root.join("main.vro"), source).unwrap();
     success(vero(root, &["check", "--manifest", "vero.toml"]));
     fs::write(root.join("main.vro"), source.replace(".vx", ".x")).unwrap();

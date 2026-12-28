@@ -259,8 +259,8 @@ VERO_FN void scalar_mask(DeviceView<int> v, bool active) {
 import std.compute
 import std.compute.DeviceMutSpan
 import std.gpu
-portable fn plus(a: f32, b: f32) -> f32 { a + b }
-portable fn map[const N: int](a: f32) -> f32 { a * N.round_to[f32]() }
+portable fn plus(a: f32, b: f32) -> f32 { return a + b }
+portable fn map[const N: int](a: f32) -> f32 { return a * N.round_to.[f32]() }
 pub kernel[gpu] fn fill[T: Transfer + Copy, const N: int](grid: gpu.Grid[N, N], mut xs: DeviceMutSpan[T], value: T)
     requires N > 0
 {
@@ -270,17 +270,17 @@ fn compute_all(target: compute.Target) -> ! compute.Error {
     let data = compute.Tensor.from_span([1.0f32, 3.0])?
     let gain = 2.0f32
     let _ = compute.map_to_host(target, data, own |v| v * gain)?
-    let _ = compute.map_reduce(target, data, map[2], plus, seed: 0.0, policy: .FixedTree)?
+    let _ = compute.map_reduce(target, data, map.[2], plus, seed: 0.0, policy: .FixedTree)?
     let _ = compute.histogram_u8(target, [1u8, 2, 3])?
 }
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
-    var a = d.allocate_zeroed[u32](9)?
-    var b = d.allocate_zeroed[u64](4)?
+    var a = d.allocate_zeroed.[u32](9)?
+    var b = d.allocate_zeroed.[u64](4)?
     var x = mut a.span()
     var y = mut b.span()
-    d.submit(fill, gpu.tiled[3, 3]((1, 1)), mut x, 8u32)?.wait()?
-    d.submit(fill[u64, 2], gpu.tiled[2, 2]((1, 1)), mut y, 7)?.wait()?
+    d.submit(fill, gpu.tiled.[3, 3]((1, 1)), mut x, 8u32)?.wait()?
+    d.submit(fill.[u64, 2], gpu.tiled.[2, 2]((1, 1)), mut y, 7)?.wait()?
     if let Some(target) = compute.accelerator() { compute_all(target) catch _ => {} }
 }
 "#).unwrap();

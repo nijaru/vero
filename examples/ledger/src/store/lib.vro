@@ -2,7 +2,23 @@ import ..model.{Entry, LedgerError}
 
 pub enum BatchError[E] {
     Input(E),
-    @from Posting(LedgerError),
+    Posting(LedgerError),
+}
+
+pub view struct Postings {
+    pub rest: Str
+}
+
+impl Cursor[Result[Str, never]] for Postings {
+    fn next(mut self) -> Result[Str, never]? from self {
+        self.rest = self.rest.trim()
+        if self.rest.is_empty() {
+            return None
+        }
+        let (first, rest) = self.rest.split_once(" ") ?? (self.rest, "")
+        self.rest = rest
+        return Some(Ok(first))
+    }
 }
 
 pub struct Ledger {
@@ -12,16 +28,16 @@ pub struct Ledger {
 
 impl Ledger {
     pub fn new() -> Ledger {
-        Ledger { entries: List[Entry].new(), balance: 0 }
+        return Ledger { entries: List.[Entry].new(), balance: 0 }
     }
     pub fn post(mut self, take entry: Entry) -> ! LedgerError {
         let Ok(balance) = self.balance.try_add(entry.cents()) else {
             fail .BalanceOverflow
         }
-        self.entries.push(take entry)?
+        self.entries.push(take entry) catch cause => fail .Storage(take cause)
         self.balance = balance
     }
-    pub fn post_batch[E](mut self, inputs: some Each[Str, E]) -> ! BatchError[E] {
+    pub fn post_batch[E](mut self, take inputs: some Cursor[Result[Str, E]]) -> ! BatchError[E] {
         let start = self.entries.len()
         let balance = self.balance
         var committed = false
@@ -31,15 +47,16 @@ impl Ledger {
                 self.balance = balance
             }
         }
-        for input in inputs {
-            self.post(Entry.parse(input)?)?
-        } catch e => fail .Input(take e)
+        for step in take inputs {
+            let input = (take step) catch e => fail .Input(take e)
+            self.post(Entry.parse(input) catch cause => fail .Posting(take cause)) catch cause => fail .Posting(take cause)
+        }
         committed = true
     }
-    pub fn entries(self) -> Span[Entry] {
-        self.entries[..]
+    pub fn entries(self) -> view [Entry] {
+        return self.entries[..]
     }
     pub fn balance(self) -> i64 {
-        self.balance
+        return self.balance
     }
 }

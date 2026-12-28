@@ -52,13 +52,13 @@ import std.prelude.Zeroable as Zero
 fn transfer[T: Transfer]() {}
 fn zero[T: Zero]() {}
 fn refine[T: Zero]() {
-    transfer[T]()
-    zero[(T, T)]()
-    zero[Array[T, 3]]()
-    zero[Boxed[T]]()
+    transfer.[T]()
+    zero.[(T, T)]()
+    zero.[Array[T, 3]]()
+    zero.[Boxed[T]]()
 }
 trait Projection { type Item: Zero }
-fn forward[T: Projection]() { refine[T.Item]() }
+fn forward[T: Projection]() { refine.[T.Item]() }
 @derive(Zeroable)
 struct Boxed[T] { raw: T }
 @derive(Zeroable)
@@ -71,22 +71,22 @@ pub enum WordOrEmpty { Empty, Data(u32) }
 pub enum ZeroWord { Zero(u32), Other(Private) }
 @derive(Zeroable)
 enum HiddenFlag { Off, On }
-fn hide() -> opaque Zeroable { 9u32 }
+fn hide() -> opaque Zeroable { return 9u32 }
 fn need_value[T: Transfer](x: T) {}
-fn round_trip[T: Transfer](take x: T) -> T { take x }
+fn round_trip[T: Transfer](take x: T) -> T { return take x }
 fn main() {
-    refine[bool]()
-    refine[i64]()
-    refine[f32]()
-    zero[Word]()
-    zero[Pair]()
-    zero[Mixed[u32]]()
-    zero[WordOrEmpty]()
-    zero[ZeroWord]()
-    zero[HiddenFlag]()
-    zero[Option[u32]]()
-    zero[Result[u32, Private]]()
-    transfer[Private]()
+    refine.[bool]()
+    refine.[i64]()
+    refine.[f32]()
+    zero.[Word]()
+    zero.[Pair]()
+    zero.[Mixed[u32]]()
+    zero.[WordOrEmpty]()
+    zero.[ZeroWord]()
+    zero.[HiddenFlag]()
+    zero.[Option[u32]]()
+    zero.[Result[u32, Private]]()
+    transfer.[Private]()
     need_value(hide())
     let pair = round_trip(Pair { a: 7u32, b: 2.0f32 })
     assert(pair.a == 7u32)
@@ -115,7 +115,7 @@ struct Interior { head: u8, word: u32 }
 pub struct Tail { pub word: u32, pub tail: u8 }
 pub struct Nested { pub fields: Array[Tail, 2] }
 pub struct Address { pub p: Ptr[u32] }
-view struct Loan { xs: Span[u32] }
+view struct Loan { xs: view [u32] }
 pub enum TagGap { A, B(u64) }
 pub enum SumTail { A, B(u8) }
 pub enum PayloadGap { A, B(u8, u32) }
@@ -146,7 +146,7 @@ struct Mixed[T] { a: u32, b: T }
         "Option[u8]",
         "Mixed[u8]",
     ] {
-        let call = format!("transfer[{ty}]()");
+        let call = format!("transfer.[{ty}]()");
         fs::write(
             root.join("main.vro"),
             format!("{prelude}\nfn main() {{ {call} }}"),
@@ -155,7 +155,7 @@ struct Mixed[T] { a: u32, b: T }
         rejects(root, "does not implement Transfer", &call);
     }
     for ty in ["Private", "InvalidZero", "BoxedPrivate"] {
-        let call = format!("zero[{ty}]()");
+        let call = format!("zero.[{ty}]()");
         fs::write(
             root.join("main.vro"),
             format!(
@@ -167,27 +167,27 @@ struct Mixed[T] { a: u32, b: T }
     }
     fs::write(
         root.join("main.vro"),
-        format!("{prelude}\nfn bad[T: Zeroable]() {{ zero[Mixed[T]]() }}"),
+        format!("{prelude}\nfn bad[T: Zeroable]() {{ zero.[Mixed[T]]() }}"),
     )
     .unwrap();
-    rejects(root, "does not implement Zeroable", "zero[Mixed[T]]()");
+    rejects(root, "does not implement Zeroable", "zero.[Mixed[T]]()");
     fs::write(
         root.join("main.vro"),
-        format!("{prelude}\nfn bad[T: Transfer]() {{ zero[T]() }}"),
+        format!("{prelude}\nfn bad[T: Transfer]() {{ zero.[T]() }}"),
     )
     .unwrap();
-    rejects(root, "does not implement Zeroable", "zero[T]()");
+    rejects(root, "does not implement Zeroable", "zero.[T]()");
     fs::write(
         root.join("main.vro"),
-        format!("{prelude}\nfn main() {{ zero[Generic[u32]]() }}"),
+        format!("{prelude}\nfn main() {{ zero.[Generic[u32]]() }}"),
     )
     .unwrap();
     ok(cli(root, &["check", "main.vro"]));
-    fs::write(root.join("main.vro"), format!("{prelude}\ntrait Pick {{ type Item: Zeroable }}\nfn bad[T: Pick]() {{ transfer[Generic[T.Item]]() }}")).unwrap();
+    fs::write(root.join("main.vro"), format!("{prelude}\ntrait Pick {{ type Item: Zeroable }}\nfn bad[T: Pick]() {{ transfer.[Generic[T.Item]]() }}")).unwrap();
     rejects(
         root,
         "does not implement Transfer",
-        "transfer[Generic[T.Item]]()",
+        "transfer.[Generic[T.Item]]()",
     );
     fs::write(
         root.join("main.vro"),
@@ -255,7 +255,7 @@ fn imported_cell_exports_only_the_zeroable_fact_after_opt_in() {
     fs::create_dir(root.join("cells")).unwrap();
     let cell = root.join("cells/lib.vro");
     let main = root.join("main.vro");
-    let caller = "import .cells.Cell\nfn require[T: Zeroable]() {}\nfn main() { require[Cell]() }";
+    let caller = "import .cells.Cell\nfn require[T: Zeroable]() {}\nfn main() { require.[Cell]() }";
     let declaration = "pub struct Cell { secret: u32 }\n";
     let api = || {
         let out = ok(cli(root, &["inspect", "cells", "--api"]));
@@ -265,7 +265,7 @@ fn imported_cell_exports_only_the_zeroable_fact_after_opt_in() {
     };
     fs::write(&cell, declaration).unwrap();
     fs::write(&main, caller).unwrap();
-    rejects(root, "does not implement Zeroable", "require[Cell]()");
+    rejects(root, "does not implement Zeroable", "require.[Cell]()");
     assert_eq!(api()["transfer"], true);
     assert_eq!(api()["zeroable"], false);
 

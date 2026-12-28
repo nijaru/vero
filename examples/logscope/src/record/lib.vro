@@ -21,15 +21,18 @@ pub view struct LogRecord {
 }
 
 pub fn valid_service(name: Str) -> bool {
-    not name.is_empty() and name.bytes().all(|byte| {
-        byte.is_ascii_alphanumeric() or byte == b'-' or byte == b'_' or byte == b'.'
-    })
+    for byte in name.bytes() {
+        if not (byte.is_ascii_alphanumeric() or byte == b'-' or byte == b'_' or byte == b'.') {
+            return false
+        }
+    }
+    return not name.is_empty()
 }
 
 fn field(mut rest: Str) -> Str ! ParseError from value rest {
     let (head, tail) = rest.split_once(" ") ?? fail .MissingField
     rest = tail
-    head
+    return head
 }
 
 impl LogRecord {
@@ -62,6 +65,6 @@ impl LogRecord {
         if message.trim().is_empty() or message.contains("\r") or message.contains("\n") {
             fail .InvalidMessage
         }
-        LogRecord { timestamp_ms, level, service, status, latency_ms, message }
+        return LogRecord { timestamp_ms, level, service, status, latency_ms, message }
     }
 }

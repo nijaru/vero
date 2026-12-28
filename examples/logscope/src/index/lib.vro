@@ -2,8 +2,8 @@ import ..record.LogRecord
 
 @derive(Debug)
 pub enum IndexError {
-    @from Count(NumericError),
-    @from Storage(AllocationError),
+    Count(NumericError),
+    Storage(AllocationError),
     LatencyOverflow,
 }
 
@@ -17,8 +17,8 @@ struct Totals {
 
 impl Totals {
     fn merge(mut self, other: Totals) -> ! IndexError {
-        let requests = self.requests.try_add(other.requests)?
-        let errors = self.errors.try_add(other.errors)?
+        let requests = self.requests.try_add(other.requests) catch cause => fail .Count(take cause)
+        let errors = self.errors.try_add(other.errors) catch cause => fail .Count(take cause)
         let total = self.total_ms + other.total_ms
         if not total.is_finite() {
             fail .LatencyOverflow
@@ -39,7 +39,7 @@ pub struct Summary {
 
 impl Summary {
     pub fn new() -> Summary {
-        Summary { totals: Map[Text, Totals].new() }
+        return Summary { totals: Map.[Text, Totals].new() }
     }
     pub fn add(mut self, record: LogRecord) -> ! IndexError {
         if not record.latency_ms.is_finite() {
@@ -59,7 +59,7 @@ impl Summary {
         if let mut current = self.totals.entry(record.service) {
             current.merge(request)?
         } else {
-            self.totals.insert(text(record.service)?, take request)?
+            self.totals.insert(text(record.service) catch cause => fail .Storage(take cause), take request) catch cause => fail .Storage(take cause)
         }
     }
     pub fn merge(take self, take other: Summary) -> Summary ! IndexError {
@@ -70,25 +70,25 @@ impl Summary {
             if let mut current = self.totals.entry(name) {
                 current.merge(totals)?
             } else {
-                self.totals.insert(take name, take totals)?
+                self.totals.insert(take name, take totals) catch cause => fail .Storage(take cause)
             }
         }
-        take self
+        return take self
     }
     pub fn report(take self) -> List[ServiceRow] ! IndexError {
-        var rows = List[ServiceRow].with_capacity(self.totals.len())?
+        var rows = List.[ServiceRow].with_capacity(self.totals.len()) catch cause => fail .Storage(take cause)
         for (name, totals) in take self.totals {
             rows.push(ServiceRow {
                 service: take name,
                 requests: totals.requests,
                 errors: totals.errors,
-                mean_ms: totals.total_ms / totals.requests.round_to[f64](),
+                mean_ms: totals.total_ms / totals.requests.round_to.[f64](),
                 max_ms: totals.max_ms,
                 peak_at: totals.peak_at,
-            })?
+            }) catch cause => fail .Storage(take cause)
         }
         rows.sort_unstable(by: |a, b| Order.cmp(a.service, b.service))
-        take rows
+        return take rows
     }
 }
 

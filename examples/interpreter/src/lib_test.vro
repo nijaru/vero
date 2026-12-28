@@ -3,12 +3,12 @@ fn evaluate(input: Str) -> int ! Error {
     let .Number(n) = session.evaluate(input)? else {
         fail .InvalidProgram
     }
-    n
+    return n
 }
 
 test "bindings own their names and publish only after success" -> ! Error {
     var session = Session.new()
-    var original = text("price = 7")?
+    var original = text("price = 7") catch e => fail .Storage(e)
     assert(session.evaluate(original)? == .Number(7))
     drop(take original)
     assert(session.evaluate("price = price * 2")? == .Number(14))
@@ -26,7 +26,7 @@ test "bindings own their names and publish only after success" -> ! Error {
 test "closures retain only lexical values after the defining call" -> ! Error {
     var s = Session.new()
     let _ = s.evaluate("base = 10")?
-    var source = text("make = fn(x) fn(y) base + x * y")?
+    var source = text("make = fn(x) fn(y) base + x * y") catch e => fail .Storage(e)
     assert(s.evaluate(source)? == .Function)
     drop(take source)
     let _ = s.evaluate("base = 100")?

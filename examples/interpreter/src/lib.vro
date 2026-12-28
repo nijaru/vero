@@ -2,8 +2,8 @@ import .parser.{parse, ParseError, Op, Site}
 
 @derive(Debug)
 pub enum Error {
-    @from Syntax(ParseError),
-    @from Storage(AllocationError),
+    Syntax(ParseError),
+    Storage(AllocationError),
     UnknownName(int),
     Overflow(Site),
     NotNumber(Site),
@@ -33,13 +33,13 @@ struct Closure {
 
 impl Value {
     fn retain(self) -> Value {
-        match self {
+        return match self {
             .Number(n) => .Number(n),
             .Function(f) => .Function(f.share()),
         }
     }
     fn number(self, at: Site) -> int ! Error {
-        match self {
+        return match self {
             .Number(n) => n,
             .Function(_) => fail .NotNumber(at),
         }
@@ -49,7 +49,7 @@ impl Value {
 # A closure never needs the line from which it was parsed.
 view enum Frame {
     Top(Str),
-    Call(Span[Value], Span[Value]),
+    Call(view [Value], view [Value]),
 }
 
 pub struct Session {
@@ -58,10 +58,10 @@ pub struct Session {
 
 impl Session {
     pub fn new() -> Self {
-        Self { values: Map[Text, Value].new() }
+        return Self { values: Map.[Text, Value].new() }
     }
     pub fn evaluate(mut self, input: Str, line: int = 1) -> Answer ! Error {
-        let statement = parse(input, line)?
+        let statement = parse(input, line) catch cause => fail .Syntax(take cause)
         var budget = 100000
         var result = self.run(.Top(input), statement.code, 0, mut budget)?
         let output: Answer = match result {
@@ -72,10 +72,10 @@ impl Session {
             if let mut slot = self.values.entry(name) {
                 slot = take result
             } else {
-                self.values.insert(text(name)?, take result)?
+                self.values.insert(text(name) catch cause => fail .Storage(take cause), take result) catch cause => fail .Storage(take cause)
             }
         }
-        output
+        return output
     }
     fn lookup(self, input: Str, start: int, end: int) -> Value ! Error {
         if let item = self.values.inspect(input.slice(start..end)) {
@@ -83,11 +83,11 @@ impl Session {
         }
         fail .UnknownName(start)
     }
-    fn call(self, target: Value, args: Span[Value], at: Site, depth: int, mut budget: int) -> Value ! Error {
+    fn call(self, target: Value, args: [Value], at: Site, depth: int, mut budget: int) -> Value ! Error {
         let .Function(f) = target else {
             fail .NotFunction(at)
         }
-        with closure = f.inspect() {
+        return with closure = f.inspect() {
             if args.len() != closure.arity {
                 fail .WrongArity(at, closure.arity, args.len())
             }
@@ -100,7 +100,7 @@ impl Session {
         if depth == 64 {
             fail .Limit
         }
-        var stack = List[Value].new()
+        var stack = List.[Value].new()
         for op in code {
             if budget == 0 {
                 fail .Limit
@@ -127,7 +127,7 @@ impl Session {
                     captures[i].retain()
                 },
                 .Function(body, arity, count) => {
-                    var saved = List[Value].with_capacity(count)?
+                    var saved = List.[Value].with_capacity(count) catch cause => fail .Storage(take cause)
                     var height = 1
                     for _ in 0..count {
                         let item = stack.pop() ?? fail .InvalidProgram
@@ -138,13 +138,13 @@ impl Session {
                                 }
                             }
                         }
-                        saved.push(take item)?
+                        saved.push(take item) catch cause => fail .Storage(take cause)
                     }
                     if height > 64 {
                         fail .Limit
                     }
                     let closure = Closure { body: body.share(), arity, captures: take saved, depth: height }
-                    let handle = Shared.new(take closure)?
+                    let handle = Shared.new(take closure) catch cause => fail .Storage(take cause)
                     .Function(take handle)
                 },
                 .Call(at, count) => {
@@ -170,11 +170,11 @@ impl Session {
                     .Number(n)
                 },
             }
-            stack.push(take value)?
+            stack.push(take value) catch cause => fail .Storage(take cause)
         }
         if stack.len() != 1 {
             fail .InvalidProgram
         }
-        stack.pop() ?? fail .InvalidProgram
+        return stack.pop() ?? fail .InvalidProgram
     }
 }

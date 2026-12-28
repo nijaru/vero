@@ -449,14 +449,14 @@ impl Init {
         let (stem, body, test) = if self.lib {
             (
                 "lib",
-                "pub fn add(a: int, b: int) -> int {\n    a + b\n}\n",
+                "pub fn add(a: int, b: int) -> int {\n    return a + b\n}\n",
                 "test \"addition\" {\n    assert(add(2, 3) == 5)\n}\n",
             )
         } else {
             manifest.push_str("entry = \"src\"\n");
             (
                 "main",
-                "fn greeting() -> Str {\n    \"Hello, Vero!\"\n}\n\nfn main() {\n    print(greeting())?\n}\n",
+                "fn greeting() -> Str {\n    return \"Hello, Vero!\"\n}\n\nfn main() {\n    print(greeting())?\n}\n",
                 "test \"greeting\" {\n    assert(greeting() == \"Hello, Vero!\")\n}\n",
             )
         };

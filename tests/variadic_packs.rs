@@ -48,12 +48,12 @@ fn a_borrowed_receipt_can_be_saved_without_retaining_its_inputs() {
 pub fn send[W: Write, T: Display](mut out: W, line: T) -> ! W.Error {
     print(line, to: mut out)?
 }
-pub fn save[T: Display](line: T) -> Text ! AllocationError { text(line)? }
+pub fn save[T: Display](line: T) -> Text ! AllocationError { return text(line)? }
 "#;
     let main = r#"import .log.{send, save}
 import std.io.stdout
 import std.text
-fn next(mut n: int) -> int { n += 1; n }
+fn next(mut n: int) -> int { n += 1; return n }
 fn main() {
     var city = TextBuilder.new()
     city.append("Lima")?
@@ -95,7 +95,7 @@ impl TextSink for Both {
 }
 impl Write for Both {
     type Error = bool
-    fn write_all(mut self, data: Span[u8]) -> ! bool { fail true }
+    fn write_all(mut self, data: [u8]) -> ! bool { fail true }
 }
 fn main() {
     var out = Both { count: 0 }
@@ -132,7 +132,7 @@ enum Error { Full }
 struct Buffer { text: TextBuilder }
 impl Write for Buffer {
     type Error = Error
-    fn write_all(mut self, bytes: Span[u8]) -> void ! Error {
+    fn write_all(mut self, bytes: [u8]) -> void ! Error {
         let Ok(text) = Str.try_from_bytes(bytes) else { fail .Full }
         self.text.append(text) catch _ => fail .Full
     }
@@ -171,9 +171,9 @@ fn user_trait_dispatch_and_named_tail_use_written_acquisition_order() {
     let source = r#"trait Weight { fn weight(self) -> int }
 struct A { n: int }
 struct B { n: int }
-impl Weight for A { fn weight(self) -> int { self.n } }
-impl Weight for B { fn weight(self) -> int { self.n * 10 } }
-fn arg(i: int) -> int { print(i) catch _ => assert(false); i }
+impl Weight for A { fn weight(self) -> int { return self.n } }
+impl Weight for B { fn weight(self) -> int { return self.n * 10 } }
+fn arg(i: int) -> int { print(i) catch _ => assert(false); return i }
 fn sum[P: Display, ...T: Weight](prefix: P, values: ...T, first: int, second: int) {
     var total = 0
     comptime for v in values { total += v.weight() }
@@ -218,10 +218,10 @@ fn main() {
 fn preparation_and_visits_have_ordinary_exit_cleanup() {
     let source = r#"struct Token { id: int }
 impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
-fn token(n: int) -> Token { print("make", n) catch _ => assert(false); Token { id: n } }
+fn token(n: int) -> Token { print("make", n) catch _ => assert(false); return Token { id: n } }
 fn stop() -> int ! int { print("stop") catch _ => assert(false); fail 9 }
 fn emit[...T: Display](take t: Token, xs: ...T, tail: int) { print(t.id, ...xs, tail) catch _ => assert(false) }
-fn number(n: int) -> int { print(n) catch _ => assert(false); n }
+fn number(n: int) -> int { print(n) catch _ => assert(false); return n }
 fn prepare() -> void ! int {
     defer print("outer") catch _ => assert(false)
     emit(token(1), number(2), token(3).id, stop()?, tail: number(4))

@@ -78,8 +78,8 @@ fn inspect_public_renders_only_public_human_interface() {
         root,
         "main.vro",
         r#"
-pub fn shown() -> int { 1 }
-fn hidden() -> int { 2 }
+pub fn shown() -> int { return 1 }
+fn hidden() -> int { return 2 }
 fn main() { assert(hidden() == 2) }
 test "exposed test" { assert(shown() == 1) }
 "#,
@@ -111,7 +111,7 @@ fn strict_usage_and_run_argument_boundary() {
     }
     expect(&mut vero(root, &["check", "--all", "src"]), 2);
     expect(&mut vero(root, &["build", "--opt", "4"]), 2);
-    put(root, "app.vro", "fn main() -> i64 { 17 }\n");
+    put(root, "app.vro", "fn main() -> i64 { return 17 }\n");
     let conflict = expect(
         &mut vero(root, &["inspect", "app.vro", "--at", "1:1", "--api"]),
         2,

@@ -5,9 +5,9 @@ import std.json.{JsonError, parse}
 
 @derive(Debug)
 enum CliError {
-    @from Storage(AllocationError),
-    @from File(IoError),
-    @from Json(JsonError),
+    Storage(AllocationError),
+    File(IoError),
+    Json(JsonError),
     ObjectRequired,
     Usage,
 }
@@ -27,14 +27,14 @@ fn main() -> ! CliError {
         fail .Usage
     }
     let path = (argv.get(1) catch _ => fail .Usage) ?? fail .Usage
-    let input = fs.read(path)?
-    let document = parse(input)?
+    let input = fs.read(path) catch cause => fail .File(take cause)
+    let document = parse(input) catch cause => fail .Json(take cause)
     let root = document.root()
     var cursor = root.members() ?? fail .ObjectRequired
-    var fields = List[Field].new()
+    var fields = List.[Field].new()
     for member in mut cursor {
         let (key, value) = member
-        let name = key.decode_string()? ?? fail .ObjectRequired
+        let name = (key.decode_string() catch cause => fail .Storage(take cause)) ?? fail .ObjectRequired
         let start = value.offset()
         fields.push(Field {
             name: take name,
@@ -42,12 +42,12 @@ fn main() -> ! CliError {
             key_end: key.offset() + key.raw().len() - 1,
             start: start,
             end: start + value.raw().len(),
-        })?
+        }) catch cause => fail .Storage(take cause)
     }
-    fields.sort(by: |a, b| Order.cmp(a.name.str(), b.name.str()))?
-    print(f"keys: {fields.len()}")?
+    fields.sort(by: |a, b| Order.cmp(a.name.str(), b.name.str())) catch cause => fail .Storage(take cause)
+    print(f"keys: {fields.len()}") catch cause => fail .File(take cause)
     for field in fields {
         let key = input.str().slice(field.key_start..field.key_end)
-        print(key, "=", input.str().slice(field.start..field.end), sep: "")?
+        print(key, "=", input.str().slice(field.start..field.end), sep: "") catch cause => fail .File(take cause)
     }
 }

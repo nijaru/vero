@@ -8,20 +8,20 @@ import .wire.Wire
 
 @derive(Debug)
 enum RunError {
-    @from Storage(AllocationError),
-    @from Io(IoError),
-    @from Store(StoreError),
-    @from Admission(SpawnError),
-    @from Channel(ChannelError),
-    @from Receive(RecvError),
+    Storage(AllocationError),
+    Io(IoError),
+    Store(StoreError),
+    Admission(SpawnError),
+    Channel(ChannelError),
+    Receive(RecvError),
     Notify,
     Protocol,
 }
 
 fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -> Text ! RunError {
-    var words = List[Text].new()
+    var words = List.[Text].new()
     for word in line.split() {
-        words.push(text(word)?)?
+        words.push(text(word) catch cause => fail .Storage(take cause)) catch cause => fail .Storage(take cause)
         if words.len() == 4 {
             break
         }
@@ -30,97 +30,97 @@ fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -
     var guard = service.lock()
     with mut store = guard.access() {
         if n == 3 and words[0].str() == "PUT" {
-            store.put(words[1], words[2])?
-            return text("OK\n")?
+            store.put(words[1], words[2]) catch cause => fail .Store(take cause)
+            return text("OK\n") catch cause => fail .Storage(take cause)
         }
         if n == 2 and words[0].str() == "GET" {
-            let Some(value) = store.get(words[1])? else {
-                return text("MISS\n")?
+            let Some(value) = store.get(words[1]) catch cause => fail .Store(take cause) else {
+                return text("MISS\n") catch cause => fail .Storage(take cause)
             }
-            return text(f"VALUE {value}\n")?
+            return text(f"VALUE {value}\n") catch cause => fail .Storage(take cause)
         }
         if n == 2 and words[0].str() == "DEL" {
             return if store.delete(words[1]) {
-                text("DELETED\n")?
+                text("DELETED\n") catch cause => fail .Storage(take cause)
             } else {
-                text("MISS\n")?
+                text("MISS\n") catch cause => fail .Storage(take cause)
             }
         }
         if n == 1 and words[0].str() == "STATS" {
-            return store.stats()?
+            return store.stats() catch cause => fail .Store(take cause)
         }
     }
-    text("ERR command\n")?
+    return text("ERR command\n") catch cause => fail .Storage(take cause)
 }
 
 fn serve(take stream: TcpStream, service: Mutex[Box[dyn Store[Error = StoreError] + Send]]) -> ! RunError {
     var wire = Wire.new(take stream)
-    while let Some(line) = wire.line()? {
+    for let Some(line) = wire.line() catch cause => fail .Io(take cause) {
         if line.trim() == "QUIT" {
-            wire.send("BYE\n")?
+            wire.send("BYE\n") catch cause => fail .Io(take cause)
             return
         }
         let response = reply(service, line)?
-        wire.send(response)?
+        wire.send(response) catch cause => fail .Io(take cause)
     }
 }
 
 fn expect(mut wire: Wire, expected: Str) -> ! RunError {
-    let line = wire.line()? ?? fail .Protocol
+    let line = (wire.line() catch cause => fail .Io(take cause)) ?? fail .Protocol
     if line.str() != expected {
         fail .Protocol
     }
 }
 
 fn client(addr: SocketAddr, id: int, done: Sender[int], connected: Atomic[int], prefix: Str) -> ! RunError {
-    var wire = Wire.new(TcpStream.connect(addr)?)
+    var wire = Wire.new(TcpStream.connect(addr) catch cause => fail .Io(take cause))
     connected.fetch_add(1);
-    while connected.load() != 8 {
+    for connected.load() != 8 {
         sleep(Duration.ms(1)) catch _ => fail .Protocol
     }
     # Stream framing must not rely on a write matching a read. Use UTF-8,
     # both fragmented and pipelined writes, plus an invalid command.
-    wire.send(f"PUT k{id} Zü")?
-    wire.send(f"rich{id}\nPUT k{id} café{id}\r\nGET k{id}\nDEL k{id}\nGET k{id}\nNOPE\nSTATS\n")?
+    wire.send(f"PUT k{id} Zü") catch cause => fail .Io(take cause)
+    wire.send(f"rich{id}\nPUT k{id} café{id}\r\nGET k{id}\nDEL k{id}\nGET k{id}\nNOPE\nSTATS\n") catch cause => fail .Io(take cause)
     expect(mut wire, "OK")?
     expect(mut wire, "OK")?
-    expect(mut wire, text(f"VALUE café{id}")?)?
+    expect(mut wire, text(f"VALUE café{id}") catch cause => fail .Storage(take cause))?
     expect(mut wire, "DELETED")?
     expect(mut wire, "MISS")?
     expect(mut wire, "ERR command")?
-    let stats = wire.line()? ?? fail .Protocol
+    let stats = (wire.line() catch cause => fail .Io(take cause)) ?? fail .Protocol
     let counts = stats.strip_prefix(prefix) ?? fail .Protocol
-    let (keys, writes) = counts.split_once(" ") ?? fail .Protocol
-    let keys = int.parse(keys) catch _ => fail .Protocol
-    let writes = int.parse(writes) catch _ => fail .Protocol
+    let (key_text, write_text) = counts.split_once(" ") ?? fail .Protocol
+    let keys = int.parse(key_text) catch _ => fail .Protocol
+    let writes = int.parse(write_text) catch _ => fail .Protocol
     if keys < 0 or keys > 8 or writes < 2 or writes > 16 {
         fail .Protocol
     }
     if id < 4 {
-        wire.send("QUIT\n")?
+        wire.send("QUIT\n") catch cause => fail .Io(take cause)
         expect(mut wire, "BYE")?
     } else {
-        wire.send("PUT incomplete")?
+        wire.send("PUT incomplete") catch cause => fail .Io(take cause)
     }
     done.send(id) catch _ => fail .Notify
     # QUIT or cancellation must close the server side, including clients
     # that deliberately leave an incomplete line in the server's buffer.
-    let None = wire.line()? else {
+    let None = wire.line() catch cause => fail .Io(take cause) else {
         fail .Protocol
     }
 }
 
 fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
-    let listener = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
-    let addr = listener.local_addr()?
+    let listener = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) catch cause => fail .Io(take cause)
+    let addr = listener.local_addr() catch cause => fail .Io(take cause)
     assert(addr.port() != 0)
-    let store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
-    let service = Mutex.new(take store)?
+    let initial: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new()) catch cause => fail .Storage(take cause)
+    let service = Mutex.new(take initial) catch cause => fail .Storage(take cause)
     let connected = Atomic.new(0)
     let cancelled = Atomic.new(0)
     let drained = Atomic.new(0)
     let accept_cancelled = Atomic.new(false)
-    var (done, completed) = Channel[int].bounded(2)?
+    var (done, completed) = Channel.[int].bounded(2) catch cause => fail .Channel(take cause)
     let start = Instant.now()
     let server_budget = if use_deadline {
         Duration.secs(2)
@@ -131,7 +131,7 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
         scope s(deadline: start.after(server_budget)) {
             s.spawn(once || {
                 let listener = take listener
-                loop {
+                for {
                     let (stream, _) = listener.accept() catch e => {
                         let .Cancelled = e else {
                             assert(false);
@@ -156,21 +156,21 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
                         return
                     };
                 }
-            })?;
+            }) catch cause => fail .Admission(take cause);
             # Spawn siblings in the outer scope: they must see EOF, not
             # their own cancellation, when the server scope is cancelled.
             for id in 0..8 {
-                let request = (addr, id, done.clone(), text(prefix)?)
+                let request = (addr, id, done.clone(), text(prefix) catch cause => fail .Storage(take cause))
                 clients.spawn(once || {
                     let (addr, id, notify, expected) = take request
                     client(addr, id, notify, connected, expected) catch _ => {
                         assert(false)
                     }
-                })?;
+                }) catch cause => fail .Admission(take cause);
             }
             var seen = [false; 8]
             for _ in 0..8 {
-                let id = completed.recv()? ?? fail .Protocol
+                let id = (completed.recv() catch cause => fail .Receive(take cause)) ?? fail .Protocol
                 assert(not seen[id])
                 seen[id] = true
             }
@@ -187,7 +187,7 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
     }
     let guard = service.lock()
     with store = guard.inspect() {
-        return store.stats()?
+        return store.stats() catch cause => fail .Store(take cause)
     }
 }
 
@@ -197,7 +197,7 @@ fn main() -> ! RunError {
     # Stay under the process descriptor limit over multiple bind/drain cycles.
     for round in 0..8 {
         let stats = exercise(expected, round == 0)?
-        assert(stats == text(f"{expected}0 16\n")?)
+        assert(stats == (text(f"{expected}0 16\n") catch cause => fail .Storage(take cause)))
     }
-    print("eight clients, eight clean shutdowns")?
+    print("eight clients, eight clean shutdowns") catch cause => fail .Io(take cause)
 }

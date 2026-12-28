@@ -1,6 +1,6 @@
 @derive(Debug)
 pub enum StoreError {
-    @from Storage(AllocationError),
+    Storage(AllocationError),
     EmptyKey
 }
 
@@ -19,12 +19,12 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub fn new() -> MemoryStore {
-        MemoryStore { entries: Map[Text, Text].new(), writes: 0 }
+        return MemoryStore { entries: Map.[Text, Text].new(), writes: 0 }
     }
 }
 
 fn stats_prefix() -> Str {
-    "STATS"
+    return "STATS"
 }
 
 impl Store for MemoryStore {
@@ -33,11 +33,11 @@ impl Store for MemoryStore {
         if key.is_empty() {
             fail .EmptyKey
         }
-        let saved = text(value)?
+        let saved = text(value) catch cause => fail .Storage(take cause)
         if let mut slot = self.entries.entry(key) {
             slot = take saved
         } else {
-            self.entries.insert(text(key)?, take saved)?
+            self.entries.insert(text(key) catch cause => fail .Storage(take cause), take saved) catch cause => fail .Storage(take cause)
         }
         self.writes += 1
     }
@@ -45,15 +45,15 @@ impl Store for MemoryStore {
         if let slot = self.entries.inspect(key) {
             return Some(slot.clone())
         }
-        None
+        return None
     }
     fn delete(mut self, key: Str) -> bool {
-        match self.entries.remove(key) {
+        return match self.entries.remove(key) {
             Some(_) => true,
             None => false,
         }
     }
     fn stats(self) -> Text ! StoreError {
-        text(f"{stats_prefix()} {self.entries.len()} {self.writes}\n")?
+        return text(f"{stats_prefix()} {self.entries.len()} {self.writes}\n") catch cause => fail .Storage(take cause)
     }
 }

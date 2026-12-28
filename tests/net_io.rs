@@ -12,8 +12,8 @@ import std.io.{IoError, Output, ProgressWrite, Write, write_all_progress}
 import std.time.{Duration, Instant, sleep}
 import std.sync.Atomic
 @derive(Debug)
-enum RunError { @from Storage(AllocationError), @from Io(IoError), @from Admission(SpawnError) }
-fn loopback() -> SocketAddr { SocketAddr.v4(127, 0, 0, 1, 0) }
+enum RunError { Storage(AllocationError), Io(IoError), Admission(SpawnError) }
+fn loopback() -> SocketAddr { return SocketAddr.v4(127, 0, 0, 1, 0) }
 "#;
 
 fn cli(root: &Path) -> Command {
@@ -102,8 +102,8 @@ fn client(addr: SocketAddr, byte: u8) -> ! IoError {
 }
 
 fn concurrent() -> ! RunError {
-    let listener = TcpListener.bind(loopback())?
-    let addr = listener.local_addr()?
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    let addr = listener.local_addr() catch cause => fail .Io(take cause)
     assert(addr.port() != 0)
     scope s(deadline: Instant.now().after(Duration.secs(5))) {
         s.spawn(own || {
@@ -112,12 +112,12 @@ fn concurrent() -> ! RunError {
                 var (stream, peer) = listener.accept() catch _ => { assert(false); return }
                 echo(mut stream, peer) catch _ => assert(false)
             }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         for byte in "12345678".bytes() {
             s.spawn(own || {
                 sleep(Duration.ms(5)) catch _ => assert(false)
                 client(addr, byte) catch _ => assert(false)
-            })?;
+            }) catch cause => fail .Admission(take cause);
         }
     }
 }
@@ -126,16 +126,16 @@ fn main() -> ! RunError {
     concurrent()?
     # Ordinary Drop has to release all three descriptor types under ulimit.
     for _ in 0..128 {
-        let udp = UdpSocket.bind(loopback())?
-        assert(udp.local_addr()?.port() != 0)
-        let listener = TcpListener.bind(loopback())?
-        let sock = TcpStream.connect(listener.local_addr()?)?
-        let (peer, addr) = listener.accept()?
-        assert(addr == sock.local_addr()? and peer.peer_addr()? == addr)
+        let udp = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+        assert((udp.local_addr() catch cause => fail .Io(take cause)).port() != 0)
+        let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+        let sock = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+        let (peer, addr) = listener.accept() catch cause => fail .Io(take cause)
+        assert(addr == (sock.local_addr() catch cause => fail .Io(take cause)) and (peer.peer_addr() catch cause => fail .Io(take cause)) == addr)
     }
-    var listener = TcpListener.bind(loopback())?
-    listener.close()?
-    listener.close()?
+    var listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    listener.close() catch cause => fail .Io(take cause)
+    listener.close() catch cause => fail .Io(take cause)
     let Err(.Open) = listener.accept() else { assert(false); return }
 }
 "#;
@@ -151,9 +151,9 @@ fn cancellation_deregisters_reads_accepts_and_partial_writes() {
 
 const CANCELLATION: &str = r#"
 fn cancel_waits(explicit: bool) -> ! RunError {
-    let listener = TcpListener.bind(loopback())?
-    var writer = TcpStream.connect(listener.local_addr()?)?
-    var (reader, _) = listener.accept()?
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    var writer = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+    var (reader, _) = listener.accept() catch cause => fail .Io(take cause)
     var buf: Array[u8, 2] = [42; 2]
     let started = Atomic.new(0)
     let start = Instant.now()
@@ -163,13 +163,13 @@ fn cancel_waits(explicit: bool) -> ! RunError {
             let listener = take listener
             started.fetch_add(1);
             let Err(.Cancelled) = listener.accept() else { assert(false); return }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         s.spawn(|| {
             started.fetch_add(1);
             let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         if explicit {
-            while started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
+            for started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
             sleep(Duration.ms(15)) catch _ => assert(false)
             s.cancel()
         }
@@ -182,18 +182,18 @@ fn cancel_waits(explicit: bool) -> ! RunError {
         retry.spawn(|| {
             sleep(Duration.ms(5)) catch _ => assert(false)
             writer.write_all("!".bytes()) catch _ => assert(false)
-        })?;
-        assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+        }) catch cause => fail .Admission(take cause);
+        assert((reader.read(mut buf) catch cause => fail .Io(take cause)) == 1 and buf[0] == b'!' and buf[1] == 42)
     }
 }
 
 fn cancel_progress() -> ! RunError {
-    let listener = TcpListener.bind(loopback())?
-    var writer = TcpStream.connect(listener.local_addr()?)?
-    var (reader, _) = listener.accept()?
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    var writer = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+    var (reader, _) = listener.accept() catch cause => fail .Io(take cause)
     let size = 16 * 1024 * 1024
     var payload: Bytes = Bytes.new()
-    for _ in 0..size { payload.push(b'z')? }
+    for _ in 0..size { payload.push(b'z') catch cause => fail .Storage(take cause) }
     var accepted = 0
     scope s(deadline: Instant.now().after(Duration.ms(150))) {
         s.spawn(|| {
@@ -201,7 +201,7 @@ fn cancel_progress() -> ! RunError {
                 Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
                 _ => assert(false),
             }
-        })?;
+        }) catch cause => fail .Admission(take cause);
     }
     assert(accepted > 0 and accepted < size)
     var received = 0
@@ -215,9 +215,9 @@ fn cancel_progress() -> ! RunError {
             let (count, outcome) = writer.write_some("?".bytes())
             assert(count == 0)
             let Err(.Write) = outcome else { assert(false); return }
-        })?;
-        loop {
-            let n = reader.read(mut buf)?
+        }) catch cause => fail .Admission(take cause);
+        for {
+            let n = reader.read(mut buf) catch cause => fail .Io(take cause)
             if n == 0 { break }
             received += n
             assert(buf[0] == b'z' and buf[n - 1] == b'z')
@@ -251,14 +251,14 @@ const UDP: &str = r#"
 fn copy_share[T: Copy + Clone + Share + Send + Equal + Hash + Debug](value: T) -> T {
     let copied = value
     assert(copied == value)
-    value.clone()
+    return value.clone()
 }
 
 fn roundtrip(a: SocketAddr) -> ! RunError {
-    var server = UdpSocket.bind(a)?
-    var client = UdpSocket.bind(a)?
-    let server_addr = server.local_addr()?
-    let client_addr = client.local_addr()?
+    var server = UdpSocket.bind(a) catch cause => fail .Io(take cause)
+    var client = UdpSocket.bind(a) catch cause => fail .Io(take cause)
+    let server_addr = server.local_addr() catch cause => fail .Io(take cause)
+    let client_addr = client.local_addr() catch cause => fail .Io(take cause)
     var buf: Array[u8, 3] = [0, 0, 99]
     scope s(deadline: Instant.now().after(Duration.secs(5))) {
         s.spawn(|| {
@@ -266,28 +266,28 @@ fn roundtrip(a: SocketAddr) -> ! RunError {
             assert(n == 2 and peer == client_addr and buf[0] == b'p' and buf[2] == 99)
             let sent = server.send_to("ok".bytes(), peer) catch _ => 0
             assert(sent == 2)
-        })?;
+        }) catch cause => fail .Admission(take cause);
         s.spawn(|| {
             sleep(Duration.ms(5)) catch _ => assert(false)
-            let n = client.send_to("ping".bytes()[..2], server_addr) catch _ => 0
-            assert(n == 2)
+            let sent = client.send_to("ping".bytes()[..2], server_addr) catch _ => 0
+            assert(sent == 2)
             var reply: Array[u8, 2] = [0; 2]
             let (n, peer) = client.recv_from(mut reply) catch _ => { assert(false); return }
             assert(n == 2 and peer == server_addr and reply[1] == b'k')
-        })?;
+        }) catch cause => fail .Admission(take cause);
     }
-    server.close()?
+    server.close() catch cause => fail .Io(take cause)
     let Err(.Write) = server.send_to("".bytes(), client_addr) else { assert(false); return }
 }
 
 fn addresses() -> ! RunError {
-    let ipv4 = SocketAddr.parse("127.0.0.1:4321")?
-    let ipv6 = SocketAddr.parse("[0:0:0:0:0:0:0:1]:4321")?
+    let ipv4 = SocketAddr.parse("127.0.0.1:4321") catch cause => fail .Io(take cause)
+    let ipv6 = SocketAddr.parse("[0:0:0:0:0:0:0:1]:4321") catch cause => fail .Io(take cause)
     assert(ipv4 == SocketAddr.v4(127, 0, 0, 1, 4321) and ipv4 != ipv6)
     assert(copy_share(ipv6).port() == 4321)
-    var mapping = Map[SocketAddr, int].new()
+    var mapping = Map.[SocketAddr, int].new()
     mapping.insert(ipv6, 4) catch _ => assert(false)
-    assert(mapping.get(SocketAddr.parse("[::1]:4321")?) == Some(4))
+    assert(mapping.get(SocketAddr.parse("[::1]:4321") catch cause => fail .Io(take cause)) == Some(4))
     let Err(.Argument) = SocketAddr.parse("localhost:4321") else { assert(false); return }
     let Err(.Argument) = SocketAddr.parse("127.0.0.1:65536") else { assert(false); return }
 }
@@ -295,8 +295,8 @@ fn addresses() -> ! RunError {
 fn main() -> ! RunError {
     addresses()?
     roundtrip(loopback())?
-    roundtrip(SocketAddr.parse("[::1]:0")?)?
-    print(SocketAddr.parse("127.0.0.1:4321")?, SocketAddr.parse("[::1]:4321")?) catch _ => assert(false)
+    roundtrip(SocketAddr.parse("[::1]:0") catch cause => fail .Io(take cause))?
+    print(SocketAddr.parse("127.0.0.1:4321") catch cause => fail .Io(take cause), SocketAddr.parse("[::1]:4321") catch cause => fail .Io(take cause)) catch _ => assert(false)
 }
 
 test "socket address and UDP" -> ! RunError {
@@ -415,9 +415,9 @@ fn bad(sock: TcpStream) { dup(sock) }
         ),
         (
             r#"
-fn bad(mut sock: TcpStream, mut buf: MutSpan[u8]) -> ! RunError {
+fn bad(mut sock: TcpStream, mut buf: [u8]) -> ! RunError {
     scope s {
-        s.spawn(|| { let _ = sock.read(mut buf) })?;
+        s.spawn(|| { let _ = sock.read(mut buf) }) catch cause => fail .Admission(cause);
         buf[0] = 42
     }
 }
@@ -458,10 +458,10 @@ fn udp_recv_from_cancellation_reuses_socket_and_early_exit() {
 
 const UDP_CANCEL: &str = r#"
 fn cancel_udp_recv(explicit: bool) -> ! RunError {
-    var server = UdpSocket.bind(loopback())?
-    var client = UdpSocket.bind(loopback())?
-    let server_addr = server.local_addr()?
-    let client_addr = client.local_addr()?
+    var server = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    var client = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    let server_addr = server.local_addr() catch cause => fail .Io(take cause)
+    let client_addr = client.local_addr() catch cause => fail .Io(take cause)
     var buf: Array[u8, 3] = [42; 3]
     let started = Atomic.new(0)
     let start = Instant.now()
@@ -470,9 +470,9 @@ fn cancel_udp_recv(explicit: bool) -> ! RunError {
         s.spawn(|| {
             started.fetch_add(1);
             let Err(.Cancelled) = server.recv_from(mut buf) else { assert(false); return }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         if explicit {
-            while started.load() != 1 { sleep(Duration.ms(1)) catch _ => assert(false) }
+            for started.load() != 1 { sleep(Duration.ms(1)) catch _ => assert(false) }
             sleep(Duration.ms(15)) catch _ => assert(false)
             s.cancel()
         }
@@ -482,21 +482,21 @@ fn cancel_udp_recv(explicit: bool) -> ! RunError {
     # Reuse the same socket in a fresh context: the cancelled wait must not
     # consume a datagram sent afterwards or disturb the buffer.
     scope retry(deadline: Instant.now().after(Duration.secs(5))) {
-        assert(client.send_to("hi".bytes(), server_addr)? == 2)
-        let (n, peer) = server.recv_from(mut buf)?
+        assert((client.send_to("hi".bytes(), server_addr) catch cause => fail .Io(take cause)) == 2)
+        let (n, peer) = server.recv_from(mut buf) catch cause => fail .Io(take cause)
         assert(n == 2 and peer == client_addr and buf[0] == b'h' and buf[1] == b'i' and buf[2] == 42)
     }
     # Close and reopen: the fresh socket reuses the freed descriptor, so a
     # leaked readiness registration for the old socket would corrupt this.
-    server.close()?
-    server.close()?
-    server = UdpSocket.bind(loopback())?
-    let reopened_addr = server.local_addr()?
+    server.close() catch cause => fail .Io(take cause)
+    server.close() catch cause => fail .Io(take cause)
+    server = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    let reopened_addr = server.local_addr() catch cause => fail .Io(take cause)
     assert(reopened_addr.port() != 0)
     scope again(deadline: Instant.now().after(Duration.secs(5))) {
-        assert(client.send_to("ok".bytes(), reopened_addr)? == 2)
+        assert((client.send_to("ok".bytes(), reopened_addr) catch cause => fail .Io(take cause)) == 2)
         var reply: Array[u8, 2] = [7; 2]
-        let (n, peer) = server.recv_from(mut reply)?
+        let (n, peer) = server.recv_from(mut reply) catch cause => fail .Io(take cause)
         assert(n == 2 and peer == client_addr and reply[0] == b'o' and reply[1] == b'k')
     }
 }
@@ -506,7 +506,7 @@ fn early_exit_udp(mut server: UdpSocket, mut buf: Array[u8, 3], done: Atomic[int
         s.spawn(|| {
             let Err(.Cancelled) = server.recv_from(mut buf) else { assert(false); return }
             done.fetch_add(1);
-        })?;
+        }) catch cause => fail .Admission(take cause);
         sleep(Duration.ms(15)) catch _ => assert(false)
         # Early fail exit: leaving this scope requests cancellation and
         # drains the blocked receiver before the error reaches the caller.
@@ -523,17 +523,17 @@ fn main() -> ! RunError {
     for _ in 0..3 {
         cancel_udp_recv(true)?
     }
-    var server = UdpSocket.bind(loopback())?
-    var client = UdpSocket.bind(loopback())?
-    let server_addr = server.local_addr()?
-    let client_addr = client.local_addr()?
+    var server = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    var client = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    let server_addr = server.local_addr() catch cause => fail .Io(take cause)
+    let client_addr = client.local_addr() catch cause => fail .Io(take cause)
     var buf: Array[u8, 3] = [42; 3]
     let done = Atomic.new(0)
     let Err(.Io(.Argument)) = early_exit_udp(mut server, mut buf, done) else { assert(false); return }
     assert(done.load() == 1 and buf[0] == 42 and buf[1] == 42 and buf[2] == 42)
     scope retry(deadline: Instant.now().after(Duration.secs(5))) {
-        assert(client.send_to("yo".bytes(), server_addr)? == 2)
-        let (n, peer) = server.recv_from(mut buf)?
+        assert((client.send_to("yo".bytes(), server_addr) catch cause => fail .Io(take cause)) == 2)
+        let (n, peer) = server.recv_from(mut buf) catch cause => fail .Io(take cause)
         assert(n == 2 and peer == client_addr and buf[0] == b'y' and buf[1] == b'o' and buf[2] == 42)
     }
 }
@@ -550,9 +550,9 @@ fn repeated_blocked_io_cancellation_cycles_close_and_reopen() {
 
 const CYCLES: &str = r#"
 fn accept_read_cycle(explicit: bool) -> ! RunError {
-    let listener = TcpListener.bind(loopback())?
-    var writer = TcpStream.connect(listener.local_addr()?)?
-    var (reader, _) = listener.accept()?
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    var writer = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+    var (reader, _) = listener.accept() catch cause => fail .Io(take cause)
     var buf: Array[u8, 2] = [42; 2]
     let started = Atomic.new(0)
     let start = Instant.now()
@@ -562,13 +562,13 @@ fn accept_read_cycle(explicit: bool) -> ! RunError {
             let listener = take listener
             started.fetch_add(1);
             let Err(.Cancelled) = listener.accept() else { assert(false); return }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         s.spawn(|| {
             started.fetch_add(1);
             let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         if explicit {
-            while started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
+            for started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
             sleep(Duration.ms(15)) catch _ => assert(false)
             s.cancel()
         }
@@ -579,23 +579,23 @@ fn accept_read_cycle(explicit: bool) -> ! RunError {
         retry.spawn(|| {
             sleep(Duration.ms(5)) catch _ => assert(false)
             writer.write_all("!".bytes()) catch _ => assert(false)
-        })?;
-        assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+        }) catch cause => fail .Admission(take cause);
+        assert((reader.read(mut buf) catch cause => fail .Io(take cause)) == 1 and buf[0] == b'!' and buf[1] == 42)
     }
-    reader.close()?
-    writer.close()?
-    writer.close()?
+    reader.close() catch cause => fail .Io(take cause)
+    writer.close() catch cause => fail .Io(take cause)
+    writer.close() catch cause => fail .Io(take cause)
     # The listener was dropped by the cancelled acceptor; the next cycle
     # reopens fresh descriptors on the freed numbers.
 }
 
 fn partial_write_cycle() -> ! RunError {
-    var listener = TcpListener.bind(loopback())?
-    var writer = TcpStream.connect(listener.local_addr()?)?
-    var (reader, _) = listener.accept()?
+    var listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    var writer = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+    var (reader, _) = listener.accept() catch cause => fail .Io(take cause)
     let size = 8 * 1024 * 1024
     var payload: Bytes = Bytes.new()
-    for _ in 0..size { payload.push(b'z')? }
+    for _ in 0..size { payload.push(b'z') catch cause => fail .Storage(take cause) }
     var accepted = 0
     scope s(deadline: Instant.now().after(Duration.ms(150))) {
         s.spawn(|| {
@@ -603,7 +603,7 @@ fn partial_write_cycle() -> ! RunError {
                 Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
                 _ => assert(false),
             }
-        })?;
+        }) catch cause => fail .Admission(take cause);
     }
     assert(accepted > 0 and accepted < size)
     var received = 0
@@ -613,23 +613,23 @@ fn partial_write_cycle() -> ! RunError {
             var writer = take writer
             writer.write_all(payload[accepted..]) catch _ => assert(false)
             writer.close() catch _ => assert(false)
-        })?;
-        loop {
-            let n = reader.read(mut buf)?
+        }) catch cause => fail .Admission(take cause);
+        for {
+            let n = reader.read(mut buf) catch cause => fail .Io(take cause)
             if n == 0 { break }
             received += n
             assert(buf[0] == b'z' and buf[n - 1] == b'z')
         }
     }
     assert(received == size)
-    reader.close()?
-    listener.close()?
+    reader.close() catch cause => fail .Io(take cause)
+    listener.close() catch cause => fail .Io(take cause)
 }
 
 fn connect_cancel_cycle() -> ! RunError {
     # TEST-NET-1: no listener answers, so connect either stays blocked until
     # cancellation or fails outright; it must never hang the drain.
-    let target = SocketAddr.parse("192.0.2.1:65000")?
+    let target = SocketAddr.parse("192.0.2.1:65000") catch cause => fail .Io(take cause)
     let started = Atomic.new(0)
     let start = Instant.now()
     scope s(deadline: Instant.now().after(Duration.secs(5))) {
@@ -641,23 +641,23 @@ fn connect_cancel_cycle() -> ! RunError {
                 Err(_) => assert(false),
                 Ok(_) => assert(false),
             }
-        })?;
-        while started.load() != 1 { sleep(Duration.ms(1)) catch _ => assert(false) }
+        }) catch cause => fail .Admission(take cause);
+        for started.load() != 1 { sleep(Duration.ms(1)) catch _ => assert(false) }
         sleep(Duration.ms(15)) catch _ => assert(false)
         s.cancel()
     }
     assert(started.load() == 1 and Instant.now() < start.after(Duration.secs(3)))
     # The cancelled/failed connect dropped its descriptor; a fresh
     # connection on a reused descriptor must work normally.
-    var listener = TcpListener.bind(loopback())?
-    var client = TcpStream.connect(listener.local_addr()?)?
-    var (peer, _) = listener.accept()?
-    assert(client.write_progress("x".bytes())? == 1)
+    var listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    var client = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+    var (peer, _) = listener.accept() catch cause => fail .Io(take cause)
+    assert((client.write_progress("x".bytes()) catch cause => fail .Io(take cause)) == 1)
     var buf: Array[u8, 1] = [0]
-    assert(peer.read(mut buf)? == 1 and buf[0] == b'x')
-    client.close()?
-    peer.close()?
-    listener.close()?
+    assert((peer.read(mut buf) catch cause => fail .Io(take cause)) == 1 and buf[0] == b'x')
+    client.close() catch cause => fail .Io(take cause)
+    peer.close() catch cause => fail .Io(take cause)
+    listener.close() catch cause => fail .Io(take cause)
 }
 
 fn main() -> ! RunError {
@@ -695,35 +695,35 @@ fn echo_once(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
 }
 
 fn parked_tcp() -> ! RunError {
-    let listener = TcpListener.bind(loopback())?
-    var writer = TcpStream.connect(listener.local_addr()?)?
-    var (reader, _) = listener.accept()?
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    var writer = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
+    var (reader, _) = listener.accept() catch cause => fail .Io(take cause)
     var buf: Array[u8, 2] = [42; 2]
     scope mine(deadline: Instant.now().after(Duration.ms(250))) {
         let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
     }
     assert(buf[0] == 42 and buf[1] == 42)
-    writer.write_str("!")?
-    assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+    writer.write_str("!") catch cause => fail .Io(take cause)
+    assert((reader.read(mut buf) catch cause => fail .Io(take cause)) == 1 and buf[0] == b'!' and buf[1] == 42)
 }
 
 fn parked_udp() -> ! RunError {
-    var server = UdpSocket.bind(loopback())?
-    var client = UdpSocket.bind(loopback())?
-    let server_addr = server.local_addr()?
-    let client_addr = client.local_addr()?
+    var server = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    var client = UdpSocket.bind(loopback()) catch cause => fail .Io(take cause)
+    let server_addr = server.local_addr() catch cause => fail .Io(take cause)
+    let client_addr = client.local_addr() catch cause => fail .Io(take cause)
     var buf: Array[u8, 3] = [42; 3]
     scope mine(deadline: Instant.now().after(Duration.ms(250))) {
         let Err(.Cancelled) = server.recv_from(mut buf) else { assert(false); return }
     }
     assert(buf[0] == 42 and buf[1] == 42 and buf[2] == 42)
-    assert(client.send_to("hi".bytes(), server_addr)? == 2)
-    let (n, peer) = server.recv_from(mut buf)?
+    assert((client.send_to("hi".bytes(), server_addr) catch cause => fail .Io(take cause)) == 2)
+    let (n, peer) = server.recv_from(mut buf) catch cause => fail .Io(take cause)
     assert(n == 2 and peer == client_addr and buf[0] == b'h' and buf[1] == b'i' and buf[2] == 42)
 }
 
 fn parked_channel() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel.[int].bounded(1) catch _ => { assert(false); return }
     scope mine(deadline: Instant.now().after(Duration.ms(250))) {
         let Err(.Cancelled) = rx.recv() else { assert(false); return }
     }
@@ -733,12 +733,12 @@ fn parked_channel() {
 }
 
 fn mixed() -> ! RunError {
-    let listener = TcpListener.bind(loopback())?
-    let addr = listener.local_addr()?
-    let clients_started = Arc.new(Atomic.new(0))?
-    let echoed = Arc.new(Atomic.new(0))?
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    let addr = listener.local_addr() catch cause => fail .Io(take cause)
+    let clients_started = Arc.new(Atomic.new(0)) catch cause => fail .Storage(take cause)
+    let echoed = Arc.new(Atomic.new(0)) catch cause => fail .Storage(take cause)
     let parked_done = Atomic.new(0)
-    var (tx, rx) = Channel[int].bounded(4) catch _ => { assert(false); return }
+    var (tx, rx) = Channel.[int].bounded(4) catch _ => { assert(false); return }
     let sender = tx.clone()
     let start = Instant.now()
     let watchdog = start.after(Duration.secs(5))
@@ -749,7 +749,7 @@ fn mixed() -> ! RunError {
                 var (stream, peer) = listener.accept() catch _ => { assert(false); return }
                 echo_once(mut stream, peer) catch _ => assert(false)
             }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         for byte in "123456789abc".bytes() {
             let started_counter = clients_started.share()
             let echoed_counter = echoed.share()
@@ -768,29 +768,29 @@ fn mixed() -> ! RunError {
                 let eof = socket.read(mut echo_buf) catch _ => -1
                 assert(eof == 0)
                 with counter = echoed_counter.inspect() { counter.fetch_add(1); }
-            })?;
+            }) catch cause => fail .Admission(take cause);
         }
         for _ in 0..4 {
             s.spawn(|| {
                 parked_tcp() catch _ => assert(false)
                 parked_done.fetch_add(1);
-            })?;
+            }) catch cause => fail .Admission(take cause);
         }
         for _ in 0..2 {
             s.spawn(|| {
                 parked_udp() catch _ => assert(false)
                 parked_done.fetch_add(1);
-            })?;
+            }) catch cause => fail .Admission(take cause);
         }
         s.spawn(|| {
             parked_channel()
             parked_done.fetch_add(1);
-        })?;
+        }) catch cause => fail .Admission(take cause);
         s.spawn(once || {
             for n in 0..24 {
                 sender.send(n) catch _ => assert(false)
             }
-        })?;
+        }) catch cause => fail .Admission(take cause);
         var sum = 0
         for _ in 0..24 {
             let Some(n) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
@@ -799,11 +799,11 @@ fn mixed() -> ! RunError {
         assert(sum == 276)
         # Clients and the acceptor must keep progressing while the parked
         # readers above are still waiting for their own deadlines.
-        while atomic_value(clients_started) != 12 {
+        for atomic_value(clients_started) != 12 {
             assert(Instant.now() < watchdog)
             sleep(Duration.ms(2)) catch _ => assert(false)
         }
-        while atomic_value(echoed) != 12 or parked_done.load() != 7 {
+        for atomic_value(echoed) != 12 or parked_done.load() != 7 {
             assert(Instant.now() < watchdog)
             sleep(Duration.ms(2)) catch _ => assert(false)
         }

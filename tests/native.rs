@@ -195,7 +195,7 @@ test "span index at length" { let a = [4, 5]; let b = a[..][2] }
 test "reversed inclusive slice" { let a = [4, 5]; let b = a[1..=0] }
 test "inclusive slice too long" { var a = [4, 5]; let b = mut a[..=2] }
 test "open slice out of bounds" { let a = [4, 5]; let b = a[3..] }
-test "narrowing" { let byte = 256.exact[u8]().or_trap() }
+test "narrowing" { let byte = 256.exact.[u8]().or_trap() }
 test "shift count" { let x: u8 = 5; let y = x >> 8 }
 test "left shift overflow" { let x: i8 = 64; let y = x << 1 }
 test "explicit trap" { let absent: Result[int, int] = Err(1); let _ = absent catch _ => trap() }
@@ -287,7 +287,7 @@ fn main() {
     }
     assert(normal == 11)
     for i in 0..3 {
-        let looping = loop {
+        let looping = for {
             var n = 6
             defer { n = 99; log = 1 }
             if i == 0 { break text("first")? }
@@ -325,43 +325,43 @@ fn views_checked_builtins_and_control_flow_run_natively() {
         r#"
 struct Record { bytes: Array[u8, 8], id: i64 }
 enum Choice { Empty, Data(Record) }
-fn borrow(value: Choice) -> Span[u8] from value {
-    match value {
+fn borrow(value: Choice) -> view [u8] from value {
+    return match value {
         .Data(record) => record.bytes[..],
         .Empty => "".bytes(),
     }
 }
-fn set_first(mut bytes: MutSpan[u8]) {
+fn set_first(mut bytes: [u8]) {
     var (left, right) = mut bytes.split_at(2)
     left[0] = 3
     right[0] = 9
     drop(take left)
     drop(take right)
 }
-fn missing(data: Span[u8]) -> Option[u8] {
+fn missing(data: [u8]) -> Option[u8] {
     let value = data.get(80)?
-    Some(value)
+    return Some(value)
 }
 fn main() {
     let record = Record { id: 8, bytes: [1, 2, 3, 4, 5, 6, 7, 8] }
     let choice: Choice = .Data(take record)
     let data = borrow(choice)
-    assert(data.read_be[u16](1).or_trap() == 0x0203)
-    assert(data.read_le[u16](1).or_trap() == 0x0302)
-    assert(data.read_be[u32](0).or_trap() == 0x01020304)
-    assert(data.read_le[u32](0).or_trap() == 0x04030201)
-    assert(data.read_be[u64](0).or_trap() == 0x0102030405060708)
-    assert(data.read_le[u64](0).or_trap() == 0x0807060504030201)
-    assert((data.read_be[u64](1) catch _ => 9) == 9)
-    assert((data.read_le[u16](0) catch _ => 0) == 513)
+    assert(data.read_be.[u16](1).or_trap() == 0x0203)
+    assert(data.read_le.[u16](1).or_trap() == 0x0302)
+    assert(data.read_be.[u32](0).or_trap() == 0x01020304)
+    assert(data.read_le.[u32](0).or_trap() == 0x04030201)
+    assert(data.read_be.[u64](0).or_trap() == 0x0102030405060708)
+    assert(data.read_le.[u64](0).or_trap() == 0x0807060504030201)
+    assert((data.read_be.[u64](1) catch _ => 9) == 9)
+    assert((data.read_le.[u16](0) catch _ => 0) == 513)
     assert(data[1..=2].len() == 2)
     assert(data[8..].is_empty())
     assert(data[3..].len() == 5)
     assert((data.try_slice(-1..) catch _ => data[..0]).len() == 0)
     assert((data.get(7) ?? 0) == 8)
     assert((missing(data) ?? 6) == 6)
-    assert((256.exact[u8]() catch _ => 5) == 5)
-    assert((255.exact[u8]() catch _ => 0) == 255)
+    assert((256.exact.[u8]() catch _ => 5) == 5)
+    assert((255.exact.[u8]() catch _ => 0) == 255)
     let label = "éclair"
     assert(label.len() == 7 and not label.is_empty())
     assert(label.slice(0..2) == "é")
@@ -375,10 +375,10 @@ fn main() {
     drop(take descriptor)
     var sum = 0
     for i in 1..=3 { sum += i }
-    while sum < 8 { sum += 1 }
+    for sum < 8 { sum += 1 }
     var i = 0
-    while let Some(byte) = values.get(i) {
-        sum += byte.widen[int]()
+    for let Some(byte) = values.get(i) {
+        sum += byte.widen.[int]()
         i += 1
     }
     assert(sum == 30)
@@ -447,7 +447,7 @@ impl Debug for Detail {
         sink.write_str("redacted")?
     }
 }
-pub fn detail() -> Detail { Detail { hidden: text("private") catch _ => trap() } }
+pub fn detail() -> Detail { return Detail { hidden: text("private") catch _ => trap() } }
 "#,
     );
     write(
@@ -578,7 +578,11 @@ fn build_default_library_and_executable_outputs() {
         "src/main.vro",
         "import .helper.{answer}\nfn main() { assert(answer() == 42) }",
     );
-    write(root, "src/helper/lib.vro", "pub fn answer() -> i64 { 42 }");
+    write(
+        root,
+        "src/helper/lib.vro",
+        "pub fn answer() -> i64 { return 42 }",
+    );
     silent_success(output(&mut vero(root, &["build", "src/helper"])));
     let hash = sha256_hex16(format!("{}\0helper", Target::host().triple).as_bytes());
     let archive = root.join(format!("build/lib/native-{hash}.a"));
@@ -593,7 +597,7 @@ fn build_default_library_and_executable_outputs() {
 }
 
 #[test]
-fn untyped_main_reports_before_cleanup_and_stops_the_enclosing_visit() {
+fn explicit_and_implicit_reports_preserve_cleanup_order_and_stop_iteration() {
     let directory = temp();
     let root = directory.path();
     write(root, "vero.toml", "[package]\nname='report'\nentry='src'\n");
@@ -612,12 +616,17 @@ pub fn save() -> ! Problem { fail .Refused(text("sensitive") catch _ => trap()) 
     );
     let main = r#"
 import .service.{check, save}
+import std.process.report
+fn accepted(input: Str) -> bool {
+    check(input) catch e => { report(e); return false }
+    return true
+}
 fn main() {
     defer print("outer") catch _ => assert(false)
-    check(text("")?.str())?
+    if not accepted(text("")?.str()) { return }
     for i in [1, 2] {
         defer print(i) catch _ => assert(false)
-        save()?
+        save() catch problem => { report(problem); return }
     }
     print("unreachable")?
 }
@@ -627,6 +636,14 @@ fn main() {
     expect_code(&result, 1);
     assert_eq!(result.stderr, b"Refused(<text>)\n");
     assert_eq!(result.stdout, b"drop\n1\nouter\n");
+
+    // An implicit entry report protects its owned payload across cleanup.
+    let explicit = "save() catch problem => { report(problem); return }";
+    write(root, "src/main.vro", &main.replace(explicit, "save()?"));
+    let result = output(&mut vero(root, &["run"]));
+    expect_code(&result, 1);
+    assert_eq!(result.stderr, b"Refused(<text>)\n");
+    assert_eq!(result.stdout, b"1\nouter\ndrop\n");
     write(
         root,
         "src/main.vro",
@@ -637,11 +654,14 @@ fn main() {
     assert_eq!(result.stderr, b"Bad(<text>, -42)\n");
     assert_eq!(result.stdout, b"outer\n");
 
-    // A compiler-generated visitor must not extend the temporary to a local.
+    // Report the borrowed error within the call, before its temporary expires.
     write(
         root,
         "src/main.vro",
-        &main.replace("save()?", "check(text(\"secret\")?.str())?"),
+        &main.replace(
+            explicit,
+            "if not accepted(text(\"secret\")?.str()) { return }",
+        ),
     );
     let result = output(&mut vero(root, &["run"]));
     expect_code(&result, 1);
@@ -673,7 +693,7 @@ pub fn announce[T: Display](line: T) -> ! IoError {
         "src/main.vro",
         r#"
 import .output.announce
-fn count(n: int) -> int { print("capture") catch _ => assert(false); n }
+fn count(n: int) -> int { print("capture") catch _ => assert(false); return n }
 fn main() {
     var city = text("Lima")?
     var left = 2
@@ -763,7 +783,7 @@ fn main() {
         write(
             root,
             "main.vro",
-            &format!("import std.process.report\nfn main() -> i64 {{ report(1); {code} }}"),
+            &format!("import std.process.report\nfn main() -> i64 {{ report(1); return {code} }}"),
         );
         expect_code(&output(&mut vero(root, &["run", "main.vro"])), expected);
     }
@@ -795,7 +815,7 @@ fn untyped_main_bounds_diagnostics_and_fails_even_when_stderr_is_closed() {
 fn native_main_exit_and_debug_error_reporting() {
     let directory = temp();
     let root = directory.path();
-    write(root, "code.vro", "fn main() -> i64 { 37 }");
+    write(root, "code.vro", "fn main() -> i64 { return 37 }");
     let result = output(&mut vero(root, &["run", "code.vro", "--", "arg1", "arg2"]));
     expect_code(&result, 37);
     assert!(result.stdout.is_empty() && result.stderr.is_empty());
@@ -824,7 +844,7 @@ fn main() -> void ! E { fail .Bad(-42, 18446744073709551615) }
     expect_code(&result, 1);
     assert!(result.stdout.is_empty());
     assert_eq!(result.stderr, b"\"bad\\nread\"\n");
-    write(root, "ok.vro", "fn main() -> i64 ! u8 { 49 }");
+    write(root, "ok.vro", "fn main() -> i64 ! u8 { return 49 }");
     expect_code(&output(&mut vero(root, &["run", "ok.vro"])), 49);
 }
 
@@ -888,7 +908,7 @@ __attribute__((constructor)) static void probe(int argc, char **argv) {
         "vero.toml",
         "[package]\nname = 'probe'\nentry = 'src'\n[ffi]\nlinks = ['veroprobe']\n",
     );
-    write(root, "src/main.vro", "fn main() -> i64 { 37 }");
+    write(root, "src/main.vro", "fn main() -> i64 { return 37 }");
     write(
         root,
         "src/probe_test.vro",
@@ -940,7 +960,7 @@ fn main() -> void ! Empty {
         b"hello" => {},
         _ => assert(false),
     }
-    let slice: Span[u8] = "hi".bytes()
+    let slice: view [u8] = "hi".bytes()
     match slice {
         b"hi" => {},
         _ => assert(false),
@@ -976,7 +996,7 @@ impl Pair {
     }
 }
 
-fn safe_add(mut dst: Array[int, 2], src: Span[int]) {
+fn safe_add(mut dst: Array[int, 2], src: [int]) {
     dst[0] += src[0]
     dst[1] += src[1]
 }
@@ -994,10 +1014,10 @@ unsafe fn unsafe_add(mut dst: Array[int, 2], p: Ptr[int]) {
 }
 
 unsafe fn unsafe_inc(x: int) -> int {
-    x + 1
+    return x + 1
 }
 
-fn with_inline_unsafe(mut dst: Array[int, 2], src: Span[int]) {
+fn with_inline_unsafe(mut dst: Array[int, 2], src: [int]) {
     unsafe { dst[0] += src.as_ptr().read() }
 }
 
@@ -1006,13 +1026,13 @@ fn with_unsafe_fn_ptr(mut dst: Array[int, 2], f: unsafe fn(int) -> int) {
 }
 
 fn score(xs: List[int]) -> int {
-    if xs.len() == 0 { 37 } else { xs.len() + 37 }
+    return if xs.len() == 0 { 37 } else { xs.len() + 37 }
 }
 
 fn uses_simd_stack() -> u64 {
-    var lanes: Array[Simd[u64, 4], 2] = [Simd[u64, 4].splat(3); 2]
+    var lanes: Array[Simd[u64, 4], 2] = [Simd.[u64, 4].splat(3); 2]
     lanes[0] = lanes[0].wrapping_add(lanes[1])
-    lanes[0].reduce_min()
+    return lanes[0].reduce_min()
 }
 
 fn main() {
@@ -1020,7 +1040,7 @@ fn main() {
     let b = [1, 2]
     safe_add(mut a, b[..])
     assert(a[0] == 11 and a[1] == 22)
-    let p = Ptr[int].null()
+    let p = Ptr.[int].null()
     with_raw_param(mut a, p)
     assert(a[0] == 12)
     var c = Atomic.new(0)
@@ -1037,7 +1057,7 @@ fn main() {
     pair.bump_left(mut pair.right)
     assert(pair.left == 14 and pair.right == 5)
     assert(uses_simd_stack() == 6)
-    assert(score(List[int].new()) == 37)
+    assert(score(List.[int].new()) == 37)
 }
 "#,
     );
@@ -1119,8 +1139,16 @@ fn cgu_cache_reuses_unchanged_module_objects_across_body_edits() {
     let directory = temp();
     let root = directory.path();
     write(root, "vero.toml", "[package]\nname='cgu'\nentry='src'\n");
-    write(root, "src/alpha/lib.vro", "pub fn left() -> int { 10 }\n");
-    write(root, "src/beta/lib.vro", "pub fn right() -> int { 20 }\n");
+    write(
+        root,
+        "src/alpha/lib.vro",
+        "pub fn left() -> int { return 10 }\n",
+    );
+    write(
+        root,
+        "src/beta/lib.vro",
+        "pub fn right() -> int { return 20 }\n",
+    );
     write(
         root,
         "src/main.vro",
@@ -1147,7 +1175,11 @@ fn cgu_cache_reuses_unchanged_module_objects_across_body_edits() {
     );
 
     // Edit only src/beta/lib.vro; alpha, main, and glue CGUs must hit the `.o` cache.
-    write(root, "src/beta/lib.vro", "pub fn right() -> int { 25 }\n");
+    write(
+        root,
+        "src/beta/lib.vro",
+        "pub fn right() -> int { return 25 }\n",
+    );
     let mut cmd2 = vero(root, &["build", "--opt", "0"]);
     cmd2.env("VERO_TIMINGS", "1");
     let second = output(&mut cmd2);

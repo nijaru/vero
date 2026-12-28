@@ -13,10 +13,10 @@ impl Endpoint {
         if port == 0 {
             fail .ZeroPort
         }
-        Endpoint { host: take host, port: port }
+        return Endpoint { host: take host, port: port }
     }
     pub fn port(self) -> u16 {
-        self.port
+        return self.port
     }
 }
 

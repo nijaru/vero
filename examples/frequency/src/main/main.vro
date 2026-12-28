@@ -3,7 +3,7 @@ import std.buffer
 import std.io.{Output, stdin}
 
 fn main() {
-    var counts = Map[Text, int].new()
+    var counts = Map.[Text, int].new()
     var input = stdin()
     frequency.count(mut counts, mut input)?
     var out = buffer.stdout()?

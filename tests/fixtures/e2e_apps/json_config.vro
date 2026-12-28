@@ -5,11 +5,11 @@ import std.text.ParseIntError
 
 @derive(Debug)
 pub enum ConfigError {
-    @from File(IoError),
-    @from Json(JsonError),
-    @from Fields(FieldsError),
-    @from Storage(AllocationError),
-    @from Number(ParseIntError),
+    File(IoError),
+    Json(JsonError),
+    Fields(FieldsError),
+    Storage(AllocationError),
+    Number(ParseIntError),
     Shape(int),
     Missing,
 }
@@ -29,41 +29,42 @@ enum Tag {
 
 fn read_labels(value: Value) -> List[Text] ! ConfigError {
     var cursor = value.items() ?? fail .Shape(value.offset())
-    var labels = List[Text].new()
+    var labels = List.[Text].new()
     for item in mut cursor {
-        let label = item.decode_string()? ?? fail .Shape(item.offset())
+        let label = (item.decode_string() catch cause => fail .Storage(take cause)) ?? fail .Shape(item.offset())
         labels.push(take label) catch err => fail .Json(.Allocation(err))
     }
-    take labels
+    return take labels
 }
 
 pub fn load(path: Str) -> Config ! ConfigError {
-    let input = fs.read(path)?
-    let doc = parse(input)?
+    let input = fs.read(path) catch cause => fail .File(take cause)
+    let doc = parse(input) catch cause => fail .Json(take cause)
     let root = doc.root()
-    var fields = root.fields([("port", Tag.Port), ("enabled", Tag.Enabled), ("labels", Tag.Labels)])?
-    var port: u16? = None
-    var enabled: bool? = None
-    var labels: List[Text]? = None
-    for pair? in mut fields {
+    var fields = root.fields([("port", Tag.Port), ("enabled", Tag.Enabled), ("labels", Tag.Labels)]) catch cause => fail .Fields(take cause)
+    var pending_port: u16? = None
+    var pending_enabled: bool? = None
+    var pending_labels: List[Text]? = None
+    for step in mut fields {
+        let pair = (take step) catch cause => fail .Fields(take cause)
         let (tag, value) = pair
         match tag {
             .Port => {
                 if value.kind() != .Number {
                     fail .Shape(value.offset())
                 }
-                port = Some(u16.parse(value.raw())?)
+                pending_port = Some(u16.parse(value.raw()) catch cause => fail .Number(take cause))
             },
             .Enabled => {
-                enabled = Some(value.boolean() ?? fail .Shape(value.offset()))
+                pending_enabled = Some(value.boolean() ?? fail .Shape(value.offset()))
             },
             .Labels => {
-                labels = Some(read_labels(value)?)
+                pending_labels = Some(read_labels(value)?)
             },
         }
     }
-    let port = port ?? fail .Missing
-    let enabled = enabled ?? fail .Missing
-    let labels = (take labels) ?? fail .Missing
-    Config { port: port, enabled: enabled, labels: take labels }
+    let port = pending_port ?? fail .Missing
+    let enabled = pending_enabled ?? fail .Missing
+    let labels = (take pending_labels) ?? fail .Missing
+    return Config { port: port, enabled: enabled, labels: take labels }
 }

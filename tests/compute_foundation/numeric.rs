@@ -80,25 +80,25 @@ fn run_main(body: &str) {
 fn round_to_rounds_int_and_float_sources_to_the_destination() {
     run_main(
         r#"
-    let a: f64 = 3.round_to[f64]()
+    let a: f64 = 3.round_to.[f64]()
     assert(a == 3.0)
-    let b: f32 = 0.1.round_to[f32]()
+    let b: f32 = 0.1.round_to.[f32]()
     assert(b.to_bits() == 1036831949)
-    let c: f64 = 9007199254740993.round_to[f64]()
+    let c: f64 = 9007199254740993.round_to.[f64]()
     assert(c == 9007199254740992.0)
-    let d: f32 = 16777217i64.round_to[f32]()
+    let d: f32 = 16777217i64.round_to.[f32]()
     assert(d == 16777216.0f32)
-    let e: f32 = 1.1f64.round_to[f32]()
+    let e: f32 = 1.1f64.round_to.[f32]()
     assert(e.to_bits() == 1066192077)
-    let f: f64 = 1.1f32.round_to[f64]()
+    let f: f64 = 1.1f32.round_to.[f64]()
     assert(f != 1.1f64)
-    let g: f32 = (-0.0f64).round_to[f32]()
+    let g: f32 = (-0.0f64).round_to.[f32]()
     assert(g.to_bits() == 2147483648)
-    let h: f64 = 5e-324f64.round_to[f32]().round_to[f64]()
+    let h: f64 = 5e-324f64.round_to.[f32]().round_to.[f64]()
     assert(h == 0.0f64)
-    let i: f32 = 1e300.round_to[f32]()
+    let i: f32 = 1e300.round_to.[f32]()
     assert(i.to_bits() == 2139095040)
-    let j: f64 = f64.from_bits(3936146074321813504u64).round_to[f64]()
+    let j: f64 = f64.from_bits(3936146074321813504u64).round_to.[f64]()
     assert(j.to_bits() == 3936146074321813504)
 "#,
     );
@@ -108,62 +108,62 @@ fn round_to_rounds_int_and_float_sources_to_the_destination() {
 fn float_exact_requires_exactness() {
     run_main(
         r#"
-    let a = 0.5.exact[f32]()
+    let a = 0.5.exact.[f32]()
     match a {
         .Ok(v) => assert(v == 0.5f32),
         .Err(_) => assert(false),
     }
-    let b = 0.1.exact[f32]()
+    let b = 0.1.exact.[f32]()
     match b {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let c = 16777217.exact[f32]()
+    let c = 16777217.exact.[f32]()
     match c {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let d = 16777216.exact[f32]()
+    let d = 16777216.exact.[f32]()
     match d {
         .Ok(v) => assert(v == 16777216.0f32),
         .Err(_) => assert(false),
     }
-    let e = 9007199254740993.exact[f64]()
+    let e = 9007199254740993.exact.[f64]()
     match e {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let f = 9007199254740992.exact[f64]()
+    let f = 9007199254740992.exact.[f64]()
     match f {
         .Ok(v) => assert(v == 9007199254740992.0),
         .Err(_) => assert(false),
     }
-    let g = f64.from_bits(9221120237041090560u64).exact[f32]()
+    let g = f64.from_bits(9221120237041090560u64).exact.[f32]()
     match g {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let h = f64.from_bits(9218868437227405312u64).exact[f64]()
+    let h = f64.from_bits(9218868437227405312u64).exact.[f64]()
     match h {
         .Ok(v) => assert(v.to_bits() == 9218868437227405312),
         .Err(_) => assert(false),
     }
-    let i = 1e300.exact[f32]()
+    let i = 1e300.exact.[f32]()
     match i {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let j = 1e300.round_to[f32]().exact[f32]()
+    let j = 1e300.round_to.[f32]().exact.[f32]()
     match j {
         .Ok(v) => assert(v.to_bits() == 2139095040),
         .Err(_) => assert(false),
     }
-    let k = (-0.0f64).exact[f64]()
+    let k = (-0.0f64).exact.[f64]()
     match k {
         .Ok(v) => assert(v.to_bits() == 9223372036854775808),
         .Err(_) => assert(false),
     }
-    let l = f64.from_bits(3936146074321813504u64).exact[f64]()
+    let l = f64.from_bits(3936146074321813504u64).exact.[f64]()
     match l {
         .Ok(v) => assert(v.to_bits() == 3936146074321813504),
         .Err(_) => assert(false),
@@ -176,77 +176,77 @@ fn float_exact_requires_exactness() {
 fn int_exact_checks_range_and_fraction() {
     run_main(
         r#"
-    let a = 2.0.exact[i32]()
+    let a = 2.0.exact.[i32]()
     match a {
         .Ok(v) => assert(v == 2),
         .Err(_) => assert(false),
     }
-    let b = 2.5.exact[i32]()
+    let b = 2.5.exact.[i32]()
     match b {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let c = 3000000000.0.exact[i32]()
+    let c = 3000000000.0.exact.[i32]()
     match c {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let d = (-2147483649.0).exact[i32]()
+    let d = (-2147483649.0).exact.[i32]()
     match d {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let e = (-2147483648.0).exact[i32]()
+    let e = (-2147483648.0).exact.[i32]()
     match e {
         .Ok(v) => assert(v == -2147483648),
         .Err(_) => assert(false),
     }
-    let f = (-9223372036854775808.0).exact[i64]()
+    let f = (-9223372036854775808.0).exact.[i64]()
     match f {
         .Ok(v) => assert(v == -9223372036854775808),
         .Err(_) => assert(false),
     }
-    let g = 9223372036854775808.0.exact[u64]()
+    let g = 9223372036854775808.0.exact.[u64]()
     match g {
         .Ok(v) => assert(v == 9223372036854775808),
         .Err(_) => assert(false),
     }
-    let h = 18446744073709551616.0.exact[u64]()
+    let h = 18446744073709551616.0.exact.[u64]()
     match h {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let i = 255.0.exact[u8]()
+    let i = 255.0.exact.[u8]()
     match i {
         .Ok(v) => assert(v == 255),
         .Err(_) => assert(false),
     }
-    let j = 255.5.exact[u8]()
+    let j = 255.5.exact.[u8]()
     match j {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let k = 1.5.exact[u8]()
+    let k = 1.5.exact.[u8]()
     match k {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let l = (-0.0f64).exact[i32]()
+    let l = (-0.0f64).exact.[i32]()
     match l {
         .Ok(v) => assert(v == 0),
         .Err(_) => assert(false),
     }
-    let m = (-0.0f64).exact[u8]()
+    let m = (-0.0f64).exact.[u8]()
     match m {
         .Ok(v) => assert(v == 0),
         .Err(_) => assert(false),
     }
-    let n = f64.from_bits(9221120237041090560u64).exact[i32]()
+    let n = f64.from_bits(9221120237041090560u64).exact.[i32]()
     match n {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let o = f64.from_bits(9218868437227405312u64).exact[i32]()
+    let o = f64.from_bits(9218868437227405312u64).exact.[i32]()
     match o {
         .Ok(_) => assert(false),
         .Err(_) => {},
@@ -259,59 +259,59 @@ fn int_exact_checks_range_and_fraction() {
 fn trunc_composed_with_exact_truncates_then_checks_finite_range() {
     run_main(
         r#"
-    let a: i32 = 2.9.trunc().exact[i32]().or_trap()
+    let a: i32 = 2.9.trunc().exact.[i32]().or_trap()
     assert(a == 2)
-    let b: i32 = (-2.9).trunc().exact[i32]().or_trap()
+    let b: i32 = (-2.9).trunc().exact.[i32]().or_trap()
     assert(b == -2)
-    let c: i32 = (-0.5).trunc().exact[i32]().or_trap()
+    let c: i32 = (-0.5).trunc().exact.[i32]().or_trap()
     assert(c == 0)
-    let d: i32 = (-2147483648.0).trunc().exact[i32]().or_trap()
+    let d: i32 = (-2147483648.0).trunc().exact.[i32]().or_trap()
     assert(d == -2147483648)
-    let e: i32 = 2147483647.0.trunc().exact[i32]().or_trap()
+    let e: i32 = 2147483647.0.trunc().exact.[i32]().or_trap()
     assert(e == 2147483647)
-    let f: u8 = 255.9.trunc().exact[u8]().or_trap()
+    let f: u8 = 255.9.trunc().exact.[u8]().or_trap()
     assert(f == 255)
-    let g: u8 = (-0.5).trunc().exact[u8]().or_trap()
+    let g: u8 = (-0.5).trunc().exact.[u8]().or_trap()
     assert(g == 0)
-    let h: i64 = 9007199254740993.0.trunc().exact[i64]().or_trap()
+    let h: i64 = 9007199254740993.0.trunc().exact.[i64]().or_trap()
     assert(h == 9007199254740992)
-    let i: i32 = 2.9f32.trunc().exact[i32]().or_trap()
+    let i: i32 = 2.9f32.trunc().exact.[i32]().or_trap()
     assert(i == 2)
-    assert((-128.5).trunc().exact[i8]().or_trap() == -128i8)
-    assert(2.1.ceil().exact[i32]().or_trap() == 3)
-    assert((-2.1).floor().exact[i32]().or_trap() == -3)
-    assert(2.5.round().exact[i32]().or_trap() == 2)
-    let j = 2.9.trunc().exact[i32]()
+    assert((-128.5).trunc().exact.[i8]().or_trap() == -128i8)
+    assert(2.1.ceil().exact.[i32]().or_trap() == 3)
+    assert((-2.1).floor().exact.[i32]().or_trap() == -3)
+    assert(2.5.round().exact.[i32]().or_trap() == 2)
+    let j = 2.9.trunc().exact.[i32]()
     match j {
         .Ok(v) => assert(v == 2),
         .Err(_) => assert(false),
     }
-    let k = (-0.5).trunc().exact[u8]()
+    let k = (-0.5).trunc().exact.[u8]()
     match k {
         .Ok(v) => assert(v == 0),
         .Err(_) => assert(false),
     }
-    let l = f64.from_bits(9221120237041090560u64).trunc().exact[i32]()
+    let l = f64.from_bits(9221120237041090560u64).trunc().exact.[i32]()
     match l {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let m = f64.from_bits(9218868437227405312u64).trunc().exact[i32]()
+    let m = f64.from_bits(9218868437227405312u64).trunc().exact.[i32]()
     match m {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let n = 3000000000.0.trunc().exact[i32]()
+    let n = 3000000000.0.trunc().exact.[i32]()
     match n {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let o = (-3000000000.0).trunc().exact[i32]()
+    let o = (-3000000000.0).trunc().exact.[i32]()
     match o {
         .Ok(_) => assert(false),
         .Err(_) => {},
     }
-    let p = 256.0.trunc().exact[u8]()
+    let p = 256.0.trunc().exact.[u8]()
     match p {
         .Ok(_) => assert(false),
         .Err(_) => {},
@@ -328,10 +328,10 @@ fn or_trap_reports_exact_caller_location_for_result_and_option() {
         root,
         "trunc_traps.vro",
         r#"
-test "nan trunc" { let _ = f64.from_bits(0x7ff8000000000000u64).trunc().exact[i32]().or_trap() }
-test "inf trunc" { let _ = f64.from_bits(0x7ff0000000000000u64).trunc().exact[i32]().or_trap() }
-test "range trunc" { let _ = 3000000000.0.trunc().exact[i32]().or_trap() }
-test "negative range trunc" { let _ = (-1.5).trunc().exact[u8]().or_trap() }
+test "nan trunc" { let _ = f64.from_bits(0x7ff8000000000000u64).trunc().exact.[i32]().or_trap() }
+test "inf trunc" { let _ = f64.from_bits(0x7ff0000000000000u64).trunc().exact.[i32]().or_trap() }
+test "range trunc" { let _ = 3000000000.0.trunc().exact.[i32]().or_trap() }
+test "negative range trunc" { let _ = (-1.5).trunc().exact.[u8]().or_trap() }
 test "none or_trap" { let x: int? = None; let _ = x.or_trap() }
 "#,
     )
@@ -398,10 +398,10 @@ fn const_fn_supports_widen_round_to_and_exact_or_trap() {
         root,
         "const_conv.vro",
         r#"
-const fn wide_i64(x: i32) -> i64 { x.widen[i64]() }
-const fn wide_f64(x: i32) -> f64 { x.widen[f64]() }
-const fn rounded(x: i64) -> f64 { x.round_to[f64]() }
-const fn narrowed(x: int) -> u8 { x.exact[u8]().or_trap() }
+const fn wide_i64(x: i32) -> i64 { return x.widen.[i64]() }
+const fn wide_f64(x: i32) -> f64 { return x.widen.[f64]() }
+const fn rounded(x: i64) -> f64 { return x.round_to.[f64]() }
+const fn narrowed(x: int) -> u8 { return x.exact.[u8]().or_trap() }
 const A: i64 = wide_i64(-7)
 const B: f64 = wide_f64(42)
 const C: f64 = rounded(9007199254740993)
@@ -477,7 +477,7 @@ fn to_bits_and_from_bits_preserve_exact_bits() {
     assert(d == 9223372036854775808)
     let e: f32 = f32.from_bits(2147483648u32)
     assert(e.to_bits() == 2147483648)
-    let v = 1.1f64.round_to[f32]()
+    let v = 1.1f64.round_to.[f32]()
     let f: u32 = v.to_bits()
     assert(f == 1066192077)
     let nan = f64.from_bits(9221120237041090560u64)
@@ -500,9 +500,9 @@ fn mul_add_fuses_exactly() {
     assert(q == 268435456.0)
     let r: f32 = 1.5f32.mul_add(2.0f32, 3.0f32)
     assert(r == 6.0f32)
-    let two = 2.0.round_to[f64]()
-    let three = 3.0.round_to[f64]()
-    let four = 4.0.round_to[f64]()
+    let two = 2.0.round_to.[f64]()
+    let three = 3.0.round_to.[f64]()
+    let four = 4.0.round_to.[f64]()
     let s = two.mul_add(three, four)
     assert(s == 10.0f64)
 "#,
@@ -515,11 +515,11 @@ fn unsupported_conversions_are_rejected_by_the_checker() {
     let root = directory.path();
     let rejections = [
         (
-            "fn main() {\n    let x: f64 = 1i64.widen[f64]()\n}\n",
+            "fn main() {\n    let x: f64 = 1i64.widen.[f64]()\n}\n",
             "cannot widen i64 to f64",
         ),
         (
-            "fn main() {\n    let x = 1.round_to[i32]()\n}\n",
+            "fn main() {\n    let x = 1.round_to.[i32]()\n}\n",
             "round_to requires a floating-point destination",
         ),
         (
@@ -527,19 +527,19 @@ fn unsupported_conversions_are_rejected_by_the_checker() {
             "expected u64, found u32",
         ),
         (
-            "fn main() {\n    let x = 1.exact[bool]()\n}\n",
+            "fn main() {\n    let x = 1.exact.[bool]()\n}\n",
             "expected a numeric lane type",
         ),
         (
-            "fn main() {\n    let x = 1u32.widen[int]()\n}\n",
+            "fn main() {\n    let x = 1u32.widen.[int]()\n}\n",
             "cannot widen u32 to int",
         ),
         (
-            "fn main() {\n    let x = 1i32.widen[f32]()\n}\n",
+            "fn main() {\n    let x = 1i32.widen.[f32]()\n}\n",
             "cannot widen i32 to f32",
         ),
         (
-            "fn main() {\n    let x = 1.round_to[f32](2)\n}\n",
+            "fn main() {\n    let x = 1.round_to.[f32](2)\n}\n",
             "invalid SIMD method round_to or incorrect argument count",
         ),
         (
@@ -569,9 +569,9 @@ fn numeric_programs_qualify_through_build_and_run() {
         "built.vro",
         r#"
 fn main() {
-    let a: f64 = 9007199254740993.round_to[f64]()
+    let a: f64 = 9007199254740993.round_to.[f64]()
     assert(a == 9007199254740992.0)
-    let b = (-0.5).trunc().exact[i32]()
+    let b = (-0.5).trunc().exact.[i32]()
     match b {
         .Ok(v) => assert(v == 0),
         .Err(_) => assert(false),

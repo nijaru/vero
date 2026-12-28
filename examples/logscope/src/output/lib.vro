@@ -2,9 +2,12 @@ import ..index.ServiceRow
 import std.fmt.{align, fixed}
 import std.json
 
-pub fn write_table[S: TextSink](mut sink: S, report: Span[ServiceRow]) -> ! S.Error {
+pub fn write_table[S: TextSink](mut sink: S, report: [ServiceRow]) -> ! S.Error {
     let heading = "SERVICE"
-    let width = report.fold(heading.len(), |width, row| max(width, row.service.len()))
+    var width = heading.len()
+    for row in report {
+        width = max(width, row.service.len())
+    }
     print(
         align(heading, width, .Left),
         "REQUESTS",
@@ -29,7 +32,7 @@ pub fn write_table[S: TextSink](mut sink: S, report: Span[ServiceRow]) -> ! S.Er
     }
 }
 
-pub fn write_json[S: TextSink](mut out: json.Writer[S], report: Span[ServiceRow]) -> ! json.WriteError[S.Error] {
+pub fn write_json[S: TextSink](mut out: json.Writer[S], report: [ServiceRow]) -> ! json.WriteError[S.Error] {
     out.begin_array()?
     for row in report {
         out.begin_object()?

@@ -36,7 +36,7 @@ pub fn diff(old: List[Entry], new: List[Entry]) -> Text ! AllocationError {
     out.append("[")?
     var i = 0
     var j = 0
-    while i < old.len() or j < new.len() {
+    for i < old.len() or j < new.len() {
         let order = if i == old.len() {
             Ordering.Greater
         } else if j == new.len() {
@@ -63,5 +63,5 @@ pub fn diff(old: List[Entry], new: List[Entry]) -> Text ! AllocationError {
         }
     }
     out.append("]")?
-    (take out).finish()
+    return (take out).finish()
 }

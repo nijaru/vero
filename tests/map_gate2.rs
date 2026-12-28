@@ -36,8 +36,8 @@ fn map_and_set_compact_under_sustained_churn() {
         "main.vro",
         r#"
 fn main() {
-    var map = Map[int, int].with_capacity(4096)?
-    var set = Set[int].with_capacity(4096)?
+    var map = Map.[int, int].with_capacity(4096)?
+    var set = Set.[int].with_capacity(4096)?
     let initial = map.capacity()
     assert(initial >= 4096 and initial == set.capacity())
     for i in 0..200000 {
@@ -67,7 +67,7 @@ fn main() {
     }
     # Retain still retires via tombstones; verify same-size compaction and
     # subsequent backward-shift removes across tombstones preserve capacity and entries.
-    var retained = Map[int, int].with_capacity(64)?
+    var retained = Map.[int, int].with_capacity(64)?
     let retained_initial = retained.capacity()
     var compactions = 0
     for round in 0..40 {
@@ -106,12 +106,12 @@ fn capacity_contract_for_owning_collections() {
     let mut source = String::from("import std.collections.Deque\nstruct Row { value: Text }\n");
     let mut traps = source.clone();
     for (i, owner) in [
-        "List[Text]",
-        "Map[int, Text]",
-        "Set[Text]",
-        "Deque[Text]",
-        "Table[Row]",
-        "Pool[Text]",
+        "List.[Text]",
+        "Map.[int, Text]",
+        "Set.[Text]",
+        "Deque.[Text]",
+        "Table.[Row]",
+        "Pool.[Text]",
     ]
     .iter()
     .enumerate()
@@ -169,7 +169,7 @@ import std.ops.Hash
 pub enum Derived { Empty, Number(int), Data { code: int, active: bool } }
 
 pub struct Key { pub code: int, pub stamp: int }
-impl Equal for Key { fn eq(self, other: Self) -> bool { self.code == other.code } }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return self.code == other.code } }
 impl Hash for Key {
     fn hash[H: Hasher](self, mut hasher: H) { hasher.write(b"all keys collide") }
 }
@@ -206,7 +206,7 @@ pub fn update_custom(mut map: Map[Key, int], k: Key, mut trace: int) -> void ! C
 pub struct Slot { enabled: bool, value: int }
 fn record_release(mut n: int) { n = n * 10 + 5 }
 impl Slot {
-    pub fn new(enabled: bool) -> Slot { Slot { enabled: enabled, value: 1 } }
+    pub fn new(enabled: bool) -> Slot { return Slot { enabled: enabled, value: 1 } }
     pub accessor entry(mut self) -> mut int {
         if self.enabled {
             defer record_release(mut self.value)
@@ -214,13 +214,13 @@ impl Slot {
         }
     }
     pub fn attempt(mut self) { record_attempt(mut self.value) }
-    pub fn total(self) -> int { self.value }
+    pub fn total(self) -> int { return self.value }
 }
 
 pub struct Index { counts: Map[int, int] }
 impl Index {
     pub fn new() -> Index ! AllocationError {
-        Index { counts: Map.of((0, 1))? }
+        return Index { counts: Map.of((0, 1))? }
     }
     pub accessor entry(mut self, key: int) -> mut int {
         if let mut v = self.counts.entry(key) {
@@ -231,7 +231,7 @@ impl Index {
     pub fn attempt(mut self) {
         if let mut v = self.counts.entry(0) { record_attempt(mut v) }
     }
-    pub fn total(self) -> int { self.counts.get(0) ?? 0 }
+    pub fn total(self) -> int { return self.counts.get(0) ?? 0 }
 }
 "#;
 
@@ -274,10 +274,10 @@ fn update_index(mut index: Index, key: int) -> void ! CountError {
 }
 
 fn tombstones() -> ! AllocationError {
-    var table = Map[u8, int].new()
+    var table = Map.[u8, int].new()
     # Reuse distinct home slots, then clear a mix of live and deleted entries.
     for i in 0..8 {
-        let key = i.exact[u8]().or_trap()
+        let key = i.exact.[u8]().or_trap()
         table.insert(key, i)?
         assert(table.remove(key) == Some(i))
     }
@@ -322,7 +322,7 @@ fn exercise() -> ! AllocationError {
     update_derived(mut derived, key, mut trace) catch _ => { assert(false) }
     assert(trace == 37 and derived.get(key) == Some(3))
 
-    var colliding = Table[Key, int].new()
+    var colliding = Table.[Key, int].new()
     for i in 0..128 { colliding.insert(Key { code: i, stamp: i }, i)? }
     for i in 0..128 {
         assert(colliding.contains(Key { code: i, stamp: -1 }))
@@ -406,10 +406,10 @@ const HASH_BYTES: &str = r#"import std.collections.Hasher
 
 struct Bytes { count: int, digest: int }
 impl Hasher for Bytes {
-    fn write(mut self, bytes: Span[u8]) {
+    fn write(mut self, bytes: [u8]) {
         for i in 0..bytes.len() {
             self.count += 1
-            self.digest = self.digest * 7 + bytes[i].widen[int]()
+            self.digest = self.digest * 7 + bytes[i].widen.[int]()
         }
     }
 }
@@ -461,7 +461,7 @@ fn colliding_map_matches_an_ordered_list_after_every_edit() {
         "src/main.vro",
         &r#"import .helper.Key
 fn main() {
-    var rows = Map[Key, int].new()
+    var rows = Map.[Key, int].new()
     var step = 0
     for edit in EDITS {
         let op = edit % 8
@@ -592,18 +592,18 @@ fn borrowed_routes_survive_updates_but_not_expired_configuration() {
 pub fn record[K: Key](mut routes: Map[K, Str] <= value service, host: K.Query, service: Str) -> ! AllocationError {
     routes.set(host, service)?
 }
-pub fn same[K: Key](a: Map[K, Str], b: Map[K, Str]) -> bool { a == b }
+pub fn same[K: Key](a: Map[K, Str], b: Map[K, Str]) -> bool { return a == b }
 pub fn resolve[K: Key](routes: Map[K, Str], host: K.Query) -> Str? from value routes {
-    routes.get(host)
+    return routes.get(host)
 }
 "#;
     let caller = r#"import .routes.{record, resolve, same}
 import std.fs
 fn main() {
     var config = fs.read("routes.txt")?
-    var routes = Map[Text, Str].new()
+    var routes = Map.[Text, Str].new()
     var rest = config.str()
-    while let Some(line) = rest.next_line() {
+    for let Some(line) = rest.next_line() {
         let (host, service) = line.split_once("=") ?? continue
         record(mut routes, host, service)?
     }
@@ -652,18 +652,18 @@ pub fn update[K: Key](mut routes: Map[K, Str] <= value service, host: K.Query, s
 }
 pub fn read[K: Key](routes: Map[K, Str], host: K.Query) -> Str from value routes {
     if let slot = routes.inspect(host) { return slot }
-    ""
+    return ""
 }
 "#;
     let client = r#"import .routes.{read, update}
-fn keep(s: Str) -> Str from value s { s }
+fn keep(s: Str) -> Str from value s { return s }
 fn main() {
     var config = text("new")?
-    var routes = Map[Text, Str].new()
+    var routes = Map.[Text, Str].new()
     with mut slot = routes.entry_or_insert(text("east")?, "old") { assert(slot == "old") }?
     let Err(7) = update(mut routes, "east", config.str(), keep) else { assert(false); return }
     let service = read(routes, "east")
-    var ids = Map[int, Str].new()
+    var ids = Map.[int, Str].new()
     ids.insert(1, "old")?
     let Err(7) = update(mut ids, 1, config.str(), |s| s) else { assert(false); return }
     assert(read(ids, 1) == service)
@@ -699,7 +699,7 @@ fn main() {
 
     let escaped = client.replace(
         "|s| s",
-        "|s| { let tmp = text(s) catch _ => trap(); tmp.str() }",
+        "|s| { let tmp = text(s) catch _ => trap(); return tmp.str() }",
     );
     write(root, "src/main.vro", &escaped);
     let out = vero(root, &["check", "--message-format", "json"]);
@@ -708,11 +708,11 @@ fn main() {
     assert_eq!(diagnostic["code"], "V1005", "{diagnostic}");
     assert_eq!(
         diagnostic["primary"]["byte_start"],
-        escaped.find("tmp.str()").unwrap(),
+        escaped.find("return tmp.str()").unwrap(),
         "{diagnostic}"
     );
 
-    let sharded = r#"pub fn update(mut shards: MutSpan[Map[int, Str]] <= value service, index: int, service: Str) -> ! int {
+    let sharded = r#"pub fn update(mut shards: [Map[int, Str]] <= value service, index: int, service: Str) -> ! int {
     if let mut slot = shards[index].entry(1) {
         slot = service
         fail 7
@@ -722,7 +722,7 @@ fn main() {
     let client = r#"import .routes.update
 fn main() {
     var config = text("new")?
-    var shards = [Map[int, Str].new(), Map[int, Str].new()]
+    var shards = [Map.[int, Str].new(), Map.[int, Str].new()]
     with mut v = shards[1].entry_or_insert(1, "old") { assert(v == "old") }?
     var window = mut shards[..]
     let Err(7) = update(mut window, 1, config.str()) else { assert(false); return }
@@ -809,7 +809,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
     ] {
         reject(
             &format!(
-                "fn bad() {{\n    var config = text(\"east\") catch _ => trap()\n    var map = Map[int, Str].new()\n    {action}\n    config = text(\"west\") catch _ => trap()\n    assert(map.get(1) != None)\n}}"
+                "fn bad() {{\n    var config = text(\"east\") catch _ => trap()\n    var map = Map.[int, Str].new()\n    {action}\n    config = text(\"west\") catch _ => trap()\n    assert(map.get(1) != None)\n}}"
             ),
             "config = text(\"west\") catch _ => trap()",
             "conflicts with a live loan",
@@ -845,7 +845,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
     for (intent, accessor) in [("mut ", "entry"), ("", "inspect")] {
         reject(
             &format!(
-                "fn bad({intent}map: Map[int, Array[u8, 1]]) -> Span[u8] from map {{\n    if let {intent}v = map.{accessor}(1) {{\n        return v[..]\n    }}\n    b\"\"\n}}"
+                "fn bad({intent}map: Map[int, Array[u8, 1]]) -> view [u8] from map {{\n    if let {intent}v = map.{accessor}(1) {{\n        return v[..]\n    }}\n    return b\"\"\n}}"
             ),
             "return v[..]",
             "yielded place would escape",
@@ -861,12 +861,12 @@ fn checker_rejects_map_loan_and_storage_violations() {
         assert!(hint.contains(operation), "{error}");
     }
     reject(
-        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    Map.of((1, config.str())) catch _ => trap()\n}",
+        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    return Map.of((1, config.str())) catch _ => trap()\n}",
         "Map.of",
         "returned view would escape",
     );
     reject(
-        "struct Bad {\n    m: Map[int, (int, Span[u8])]\n}",
+        "struct Bad {\n    m: Map[int, (int, view [u8])]\n}",
         "m: Map",
         "an owning struct cannot store a dependent view",
     );
@@ -876,7 +876,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
         "Map keys must be Storable; found Str",
     );
     reject(
-        "fn bad(map: Map[int, MutSpan[u8]]) {}",
+        "fn bad(map: Map[int, view mut [u8]]) {}",
         "fn bad",
         "Map values must be Copy or Storable",
     );

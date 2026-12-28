@@ -68,11 +68,11 @@ pub struct Token { pub name: Text }
 impl Equal for Token {
     fn eq(self, other: Self) -> bool {
         assert(self.name.str() != "stop")
-        self.name == other.name
+        return self.name == other.name
     }
 }
-pub fn has[T: Equal](items: Span[T], needle: T) -> bool {
-    items.contains(target: needle)
+pub fn has[T: Equal](items: [T], needle: T) -> bool {
+    return items.contains(target: needle)
 }
 "#;
     write(root, "src/storage/lib.vro", storage);
@@ -86,7 +86,7 @@ fn main() {
     assert(xs.contains(target))
     assert(has(xs, target))
     assert((mut xs[..]).contains(target))
-    var list = List[Token].new()
+    var list = List.[Token].new()
     assert(not list.contains(target))
     list.push(Token { name: text("hit")? })?
     assert(list.contains(target))
@@ -132,7 +132,7 @@ pub fn plus[T: Add](x: T, y: T) -> T { return x + y }
 pub fn minus[T: Neg](x: T) -> T { return -x }
 pub fn invert[T: BitNot](x: T) -> T { return ~x }
 pub fn bits[T: BitXor](x: T, y: T) -> T { return x ^ y }
-pub fn sum[T: Add](take initial: T, xs: Span[T]) -> T {
+pub fn sum[T: Add](take initial: T, xs: [T]) -> T {
     var acc = take initial
     for x in xs { acc += x }
     return take acc
@@ -273,13 +273,13 @@ type Bag[T] = List[T]
 pub type Entry[T] = Row[T]
 pub struct Row[T] { pub value: T }
 pub type Fallible = Result[int, int]
-pub fn val() -> Fallible { .Ok(42) }
+pub fn val() -> Fallible { return .Ok(42) }
 pub fn append[T](mut rows: Rows[T], take x: T) -> void ! (AllocationError, T) { rows.push_recover(take x)? }
-pub fn get[T](take r: Entry[T]) -> T { take r.value }
+pub fn get[T](take r: Entry[T]) -> T { return take r.value }
 pub type Count = int
 pub type Page[const N: int] = Array[u8, N]
-pub type BytesView = Span[u8]
-pub fn whole(page: Page[3]) -> BytesView from page { page[..] }
+pub type BytesView = view [u8]
+pub fn whole(page: Page[3]) -> BytesView from page { return page[..] }
 pub type Dup[T: Copy] = (T, T)
 "#,
     );
@@ -288,12 +288,12 @@ pub type Dup[T: Copy] = (T, T)
         main,
         r#"import .helper.{Rows, Entry, append, get, val, Count, Page, whole}
 fn main() {
-    var rows = Rows[Text].new()
-    let entry = Entry[Text] { value: text("hi")? }
+    var rows = Rows.[Text].new()
+    let entry = Entry.[Text] { value: text("hi")? }
     append(mut rows, get(take entry)) catch _ => { assert(false); return }
     assert(rows[0].str() == "hi")
     let .Ok(n) = val() else { assert(false); return }
-    assert(n == 42u8.widen[Count]())
+    assert(n == 42u8.widen.[Count]())
     let p: Page[3] = [1, 2, 3]
     assert(whole(p)[2] == 3)
 }
@@ -316,12 +316,12 @@ fn main() {
     for (source, message) in [
         ("fn bad(xs: Rows[Str]) {}", "cannot store a dependent view"),
         (
-            "fn bad[T]() { let xs = Rows[T].new() }",
+            "fn bad[T]() { let xs = Rows.[T].new() }",
             "cannot store a dependent view",
         ),
         ("fn bad(x: Dup[Text]) {}", "does not implement Copy"),
         (
-            "fn bad() -> BytesView { let a: Page[3] = [1, 2, 3]; whole(a) }",
+            "fn bad() -> BytesView { let a: Page[3] = [1, 2, 3]; return whole(a) }",
             "returned view would escape",
         ),
         ("type A = B\ntype B = A", "cyclic type alias"),
@@ -369,14 +369,13 @@ fn dot_calls_require_a_unique_receiver_member_before_arguments() {
     );
     let defs = r#"pub struct Record { pub n: int }
 pub trait Size { fn size(self) -> int }
-impl Size for Record { fn size(self) -> int { self.n } }
+impl Size for Record { fn size(self) -> int { return self.n } }
 pub struct Hooks { pub size: fn() -> int }
-impl Size for Hooks { fn size(self) -> int { 9 } }
+impl Size for Hooks { fn size(self) -> int { return 9 } }
 "#;
     let helper = "src/helper/lib.vro";
     let main = "src/main.vro";
-    let caller =
-        "import .helper.{Record, Size}\nfn get(r: Record) -> int { r.size() }\nfn main() {}\n";
+    let caller = "import .helper.{Record, Size}\nfn get(r: Record) -> int { return r.size() }\nfn main() {}\n";
     write(root, helper, defs);
     write(root, main, caller);
     expect_ok(vero(root, &["check"]));
@@ -389,9 +388,9 @@ impl Size for Hooks { fn size(self) -> int { 9 } }
         );
     };
     for method in [
-        "pub fn size(self) -> int { 16 }",
-        "pub fn size(mut self, n: int) -> int { n }",
-        "fn size(self) -> int { 16 }",
+        "pub fn size(self) -> int { return 16 }",
+        "pub fn size(mut self, n: int) -> int { return n }",
+        "fn size(self) -> int { return 16 }",
     ] {
         write(root, helper, &format!("{defs}impl Record {{ {method} }}\n"));
         reject(if method.starts_with("pub") {
@@ -403,14 +402,14 @@ impl Size for Hooks { fn size(self) -> int { 9 } }
     write(
         root,
         helper,
-        &format!("{defs}impl Record {{ pub fn size(self) -> int {{ 16 }} }}\n"),
+        &format!("{defs}impl Record {{ pub fn size(self) -> int {{ return 16 }} }}\n"),
     );
     write(
         root,
         main,
         r#"import .helper.{Record, Size, Hooks}
-fn generic[T: Size](x: T) -> int { x.size() }
-fn answer() -> int { 42 }
+fn generic[T: Size](x: T) -> int { return x.size() }
+fn answer() -> int { return 42 }
 fn main() {
     let r = Record { n: 8 }
     assert(Record.size(r) == 16)
@@ -428,14 +427,17 @@ fn main() {
     expect_ok(vero(root, &["run"]));
     for (imports, extra) in [
         ("Hooks, Size", ""),
-        ("Hooks", "impl Hooks { pub fn size(self) -> int { 16 } }"),
+        (
+            "Hooks",
+            "impl Hooks { pub fn size(self) -> int { return 16 } }",
+        ),
     ] {
         write(root, helper, &format!("{defs}{extra}\n"));
         write(
             root,
             main,
             &format!(
-                "import .helper.{{{imports}}}\nfn get(h: Hooks) -> int {{ h.size() }}\nfn main() {{}}\n"
+                "import .helper.{{{imports}}}\nfn get(h: Hooks) -> int {{ return h.size() }}\nfn main() {{}}\n"
             ),
         );
         reject("ambiguous dot call size");
@@ -450,10 +452,10 @@ fn check_once_generics_reject_undeclared_methods_and_copies() {
         r#"
 struct Widget { v: int }
 impl Widget {
-    fn ping(self) -> int { self.v }
+    fn ping(self) -> int { return self.v }
 }
 fn bad[T](x: T) -> int {
-    x.ping()
+    return x.ping()
 }
 fn main() {}
 "#,
@@ -467,10 +469,10 @@ fn main() {}
         r#"
 struct Widget { v: int }
 impl Widget {
-    fn ping(self) -> int { self.v }
+    fn ping(self) -> int { return self.v }
 }
 fn bad[T](x: T) -> int {
-    x.ping()
+    return x.ping()
 }
 fn main() {
     let w = Widget { v: 1 }
@@ -486,7 +488,7 @@ fn main() {
         "duplicate unbounded T without Copy",
         r#"
 fn dup[T](take x: T) -> (T, T) {
-    (take x, take x)
+    return (take x, take x)
 }
 fn main() {
     let _ = dup(42)
@@ -517,7 +519,7 @@ fn main() {
         "eq without Equal bound",
         r#"
 fn same[T](a: T, b: T) -> bool {
-    a == b
+    return a == b
 }
 fn main() {
     let _ = same(1, 1)
@@ -536,7 +538,7 @@ trait Metric {
 }
 struct Plain { n: int }
 fn run[T: Metric](x: T) -> int {
-    x.score()
+    return x.score()
 }
 fn main() {
     let p = Plain { n: 3 }
@@ -589,12 +591,12 @@ fn generic_bodies_check_return_and_writeback_dependencies_once() {
         dir.path(),
         "main.vro",
         r#"fn first[T: Copy](x: T, y: T) -> T {
-    x
+    return x
 }
-fn leak() -> Span[int] {
+fn leak() -> view [int] {
     let a = [99]
     let b = [24]
-    first(a[..], b[..])
+    return first(a[..], b[..])
 }
 "#,
     );
@@ -646,9 +648,9 @@ fn imported_generics_forward_dependencies_through_read_and_take() {
         dir.path(),
         "src/forward/lib.vro",
         r#"
-pub fn forward_copy[T: Copy](x: T) -> T { transfer(x) }
-pub fn transfer[T](take x: T) -> T from x { take x }
-pub fn first[T: Copy](x: T, y: T) -> T from x { x }
+pub fn forward_copy[T: Copy](x: T) -> T { return transfer(x) }
+pub fn transfer[T](take x: T) -> T from x { return take x }
+pub fn first[T: Copy](x: T, y: T) -> T from x { return x }
 "#,
     );
     write(
@@ -687,10 +689,10 @@ fn main() {
         "src/main.vro",
         r#"import .forward.first
 
-fn leak() -> Span[int] {
+fn leak() -> view [int] {
     let a = [99]
     let b = [24]
-    first(a[..], b[..])
+    return first(a[..], b[..])
 }
 fn main() {}
 "#,
@@ -715,7 +717,7 @@ fn inferred_call_checks_nested_nominal_storage_without_rechecking_body() {
         r#"struct Boxed[T] { inner: T }
 pub view struct Wrapper[T] { item: Boxed[T] }
 pub fn wrap[T](take x: T) -> Wrapper[T] {
-    Wrapper { item: Boxed { inner: take x } }
+    return Wrapper { item: Boxed { inner: take x } }
 }
 "#,
     );
@@ -735,7 +737,7 @@ fn main() {
         ("src/main.vro", 4),
         None,
         "V1010",
-        "Span[int] does not implement Storable",
+        "view [int] does not implement Storable",
     );
 }
 
@@ -748,8 +750,8 @@ fn coherence_orphan_overlap_and_drop_restrictions() {
 import std.io.{IoError, ProgressWrite}
 impl ProgressWrite for int {
     type Error = IoError
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, IoError]) {
-        (0, Ok(()))
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, IoError]) {
+        return (0, Ok(()))
     }
 }
 fn main() {}
@@ -778,7 +780,7 @@ pub struct Item { pub v: int }
             r#"
 import .defs.{Tag, Item}
 impl Tag for Item {
-    fn tag(self) -> int { self.v }
+    fn tag(self) -> int { return self.v }
 }
 fn main() {}
 "#,
@@ -798,10 +800,10 @@ trait Label {
 }
 struct Box1 { v: int }
 impl Label for Box1 {
-    fn id(self) -> int { self.v }
+    fn id(self) -> int { return self.v }
 }
 impl Label for Box1 {
-    fn id(self) -> int { self.v + 1 }
+    fn id(self) -> int { return self.v + 1 }
 }
 fn main() {}
 "#,
@@ -818,10 +820,10 @@ trait Tag {
 }
 struct Pair[A, B] { a: A, b: B }
 impl[T] Tag for Pair[T, int] {
-    fn tag(self) -> int { self.b }
+    fn tag(self) -> int { return self.b }
 }
 impl[U] Tag for Pair[int, U] {
-    fn tag(self) -> int { self.a }
+    fn tag(self) -> int { return self.a }
 }
 fn main() {}
 "#,
@@ -887,7 +889,7 @@ trait Finish {
 }
 struct Job { n: int }
 impl Finish for Job {
-    fn finish(take self) -> int { self.n }
+    fn finish(take self) -> int { return self.n }
 }
 fn main() {
     let j = Job { n: 5 }
@@ -905,7 +907,7 @@ fn main() {
 struct NoEq { n: int }
 impl Order for NoEq {
     fn cmp(self, other: Self) -> Ordering {
-        if self.n < other.n { .Less } else if self.n > other.n { .Greater } else { .Equal }
+        return if self.n < other.n { .Less } else if self.n > other.n { .Greater } else { .Equal }
     }
 }
 fn main() {}
@@ -922,7 +924,7 @@ fn native_build_runs_custom_drop() {
         dir.path(),
         "main.vro",
         r#"
-view struct Token { count: MutSpan[int] }
+view struct Token { count: view mut [int] }
 impl Drop for Token {
     fn drop(mut self) { self.count[0] += 1 }
 }
@@ -946,7 +948,7 @@ fn native_specialization_limits_growing_recursion_without_rejecting_check() {
         let call = format!("descend((x, {item}), depth - 1)");
         let source = format!(
             "fn descend[T: Copy](x: T, depth: int) -> int {{\n    \
-             if depth == 0 {{ 0 }} else {{ {call} }}\n}}\n\
+             return if depth == 0 {{ 0 }} else {{ {call} }}\n}}\n\
              fn main() {{ assert(descend(false, 4) == 0) }}\n"
         );
         let path = write(dir.path(), "main.vro", &source);
@@ -989,7 +991,7 @@ fn native_specialization_reuses_recursive_instances_after_a_type_change() {
         "main.vro",
         r#"
 fn descend[T: Copy](x: T, depth: int) -> int {
-    if depth == 0 { 0 } else { 1 + descend(0, depth - 1) }
+    return if depth == 0 { 0 } else { 1 + descend(0, depth - 1) }
 }
 fn main() {
     assert(descend(false, 64) == 64)
@@ -1015,14 +1017,14 @@ fn signature_storage_requirements_cross_modules_without_specializing_bodies() {
 pub struct Wrapped[T] { inner: Cell[T] }
 struct Cell[T] { value: T }
 pub struct Tag[T] { pub n: int }
-pub fn unwrap[T](take x: Wrapped[T]) -> T { take x.inner.value }
-pub fn wrap[T](take x: T) -> Wrapped[T] { Wrapped { inner: Cell { value: take x } } }
-pub fn fresh[T: Storable]() -> int { let tmp = List[T].new(); tmp.len() }
-pub fn nested[T](xs: List[T?]) -> int { fresh[T]() }
+pub fn unwrap[T](take x: Wrapped[T]) -> T { return take x.inner.value }
+pub fn wrap[T](take x: T) -> Wrapped[T] { return Wrapped { inner: Cell { value: take x } } }
+pub fn fresh[T: Storable]() -> int { let tmp = List.[T].new(); return tmp.len() }
+pub fn nested[T](xs: List[T?]) -> int { return fresh.[T]() }
 pub trait Source { type Item }
-pub fn projected[S: Source](s: S, xs: List[S.Item]) -> int { fresh[S.Item]() }
-pub fn device[T: Transfer]() -> int { fresh[T]() }
-pub fn tag[T](x: Tag[T]) -> int { x.n }
+pub fn projected[S: Source](s: S, xs: List[S.Item]) -> int { return fresh.[S.Item]() }
+pub fn device[T: Transfer]() -> int { return fresh.[T]() }
+pub fn tag[T](x: Tag[T]) -> int { return x.n }
 "#,
     );
     write(
@@ -1030,13 +1032,13 @@ pub fn tag[T](x: Tag[T]) -> int { x.n }
         "src/main.vro",
         r#"import .helper.{append, wrap, unwrap, fresh, nested, device, Tag, tag}
 fn main() {
-    var xs = List[Text].new()
+    var xs = List.[Text].new()
     let item = unwrap(wrap(text("owned")?))
     append(mut xs, take item) catch _ => { assert(false); return }
     assert(xs[0].str() == "owned")
-    assert(fresh[Text]() == 0)
-    assert(nested(List[Text?].new()) == 0)
-    assert(device[int]() == 0)
+    assert(fresh.[Text]() == 0)
+    assert(nested(List.[Text?].new()) == 0)
+    assert(device.[int]() == 0)
     let t: Tag[Str] = Tag { n: 42 }
     assert(tag(t) == 42)
 }
@@ -1088,12 +1090,12 @@ fn storage_bounds_are_structural_and_never_inferred_from_a_body() {
             "marker cannot be the primary trait",
         ),
         (
-            "fn bad[T: Copy]() { let _ = List[T].new() }",
+            "fn bad[T: Copy]() { let _ = List.[T].new() }",
             "V1006",
             "List cannot store",
         ),
         (
-            "fn bad[T: Send]() { let _ = List[T].new() }",
+            "fn bad[T: Send]() { let _ = List.[T].new() }",
             "V1006",
             "List cannot store",
         ),
@@ -1134,16 +1136,16 @@ struct Pair[A, B] {
 
 impl[A, B] Pair[A, B] {
     fn new(take first: A, take second: B) -> Self {
-        Self { first: take first, second: take second }
+        return Self { first: take first, second: take second }
     }
 
     fn flip(take self) -> Pair[B, A] {
-        Pair { first: take self.second, second: take self.first }
+        return Pair { first: take self.second, second: take self.first }
     }
 }
 
 fn swap_pair[T](take a: T, take b: T) -> (T, T) from a, b {
-    (take b, take a)
+    return (take b, take a)
 }
 
 fn main() {
@@ -1162,7 +1164,7 @@ fn main() {
     assert(flipped.first == 99)
     assert(flipped.second.id == 2)
 
-    let (m, n) = swap_pair[int](3, 4)
+    let (m, n) = swap_pair.[int](3, 4)
     assert(m == 4 and n == 3)
 }
 "#,
@@ -1195,15 +1197,15 @@ struct AffineVal {
 }
 
 fn same[T: Equal](a: T, b: T) -> bool {
-    a == b
+    return a == b
 }
 
 fn less_than[T: Order](a: T, b: T) -> bool {
-    a < b
+    return a < b
 }
 
 fn dup_clone[T: Clone](x: T) -> (T, T) {
-    (x.clone(), x.clone())
+    return (x.clone(), x.clone())
 }
 
 test "derived equality, order, and clone work natively" {
@@ -1289,29 +1291,29 @@ trait HasView {
 struct Dual { x: int }
 
 impl A for Dual {
-    fn tag(self) -> int { self.x + 1 }
+    fn tag(self) -> int { return self.x + 1 }
 }
 
 impl B for Dual {
-    fn tag(self) -> int { self.x + 100 }
+    fn tag(self) -> int { return self.x + 100 }
 }
 
 impl Finish for Dual {
-    fn finish(take self) -> int { self.x * 2 }
+    fn finish(take self) -> int { return self.x * 2 }
 }
 
 view struct NamedView { label: Str }
 
 impl HasView for NamedView {
-    fn as_str(self) -> Str from self { self.label }
+    fn as_str(self) -> Str from self { return self.label }
 }
 
 fn score(item: some A) -> int {
-    item.tag()
+    return item.tag()
 }
 
 fn read_label[T: HasView](x: T) -> Str from x {
-    x.as_str()
+    return x.as_str()
 }
 
 fn main() {
@@ -1344,7 +1346,7 @@ fn trait_method_bounds_are_inherited_and_checked_at_both_call_routes() {
 trait Check { fn check[T](self, x: T) -> bool }
 struct Checker {}
 impl Check for Checker {
-    fn check[T: Equal](self, x: T) -> bool { x == x }
+    fn check[T: Equal](self, x: T) -> bool { return x == x }
 }
 fn main() {}
 "#,
@@ -1360,7 +1362,7 @@ trait Check[A] {
 struct Checker[A] { value: A }
 struct NoEqual {}
 impl[A] Check[A] for Checker[A] {
-    fn check(self, x, a) { x == x and a == self.value }
+    fn check(self, x, a) { return x == x and a == self.value }
 }
 "#;
     let dir = temp();
@@ -1368,14 +1370,14 @@ impl[A] Check[A] for Checker[A] {
         dir.path(),
         "main.vro",
         &format!(
-            "{source}\nfn main() {{\n    let c = Checker {{ value: 5 }}\n    assert(c.check(true, 5))\n    assert(Check[int].check(c, true, 5))\n}}\n"
+            "{source}\nfn main() {{\n    let c = Checker {{ value: 5 }}\n    assert(c.check(true, 5))\n    assert(Check.[int].check(c, true, 5))\n}}\n"
         ),
     );
     expect_ok(vero(dir.path(), &["run", "main.vro"]));
 
     for call in [
         "c.check(true, NoEqual {})",
-        "Check[NoEqual].check(c, true, NoEqual {})",
+        "Check.[NoEqual].check(c, true, NoEqual {})",
     ] {
         expect_reject(
             "method predicate on a trait type parameter",
@@ -1399,7 +1401,7 @@ fn standard_and_user_traits_enforce_the_declared_associated_bound() {
     );
     write(root, "src/main.vro", "import .input.Source\nfn main() {}\n");
     for (contract, method) in [
-        ("Read", "fn read(mut self, mut buf) { 0 }"),
+        ("Read", "fn read(mut self, mut buf) { return 0 }"),
         ("Write", "fn write_all(mut self, input) {}"),
         ("SourcePolicy", ""),
     ] {
@@ -1447,24 +1449,24 @@ trait Convert[Input] {
 struct Both {}
 impl Convert[int] for Both {
     type Output = int
-    fn convert(self, take input: int) -> int { input + 1 }
+    fn convert(self, take input: int) -> int { return input + 1 }
 }
 impl Convert[bool] for Both {
     type Output = bool
-    fn convert(self, take input: bool) -> bool { not input }
+    fn convert(self, take input: bool) -> bool { return not input }
 }
 
 struct Identity {}
 impl[T: Copy] Convert[T] for Identity {
     type Output = T
-    fn convert(self, input) { input }
+    fn convert(self, input) { return input }
 }
 
-fn as_flag[T: Convert[bool]](x: T) -> T.Output { x.convert(false) }
-fn as_count[T: Convert[int]](x: T) -> T.Output { x.convert(6) }
+fn as_flag[T: Convert[bool]](x: T) -> T.Output { return x.convert(false) }
+fn as_count[T: Convert[int]](x: T) -> T.Output { return x.convert(6) }
 fn pair[T: Convert[bool] + Convert[int]](x: T)
     -> (type[T as Convert[bool]].Output, type[T as Convert[int]].Output) {
-    (take as_flag(x), take as_count(x))
+    return (take as_flag(x), take as_count(x))
 }
 
 fn main() {
@@ -1511,10 +1513,10 @@ pub struct Meter { pub value: int }
 
 impl Measure for Meter {
     type Unit = int
-    fn measure(self) -> int { self.value }
+    fn measure(self) -> int { return self.value }
 }
 
-pub fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
+pub fn deliver[S: ProgressWrite](mut sink: S, data: [u8]) -> ! DeliveryError[S.Error] {
     let (_, outcome) = sink.write_some(data)
     match take outcome {
         Ok(()) => {},
@@ -1524,7 +1526,7 @@ pub fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError
 
 pub fn measure_some(x: some Measure) -> int {
     let _ = x.measure()
-    1
+    return 1
 }
 "#,
     );
@@ -1533,7 +1535,7 @@ pub fn measure_some(x: some Measure) -> int {
     assert!(human.contains("pub trait Measure"), "{human}");
     assert!(human.contains("impl Measure for Meter"), "{human}");
     assert!(
-        human.contains("pub fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> void ! DeliveryError[S.Error]"),
+        human.contains("pub fn deliver[S: ProgressWrite](mut sink: S, data: [u8]) -> void ! DeliveryError[S.Error]"),
         "{human}"
     );
     assert!(
@@ -1590,7 +1592,7 @@ trait HasView {
     fn as_str(self) -> Str from self
 }
 fn leak[T: HasView](x: T, y: T) -> Str from y {
-    x.as_str()
+    return x.as_str()
 }
 fn main() {}
 "#,
@@ -1607,7 +1609,7 @@ trait Meter {
 }
 struct Gauge { v: int }
 impl Meter for Gauge {
-    fn sample(self) -> bool { true }
+    fn sample(self) -> bool { return true }
 }
 fn main() {}
 "#,
@@ -1636,13 +1638,13 @@ struct Leaf { n: int }
 
 impl Score for Leaf {
     fn score(self) {
-        self.n
+        return self.n
     }
 }
 
 impl[T] Convert[int] for Wrap[T] where T: Score {
     fn convert(self) {
-        self.inner.score() * 10
+        return self.inner.score() * 10
     }
 }
 
@@ -1650,7 +1652,7 @@ struct CaseInsensitive { code: int }
 
 impl Equal for CaseInsensitive {
     fn eq(self, other: Self) -> bool {
-        (self.code % 10) == (other.code % 10)
+        return (self.code % 10) == (other.code % 10)
     }
 }
 
@@ -1661,7 +1663,7 @@ struct Envelope[T] {
 }
 
 fn to_int[T: Convert[int]](x: T) -> int {
-    x.convert()
+    return x.convert()
 }
 
 fn main() {
@@ -1692,7 +1694,7 @@ fn trait_call_spelling_preserves_context_for_literals_and_constructors() {
         root,
         "app/pipes/lib.vro",
         r#"
-pub fn checked[T: Storable](take x: T) -> T ! AllocationError { take x }
+pub fn checked[T: Storable](take x: T) -> T ! AllocationError { return take x }
 pub trait Relay {
     fn checked[T: Storable](self, take x: T) -> T ! AllocationError
     fn pass[T: Storable](self, take x: T) -> T
@@ -1701,10 +1703,10 @@ pub trait Relay {
 }
 pub struct Pipe {}
 impl Relay for Pipe {
-    fn checked[T: Storable](self, take x: T) -> T ! AllocationError { take x }
-    fn pass[T: Storable](self, take x: T) -> T { take x }
-    fn send[T: Storable](take x: T) -> T { take x }
-    fn map[T: Storable](self, f: (T) -> T, x: T) -> T { f(x) }
+    fn checked[T: Storable](self, take x: T) -> T ! AllocationError { return take x }
+    fn pass[T: Storable](self, take x: T) -> T { return take x }
+    fn send[T: Storable](take x: T) -> T { return take x }
+    fn map[T: Storable](self, f: (T) -> T, x: T) -> T { return f(x) }
 }
 "#,
     );
@@ -1724,10 +1726,10 @@ fn relay[P: Relay](p: P) -> ! AllocationError {
     let empty: Option[u8] = Relay.pass(p, None)
     let xs: List[u8] = P.send(List.of()?)
     let mapped: u8 = Relay.map(p, |x| x + 1, 9)
-    assert(mapped.widen[int]() == 10)
+    assert(mapped.widen.[int]() == 10)
     let None = empty else { assert(false); return }
     assert(xs.len() == 0)
-    assert(dot.widen[int]() + qualified.widen[int]() + bound.widen[int]() == 24)
+    assert(dot.widen.[int]() + qualified.widen.[int]() + bound.widen.[int]() == 24)
 }
 fn main() { relay(Pipe {})? }
 "#,
@@ -1770,16 +1772,16 @@ trait Decode {
 }
 struct Wrap { v: int }
 impl Decode for Wrap {
-    fn decode(x: int) -> int { x * 2 }
+    fn decode(x: int) -> int { return x * 2 }
 }
 struct Other { v: int }
 impl Decode for Other {
-    fn decode(x: int) -> int { x + 100 }
+    fn decode(x: int) -> int { return x + 100 }
 }
-fn via_t[T: Decode](x: int) -> int { T.decode(x) }
+fn via_t[T: Decode](x: int) -> int { return T.decode(x) }
 fn main() {
-    assert(via_t[Wrap](21) == 42)
-    assert(via_t[Other](21) == 121)
+    assert(via_t.[Wrap](21) == 42)
+    assert(via_t.[Other](21) == 121)
 }
 "#,
     );
@@ -1800,16 +1802,16 @@ trait Parse {
 }
 struct W { v: int }
 impl Convert[int] for W {
-    fn convert(x: int) -> int { x + 1 }
+    fn convert(x: int) -> int { return x + 1 }
 }
 impl Parse for W {
-    fn parse(x: int) -> int ! Str { x }
+    fn parse(x: int) -> int ! Str { return x }
 }
-fn via_convert[T: Convert[int]](x: int) -> int { T.convert(x) }
-fn via_parse[T: Parse](x: int) -> int ! Str { T.parse(x)? }
+fn via_convert[T: Convert[int]](x: int) -> int { return T.convert(x) }
+fn via_parse[T: Parse](x: int) -> int ! Str { return T.parse(x)? }
 fn main() {
-    assert(via_convert[W](41) == 42)
-    let _ = via_parse[W](3)
+    assert(via_convert.[W](41) == 42)
+    let _ = via_parse.[W](3)
 }
 "#,
     );
@@ -1832,7 +1834,7 @@ pub trait Decode {
 }
 pub struct Wrap { pub v: int }
 impl Decode for Wrap {
-    fn decode(x: int) -> int { x * 3 }
+    fn decode(x: int) -> int { return x * 3 }
 }
 "#,
     );
@@ -1841,9 +1843,9 @@ impl Decode for Wrap {
         "src/main.vro",
         r#"
 import .codec.{Decode, Wrap}
-fn envelope[T: Decode](x: int) -> int { T.decode(x) }
+fn envelope[T: Decode](x: int) -> int { return T.decode(x) }
 fn main() {
-    assert(envelope[Wrap](14) == 42)
+    assert(envelope.[Wrap](14) == 42)
 }
 "#,
     );
@@ -1860,9 +1862,9 @@ trait Decode {
 }
 struct Wrap { v: int }
 impl Decode for Wrap {
-    fn decode(x: int) -> int { x }
+    fn decode(x: int) -> int { return x }
 }
-fn via_t[T](x: int) -> int { T.decode(x) }
+fn via_t[T](x: int) -> int { return T.decode(x) }
 fn main() {}
 "#,
         "V1010",
@@ -1879,11 +1881,11 @@ trait Decode {
 }
 struct Wrap { v: int }
 impl Decode for Wrap {
-    fn decode(x: int) -> int { x }
+    fn decode(x: int) -> int { return x }
 }
-fn via_t[T: Only](x: int) -> int { T.decode(x) }
+fn via_t[T: Only](x: int) -> int { return T.decode(x) }
 fn main() {
-    let _ = via_t[Wrap](1)
+    let _ = via_t.[Wrap](1)
 }
 "#,
         "V1010",
@@ -1897,9 +1899,9 @@ trait Metric {
 }
 struct Plain { n: int }
 impl Metric for Plain {
-    fn score(self) -> int { self.n }
+    fn score(self) -> int { return self.n }
 }
-fn via_t[T: Metric](x: int) -> int { T.score(x) }
+fn via_t[T: Metric](x: int) -> int { return T.score(x) }
 fn main() {}
 "#,
         "V1010",
@@ -1911,9 +1913,9 @@ fn main() {}
 trait A { fn make(x: int) -> int }
 trait B { fn make(x: int) -> int }
 struct W { v: int }
-impl A for W { fn make(x: int) -> int { x } }
-impl B for W { fn make(x: int) -> int { x } }
-fn via_t[T: A + B](x: int) -> int { T.make(x) }
+impl A for W { fn make(x: int) -> int { return x } }
+impl B for W { fn make(x: int) -> int { return x } }
+fn via_t[T: A + B](x: int) -> int { return T.make(x) }
 fn main() {}
 "#,
         "V1010",
@@ -1927,9 +1929,9 @@ trait Decode {
 }
 struct Wrap { v: int }
 impl Decode for Wrap {
-    fn decode(x: int) -> int { x }
+    fn decode(x: int) -> int { return x }
 }
-fn via_t[T: Decode](x: Str) -> int { T.decode(x) }
+fn via_t[T: Decode](x: Str) -> int { return T.decode(x) }
 fn main() {}
 "#,
         "V1010",
@@ -1948,9 +1950,9 @@ fn specialized_representation_covers_nested_dispatch_and_cleanup_shapes() {
     for source in [
         // Nested generic instantiation chains (outer -> middle -> leaf).
         r#"
-fn leaf[T: Copy](x: T) -> T { x }
-fn middle[U: Copy](y: U) -> U { leaf(y) }
-fn outer[V: Copy](z: V) -> V { middle(z) }
+fn leaf[T: Copy](x: T) -> T { return x }
+fn middle[U: Copy](y: U) -> U { return leaf(y) }
+fn outer[V: Copy](z: V) -> V { return middle(z) }
 @derive(Copy)
 struct Pt { x: int, y: int }
 fn main() {
@@ -1962,10 +1964,10 @@ fn main() {
         // Generic Drop instantiations at two type arguments; cleanup
         // hooks resolve per monomorphic type.
         r#"
-view struct Counter { cell: MutSpan[int] }
+view struct Counter { cell: view mut [int] }
 impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
 fn counter(mut cell: Array[int, 1]) -> Counter from cell {
-    Counter { cell: mut cell[..] }
+    return Counter { cell: mut cell[..] }
 }
 struct Token { v: int }
 impl Drop for Token { fn drop(mut self) { } }
@@ -1992,7 +1994,7 @@ fn apply[T: Copy](x: T, visit: (T) -> void) { visit(x) }
 fn run_with[T: Copy](x: T, base: int) -> int {
     var total = base
     apply(x, |n| { total += 1 })
-    total
+    return total
 }
 fn main() {
     assert(run_with(9, 40) == 41)
@@ -2003,10 +2005,10 @@ fn main() {
         r#"
 trait Render { fn render(self) -> int }
 struct N { v: int }
-impl Render for N { fn render(self) -> int { self.v * 2 } }
+impl Render for N { fn render(self) -> int { return self.v * 2 } }
 struct Wrap[T] { inner: T }
 impl[T: Render] Wrap[T] {
-    fn via(self) -> int { self.inner.render() }
+    fn via(self) -> int { return self.inner.render() }
 }
 fn main() {
     let w = Wrap { inner: N { v: 21 } }
@@ -2022,12 +2024,12 @@ trait Decode {
 struct D {}
 impl Decode for D {
     type Value = int
-    fn decode(x: int) -> int { x * 3 }
+    fn decode(x: int) -> int { return x * 3 }
 }
-fn via_static[T: Decode](x: int) -> T.Value { T.decode(x) }
-fn via_method[T: Decode](x: int) -> T.Value { via_static[T](x) }
+fn via_static[T: Decode](x: int) -> T.Value { return T.decode(x) }
+fn via_method[T: Decode](x: int) -> T.Value { return via_static.[T](x) }
 fn main() {
-    assert(via_method[D](14) == 42)
+    assert(via_method.[D](14) == 42)
 }
 "#,
         // Sort dispatch (Order) through a generic wrapper.
@@ -2043,8 +2045,8 @@ fn main() {
 "#,
         // Fn-pointer parameter over a plain function.
         r#"
-fn inc(x: int) -> int { x + 1 }
-fn apply_ptr(f: (int) -> int, x: int) -> int { f(x) }
+fn inc(x: int) -> int { return x + 1 }
+fn apply_ptr(f: (int) -> int, x: int) -> int { return f(x) }
 fn main() {
     assert(apply_ptr(inc, 41) == 42)
 }
@@ -2053,11 +2055,11 @@ fn main() {
         r#"
 trait Greeter {
     fn base(self) -> int
-    fn doubled(self) -> int { self.base() * 2 }
+    fn doubled(self) -> int { return self.base() * 2 }
 }
 struct G { v: int }
-impl Greeter for G { fn base(self) -> int { self.v } }
-fn via[T: Greeter](g: T) -> int { g.doubled() }
+impl Greeter for G { fn base(self) -> int { return self.v } }
+fn via[T: Greeter](g: T) -> int { return g.doubled() }
 fn main() {
     assert(via(G { v: 21 }) == 42)
 }

@@ -11,15 +11,15 @@ enum CliError {
     Argument(Utf8Error),
     Input(Text, IoError),
     Line(Text, int, ParseError),
-    @from Index(IndexError),
-    @from Storage(AllocationError),
-    @from Spawn(SpawnError),
+    Index(IndexError),
+    Storage(AllocationError),
+    Spawn(SpawnError),
     Output(IoError),
     Json(json.WriteError[IoError]),
 }
 
 fn document_error(take error: json.WriteError[IoError]) -> CliError {
-    match take error {
+    return match take error {
         .Sink(e) => .Output(take e),
         other => .Json(take other),
     }
@@ -101,38 +101,39 @@ impl Batch {
     fn merge(take self, take scan: Scan) -> Batch ! CliError {
         match take scan {
             .Counts(summary) => {
-                self.summary = (take self.summary).merge(take summary)?
+                self.summary = (take self.summary).merge(take summary) catch cause => fail .Index(take cause)
             },
             .Matches(text) => {
                 if not text.is_empty() {
-                    self.matches.push(take text)?
+                    self.matches.push(take text) catch cause => fail .Storage(take cause)
                 }
             },
         }
-        take self
+        return take self
     }
 }
 
-fn analyze[S: Pull[Str, IoError]](path: Str, mut input: S, command: Query) -> Scan ! CliError {
+fn analyze[S: Cursor[Result[Str, IoError]]](path: Str, mut input: S, command: Query) -> Scan ! CliError {
     var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
-    while let Some(line) = input.next() catch e => fail .Input(text(path)?, take e) {
+    for step in mut input {
+        let line = step catch e => fail .Input(text(path) catch cause => fail .Storage(take cause), take e)
         number += 1
-        let record = LogRecord.parse(line) catch e => fail .Line(text(path)?, number, take e)
+        let record = LogRecord.parse(line) catch e => fail .Line(text(path) catch cause => fail .Storage(take cause), number, take e)
         match command {
             .Filter(name) => {
                 if record.service == name {
-                    selected.append(line)?
-                    selected.append("\n")?
+                    selected.append(line) catch cause => fail .Storage(take cause)
+                    selected.append("\n") catch cause => fail .Storage(take cause)
                 }
             },
             _ => {
-                summary.add(record)?
+                summary.add(record) catch cause => fail .Index(take cause)
             },
         }
     }
-    if let .Filter(_) = command {
+    return if let .Filter(_) = command {
         .Matches((take selected).finish())
     } else {
         .Counts(take summary)
@@ -140,12 +141,12 @@ fn analyze[S: Pull[Str, IoError]](path: Str, mut input: S, command: Query) -> Sc
 }
 
 fn scan(path: Str, command: Query) -> Scan ! CliError {
-    var file = File.open(path) catch e => fail .Input(text(path)?, take e)
-    analyze(path, file.lines(crlf: true), command)?
+    var file = File.open(path) catch e => fail .Input(text(path) catch cause => fail .Storage(take cause), take e)
+    return analyze(path, file.lines(crlf: true), command)?
 }
 
 fn argument(argv: Args, index: int) -> Str? ! CliError from argv {
-    argv.get(index).map_err(CliError.Argument)?
+    return argv.get(index).map_err(CliError.Argument)?
 }
 
 fn collect(argv: Args, command: Query) -> Batch ! CliError {
@@ -154,19 +155,19 @@ fn collect(argv: Args, command: Query) -> Batch ! CliError {
     } else {
         1
     }
-    var result = Batch { summary: Summary.new(), matches: List[Text].new() }
-    while let Some(first) = argument(argv, i)? {
+    var result = Batch { summary: Summary.new(), matches: List.[Text].new() }
+    for let Some(first) = argument(argv, i)? {
         let Some(second) = argument(argv, i + 1)? else {
             return (take result).merge(scan(first, command)?)?
         }
         # Scan in pairs, but merge in argument order.
         scope jobs {
-            let pending = jobs.spawn(|| scan(second, command))?
+            let pending = jobs.spawn(|| scan(second, command)) catch cause => fail .Spawn(take cause)
             result = (take result).merge(scan(first, command)?)?.merge((take pending).join()?)?
         }
         i += 2
     }
-    take result
+    return take result
 }
 
 fn main() -> ! CliError {
@@ -175,13 +176,13 @@ fn main() -> ! CliError {
     let next = argument(argv, 1)? ?? fail .Usage
     let command = query(verb, next, argv.len())?
     let batch = collect(argv, command)?
-    var out = buffer.stdout()?
+    var out = buffer.stdout() catch cause => fail .Storage(take cause)
     match command {
         .Table => {
-            logscope.write_table(mut out, (take batch.summary).report()?).map_err(CliError.Output)?
+            logscope.write_table(mut out, (take batch.summary).report() catch cause => fail .Index(take cause)).map_err(CliError.Output)?
         },
         .Json => {
-            let rows = (take batch.summary).report()?
+            let rows = (take batch.summary).report() catch cause => fail .Index(take cause)
             var document = json.Writer.new(mut out)
             logscope.write_json(mut document, rows).map_err(document_error)?
             (take document).finish().map_err(document_error)?

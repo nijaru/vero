@@ -3,10 +3,10 @@ pub enum LedgerError {
     MissingAmount,
     EmptyLabel,
     MultilineLabel,
-    @from Amount(ParseIntError),
+    Amount(ParseIntError),
     ZeroAmount,
     BalanceOverflow,
-    @from Storage(AllocationError),
+    Storage(AllocationError),
 }
 
 pub struct Entry {
@@ -24,16 +24,16 @@ impl Entry {
         if label.contains("\n") or label.contains("\r") {
             fail .MultilineLabel
         }
-        let cents = i64.parse(amount.trim())?
+        let cents = i64.parse(amount.trim()) catch cause => fail .Amount(take cause)
         if cents == 0 {
             fail .ZeroAmount
         }
-        Entry { label: text(label)?, cents }
+        return Entry { label: text(label) catch cause => fail .Storage(take cause), cents }
     }
     pub fn label(self) -> Str {
-        self.label.str()
+        return self.label.str()
     }
     pub fn cents(self) -> i64 {
-        self.cents
+        return self.cents
     }
 }

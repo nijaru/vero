@@ -8,9 +8,9 @@ enum Key {
 
 @derive(Debug)
 enum PatchError {
-    @from Fields(FieldsError),
-    @from Json(JsonError),
-    @from Storage(AllocationError),
+    Fields(FieldsError),
+    Json(JsonError),
+    Storage(AllocationError),
     InvalidValue(int),
 }
 
@@ -31,26 +31,27 @@ struct BoardConfig {
 }
 
 fn read_text(value: Value) -> Text ! PatchError {
-    value.decode_string()? ?? fail .InvalidValue(value.offset())
+    return (value.decode_string() catch cause => fail .Storage(take cause)) ?? fail .InvalidValue(value.offset())
 }
 
 fn read_labels(value: Value) -> List[Text] ! PatchError {
     var items = value.items() ?? fail .InvalidValue(value.offset())
-    var labels = List[Text].new()
+    var labels = List.[Text].new()
     for item in mut items {
         let label = read_text(item)?
-        labels.push(take label)?
+        labels.push(take label) catch cause => fail .Storage(take cause)
     }
-    take labels
+    return take labels
 }
 
 fn decode_patch(input: Str) -> Patch ! PatchError {
-    let doc = parse(input)?
+    let doc = parse(input) catch cause => fail .Json(take cause)
     let root = doc.root()
-    var fields = root.fields([("title", Key.Title), ("labels", Key.Labels)])?
+    var fields = root.fields([("title", Key.Title), ("labels", Key.Labels)]) catch cause => fail .Fields(take cause)
     var title: Change[Text] = .Keep
     var labels: Change[List[Text]] = .Keep
-    for pair? in mut fields {
+    for step in mut fields {
+        let pair = (take step) catch cause => fail .Fields(take cause)
         let (key, value) = pair
         match key {
             .Title => {
@@ -69,7 +70,7 @@ fn decode_patch(input: Str) -> Patch ! PatchError {
             },
         }
     }
-    Patch { title: take title, labels: take labels }
+    return Patch { title: take title, labels: take labels }
 }
 
 fn update(mut config: BoardConfig, input: Str) -> ! PatchError {
@@ -80,8 +81,8 @@ fn update(mut config: BoardConfig, input: Str) -> ! PatchError {
         .Clear => {
             config.title = None
         },
-        .Replace(title) => {
-            config.title = Some(take title)
+        .Replace(new_title) => {
+            config.title = Some(take new_title)
         },
     }
     match take labels {
@@ -89,8 +90,8 @@ fn update(mut config: BoardConfig, input: Str) -> ! PatchError {
         .Clear => {
             config.labels = None
         },
-        .Replace(labels) => {
-            config.labels = Some(take labels)
+        .Replace(new_labels) => {
+            config.labels = Some(take new_labels)
         },
     }
 }
@@ -103,7 +104,7 @@ fn expect_title(config: BoardConfig, expected: Str) {
     assert(title.str() == expected)
 }
 
-fn expect_labels(config: BoardConfig, expected: Span[Str]) {
+fn expect_labels(config: BoardConfig, expected: [Str]) {
     let Some(labels) = config.labels else {
         assert(false);
         return
@@ -155,10 +156,10 @@ fn reject_patches(mut config: BoardConfig) {
 }
 
 fn main() -> ! PatchError {
-    var labels = List[Text].new()
-    labels.push(text("triage")?)?
-    labels.push(text("planned")?)?
-    var config = BoardConfig { title: Some(text("Sprint board")?), labels: Some(take labels) }
+    var labels = List.[Text].new()
+    labels.push(text("triage") catch cause => fail .Storage(take cause)) catch cause => fail .Storage(take cause)
+    labels.push(text("planned") catch cause => fail .Storage(take cause)) catch cause => fail .Storage(take cause)
+    var config = BoardConfig { title: Some(text("Sprint board") catch cause => fail .Storage(take cause)), labels: Some(take labels) }
     reject_patches(mut config)
     update(mut config, "{}")?
     expect_original(config)

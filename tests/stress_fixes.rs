@@ -57,12 +57,12 @@ struct Slots[T] { items: Array[T?, 1] }
 fn put[T](take src: Slots[T], take item: T) -> Slots[T] {
     var dst = take src
     dst.items[0] = Some(take item)
-    take dst
+    return take dst
 }
 struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn main() {
-    let initial = Slots[Item] { items: [Some(Item { id: 1 })] }
+    let initial = Slots.[Item] { items: [Some(Item { id: 1 })] }
     let next = put(take initial, Item { id: 2 })
     drop(take next)
 }
@@ -71,11 +71,11 @@ fn main() {
     assert_eq!(f.run(), "1\n2\n");
     f.reject(
         r#"
-fn publish[T](mut dst: MutSpan[T?], take item: T) {
+fn publish[T](mut dst: [T?], take item: T) {
     dst[0] = Some(take item)
 }
 "#,
-        "assignment through a span would publish",
+        "assignment through a range would publish",
     );
 }
 
@@ -87,14 +87,14 @@ fn integer_and_byte_pattern_intervals() {
 const last_digit: u8 = b'9'
 const LO: int = -2
 const HI: int = 0
-const fn small(n: int) -> bool { match n { 1..=3 => true, _ => false } }
+const fn small(n: int) -> bool { return match n { 1..=3 => true, _ => false } }
 const TWO: bool = small(2)
-fn half(n: int) -> int { match n { LO..HI => 1, 0..3 => 2, _ => 3 } }
-fn digit(c: u8) -> bool { match c { b'0'..=last_digit => true, _ => false } }
-fn all(n: u8) -> int { match n { 0..=255 => 42 } }
-fn limits(n: u64) -> bool { match n { 0..u64.max => false, 18446744073709551615u64 => true } }
+fn half(n: int) -> int { return match n { LO..HI => 1, 0..3 => 2, _ => 3 } }
+fn digit(c: u8) -> bool { return match c { b'0'..=last_digit => true, _ => false } }
+fn all(n: u8) -> int { return match n { 0..=255 => 42 } }
+fn limits(n: u64) -> bool { return match n { 0..u64.max => false, 18446744073709551615u64 => true } }
 fn rectangle(a: i8, b: bool) -> int {
-    match (a, b) { (-128..0, _) => -1, (0..=127, true) => 1, (0..=127, false) => 0 }
+    return match (a, b) { (-128..0, _) => -1, (0..=127, true) => 1, (0..=127, false) => 0 }
 }
 fn main() {
     assert(TWO and not small(4))
@@ -109,35 +109,35 @@ fn main() {
     f.run();
     for (program, diagnostic) in [
         (
-            "fn f(n: u8) -> int { match n { 0..255 => 1 } }",
+            "fn f(n: u8) -> int { return match n { 0..255 => 1 } }",
             "non-exhaustive match",
         ),
         (
-            "fn f(n: u8) -> int { match n { 0..=255 if n == 0 => 1 } }",
+            "fn f(n: u8) -> int { return match n { 0..=255 if n == 0 => 1 } }",
             "non-exhaustive match",
         ),
         (
-            "fn f(n: u8) -> int { match n { 0..=256 => 1, _ => 0 } }",
+            "fn f(n: u8) -> int { return match n { 0..=256 => 1, _ => 0 } }",
             "out of range",
         ),
         (
-            "fn f(n: int) -> int { match n { b'0'..=b'9' => 1, _ => 0 } }",
+            "fn f(n: int) -> int { return match n { b'0'..=b'9' => 1, _ => 0 } }",
             "expected int",
         ),
         (
-            "fn f(n: int) -> int { match n { 3..=1 => 1, _ => 0 } }",
+            "fn f(n: int) -> int { return match n { 3..=1 => 1, _ => 0 } }",
             "empty or reversed",
         ),
         (
-            "fn f(n: int) -> int { match n { 3..3 => 1, _ => 0 } }",
+            "fn f(n: int) -> int { return match n { 3..3 => 1, _ => 0 } }",
             "empty or reversed",
         ),
         (
-            "fn f(n: int, a: int) -> int { match n { a..3 => 1, _ => 0 } }",
+            "fn f(n: int, a: int) -> int { return match n { a..3 => 1, _ => 0 } }",
             "integer literal or constant",
         ),
         (
-            "fn f(n: bool) -> int { match n { false..=true => 1, _ => 0 } }",
+            "fn f(n: bool) -> int { return match n { false..=true => 1, _ => 0 } }",
             "requires an integer scrutinee",
         ),
     ] {
@@ -152,10 +152,10 @@ fn written_origin_lists_check_format_and_run() {
         r#"
 struct Picker { first: bool }
 impl Picker {
-    fn choose(self, a: Str, b: Str) -> Str from(a,b) { if self.first { a } else { b } }
+    fn choose(self, a: Str, b: Str) -> Str from(a,b) { return if self.first { a } else { b } }
 }
 fn select(first: bool, a: Str, b: Str) -> Str from(a,b) {
-    Picker { first }.choose(a, b)
+    return Picker { first }.choose(a, b)
 }
 fn save(mut dst: Str<=src, src: Str) { dst = src }
 fn forward[T](mut dst: T <= src, take src: T) { dst = take src }
@@ -215,11 +215,11 @@ fn main() {
             "undeclared or self-referential writeback dependency",
         ),
         (
-            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad(mut dst: MutSpan[Str], src: Str) { save(mut dst[0], src) }",
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad(mut dst: [Str], src: Str) { save(mut dst[0], src) }",
             "undeclared or self-referential writeback dependency",
         ),
         (
-            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() -> Str { let local = text(\"local\") catch _ => trap(); var dst = \"static\"; save(mut dst, local.str()); dst }",
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() -> Str { let local = text(\"local\") catch _ => trap(); var dst = \"static\"; save(mut dst, local.str()); return dst }",
             "returned view would escape",
         ),
         (
@@ -227,7 +227,7 @@ fn main() {
             "erase a writeback dependency",
         ),
         (
-            r#"fn bad(mut a: MutSpan[int] <= src, mut b: MutSpan[int] <= src, mut src: MutSpan[int]) {
+            r#"fn bad(mut a: view mut [int] <= src, mut b: view mut [int] <= src, mut src: [int]) {
             a = mut src[..]
             b = mut src[..]
         }"#,
@@ -297,9 +297,9 @@ struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print("item", self.id) catch _ => assert(false) } }
 struct Key { id: int }
 impl Drop for Key { fn drop(mut self) { print("key", self.id) catch _ => assert(false) } }
-impl Equal for Key { fn eq(self, other: Self) -> bool { self.id / 10 == other.id / 10 } }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return self.id / 10 == other.id / 10 } }
 impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { (self.id / 10).hash(mut h) } }
-fn item(id: int) -> Item { print("make", id) catch _ => assert(false); Item { id } }
+fn item(id: int) -> Item { print("make", id) catch _ => assert(false); return Item { id } }
 fn stop() -> Item ! int { fail 99 }
 fn partial() -> void ! int { let xs = List.of(item(30), stop()?) catch _ => fail 98 }
 fn partial_map() -> void ! int {
@@ -308,22 +308,22 @@ fn partial_map() -> void ! int {
 fn main() {
     let pending: Result[List[u8], AllocationError] = List.of(1, 2, 255)
     let nums = (take pending)?
-    let exit = loop {
+    let exit = for {
         let _ = List.of(1, if nums[0] == 1 { break 7 } else { 2 })?
         break 8
     }
     assert(exit == 7)
-    assert(nums[2] == 255 and List[int].of()?.is_empty())
+    assert(nums[2] == 255 and List.[int].of()?.is_empty())
     let empty: List[int] = List.of()?
     assert(empty.is_empty())
     let m = Map.of((1, 2), (1, 3))?
     assert(m.len() == 1 and m.get(1) == Some(3))
     let typed: Map[u8, u8] = Map.of((1, 2))?
-    assert(typed.get(1) == Some(2) and Map[int, int].of()?.len() == 0)
+    assert(typed.get(1) == Some(2) and Map.[int, int].of()?.len() == 0)
     let empty_map: Map[int, int] = Map.of()?
     assert(empty_map.len() == 0)
     let s = Set.of(1, 2, 1)?
-    assert(s.len() == 2 and s.contains(2) and Set[int].of()?.len() == 0)
+    assert(s.len() == 2 and s.contains(2) and Set.[int].of()?.len() == 0)
     let empty_set: Set[int] = Set.of()?
     assert(empty_set.len() == 0)
     let typed_set: Set[u8] = Set.of(255)?
@@ -333,14 +333,14 @@ fn main() {
     assert(xs[0].id == 1 and xs[1].id == 2)
     drop(take xs)
     let pair = (Key { id: 10 }, item(3))
-    let entries = Map[Key, Item].of(take pair, (Key { id: 11 }, item(4)), (Key { id: 20 }, item(5)))?
+    let entries = Map.[Key, Item].of(take pair, (Key { id: 11 }, item(4)), (Key { id: 20 }, item(5)))?
     assert(entries.len() == 2)
     let query = Key { id: 12 }
     if let v = entries.inspect(query) { assert(v.id == 4) } else { assert(false) }
     drop(take query)
     drop(take entries)
     let k = Key { id: 30 }
-    let keys = Set[Key].of(take k, Key { id: 31 })?
+    let keys = Set.[Key].of(take k, Key { id: 31 })?
     assert(keys.len() == 1)
     drop(take keys)
     partial() catch e => { assert(e == 99) }
@@ -384,7 +384,7 @@ fn table_exclusive_columns_infer_mutable_spans() {
         r#"
 struct Row { x: int, y: int }
 fn main() {
-    var table = Table[Row].new()
+    var table = Table.[Row].new()
     table.push(Row { x: 1, y: 2 })?
     var x = mut table.x
     x[0] = 3
@@ -394,7 +394,7 @@ fn main() {
     xs[0] += 1
     ys[0] += xs[0]
     assert(xs[0] == 4 and ys[0] == 6)
-    let shared: Span[int] = rows.x
+    let shared: view [int] = rows.x
     assert(shared[0] == 4 and table.y[0] == 6)
 }
 "#,
@@ -431,7 +431,7 @@ fn sequence_swap_transfers_affine_slots_and_checks_both_indices() {
         r#"
 struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn item(id: int) -> Item { Item { id } }
+fn item(id: int) -> Item { return Item { id } }
 fn main() {
     var xs = List.of(item(1), item(2), item(3))?
     xs.swap(0, 2)
@@ -478,7 +478,7 @@ fn fields(sep: Str?) -> int {
         else { assert(part == ["a", "b"][n]) }
         n += 1
     }
-    n
+    return n
 }
 fn main() {
     let space = text(" ")?
@@ -504,7 +504,7 @@ fn bad() {
     var sep = text(",") catch _ => trap()
     let parts = "a,b".split(sep)
     sep = text(":") catch _ => trap()
-    for part in parts { print(part) catch _ => assert(false) }
+    for part in take parts { print(part) catch _ => assert(false) }
 }
 "#,
         "conflicts with a live loan",
@@ -513,7 +513,7 @@ fn bad() {
         r#"
 fn bad() {
     let words = (text("temporary words") catch _ => trap()).split()
-    for word in words { print(word) catch _ => assert(false) }
+    for word in take words { print(word) catch _ => assert(false) }
 }
 "#,
         "temporary storage",
@@ -528,8 +528,8 @@ fn large_stable_sort_keeps_affine_drop_owners() {
 struct Item { key: int, ordinal: int }
 impl Drop for Item { fn drop(mut self) { print(self.ordinal) catch _ => assert(false) } }
 fn main() {
-    var items = List[Item].new()
-    var numbers = List[int].new()
+    var items = List.[Item].new()
+    var numbers = List.[int].new()
     for i in 0..2048 {
         items.push(Item { key: (2047 - i) % 16, ordinal: i })?
         numbers.push(2047 - i)?
@@ -537,7 +537,7 @@ fn main() {
     # Leave a single owner in the unpaired run until the final merge.
     items.push(Item { key: 16, ordinal: 2048 })?
     var rows = mut items[..]
-    rows.sort(by: |a, b| { print("compare") catch _ => assert(false); Order.cmp(a.key, b.key) })?
+    rows.sort(by: |a, b| { print("compare") catch _ => assert(false); return Order.cmp(a.key, b.key) })?
     print("sorted") catch _ => assert(false)
     var ints = mut numbers[..]
     ints.sort()?

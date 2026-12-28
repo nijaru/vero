@@ -146,12 +146,12 @@ fn flush_output[S: Output](mut sink: S) -> ! S.Error {
 }
 
 fn check_closed(mut file: File) -> ! IoError {
-    for _? in mut file.lines() { assert(false) }
+    for step in mut file.lines() { let _ = step?; assert(false) }
 }
 
 fn read_bad() -> ! IoError {
     var file = File.open("bad.log")?
-    for line? in mut file.lines() { assert(line == "ok") }
+    for step in mut file.lines() { let line = step?; assert(line == "ok") }
     assert(false)
 }
 
@@ -225,23 +225,24 @@ fn exercise() -> ! IoError {
     var file = File.open("stream.log")?
     var lines = file.lines()
     assert(measure(mut lines, 4)? == 9)
-    for _? in mut lines { assert(false) }
+    for step in mut lines { let _ = step?; assert(false) }
     drop(take lines)
     file.close()?
 
     var tail = File.open("tail.log")?
     var cursor = tail.lines()
     assert(measure(mut cursor, 4)? == 9)
-    let Some(third) = cursor.next()? else { assert(false); return }
+    let Some(Ok(third)) = cursor.next() else { assert(false); return }
     assert(third == "third")
-    for _? in mut cursor { assert(false) }
+    for step in mut cursor { let _ = step?; assert(false) }
 
     var resume = File.open("stream.log")?
     var remainder = resume.lines()
-    for line? in mut remainder {
+    for step in mut remainder { let line = step?
         if line == "four" { break }
     }
-    let Some(next_is_y) = remainder.find_map(|line| Some(line == "y"))? else { assert(false); return }
+    let Some(Ok(next_line)) = remainder.next() else { assert(false); return }
+    let next_is_y = next_line == "y"
     assert(next_is_y)
     drop(take remainder)  # seven was read ahead and is discarded.
     var buf: Array[u8, 1] = [0]
@@ -250,23 +251,23 @@ fn exercise() -> ! IoError {
     var long = File.open("long.log")?
     var long_lines = long.lines()
     var visits = 0
-    for line? in mut long_lines {
+    for step in mut long_lines { let line = step?
         if visits == 0 { assert(line.len() == 9001) }
         if visits == 1 { assert(line == "\r") }
         if visits == 2 { assert(line == "last\r") }
         visits += 1
     }
     assert(visits == 3)
-    for _? in mut long_lines { assert(false) }
+    for step in mut long_lines { let _ = step?; assert(false) }
 
     var fresh = File.open("tail.log")?
-    for line? in fresh.lines() { assert(line == "four"); break }
+    for step in fresh.lines() { let line = step?; assert(line == "four"); break }
     fresh.close()?
 
     var bad = File.open("bad.log")?
     var bad_lines = bad.lines()
-    assert(bad_lines.find(|line| line == "ok")? == Some("ok"))
-    let .Err(.InvalidUtf8) = bad_lines.find_map(|line| Some(line.len())) else { assert(false); return }
+    let Some(Ok("ok")) = bad_lines.next() else { assert(false); return }
+    let Some(.Err(.InvalidUtf8)) = bad_lines.next() else { assert(false); return }
 }
 fn main() -> ! IoError { exercise()? }
 test "file lines" -> ! IoError { exercise()? }
@@ -296,7 +297,7 @@ import std.io.Write
 view struct Borrowed { data: Str }
 impl Write for Borrowed {
     type Error = int
-    fn write_all(mut self, input: Span[u8]) -> ! int {}
+    fn write_all(mut self, input: [u8]) -> ! int {}
 }
 fn main() { let out = Writer.new(Borrowed { data: "test" }, 4)? }
 "#,
@@ -314,7 +315,7 @@ fn file_cursor_loans_and_affine_file() {
             r#"
             var lines = file.lines()
             file.close()?
-            for _? in mut lines {}
+            for step in mut lines { let _ = step?}
         "#,
             "file.close()",
             "loan",
@@ -324,7 +325,7 @@ fn file_cursor_loans_and_affine_file() {
             var lines = file.lines()
             var buf: Array[u8, 2] = [0; 2]
             let _ = file.read(mut buf)?
-            for _? in mut lines {}
+            for step in mut lines { let _ = step?}
         "#,
             "file.read(mut buf)",
             "loan",
@@ -332,7 +333,7 @@ fn file_cursor_loans_and_affine_file() {
         (
             r#"
             var retained = ""
-            for line? in mut file.lines() { retained = line }
+            for step in mut file.lines() { let line = step?; retained = line }
             assert(retained.is_empty())
         "#,
             "retained = line",
@@ -342,18 +343,18 @@ fn file_cursor_loans_and_affine_file() {
             r#"
             var cursor = file.lines()
             var retained = ""
-            for line? in mut cursor { retained = line }
+            for step in mut cursor { let line = step?; retained = line }
             assert(retained.is_empty())
         "#,
-            "for line? in mut cursor",
+            "for step in mut cursor",
             "live loan",
         ),
         (
             r#"
             var cursor = file.lines()
-            for line? in cursor { assert(false) }
+            for step in cursor { let line = step?; assert(false) }
         "#,
-            "for line? in cursor",
+            "for step in cursor",
             "in mut cursor",
         ),
         (
@@ -395,7 +396,7 @@ fn resume_after_an_imported_helper_advances_the_pending_bytes() {
         root.join("src/send/lib.vro"),
         r#"import std.io.{ProgressWrite, ProgressError, write_all_progress}
 
-pub fn drain[W: ProgressWrite](mut sink: W, mut pending: Span[u8]) -> ! ProgressError[W.Error] {
+pub fn drain[W: ProgressWrite](mut sink: W, mut pending: view [u8]) -> ! ProgressError[W.Error] {
     let n = write_all_progress(mut sink, pending) catch (error, accepted) => {
         pending = pending[accepted..]
         fail error
@@ -417,14 +418,14 @@ struct Sink {
 
 impl ProgressWrite for Sink {
     type Error = int
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, int]) {
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, int]) {
         self.calls += 1
         if self.calls == 1 {
             self.data.extend(input[..self.stop]) catch _ => assert(false)
             return (self.stop, Err(7))
         }
         self.data.extend(input) catch _ => assert(false)
-        (input.len(), Ok(()))
+        return (input.len(), Ok(()))
     }
 }
 
@@ -473,7 +474,7 @@ enum SinkError { Interrupted(int) }
 struct Sink { mode: int, calls: int }
 impl ProgressWrite for Sink {
     type Error = SinkError
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, SinkError]) {
         self.calls += 1
         if self.calls == 1 {
             assert(input.len() == 4 and input[0] == b'D' and input[1] == b'O')
@@ -483,7 +484,7 @@ impl ProgressWrite for Sink {
         if self.mode == 1 { return (0, Ok(())) }
         if self.mode == 2 { return (1, Err(.Interrupted(7))) }
         if self.mode == 3 { return (2, Err(.Interrupted(7))) }
-        (2, Ok(()))
+        return (2, Ok(()))
     }
 }
 
@@ -520,7 +521,7 @@ fn exact_write_progress_and_invalid_counts() {
         struct Sink {}
         impl ProgressWrite for Sink {
             type Error = Str
-            fn write_some(mut self, input) { (0, Err("borrowed")) }
+            fn write_some(mut self, input) { return (0, Err("borrowed")) }
         }
     "#,
     )
@@ -537,7 +538,7 @@ fn exact_write_progress_and_invalid_counts() {
         struct Sink {}
         impl ProgressWrite for Sink {
             type Error = IoError
-            fn write_some(mut self, input) { (%COUNT%, %RESULT%) }
+            fn write_some(mut self, input) { return (%COUNT%, %RESULT%) }
         }
         fn main() {
             var sink = Sink {}

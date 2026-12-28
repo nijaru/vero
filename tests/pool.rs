@@ -30,7 +30,7 @@ import std.mem.PoolError
 struct Node { edges: Array[NodeId[Node]?, 2], visits: int }
 
 fn node(mut graph: Graph[Node]) -> NodeId[Node] ! Stop {
-    graph.insert(Node { edges: [None, None], visits: 0 }) catch _ => fail .Done
+    return graph.insert(Node { edges: [None, None], visits: 0 }) catch _ => fail .Done
 }
 
 fn link(mut graph: Graph[Node], id: NodeId[Node], to: NodeId[Node]) {
@@ -53,12 +53,12 @@ fn update(mut graph: Graph[Node], id: NodeId[Node], mut trace: int) -> ! Stop {
 }
 
 fn see(graph: Graph[Node], id: NodeId[Node]) -> PoolView[Node]? from graph {
-    graph.get(id)
+    return graph.get(id)
 }
 
-fn edges_of(graph: Graph[Node], id: NodeId[Node]) -> Span[NodeId[Node]?]? from graph {
+fn edges_of(graph: Graph[Node], id: NodeId[Node]) -> view [NodeId[Node]?]? from graph {
     if let Some(n) = see(graph, id) { return Some(n.edges[..]) }
-    None
+    return None
 }
 
 fn absent(mut graph: Graph[Node], id: NodeId[Node]) {
@@ -77,7 +77,7 @@ fn exercise() -> ! Stop {
     link(mut graph, b, c)
     link(mut graph, c, a)
 
-    var visited = Map[NodeId[Node], int].new()
+    var visited = Map.[NodeId[Node], int].new()
     var current = a
     for i in 0..3 {
         visited.insert(current, i) catch _ => assert(false)
@@ -108,12 +108,12 @@ fn exercise() -> ! Stop {
     assert(replacement != b)
     absent(mut graph, b)
 
-    var other = Graph[Node].new()
+    var other = Graph.[Node].new()
     let from_other = node(mut other)?
     absent(mut graph, from_other)
     absent(mut other, a)
     drop(take other)
-    var newer = Graph[Node].new()
+    var newer = Graph.[Node].new()
     let from_newer = node(mut newer)?
     assert(from_newer != from_other)
     absent(mut newer, from_other)
@@ -150,18 +150,20 @@ fn graph_through_cli() {
             .any(|line| serde_json::from_str::<Value>(line).unwrap()["status"] == "pass"),
         "{report}"
     );
-    let line = GRAPH
+    let (index, source) = GRAPH
         .lines()
-        .position(|line| line.contains("graph.get(id)"))
-        .unwrap()
-        + 1;
+        .enumerate()
+        .find(|(_, line)| line.contains("graph.get(id)"))
+        .unwrap();
+    let line = index + 1;
+    let col = source.find("get(id)").unwrap() + 1;
     let operation: Value = serde_json::from_str(&success(vero(
         root,
         &[
             "inspect",
             "graph.vro",
             "--at",
-            &format!("{line}:10"),
+            &format!("{line}:{col}"),
             "--json",
         ],
     )))
@@ -179,7 +181,7 @@ fn token_and_error_debug_do_not_require_debug_on_the_item() {
         r#"
 struct Item { n: int }
 fn main() -> ! (PoolError, Id[Item]) {
-    var pool = Pool[Item].new()
+    var pool = Pool.[Item].new()
     let id = pool.insert(Item { n: 42 }) catch _ => { assert(false); return }
     fail (PoolError.Exhausted, id)
 }
@@ -217,9 +219,9 @@ fn exhausted(mut p: Pool[int]) {
 
 fn main() {
     for _ in 0..1024 {
-        let Err(.Refused) = Pool[int].with_capacity(16385) else { assert(false); return }
+        let Err(.Refused) = Pool.[int].with_capacity(16385) else { assert(false); return }
     }
-    var p = Pool[int].with_capacity(1)?
+    var p = Pool.[int].with_capacity(1)?
     let first = p.insert(-1)?
     assert(p.remove(first) == Some(-1))
     for i in 0..260 {
@@ -246,25 +248,25 @@ fn main() {
 
     # Retain tokens across multiple trips through the identity space,
     # including tokens removed before drop and live higher generations.
-    var stale = List[Id[int]].new()
+    var stale = List.[Id[int]].new()
     for i in 0..5000 {
-        var other = Pool[int].new()
-        let first = other.insert(i)?
-        if let n = other.inspect(first) { assert(n == i) } else { assert(false) }
+        var other = Pool.[int].new()
+        let fresh = other.insert(i)?
+        if let n = other.inspect(fresh) { assert(n == i) } else { assert(false) }
         if let Some(_) = other.get(live) { assert(false) }
         for old in stale[..] {
-            assert(old != first)
+            assert(old != fresh)
             if let Some(_) = other.get(old) { assert(false) }
         }
-        assert(other.remove(first) == Some(i))
-        stale.push(first)?
+        assert(other.remove(fresh) == Some(i))
+        stale.push(fresh)?
         stale.push(other.insert(i + 1)?)?
     }
     # Exhaustion is still observable when all identities are held at once.
-    var held = List[Pool[int]].new()
-    for _ in 1..1023 { held.push(Pool[int].with_capacity(1)?)? }
-    let Err(.Refused) = Pool[int].with_capacity(1) else { assert(false); return }
-    var no_id = Pool[int].new()
+    var held = List.[Pool[int]].new()
+    for _ in 1..1023 { held.push(Pool.[int].with_capacity(1)?)? }
+    let Err(.Refused) = Pool.[int].with_capacity(1) else { assert(false); return }
+    var no_id = Pool.[int].new()
     let Err(.Refused) = no_id.reserve(1) else { assert(false); return }
     exhausted(mut no_id)
     exhausted(mut no_id)
@@ -318,17 +320,17 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
         "read-only PoolView",
     );
     reject(
-        "struct R { x: Array[int, 1] }\nfn erase(mut p: Pool[R], id: Id[R]) -> int { let _ = p.remove(id); 0 }\nfn bad(mut p: Pool[R], id: Id[R]) {\n if let Some(v) = p.get(id) {\n  assert(v.x[erase(mut p, id)] == 1)\n }\n}",
+        "struct R { x: Array[int, 1] }\nfn erase(mut p: Pool[R], id: Id[R]) -> int { let _ = p.remove(id); return 0 }\nfn bad(mut p: Pool[R], id: Id[R]) {\n if let Some(v) = p.get(id) {\n  assert(v.x[erase(mut p, id)] == 1)\n }\n}",
         "v.x[erase",
         "conflicts with a live loan",
     );
     reject(
-        "struct R { x: int }\nstruct Owner { value: R }\nfn bad(v: PoolView[Owner]) -> R {\n v.value\n}",
+        "struct R { x: int }\nstruct Owner { value: R }\nfn bad(v: PoolView[Owner]) -> R {\n return v.value\n}",
         "v.value",
         "cannot move out of a read-only PoolView",
     );
     reject(
-        "fn bad() -> PoolView[int]? {\n var p = Pool[int].new()\n let id = p.insert(1) catch _ => return None\n p.get(id)\n}",
+        "fn bad() -> PoolView[int]? {\n var p = Pool.[int].new()\n let id = p.insert(1) catch _ => return None\n return p.get(id)\n}",
         "p.get",
         "returned view would escape",
     );
@@ -338,17 +340,17 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
         "Id[B]",
     );
     reject(
-        "fn bad() {\n let p = Pool[PoolView[int]].new()\n}",
+        "fn bad() {\n let p = Pool.[PoolView[int]].new()\n}",
         "let p",
         "Pool cannot store a dependent view",
     );
     reject(
-        "fn bad(mut p: Pool[(int, Span[int])]) {}",
+        "fn bad(mut p: Pool[(int, view [int])]) {}",
         "fn bad",
         "Pool cannot store a dependent view",
     );
     reject(
-        "fn bad[T]() {\n let p = Pool[T].new()\n}",
+        "fn bad[T]() {\n let p = Pool.[T].new()\n}",
         "let p",
         "Pool cannot store a dependent view",
     );
@@ -367,13 +369,13 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
     let path = root.join("src/main.vro");
     fs::write(
         &path,
-        "import .item.Item\nfn project(v: PoolView[Item]) -> int { v.visible }\nfn main() {}\n",
+        "import .item.Item\nfn project(v: PoolView[Item]) -> int { return v.visible }\nfn main() {}\n",
     )
     .unwrap();
     success(vero(root, &["check"]));
     fs::write(
         &path,
-        "import .item.Item\nfn project(v: PoolView[Item]) -> int { v.hidden }\nfn main() {}\n",
+        "import .item.Item\nfn project(v: PoolView[Item]) -> int { return v.hidden }\nfn main() {}\n",
     )
     .unwrap();
     let out = vero(root, &["check", "--message-format", "json"]);

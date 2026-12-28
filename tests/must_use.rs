@@ -23,13 +23,13 @@ pub trait Inspect {
     @must_use
     fn score(self) -> int
 }
-impl Inspect for Job { fn score(self) { 9 } }
+impl Inspect for Job { fn score(self) { return 9 } }
 impl Job {
     @must_use
-    pub fn code(self) -> int { 123 }
+    pub fn code(self) -> int { return 123 }
 }
 @must_use
-pub fn request() -> int { 7 }
+pub fn request() -> int { return 7 }
 "#,
     )
     .unwrap();

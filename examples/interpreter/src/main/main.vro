@@ -6,22 +6,23 @@ import std.io.{IoError, stderr, stdin}
 @derive(Debug)
 enum CliError {
     Usage,
-    @from Argument(Utf8Error),
-    @from Io(IoError),
+    Argument(Utf8Error),
+    Io(IoError),
     Line(int, interpreter.Error),
 }
 
-fn run[S: Pull[Str, IoError]](mut input: S, interactive: bool) -> ! CliError {
+fn run[S: Cursor[Result[Str, IoError]]](mut input: S, interactive: bool) -> ! CliError {
     var session = interpreter.Session.new()
     var err = stderr()
     var number = 0
-    loop {
+    for {
         if interactive {
-            print("> ", end: "", to: mut err)?
+            print("> ", end: "", to: mut err) catch cause => fail .Io(take cause)
         }
-        let Some(line) = input.next()? else {
+        let Some(step) = input.next() else {
             return
         }
+        let line = step catch cause => fail .Io(take cause)
         number += 1
         if line.trim().is_empty() {
             continue
@@ -30,13 +31,13 @@ fn run[S: Pull[Str, IoError]](mut input: S, interactive: bool) -> ! CliError {
             if not interactive {
                 fail .Line(number, take e)
             }
-            e.debug(mut err)?
-            print("", to: mut err)?
+            e.debug(mut err) catch cause => fail .Io(take cause)
+            print("", to: mut err) catch cause => fail .Io(take cause)
             continue
         }
         match result {
-            .Number(value) => print(value)?,
-            .Function => print("<function>")?,
+            .Number(value) => print(value) catch cause => fail .Io(take cause),
+            .Function => print("<function>") catch cause => fail .Io(take cause),
         }
     }
 }
@@ -46,11 +47,11 @@ fn main() -> ! CliError {
     if argv.len() > 1 {
         fail .Usage
     }
-    if let Some(path) = argv.get(0)? {
+    if let Some(path) = argv.get(0) catch cause => fail .Argument(take cause) {
         if path == "-i" {
             run(stdin().lines(), true)?
         } else {
-            var file = File.open(path)?
+            var file = File.open(path) catch cause => fail .Io(take cause)
             run(file.lines(), false)?
         }
     } else {

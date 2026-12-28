@@ -91,7 +91,7 @@ fn guard_dependency_and_channel_errors_cross_modules() {
         root.join("src/synclib/lib.vro"),
         r#"
 import std.sync.{Mutex, MutexGuard, Sender, SendError}
-pub fn acquire(m: Mutex[int]) -> MutexGuard[int] from m { m.lock() }
+pub fn acquire(m: Mutex[int]) -> MutexGuard[int] from m { return m.lock() }
 pub fn send(tx: Sender[int], value: int) -> ! SendError[int] { tx.send(value)? }
 "#,
     )
@@ -200,7 +200,7 @@ fn main() {}
 }
 "#,
             "let x",
-            "Span[int] does not implement Storable",
+            "view [int] does not implement Storable",
         ),
     ] {
         reject(root, source, site, message);
@@ -284,7 +284,7 @@ fn main() -> ! SpawnError {
     reject(
         root,
         r#"fn main() {
-    let x = Channel.[Span[int]].bounded(1)
+    let x = Channel.[view [int]].bounded(1)
 }
 "#,
         "let x",
@@ -406,7 +406,7 @@ impl Drop for Batch {
 }
 
 pub fn make_batch(id: int, drops: Arc[Atomic[int]]) -> Batch {
-    Batch { id: id, drops: drops.share() }
+    return Batch { id: id, drops: drops.share() }
 }
 
 pub struct Job {
@@ -433,7 +433,7 @@ pub fn submit(tx: Sender[Job], take batch: Batch, s: Scope) -> Outcome {
             .Closed(back) => return .Full(take back.batch)
         }
     }
-    match ack_rx.recv() {
+    return match ack_rx.recv() {
         Ok(Some(true)) => .Accepted
         Ok(Some(false)) => .Unconfirmed
         Ok(None) => .Unconfirmed
@@ -503,15 +503,15 @@ fn main() {
     let accepted = Arc.new(Atomic.new(0)) catch _ => trap()
     scope s {
         let worker = s.spawn_with(take rx2, |rx| {
-            var rx = take rx
-            let Ok(Some(j1)) = rx.recv() else { trap() }
+            var receiver = take rx
+            let Ok(Some(j1)) = receiver.recv() else { trap() }
             assert(j1.batch.id == 10)
             with c = accepted.inspect() { c.fetch_add(1); }
             j1.ack.try_send(true) catch _ => trap()
             drop(take j1)
 
             # Receive second job and drop ack without confirming (lost ack).
-            let Ok(Some(j2)) = rx.recv() else { trap() }
+            let Ok(Some(j2)) = receiver.recv() else { trap() }
             assert(j2.batch.id == 11)
             with c = accepted.inspect() { c.fetch_add(1); }
             drop(take j2)
@@ -529,12 +529,12 @@ fn main() {
     var (tx3, rx3) = Channel.[Job].bounded(1) catch _ => trap()
     scope s {
         let worker = s.spawn_with(take rx3, |rx| {
-            var rx = take rx
-            let Ok(Some(j)) = rx.recv() else { trap() }
+            var receiver = take rx
+            let Ok(Some(j)) = receiver.recv() else { trap() }
             assert(j.batch.id == 20)
             s.cancel()
             # Keep ack alive until caller observes cancellation.
-            let _ = rx.recv()
+            let _ = receiver.recv()
             drop(take j)
         }) catch _ => trap()
 
@@ -567,7 +567,7 @@ fn main() {
         reject_dir.path(),
         r#"struct Batch { id: int }
 enum Outcome { Accepted, Full(Batch), Unconfirmed }
-fn submit(take b: Batch) -> Outcome { .Full(take b) }
+fn submit(take b: Batch) -> Outcome { return .Full(take b) }
 fn save(take b: Batch) {}
 fn bad(take batch: Batch) {
     match submit(take batch) {
@@ -585,7 +585,7 @@ fn main() {}
         reject_dir.path(),
         r#"struct Batch { id: int }
 enum Outcome { Accepted, Full(Batch), TooLarge(Batch), Unconfirmed }
-fn submit(take b: Batch) -> Outcome { .TooLarge(take b) }
+fn submit(take b: Batch) -> Outcome { return .TooLarge(take b) }
 fn bad(take batch: Batch) {
     match submit(take batch) {
         .Accepted => {}

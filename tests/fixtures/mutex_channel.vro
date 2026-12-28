@@ -14,13 +14,13 @@ fn add(m: Mutex[int], n: int) {
 
 fn read_value(m: Mutex[int]) -> int {
     let guard = m.lock()
-    with value = guard.inspect() {
+    return with value = guard.inspect() {
         return value
     }
 }
 
 fn pick(m: Mutex[int]) -> MutexGuard[int]? from m {
-    m.try_lock()
+    return m.try_lock()
 }
 
 fn update_then_fail(m: Mutex[int]) -> ! int {
@@ -113,11 +113,11 @@ impl Drop for Item {
 }
 
 fn item(drops: Arc[Atomic[int]], weight: int) -> Item {
-    Item { drops: drops.share(), weight: weight }
+    return Item { drops: drops.share(), weight: weight }
 }
 
 fn count(drops: Arc[Atomic[int]]) -> int {
-    with counter = drops.inspect() {
+    return with counter = drops.inspect() {
         return counter.load()
     }
 }
@@ -530,7 +530,7 @@ fn stress() -> ! AllocationError {
 }
 
 fn marker(a: Arc[Atomic[int]]) -> int {
-    with m = a.inspect() {
+    return with m = a.inspect() {
         return m.load(order: .Relaxed)
     }
 }

@@ -10,14 +10,14 @@ pub struct Wire {
 
 impl Wire {
     pub fn new(take stream: TcpStream) -> Wire {
-        Wire { stream: take stream, chunk: [0; 256], pos: 0, end: 0 }
+        return Wire { stream: take stream, chunk: [0; 256], pos: 0, end: 0 }
     }
     pub fn send[T: Display](mut self, msg: T) -> ! IoError {
         msg.display(mut self.stream)?
     }
     pub fn line(mut self) -> Text? ! IoError {
         var bytes = Bytes.new()
-        while bytes.len() < 512 {
+        for bytes.len() < 512 {
             if self.pos == self.end {
                 self.end = self.stream.read(mut self.chunk)?
                 self.pos = 0

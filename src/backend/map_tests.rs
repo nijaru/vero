@@ -79,7 +79,7 @@ fn refused_construction_drops_the_prefix_and_skips_later_arguments() {
     let source = r#"
 struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => trap() } }
-fn item(id: int) -> Item { Item { id } }
+fn item(id: int) -> Item { return Item { id } }
 fn later() -> int { trap() }
 fn main() {
     let Err(.Refused) = List.of(item(11), item(12), item(13), item(14), item(15), item(later())) else { trap() }
@@ -105,20 +105,20 @@ fn main() {
 fn ledger_rolls_back_a_batch_on_label_or_list_refusal() {
     let source = r#"
 import .model.{Entry, LedgerError}
-import .store.Ledger
+import .store.{Ledger, Postings}
 fn main() -> ! LedgerError {
     var book = Ledger.new()
     book.post(Entry.parse("opening:10")?)?
     let batch = "a:1 b:2 c:3 d:4"
     for _ in 0..2 {
-        let Err(.Posting(.Storage(.Refused))) = book.post_batch(batch.split()) else {
+        let Err(.Posting(.Storage(.Refused))) = book.post_batch(Postings { rest: batch }) else {
             assert(false)
             return
         }
         assert(book.balance() == 10 and book.entries().len() == 1)
         assert(book.entries()[0].label() == "opening")
     }
-    book.post_batch(batch.split()) catch _ => assert(false)
+    book.post_batch(Postings { rest: batch }) catch _ => assert(false)
     assert(book.balance() == 20 and book.entries().len() == 5)
 }
 "#;
@@ -147,8 +147,8 @@ fn refused_label_growth_leaves_the_original_patch_target_ready_for_retry() {
         + r#"
 fn main() -> ! PatchError {
     var config = BoardConfig {
-        title: Some(text("Sprint board")?),
-        labels: Some(List.of(text("triage")?, text("planned")?)?),
+        title: Some(text("Sprint board") catch e => fail .Storage(e)),
+        labels: Some(List.of(text("triage") catch e => fail .Storage(e), text("planned") catch e => fail .Storage(e)) catch e => fail .Storage(e)),
     }
     let input = "{\"labels\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}"
     let Err(.Storage(.Refused)) = update(mut config, input) else { assert(false); return }
@@ -171,9 +171,9 @@ import .wire.{WireError, encode, decode}
 import .entries.Entry
 fn main() -> ! WireError {
     let rows = List.of(
-        Entry { name: text("z")?, size: 2 },
-        Entry { name: text("a")?, size: 1 },
-    )?
+        Entry { name: text("z") catch e => fail .Allocation(e), size: 2 },
+        Entry { name: text("a") catch e => fail .Allocation(e), size: 1 },
+    ) catch e => fail .Allocation(e)
     let Err(.Allocation(.Refused)) = encode(rows) else { assert(false); return }
     let bytes = encode(rows)?
     for _ in 0..3 {
@@ -233,25 +233,25 @@ fn entry_refusal_drops_inputs_without_calling_the_factory_or_lending_a_slot() {
             "{owners}\n{}",
             r#"
 fn main() {
-    var rows = Map[OwnedKey, OwnedValue].new()
+    var rows = Map.[OwnedKey, OwnedValue].new()
     with mut v = rows.entry_or_insert(key(1), value(10)) { trap() } catch .Refused => {}
     assert(rows.is_empty())
     var calls = 0
-    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(20) }) { trap() } catch .Refused => {}
+    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; return value(20) }) { trap() } catch .Refused => {}
     assert(rows.is_empty() and calls == 0)
-    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(20) }) {
+    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; return value(20) }) {
         v.current += 1
     }?
-    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(30) }) {
+    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; return value(30) }) {
         assert(v.current == 21)
     }?
     assert(rows.len() == 1 and calls == 1)
 
-    var full = Map[int, int].with_capacity(1)?  # 10
+    var full = Map.[int, int].with_capacity(1)?  # 10
     let cap = full.capacity()
     for i in 0..cap { full.insert(i, i)? }
     with mut v = full.entry_or_insert(0, -1) { v = 42 }?
-    with mut v = full.entry_or_insert_with(cap, || { calls += 1; -1 }) { trap() } catch .Refused => {}  # 11
+    with mut v = full.entry_or_insert_with(cap, || { calls += 1; return -1 }) { trap() } catch .Refused => {}  # 11
     assert(full.get(0) == Some(42) and full.len() == cap and full.capacity() == cap)
     assert(calls == 1)
 }
@@ -271,7 +271,7 @@ fn discarded_insert_drops_both_rejected_owners_once() {
             "{owners}\n{}",
             r#"
 fn main() {
-    var rows = Map[OwnedKey, OwnedValue].new()
+    var rows = Map.[OwnedKey, OwnedValue].new()
     let Err(.Refused) = rows.insert(key(1), value(10)) else { assert(false); return }
     assert(rows.is_empty())
     rows.insert(key(2), value(20))?
@@ -290,7 +290,7 @@ fn set_refusal_drops_or_returns_the_item_and_discards_partial_union() {
     let owners = include_str!("../../tests/fixtures/map_owners.vro");
     let source = r#"
 fn main() {
-    var items = Set[OwnedKey].new()
+    var items = Set.[OwnedKey].new()
     let Err(.Refused) = items.insert(key(1)) else { assert(false); return }
     let Err((.Refused, pending)) = items.insert_recover(key(2)) else { assert(false); return }
     assert(items.is_empty() and pending.marker.get(0) == Some(2))
@@ -455,12 +455,12 @@ fn set_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
     let source = r#"
 import std.mem.AllocationError
 fn main() -> ! AllocationError {
-    var counts = Map[Text, int].new()
+    var counts = Map.[Text, int].new()
     counts.set("red", 1)?
     for n in 2..101 { counts.set("red", n)? }
     let Err(.Refused) = counts.set("blue", 1) else { assert(false); return }
     assert(counts.len() == 1 and counts.get("red") == Some(100))
-    var other = Map[Text, int].new()
+    var other = Map.[Text, int].new()
     let Err(.Refused) = other.set("green", 1) else { assert(false); return }
     assert(other.is_empty())
     other.set("green", 2)?
@@ -484,10 +484,10 @@ fn frequency_preserves_counts_on_key_and_table_refusal() {
         include_str!("../../examples/frequency/src/lib.vro"),
         r#"
 fn main() {
-    var counts = Map[Text, int].new()
+    var counts = Map.[Text, int].new()
     let Err(.Storage(.Refused)) = add_words(mut counts, "red red blue") else { assert(false); return }
     assert(counts.len() == 1 and counts.get("red") == Some(2))
-    var other = Map[Text, int].new()
+    var other = Map.[Text, int].new()
     let Err(.Storage(.Refused)) = add_words(mut other, "green") else { assert(false); return }
     assert(other.is_empty())
     add_words(mut other, "green")?
@@ -505,7 +505,7 @@ fn refused_borrowed_insert_returns_the_view_for_retry() {
     let source = r#"
 fn main() {
     let config = text("orders")?
-    var routes = Map[int, Str].new()
+    var routes = Map.[int, Str].new()
     let Err((.Refused, key, pending)) = routes.insert_recover(7, config.str()) else { assert(false); return }
     assert(routes.is_empty() and key == 7 and pending == "orders")
     routes.insert(key, pending)?
@@ -530,8 +530,8 @@ fn add(mut rows: List[List[int]], take row: List[int]) -> ! (AllocationError, Li
 }
 
 fn main() {
-    var groups = Map[Text, List[List[int]]].new()
-    var rows = List[List[int]].with_capacity(1)?  # 1
+    var groups = Map.[Text, List[List[int]]].new()
+    var rows = List.[List[int]].with_capacity(1)?  # 1
     rows.push(List.of(10)?) catch _ => assert(false)  # 2
     let Err((.Refused, key, pending)) = groups.insert_recover(text("north")?, take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
@@ -557,7 +557,7 @@ fn failed_compaction_and_reservation_preserve_live_storage() {
 import std.collections.Deque
 struct Row { a: Text, b: int }
 fn main() {
-    var m = Map[int, Text].with_capacity(4)?  # 1
+    var m = Map.[int, Text].with_capacity(4)?  # 1
     m.insert(0, text("kept")?)?
     for i in 1..500 {
         if m.capacity() == 1 { break }
@@ -572,25 +572,25 @@ fn main() {
     assert(m.capacity() == 4)
     m.insert(k, take v)?
     if let item = m.inspect(0) { assert(item.str() == "kept") } else { assert(false) }
-    var s = Set[Text].with_capacity(4)?  # 5
+    var s = Set.[Text].with_capacity(4)?  # 5
     s.insert(text("set")?)?
     let Err(.Refused) = s.reserve(100) else { assert(false); return }  # 6
     assert(s.capacity() == 4 and s.contains(text("set")?))
-    var q = Deque[Text].with_capacity(4)?  # 7
+    var q = Deque.[Text].with_capacity(4)?  # 7
     q.push_back(text("deque")?)?
     let Err(.Refused) = q.reserve(100) else { assert(false); return }  # 8
     let Some(item) = q.pop_front() else { assert(false); return }
     assert(q.capacity() == 4 and item.str() == "deque")
-    var p = Pool[Text].with_capacity(4)?  # 9
+    var p = Pool.[Text].with_capacity(4)?  # 9
     let Ok(id) = p.insert(text("pool")?) else { assert(false); return }
     let Err(.Refused) = p.reserve(100) else { assert(false); return }  # 10
-    let Some(item) = p.remove(id) else { assert(false); return }
-    assert(p.capacity() == 4 and item.str() == "pool")
-    var t = Table[Row].with_capacity(4)?  # 11, 12
+    let Some(pooled) = p.remove(id) else { assert(false); return }
+    assert(p.capacity() == 4 and pooled.str() == "pool")
+    var t = Table.[Row].with_capacity(4)?  # 11, 12
     t.push(Row { a: text("table")?, b: 42 })?
     let Err(.Refused) = t.reserve(100) else { assert(false); return }  # 13, 14
     assert(t.capacity() == 4 and t.a[0].str() == "table" and t.b[0] == 42)
-    let Err(.Refused) = Table[Row].with_capacity(4) else { assert(false); return }  # 15, 16
+    let Err(.Refused) = Table.[Row].with_capacity(4) else { assert(false); return }  # 15, 16
 }
 "#;
     let mut frees = allocation_ledger(source, &[2, 3, 6, 8, 10, 14, 16]);

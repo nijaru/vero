@@ -88,8 +88,8 @@ fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
     let code = "import .feed.open\nfn main() { var feed = open(); print(feed.count())? }\n";
     let caller = write(root, "src/main/main.vro", code);
     let api = r#"pub struct Feed { data: Text }
-pub fn open() -> Feed { Feed { data: text("abc") catch _ => trap() } }
-impl Feed { pub fn count(self) -> int { self.data.len() } }
+pub fn open() -> Feed { return Feed { data: text("abc") catch _ => trap() } }
+impl Feed { pub fn count(self) -> int { return self.data.len() } }
 "#;
     let provider = write(root, "src/main/feed/lib.vro", api);
     for receiver in ["self", "mut self", "take self"] {
@@ -119,7 +119,7 @@ fn imported_callback_defaults_use_the_provider_scope_and_specialize_once_checked
         root,
         "src/main/main.vro",
         r#"import .query.{accepts, keep}
-fn warning(line: Str) -> bool { false }
+fn warning(line: Str) -> bool { return false }
 fn main() {
     let prefix = "INFO"
     print(accepts("WARN a"), accepts("INFO", where: |s| s.starts_with(prefix)))?
@@ -128,10 +128,10 @@ fn main() {
 "#,
     );
     let query = r#"pub fn accepts(line: Str, where: (Str) -> bool = |line| warning(line)) -> bool {
-    where(line)
+    return where(line)
 }
-fn warning(line: Str) -> bool { line.starts_with("WARN") }
-pub fn keep[T](item: T, test: (T) -> bool = |_| true) -> bool { test(item) }
+fn warning(line: Str) -> bool { return line.starts_with("WARN") }
+pub fn keep[T](item: T, test: (T) -> bool = |_| true) -> bool { return test(item) }
 "#;
     let file = write(root, "src/main/query/lib.vro", query);
     for (default, expected) in [
@@ -175,7 +175,7 @@ fn main() {
     if let Some(cap) = limit {
         if line.len() > cap { return false }
     }
-    line.starts_with("WARN ")
+    return line.starts_with("WARN ")
 }
 "#;
     let file = write(root, "src/main/query/lib.vro", query);
@@ -208,17 +208,17 @@ fn large_package_reuses_only_the_selected_import_closure() {
     for i in 0..32 {
         let source = if i < 11 {
             format!(
-                "import ..part{} as next\npub fn value() -> int {{ next.value() + local() }}\n",
+                "import ..part{} as next\npub fn value() -> int {{ return next.value() + local() }}\n",
                 i + 1
             )
         } else {
-            "pub fn value() -> int { local() }\n".to_owned()
+            "pub fn value() -> int { return local() }\n".to_owned()
         };
         write(root, &format!("src/part{i}/lib.vro"), &source);
-        let mut helpers = format!("fn local() -> int {{ {i} }}\n");
+        let mut helpers = format!("fn local() -> int {{ return {i} }}\n");
         for j in 0..20 {
             helpers.push_str(&format!(
-                "fn offset{j}(n: int) -> int {{ n + local() + {j} }}\n"
+                "fn offset{j}(n: int) -> int {{ return n + local() + {j} }}\n"
             ));
         }
         write(root, &format!("src/part{i}/helpers.vro"), &helpers);
@@ -234,7 +234,7 @@ fn large_package_reuses_only_the_selected_import_closure() {
     let warm = check();
     assert!(reused(&record));
     success(root, &["check", "--all"]);
-    let bad = "fn local() -> int { true }\n";
+    let bad = "fn local() -> int { return true }\n";
     let unrelated = write(root, "src/part31/helpers.vro", bad);
     let edited = check();
     assert!(reused(&record), "unrelated module forced a fresh check");
@@ -259,9 +259,13 @@ fn large_package_reuses_only_the_selected_import_closure() {
     let facade = write(root, "src/lib.vro", bad);
     same_error(root, &["check"], &facade);
     fs::remove_file(facade).unwrap();
-    let added = write(root, "src/part11/extra.vro", "fn extra() -> int { true }\n");
+    let added = write(
+        root,
+        "src/part11/extra.vro",
+        "fn extra() -> int { return true }\n",
+    );
     same_error(root, &["check"], &added);
-    fs::write(&added, "fn extra() -> int { 7 }\n").unwrap();
+    fs::write(&added, "fn extra() -> int { return 7 }\n").unwrap();
     check();
     assert!(!reused(&record), "new file missing from the snapshot");
     age(&record);
@@ -287,8 +291,16 @@ fn retargeting_an_import_invalidates_unchanged_source_files() {
         "src/lib.vro",
         "pub import \"./selected\" as selected\n",
     );
-    write(root, "src/good/lib.vro", "pub fn value() -> int { 1 }\n");
-    let bad = write(root, "src/bad/lib.vro", "pub fn value() -> int { false }\n");
+    write(
+        root,
+        "src/good/lib.vro",
+        "pub fn value() -> int { return 1 }\n",
+    );
+    let bad = write(
+        root,
+        "src/bad/lib.vro",
+        "pub fn value() -> int { return false }\n",
+    );
     let alias = root.join("src/selected");
     symlink("good", &alias).unwrap();
     success(root, &["check"]);
@@ -320,8 +332,8 @@ import "./selected" as selected
 fn main() { print(a.value(), b.value(), selected.value())? }
 "#,
     );
-    write(root, "src/a/lib.vro", "pub fn value() -> int { 1 }");
-    write(root, "src/b/lib.vro", "pub fn value() -> int { 2 }");
+    write(root, "src/a/lib.vro", "pub fn value() -> int { return 1 }");
+    write(root, "src/b/lib.vro", "pub fn value() -> int { return 2 }");
     let alias = root.join("src/selected");
     symlink("a", &alias).unwrap();
     assert_eq!(success(root, &["run"]), b"1 2 1\n");
@@ -348,10 +360,18 @@ fn dependency_body_revalidation_tracks_the_new_import_route() {
         "import lib.result\nfn main() { print(result()) catch _ => assert(false) }\n",
     );
     write(root, "lib/vero.toml", "[package]\nname = 'lib'\n");
-    let body = "pub fn result() -> int { import .x.value; value() }\n";
+    let body = "pub fn result() -> int { import .x.value; return value() }\n";
     let dep = write(root, "lib/src/lib.vro", body);
-    write(root, "lib/src/x/lib.vro", "pub fn value() -> int { 1 }\n");
-    write(root, "lib/src/y/lib.vro", "pub fn other() -> int { 2 }\n");
+    write(
+        root,
+        "lib/src/x/lib.vro",
+        "pub fn value() -> int { return 1 }\n",
+    );
+    write(
+        root,
+        "lib/src/y/lib.vro",
+        "pub fn other() -> int { return 2 }\n",
+    );
     let live = root.join("lib/src/live");
     symlink("x", &live).unwrap();
     success(root, &["check"]);
@@ -404,7 +424,7 @@ fn main() {
     );
     let owned = r#"pub view struct Fault { excerpt: Text }
 pub fn reject(line: Str) -> ! Fault { fail Fault { excerpt: text(line) catch _ => trap() } }
-pub fn message(problem: Fault) -> Str from problem { problem.excerpt.str() }
+pub fn message(problem: Fault) -> Str from problem { return problem.excerpt.str() }
 "#;
     let dep = write(root, "report/src/detail/lib.vro", owned);
     let report = root.join("report");
@@ -469,13 +489,17 @@ fn inspection_reuses_only_the_exact_query_and_current_sources() {
         "[package]\nname = 'book'\n[dependencies.rates]\npath = 'rates'\n",
     );
     write(root, "rates/vero.toml", "[package]\nname = 'rates'\n");
-    let dep = write(root, "rates/src/lib.vro", "pub fn rate() -> int { 5 }\n");
-    let a = write(root, "src/a.vro", "pub fn one() -> int { 1 }\n");
-    write(root, "src/b.vro", "pub fn two() -> int { 2 }\n");
+    let dep = write(
+        root,
+        "rates/src/lib.vro",
+        "pub fn rate() -> int { return 5 }\n",
+    );
+    let a = write(root, "src/a.vro", "pub fn one() -> int { return 1 }\n");
+    write(root, "src/b.vro", "pub fn two() -> int { return 2 }\n");
     write(
         root,
         "src/lib.vro",
-        "import rates\npub fn price() -> int { rates.rate() }\n",
+        "import rates\npub fn price() -> int { return rates.rate() }\n",
     );
     write(root, "src/other/lib.vro", "fn hidden() {}\n");
     success(root, &["check"]);
@@ -508,18 +532,18 @@ fn inspection_reuses_only_the_exact_query_and_current_sources() {
     write(root, "src/other/lib.vro", "invalid source\n");
     assert_eq!(inspect(), api);
     assert!(reused(&record));
-    fs::write(a, "pub fn one() -> bool { true }\n").unwrap();
+    fs::write(a, "pub fn one() -> bool { return true }\n").unwrap();
     let updated = inspect();
     assert_ne!(updated, api);
     assert_eq!(updated, success(root, &["inspect", "--api", "--no-cache"]));
     age(&record);
-    fs::write(&dep, "pub fn rate() -> int { 6 }\n").unwrap();
+    fs::write(&dep, "pub fn rate() -> int { return 6 }\n").unwrap();
     assert_eq!(inspect(), updated);
     assert!(
         !reused(&record),
         "inspection reused an old dependency snapshot"
     );
-    fs::write(&dep, "pub fn rate() -> int { false }\n").unwrap();
+    fs::write(&dep, "pub fn rate() -> int { return false }\n").unwrap();
     same_error(root, &["inspect", "--api"], &dep);
     same_error(root, &["check"], &dep);
 }

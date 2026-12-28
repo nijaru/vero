@@ -63,17 +63,17 @@ struct Empty {}
 fn record(id: int) { assert(id > 0) }
 impl TryClone for Tracked {
     type Error = AllocationError
-    fn try_clone(self) -> Self ! AllocationError { Tracked { id: self.id + 4 } }
+    fn try_clone(self) -> Self ! AllocationError { return Tracked { id: self.id + 4 } }
 }
 impl Drop for Tracked { fn drop(mut self) { record(self.id) } }
 impl Drop for Empty { fn drop(mut self) { record(4) } }
-impl Tag for Tracked { fn tag(self) { self.id } }
-impl Tag for Empty { fn tag(self) { 42 } }
+impl Tag for Tracked { fn tag(self) { return self.id } }
+impl Tag for Empty { fn tag(self) { return 42 } }
 
 fn capped(limit: int) -> (pure (int) -> int) + Send {
-    own |x| if x > limit { limit } else { x }
+    return own |x| if x > limit { limit } else { x }
 }
-pure fn sum(score: pure (int) -> int) -> int { score(3) + score(9) }
+pure fn sum(score: pure (int) -> int) -> int { return score(3) + score(9) }
 
 fn main() {
     let rule = capped(7)
@@ -94,8 +94,8 @@ fn main() {
     drop(take fat)
     let Ok(empty) = Box.new_recover(Empty {}) else { assert(false); return }
     drop(take empty)
-    let empty: Box[dyn Tag] = Box.new(Empty {})?
-    assert(empty.tag() == 42)
+    let erased: Box[dyn Tag] = Box.new(Empty {})?
+    assert(erased.tag() == 42)
 }
 "#;
 

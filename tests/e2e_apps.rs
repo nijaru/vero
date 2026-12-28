@@ -196,16 +196,16 @@ fn ledger_label_must_be_used_before_batch_update() {
     let facade = root.join("src/lib.vro");
     let mut api = fs::read_to_string(&facade).unwrap();
     api.push_str(
-        "\npub fn first_label(book: Ledger) -> Str from book { book.entries()[0].label() }\n",
+        "\npub fn first_label(book: Ledger) -> Str from book { return book.entries()[0].label() }\n",
     );
     fs::write(facade, api).unwrap();
     let good = r#"import ".." as ledger
 fn main() {
     var book = ledger.Ledger.new()
-    let Ok(_) = book.post_batch("opening:100".lines()) else { assert(false); return }
+    let Ok(_) = book.post_batch(ledger.Postings { rest: "opening:100" }) else { assert(false); return }
     let label = ledger.first_label(book)
     assert(label == "opening")
-    let Ok(_) = book.post_batch("deposit:50".lines()) else { assert(false); return }
+    let Ok(_) = book.post_batch(ledger.Postings { rest: "deposit:50" }) else { assert(false); return }
     assert(book.balance() == 150)
 }
 "#;
@@ -642,7 +642,7 @@ fn tcp_kv_editor_queries_follow_checked_cross_package_symbols_and_overlays() {
         "fn put(mut self",
     );
     definition(
-        "wire.line()?",
+        "wire.line() catch",
         "line",
         &wire_uri,
         WIRE,
@@ -652,9 +652,13 @@ fn tcp_kv_editor_queries_follow_checked_cross_package_symbols_and_overlays() {
     for (anchor, name, expected) in [
         ("listener.accept()", "accept", "may_suspend: true"),
         ("TcpListener.bind(", "bind", "may_suspend: false"),
-        ("@from Io(IoError)", "IoError", "IoError"),
-        ("@from Io(IoError)", "from", "@from RunError.Io(IoError)"),
-        ("listener.local_addr()?", "?", "@from RunError.Io(IoError)"),
+        ("Io(IoError)", "IoError", "IoError"),
+        ("Io(IoError)", "Io", "RunError.Io"),
+        (
+            "listener.local_addr() catch cause => fail .Io",
+            "Io",
+            "RunError.Io",
+        ),
         ("line.str() !=", "str", "from self"),
         ("reply(service, line)", "line", "type: Str from line"),
     ] {
@@ -669,9 +673,9 @@ fn tcp_kv_editor_queries_follow_checked_cross_package_symbols_and_overlays() {
 
     let conversion = lsp.request(
         "textDocument/definition",
-        site("listener.local_addr()?", "?"),
+        site("listener.local_addr() catch cause => fail .Io", "Io"),
     );
-    let (line, col) = token(NETKV, "@from Io(IoError)", "Io(");
+    let (line, col) = token(NETKV, "Io(IoError)", "Io(");
     assert_eq!(
         conversion,
         json!({"uri": main_uri, "range": range(line, col, col + 2)})
@@ -796,13 +800,13 @@ fn bad(input: Str) {
     )
     .unwrap();
     let error = rejection(root, "slots.vro");
-    assert_eq!(error["code"], "V1005", "{error}");
-    assert_eq!(error["primary"]["line"], 5);
+    assert_eq!(error["code"], "V1004", "{error}");
+    assert_eq!(error["primary"]["line"], 4);
     assert!(
         error["message"]
             .as_str()
             .unwrap()
-            .contains("cannot retain a view of 'word' in 'words'"),
+            .contains("cursor step loan cannot outlive the iteration"),
         "{error}"
     );
 }

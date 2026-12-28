@@ -31,6 +31,7 @@ fn recoverable_and_saturating_integer_endpoints() {
         writeln!(
             program,
             r#"
+    {{
     let x: {ty} = 7
     let total: Result[{ty}, NumericError] = x.try_add(5)
     let Ok(12) = total else {{ assert(false); return }}
@@ -43,7 +44,8 @@ fn recoverable_and_saturating_integer_endpoints() {
     assert({ty}.min.saturating_sub(1) == {ty}.min)
     assert({ty}.max.saturating_mul(2) == {ty}.max)
     assert(x.saturating_add(5) == 12 and x.saturating_sub(5) == 2)
-    assert(x.saturating_mul(5) == 35 and {ty}.max.saturating_mul(0) == 0)"#
+    assert(x.saturating_mul(5) == 35 and {ty}.max.saturating_mul(0) == 0)
+    }}"#
         )
         .unwrap();
         if ty.starts_with('i') {
@@ -69,7 +71,7 @@ fn recoverable_and_saturating_integer_endpoints() {
 #[test]
 fn search_views_boundaries_and_owned_transforms() {
     run(r#"
-fn last_pair(input: Str, sep: Str) -> (Str, Str)? from input { input.split_once(sep, reverse: true) }
+fn last_pair(input: Str, sep: Str) -> (Str, Str)? from input { return input.split_once(sep, reverse: true) }
 fn main() {
     let s = text("é🙂é")?
     assert(s.find("é") == Some(0) and s.find("é", reverse: true) == Some(6))
@@ -80,8 +82,8 @@ fn main() {
     assert("aaaaa".find("aaa", reverse: true) == Some(2))
     let Some((a,b)) = last_pair(s, "é") else { assert(false); return }
     assert(a == "é🙂" and b == "")
-    let Some((a,b)) = s.split_once("", reverse: true) else { assert(false); return }
-    assert(a == s.str() and b == "")
+    let Some((head,tail)) = s.split_once("", reverse: true) else { assert(false); return }
+    assert(head == s.str() and tail == "")
     for i in -1..10 { assert(s.is_char_boundary(i) == (i == 0 or i == 2 or i == 6 or i == 8)) }
     assert("".is_char_boundary(0) and not "".is_char_boundary(int.max))
     let padded = "\u{2003}\tHi \u{00a0}"
@@ -157,9 +159,9 @@ fn portable_value_operations() {
 import std.simd.Mask
 portable fn bits(a: Mask[4], b: Mask[4]) -> u64 {
     let flags = (~a & b) | (a ^ b)
-    if flags.any() and not flags.all() { flags.to_bits() } else { 0 }
+    return if flags.any() and not flags.all() { flags.to_bits() } else { 0 }
 }
-portable fn times(x: i64, y: i64) -> i64 { x.saturating_mul(y) }
+portable fn times(x: i64, y: i64) -> i64 { return x.saturating_mul(y) }
 fn main() {
     assert(bits(Mask.from([true, false, false, false]), Mask.from([true, false, true, false])) == 4)
     assert(times(i64.min, -1) == i64.max)
@@ -172,7 +174,7 @@ fn main() {
 #[test]
 fn mask_algebra_and_lane_order() {
     let mut source = String::from(
-        "import std.simd.Mask\nfn flip[const N: int](a: Mask[N]) -> Mask[N] { ~a }\nfn main() {\n",
+        "import std.simd.Mask\nfn flip[const N: int](a: Mask[N]) -> Mask[N] { return ~a }\nfn main() {\n",
     );
     for n in [1, 2, 3, 4, 8, 16, 64] {
         let lanes = (0..n)
@@ -184,13 +186,15 @@ fn mask_algebra_and_lane_order() {
         writeln!(
             source,
             r#"
+    {{
     let a = Mask.from([{lanes}])
     let b = flip(a)
     assert(a.any() and (a | b).all())
     assert(not (a & b).any() and not b.all())
     assert(a.to_bits() == {even} and (a ^ b).to_bits() == {bits})
     assert(a.extract(Index.new(0).or_trap()) and not b.extract(Index.new(0).or_trap()))
-    for i in 0..{n} {{ assert(a.extract(Index.new(i).or_trap()) == (i % 2 == 0)) }}"#
+    for i in 0..{n} {{ assert(a.extract(Index.new(i).or_trap()) == (i % 2 == 0)) }}
+    }}"#
         )
         .unwrap();
     }
@@ -201,7 +205,7 @@ fn mask_algebra_and_lane_order() {
 #[test]
 fn copy_combinators_infer_capturing_callbacks_and_skip_inactive_arms() {
     run(r#"
-fn increment(take n: int) -> int { n + 1 }
+fn increment(take n: int) -> int { return n + 1 }
 fn main() {
     var calls = 0
     let shift = 3
@@ -209,8 +213,8 @@ fn main() {
     let none: int? = None
     assert(present.is_some() and not present.is_none() and none.is_none())
     assert(present.map(increment) == Some(5))
-    let hit = present.map(|x| { calls += 1; x + shift })
-    let miss = none.map(|x| { calls += 1; x + shift })
+    let hit = present.map(|x| { calls += 1; return x + shift })
+    let miss = none.map(|x| { calls += 1; return x + shift })
     assert(hit == Some(7) and miss.is_none() and calls == 1)
     let next = hit.and_then(|x| Some(x * 2))
     assert(next == Some(14) and present.is_some())
@@ -221,9 +225,9 @@ fn main() {
     let Ok(28) = doubled else { assert(false); return }
     let mapped = ok.map(|x| x > shift)
     let Ok(true) = mapped else { assert(false); return }
-    let failed = err.map_err(|x| { calls += 1; x + shift })
+    let failed = err.map_err(|x| { calls += 1; return x + shift })
     let Err(12) = failed else { assert(false); return }
-    let skipped: Result[int, int] = err.and_then(|x| { calls += 1; Ok(x) })
+    let skipped: Result[int, int] = err.and_then(|x| { calls += 1; return Ok(x) })
     let Err(9) = skipped else { assert(false); return }
     assert(calls == 2)
 }
@@ -265,9 +269,9 @@ fn constructor_values_preserve_payload_intent_and_result_context() {
     run(r#"
 enum Failure { Input(Text), Output(Text) }
 enum Row[T] { Pair(T, int) }
-fn stage[T](wrap: (take T) -> Failure, take value: T) -> Failure { wrap(take value) }
+fn stage[T](wrap: (take T) -> Failure, take value: T) -> Failure { return wrap(take value) }
 fn denied() -> int ! Text { fail text("closed") catch _ => trap() }
-fn read() -> int ! Failure { denied().map_err(Failure.Input)? }
+fn read() -> int ! Failure { return denied().map_err(Failure.Input)? }
 fn main() {
     let .Input(note) = stage(.Input, text("early")?) else { trap() }
     assert(note.str() == "early")
@@ -306,7 +310,7 @@ fn main() {
 #[test]
 fn inherited_view_dependencies_survive_consuming_methods() {
     run(r#"
-fn trim(input: Str?) -> Str? from value input { input.map(|s| s.trim()) }
+fn trim(input: Str?) -> Str? from value input { return input.map(|s| s.trim()) }
 fn main() {
     let owner = text(" café ")?
     let word = trim(Some(owner.str()))
@@ -317,11 +321,11 @@ fn main() {
 "#);
     for source in [
         r#"view enum Label { Name(Str) }
-fn escape() -> Label? { let t = text("local") catch _ => trap(); Some(t.str()).map(Label.Name) }"#,
-        r#"fn escape() -> Str? { let t = text("local") catch _ => trap(); Some(t.str()).map(|s| s.trim()) }"#,
-        r#"fn escape() -> Result[int, Str] { let t = text("local") catch _ => trap(); let x: int? = None; x.ok_or(t.str()) }"#,
-        r#"fn escape() -> Result[Str, int] { let t = text("local") catch _ => trap(); let r: Result[Str, int] = Ok(t.str()); r.map_err(|e| e + 1) }"#,
-        r#"fn escape() -> (Str, Str)? { let t = text("a:b") catch _ => trap(); t.split_once(":", reverse: true) }"#,
+fn escape() -> Label? { let t = text("local") catch _ => trap(); return Some(t.str()).map(Label.Name) }"#,
+        r#"fn escape() -> Str? { let t = text("local") catch _ => trap(); return Some(t.str()).map(|s| s.trim()) }"#,
+        r#"fn escape() -> Result[int, Str] { let t = text("local") catch _ => trap(); let x: int? = None; return x.ok_or(t.str()) }"#,
+        r#"fn escape() -> Result[Str, int] { let t = text("local") catch _ => trap(); let r: Result[Str, int] = Ok(t.str()); return r.map_err(|e| e + 1) }"#,
+        r#"fn escape() -> (Str, Str)? { let t = text("a:b") catch _ => trap(); return t.split_once(":", reverse: true) }"#,
     ] {
         let out = vero("check", source);
         let reason = String::from_utf8_lossy(&out.stderr);
@@ -339,33 +343,33 @@ struct Token { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Token {
     fn drop(mut self) { with count = self.drops.inspect() { count.fetch_add(1); } }
 }
-fn token(id: int, drops: Arc[Atomic[int]]) -> Token { Token { id: id, drops: drops.share() } }
+fn token(id: int, drops: Arc[Atomic[int]]) -> Token { return Token { id: id, drops: drops.share() } }
 fn main() {
     let drops = Arc.new(Atomic.new(0))?
     var calls = 0
     let item = Some(token(1, drops))
     assert(item.is_some())
-    let mapped = (take item).map(|take x| { calls += 1; take x })
+    let mapped = (take item).map(|take x| { calls += 1; return take x })
     let result = (take mapped).ok_or(token(2, drops))
     assert(result.is_ok())
     with count = drops.inspect() { assert(count.load() == 1) }
-    let next: Result[Token, Token] = (take result).and_then(|take x| { calls += x.id; Err(take x) })
-    let error = (take next).map(|take x| { calls += 100; take x })
-    let converted = (take error).map_err(|take x| { calls += 1; x.id })
+    let next: Result[Token, Token] = (take result).and_then(|take x| { calls += x.id; return Err(take x) })
+    let error = (take next).map(|take x| { calls += 100; return take x })
+    let converted = (take error).map_err(|take x| { calls += 1; return x.id })
     let Err(1) = converted else { assert(false); return }
     let empty: Token? = None
     let failure = (take empty).ok_or(token(3, drops))
     assert(failure.is_err())
     drop(take failure)
     let another: Token? = Some(token(4, drops))
-    let done: Token? = (take another).and_then(|take x| { calls += x.id; None })
+    let done: Token? = (take another).and_then(|take x| { calls += x.id; return None })
     assert(done.is_none() and calls == 7)
     let source: Result[Token, Token] = Ok(token(5, drops))
-    let kept = (take source).map_err(|take e| { calls += 100; take e })
+    let kept = (take source).map_err(|take e| { calls += 100; return take e })
     let count = (take kept).map(|take x| x.id)
     let Ok(5) = count else { assert(false); return }
     let absent: Token? = None
-    let missed = (take absent).map(|take x| { calls += 100; take x })
+    let missed = (take absent).map(|take x| { calls += 100; return take x })
     assert(missed.is_none() and calls == 7)
     with n = drops.inspect() { assert(n.load() == 5) }
 }

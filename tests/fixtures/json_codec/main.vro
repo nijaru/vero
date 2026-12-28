@@ -5,19 +5,19 @@ import std.io.IoError
 
 @derive(Debug)
 enum Failure {
-    @from Codec(CodecError),
-    @from File(IoError),
-    @from Allocation(AllocationError)
+    Codec(CodecError),
+    File(IoError),
+    Allocation(AllocationError)
 }
 
 fn load() -> Route ! Failure {
-    let input = fs.read("input.json")?
-    decode(input)?
+    let input = fs.read("input.json") catch cause => fail .File(take cause)
+    return decode(input) catch cause => fail .Codec(take cause)
 }
 
 fn main() -> ! Failure {
     # Both the document and its input have been dropped before encoding.
     let route = load()?
-    let wire = encode(route)?
-    print(wire)?
+    let wire = encode(route) catch cause => fail .Allocation(take cause)
+    print(wire) catch cause => fail .File(take cause)
 }

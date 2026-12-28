@@ -74,8 +74,8 @@ fn physics_table_qualifies_unchanged() {
     success(Command::new(root.join("physics")).output().unwrap());
 
     let witness = SPECIMEN.replace(
-        "let velocities = rows.vx",
-        "let velocities = rows.vx\n    particles.push(Particle { x: 0.0, vx: 0.0 })?",
+        "let velocities = shared.vx",
+        "let velocities = shared.vx\n    particles.push(Particle { x: 0.0, vx: 0.0 })?",
     );
     fs::write(root.join("main.vro"), &witness).unwrap();
     let error = rejection(
@@ -111,7 +111,7 @@ fn portable_ceiling_rejects_effects_and_unbounded_calls() {
             "nontrapping portable operation",
         ),
         (
-            "portable fn bad() { var xs = List[u8].new(); let _ = xs.push(1) }",
+            "portable fn bad() { var xs = List.[u8].new(); let _ = xs.push(1) }",
             "portable storage or cleanup",
         ),
         (
@@ -119,7 +119,7 @@ fn portable_ceiling_rejects_effects_and_unbounded_calls() {
             "nontrapping portable operation",
         ),
         (
-            "portable fn bad() -> f32 { unsafe { 1.0 } }",
+            "portable fn bad() -> f32 { return unsafe { 1.0 } }",
             "unsafe blocks are not portable",
         ),
         (
@@ -127,15 +127,15 @@ fn portable_ceiling_rejects_effects_and_unbounded_calls() {
             "portable storage or cleanup",
         ),
         (
-            "portable fn bad(x: f32) -> f32 { bad(x) }",
+            "portable fn bad(x: f32) -> f32 { return bad(x) }",
             "recursive calls",
         ),
         (
-            "portable fn first(x: f32) -> f32 { second(x) }\nportable fn second(x: f32) -> f32 { first(x) }",
+            "portable fn first(x: f32) -> f32 { return second(x) }\nportable fn second(x: f32) -> f32 { return first(x) }",
             "recursive calls",
         ),
         (
-            "portable fn bad() { while true {} }",
+            "portable fn bad() { for true {} }",
             "loop has no checked portable bound",
         ),
         (
@@ -155,7 +155,7 @@ fn portable_ceiling_rejects_effects_and_unbounded_calls() {
             "recursive calls",
         ),
         (
-            "struct Padded { x: f32, wide: u64 }\nportable fn sample(p: Padded) -> f32 { p.x }\nportable fn bad() -> f32 { let p = Padded { x: 1.0, wide: 0 }; let f = own |x: f32| sample(p) + x; f(1.0) }",
+            "struct Padded { x: f32, wide: u64 }\nportable fn sample(p: Padded) -> f32 { return p.x }\nportable fn bad() -> f32 { let p = Padded { x: 1.0, wide: 0 }; let f = own |x: f32| sample(p) + x; return f(1.0) }",
             "portable callback captures must be owned Transfer",
         ),
     ] {
@@ -168,8 +168,8 @@ fn compute_rejects_unportable_callbacks_even_when_never_invoked() {
     const CHECK: &[&str] = &["check", "main.vro", "--message-format", "json"];
     let base = r#"
 import std.compute
-portable fn add(a: f32, b: f32) -> f32 { a + b }
-fn ordinary(v: f32) -> f32 { v }
+portable fn add(a: f32, b: f32) -> f32 { return a + b }
+fn ordinary(v: f32) -> f32 { return v }
 fn host() {}
 struct Resource { factor: f32 }
 impl Drop for Resource { fn drop(mut self) {} }
@@ -185,7 +185,7 @@ fn main() -> ! compute.Error {
             "expected a portable fn value",
         ),
         (
-            "let _ = compute.map_to_host(.Cpu, input, own |v| { host(); v })?",
+            "let _ = compute.map_to_host(.Cpu, input, own |v| { host(); return v })?",
             "nontrapping portable operation",
         ),
         (
@@ -193,11 +193,11 @@ fn main() -> ! compute.Error {
             "nontrapping portable operation",
         ),
         (
-            "let _ = compute.map_to_host(.Cpu, input, own |v| { borrow(resource); v })?",
+            "let _ = compute.map_to_host(.Cpu, input, own |v| { borrow(resource); return v })?",
             "captures must be owned Transfer",
         ),
         (
-            "let _ = compute.map_reduce(.Cpu, input, own |v| { borrow(resource); v }, add, seed: 0.0, policy: .FixedTree)?",
+            "let _ = compute.map_reduce(.Cpu, input, own |v| { borrow(resource); return v }, add, seed: 0.0, policy: .FixedTree)?",
             "captures must be owned Transfer",
         ),
         (
@@ -219,8 +219,8 @@ fn main() -> ! compute.Error {
                 CHECK,
                 &r#"
 import std.compute
-portable fn id(x: u8) -> u8 { x }
-portable fn combine(a: u8, b: u8) -> u8 { EXPR }
+portable fn id(x: u8) -> u8 { return x }
+portable fn combine(a: u8, b: u8) -> u8 { return EXPR }
 fn main() -> ! compute.Error {
     let xs = compute.Tensor.from_span([1u8, 2u8])?
     let _ = compute.map_reduce(.Cpu, xs, id, combine, seed: 0, policy: .WrappingSum)?
@@ -239,9 +239,9 @@ fn fixed_tree_preserves_order_grouping_and_seed() {
         &["run", "main.vro"],
         r#"
 import std.compute
-portable fn id(x: f32) -> f32 { x }
-portable fn plus(a: f32, b: f32) -> f32 { a + b }
-portable fn difference(a: f32, b: f32) -> f32 { a - b }
+portable fn id(x: f32) -> f32 { return x }
+portable fn plus(a: f32, b: f32) -> f32 { return a + b }
+portable fn difference(a: f32, b: f32) -> f32 { return a - b }
 fn main() -> ! compute.Error {
     let four = compute.Tensor.from_span([1.0e20f32, 1.0, -1.0e20, 1.0])?
     assert(compute.map_reduce(.Cpu, four, id, plus, seed: 0.0, policy: .FixedTree)? == 0.0)
@@ -249,9 +249,9 @@ fn main() -> ! compute.Error {
     assert(compute.map_reduce(.Cpu, odd, id, plus, seed: 2.0, policy: .FixedTree)? == 5.0)
     let empty = compute.Tensor.from_span([0.0f32; 0])?
     assert(compute.map_reduce(.Cpu, empty, id, difference, seed: 10.0, policy: .FixedTree)? == 10.0)
-    let one = compute.Tensor.from_span[f32]([3.0])?
+    let one = compute.Tensor.from_span.[f32]([3.0])?
     assert(compute.map_reduce(.Cpu, one, id, difference, seed: 10.0, policy: .FixedTree)? == 7.0)
-    let three = compute.Tensor[f32].from_span([9.0, 2.0, 4.0])?
+    let three = compute.Tensor.[f32].from_span([9.0, 2.0, 4.0])?
     assert(compute.map_reduce(.Cpu, three, id, difference, seed: 20.0, policy: .FixedTree)? == 17.0)
 }
 "#,
@@ -264,10 +264,10 @@ fn wrapping_sum_and_histogram_run_natively() {
         &["run", "main.vro"],
         r#"
 import std.compute
-portable fn id(x: u8) -> u8 { x }
-portable fn wrap(a: u8, b: u8) -> u8 { a.wrapping_add(b) }
+portable fn id(x: u8) -> u8 { return x }
+portable fn wrap(a: u8, b: u8) -> u8 { return a.wrapping_add(b) }
 fn sum(input: compute.Tensor[u8], policy: compute.ReducePolicy, seed: u8) -> u8 ! compute.Error {
-    compute.map_reduce(.Cpu, input, id, wrap, seed, policy)?
+    return compute.map_reduce(.Cpu, input, id, wrap, seed, policy)?
 }
 fn main() -> ! compute.Error {
     let input = compute.Tensor.from_span([250u8, 10u8, 255u8])?
@@ -297,16 +297,16 @@ fn tensor_copy_and_mapping_keep_independent_owners_in_order() {
 import std.compute
 @derive(Copy)
 struct Sample { x: f32, y: f32 }
-portable fn keep(s: Sample) -> Sample { s }
+portable fn keep(s: Sample) -> Sample { return s }
 portable fn add(a: Sample, b: Sample) -> Sample {
-    Sample { x: a.x + b.x, y: a.y + b.y }
+    return Sample { x: a.x + b.x, y: a.y + b.y }
 }
 fn identity[T: Transfer + Copy](t: T) -> T ! compute.Error {
     let xs = compute.Tensor.from_span([t])?
     let mapped = compute.map_to_host(.Cpu, xs, own |x| x)?
-    mapped[0]
+    return mapped[0]
 }
-fn check(samples: Span[Sample]) {
+fn check(samples: [Sample]) {
     assert(samples.len() == 2)
     assert(samples[0].x == 2.0 and samples[0].y == 1.0)
     assert(samples[1].x == 4.0 and samples[1].y == 3.0)
@@ -338,7 +338,7 @@ fn portable_methods_use_bounded_local_storage_and_simd_values() {
 import std.simd.Simd
 struct Padded { gain: f32, unused: u64 }
 impl Padded {
-    portable fn scale(self, x: f32) -> f32 { x * self.gain }
+    portable fn scale(self, x: f32) -> f32 { return x * self.gain }
 }
 portable fn total(x: f32) -> f32 {
     let gain = Padded { gain: 2.0, unused: 0 }
@@ -346,7 +346,7 @@ portable fn total(x: f32) -> f32 {
     for i in 0..values.len() {
         values[i] = gain.scale(x)
     }
-    Simd[f32, 4].splat(values[0]).reduce_sum()
+    return Simd.[f32, 4].splat(values[0]).reduce_sum()
 }
 fn main() { assert(total(2.0) == 16.0) }
 "#,
@@ -361,10 +361,10 @@ fn inspect_exports_portable_functions_and_trait_requirements() {
 pub trait Transform { portable fn apply(self, x: f32) -> f32 }
 @derive(Copy)
 pub struct Gain { factor: f32 }
-impl Gain { pub portable fn scale(self, x: f32) -> f32 { x * self.factor } }
-impl Transform for Gain { portable fn apply(self, x: f32) -> f32 { self.scale(x) } }
-pub portable fn use_transform[T: Transform + Transfer](t: T, x: f32) -> f32 { t.apply(x) }
-pub fn factory(factor: f32) -> opaque Transform + Copy + Transfer { Gain { factor } }
+impl Gain { pub portable fn scale(self, x: f32) -> f32 { return x * self.factor } }
+impl Transform for Gain { portable fn apply(self, x: f32) -> f32 { return self.scale(x) } }
+pub portable fn use_transform[T: Transform + Transfer](t: T, x: f32) -> f32 { return t.apply(x) }
+pub fn factory(factor: f32) -> opaque Transform + Copy + Transfer { return Gain { factor } }
 "#,
     ));
     let json: serde_json::Value = serde_json::from_slice(&stdout).unwrap();

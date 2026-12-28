@@ -35,7 +35,7 @@ fn json_pull_and_traversal_share_the_stop_boundary() {
     let library = r#"import std.json.{Items, Members}
 pub fn discard(mut cursor: Members) { let _ = cursor.next() }
 pub fn scan(mut cursor: Items, visit: (Str) -> Control) {
-    while let Some(item) = cursor.next() {
+    for let Some(item) = cursor.next() {
         if let .Stop = visit(item.raw()) { return }
     }
 }
@@ -48,7 +48,7 @@ impl Items { fn next(mut self) { self.count += 1 } }
 
 fn keys(mut cursor: Members, mut log: Items, visit: (Str) -> Control) {
     defer { log.next() }
-    while let Some((key, value)) = cursor.next() {
+    for let Some((key, value)) = cursor.next() {
         if let .Stop = visit(key.raw()) { return }
     }
 }
@@ -69,23 +69,24 @@ fn main() -> ! JsonError {
     let main = root.join("src/main.vro");
     fs::write(&main, source).unwrap();
     success(vero(root, &["run", "--no-cache"]));
-    for (ty, call) in [
-        ("JsonItems", "let _ = cursor.next()"),
-        ("Members", "discard(mut cursor)"),
+    for (ty, item, call) in [
+        ("JsonItems", "Value", "let _ = cursor.next()"),
+        ("Members", "(Value, Value)", "discard(mut cursor)"),
     ] {
         let bad = format!(
-            r#"import std.json.{{Items as JsonItems, Members}}
+            r#"import std.json.{{Items as JsonItems, Members, Value}}
 import .scan.discard
-fn produce(mut cursor: {ty}, visit: (int) -> Control) {{
+fn produce(mut cursor: {ty}, visit: (int) -> Control) -> {item}? from cursor {{
     defer {{ {call} }}
-    if let .Stop = visit(1) {{ return }}
+    if let .Stop = visit(1) {{ return cursor.next() }}
+    return None
 }}"#
         );
         fs::write(&main, bad).unwrap();
         let out = vero(root, &["check", "--no-cache", "--message-format", "json"]);
         assert!(!out.status.success());
         let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
-        assert_eq!(diag["code"], "V1012", "{diag}");
+        assert_eq!(diag["code"], "V1004", "{diag}");
         assert_eq!(diag["primary"]["line"], 4, "{diag}");
     }
 }
@@ -101,10 +102,10 @@ import std.fs
 import std.io.IoError
 import std.json.quote
 @derive(Debug)
-enum Error { @from File(IoError), @from Alloc(AllocationError) }
+enum Error { File(IoError), Alloc(AllocationError) }
 fn main() -> ! Error {
-    let input = fs.read("input")?
-    print(quote(input)?, end: "")?
+    let input = fs.read("input") catch cause => fail .File(take cause)
+    print(quote(input) catch cause => fail .Alloc(take cause), end: "") catch cause => fail .File(take cause)
 }
 "#,
     )
@@ -220,15 +221,15 @@ import std.io.IoError
 pub import std.json.JsonError
 
 @derive(Debug)
-pub enum Error { @from Json(JsonError), @from File(IoError) }
+pub enum Error { Json(JsonError), File(IoError) }
 
 pub fn publish(path: Str, max_depth: int?) -> ! Error {
-    let text = fs.read(path)?
+    let text = fs.read(path) catch e => fail .File(e)
     match max_depth {
-        .Some(limit) => bundled.json.validate(max_depth: limit, input: text)?,
-        .None => bundled.json.validate(text)?,
+        .Some(limit) => bundled.json.validate(max_depth: limit, input: text) catch e => fail .Json(take e),
+        .None => bundled.json.validate(text) catch e => fail .Json(take e),
     }
-    fs.write("current", text, atomic: true)?
+    fs.write("current", text, atomic: true) catch e => fail .File(e)
 }
 "#,
     )
@@ -241,16 +242,16 @@ import std.env.args
 import std.text.ParseIntError
 
 @derive(Debug)
-enum Failure { @from Publish(Error), @from DepthArgument(ParseIntError), Arguments }
+enum Failure { Publish(Error), DepthArgument(ParseIntError), Arguments }
 
 fn main() -> ! Failure {
     let argv = args()
     let path = (argv.get(0) catch _ => fail .Arguments) ?? fail .Arguments
     let depth = match argv.get(1) catch _ => fail .Arguments {
-        .Some(raw) => Some(int.parse(raw)?),
+        .Some(raw) => Some(int.parse(raw) catch e => fail .DepthArgument(e)),
         .None => None,
     }
-    publish(path, depth)?
+    publish(path, depth) catch e => fail .Publish(take e)
 }
 "#,
     )
@@ -394,7 +395,7 @@ import .config.{load, ConfigError}
 import std.json.{JsonError, parse}
 
 @derive(Debug)
-enum Error { @from Config(ConfigError), @from Json(JsonError) }
+enum Error { Config(ConfigError), Json(JsonError) }
 
 fn bounds() -> ! JsonError {
     let Err(.Nodes(7)) = parse("{\"a\": [1]}", max_nodes: 3) else { assert(false); return }
@@ -423,30 +424,32 @@ fn bounds() -> ! JsonError {
     let more_root = more.root()
     var pairs = more_root.members() ?? return
     let Some((k1, v1)) = pairs.next() else { assert(false); return }
-    let Some((k2, v2)) = pairs.next() else { assert(false); return }
-    let None = pairs.next() else { assert(false); return }
-    drop(take pairs)
-    assert(k1.string_view() == Some("x") and k2.string_view() == Some("y"))
-    assert(v2.boolean() == Some(false))
+    assert(k1.string_view() == Some("x"))
     var items = v1.items() ?? return
     let Some(first) = items.next() else { assert(false); return }
+    assert(first.raw() == "{}")
     let Some(second) = items.next() else { assert(false); return }
+    assert(second.raw() == "0")
     drop(take items)
-    assert(first.raw() == "{}" and second.raw() == "0")
+    let Some((k2, v2)) = pairs.next() else { assert(false); return }
+    assert(k2.string_view() == Some("y"))
+    assert(v2.boolean() == Some(false))
+    let None = pairs.next() else { assert(false); return }
+    drop(take pairs)
 
     var rest = more_root.members() ?? return
     for pair in mut rest {
-        let (key, item) = pair
-        assert(key.string_view() == Some("x") and item.raw() == "[{},0]")
+        let (first_key, item) = pair
+        assert(first_key.string_view() == Some("x") and item.raw() == "[{},0]")
         break
     }
-    let Some((key, item)) = rest.next() else { assert(false); return }
-    assert(key.string_view() == Some("y") and item.boolean() == Some(false))
+    let Some((last_key, item)) = rest.next() else { assert(false); return }
+    assert(last_key.string_view() == Some("y") and item.boolean() == Some(false))
 }
 
 fn main() -> ! Error {
-    bounds()?
-    let cfg = load("config.json")?
+    bounds() catch e => fail .Json(take e)
+    let cfg = load("config.json") catch e => fail .Config(take e)
     print(cfg.port, cfg.enabled, cfg.labels[0], cfg.labels[1], cfg.labels[2]) catch _ => assert(false)
 }
 "#,

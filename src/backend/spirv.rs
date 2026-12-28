@@ -1626,6 +1626,10 @@ impl Body<'_, '_> {
                 } else {
                     Val::Void
                 };
+                // Evaluating the operand may itself have transferred control.
+                if !self.live {
+                    return Ok(Val::Void);
+                }
                 match exit {
                     Exit::Return => match v {
                         Val::Void => self.terminate(Op::Return, &[]),
@@ -2954,8 +2958,10 @@ mod tests {
 import std.compute
 import std.compute.DeviceMutSpan
 import std.gpu
-portable fn plus(a: f32, b: f32) -> f32 { a + b }
-portable fn map(a: f32) -> f32 { a * 2.0 }
+portable fn plus(a: f32, b: f32) -> f32 { return a + b }
+portable fn map(a: f32) -> f32 {
+    return comptime if true { return a * 2.0 } else { a }
+}
 pub kernel[gpu] fn fill[T: Transfer + Copy, const N: int](grid: gpu.Grid[1, N], mut xs: DeviceMutSpan[T], value: T)
     requires N > 0
 {
@@ -2963,12 +2969,12 @@ pub kernel[gpu] fn fill[T: Transfer + Copy, const N: int](grid: gpu.Grid[1, N], 
 }
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
-    var a = d.allocate_zeroed[u32](9)?
-    var b = d.allocate_zeroed[u64](4)?
+    var a = d.allocate_zeroed.[u32](9)?
+    var b = d.allocate_zeroed.[u64](4)?
     var x = mut a.span()
     var y = mut b.span()
-    d.submit(fill, gpu.tiled[1, 3]((1, 1)), mut x, 8u32)?.wait()?
-    d.submit(fill[u64, 2], gpu.tiled[1, 2]((1, 1)), mut y, 7)?.wait()?
+    d.submit(fill, gpu.tiled.[1, 3]((1, 1)), mut x, 8u32)?.wait()?
+    d.submit(fill.[u64, 2], gpu.tiled.[1, 2]((1, 1)), mut y, 7)?.wait()?
     let t = compute.Tensor.from_span([1.0f32]) catch _ => { return }
     if let Some(target) = compute.accelerator() {
         let _ = compute.map_reduce(target, t, map, plus, seed: 0.0, policy: .FixedTree) catch _ => { return }

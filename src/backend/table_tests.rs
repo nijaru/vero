@@ -109,7 +109,7 @@ fn zero_width_columns_do_not_request_heap_storage() {
         impl Drop for Unit { fn drop(mut self) {} }
         struct Row { one: Unit }
         fn main() {
-            var table = Table[Row].new()
+            var table = Table.[Row].new()
             table.push(Row { one: Unit {} })?
             table.push(Row { one: Unit {} })?
             let (one, two) = table.span().split_at(1)
@@ -139,15 +139,15 @@ impl Drop for Marker {
     }
 }
 fn marker(id: int) -> Marker {
-    Marker { id, owner: Map.of((0, id)) catch _ => trap() }
+    return Marker { id, owner: Map.of((0, id)) catch _ => trap() }
 }
 struct Row { first: Marker, last: Marker }
-fn row(id: int) -> Row { Row { first: marker(id), last: marker(id + 1) } }
+fn row(id: int) -> Row { return Row { first: marker(id), last: marker(id + 1) } }
 fn verify(marker: Marker, id: int) {
     assert(marker.id == id and marker.owner.get(0) == Some(id))
 }
 fn refusal() -> ! AllocationError {
-    var t = Table[Row].new()
+    var t = Table.[Row].new()
     t.push(row(11))?
     var refused = false
     t.push_recover(row(21)) catch (error, pending) => {
@@ -167,7 +167,7 @@ fn refusal() -> ! AllocationError {
     verify(t.last[1], 22)
 }
 fn swap_order() -> ! AllocationError {
-    var t = Table[Row].new()
+    var t = Table.[Row].new()
     t.push(row(31))?
     t.push(row(41))?
     t.push(row(51))?
@@ -182,7 +182,7 @@ fn swap_order() -> ! AllocationError {
 fn main() {
     refusal()?
     swap_order()?
-    var table = Table[Row].new()
+    var table = Table.[Row].new()
     let Err(.Refused) = table.push(row(71)) else { assert(false); return }
     assert(table.is_empty() and table.capacity() == 0)
 }

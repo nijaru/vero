@@ -180,7 +180,8 @@ fn nested_route_codec_preserves_the_wire_contract() {
     // A codec in a sibling module has no construction privilege. Check only.
     let codec = root.join("src/codec/lib.vro");
     let source = fs::read_to_string(&codec).unwrap();
-    let constructor = "Endpoint.new(take host, port ?? fail .Missing)?";
+    let constructor =
+        "Endpoint.new(take host, port ?? fail .Missing) catch cause => fail .Endpoint(take cause)";
     assert_eq!(source.matches(constructor).count(), 1);
     fs::write(
         &codec,
@@ -246,19 +247,19 @@ fn route_updates_respect_ownership_and_field_visibility() {
             None,
         ),
         (
-            "fn bad(route: Route) -> Route { route }",
+            "fn bad(route: Route) -> Route { return route }",
             "V1002",
             "cannot move out of a borrowed parameter",
             None,
         ),
         (
-            "fn bad(take route: Route) -> Route { rehost(take route, text(route.listener.host.str()) catch _ => trap()) }",
+            "fn bad(take route: Route) -> Route { return rehost(take route, text(route.listener.host.str()) catch _ => trap()) }",
             "V1001",
             "moved",
             Some(("route.listener.host", "route")),
         ),
         (
-            "fn bad(take old: Route) -> Route { drop(take old.action); take old }",
+            "fn bad(take old: Route) -> Route { drop(take old.action); return take old }",
             "V1001",
             "partially moved",
             Some(("take old", "old.action")),

@@ -8,26 +8,26 @@ use vero::util::TempDir;
 // Each body sums value(i) for i in 0..n. Keep a separate Rust oracle so an
 // identical miscompile in both optimization profiles can still fail the test.
 const STORAGE: [&str; 6] = [
-    r#"var xs = List[int].new()
+    r#"var xs = List.[int].new()
     for i in 0..n { xs.push(value(i)) catch _ => assert(false) }
     let parts = xs[..]
     for x in parts { total += x }"#,
-    r#"var map = Map[int, int].new()
-    var seen = Set[int].new()
+    r#"var map = Map.[int, int].new()
+    var seen = Set.[int].new()
     for i in 0..n {
         let k = i % 4
         if (seen.insert(k) catch _ => return -1) { map.insert(k, value(i)) catch _ => return -1 }
         else if let mut cell = map.entry(k) { cell += value(i) }
     }
     for k in 0..5 { total += map.get(k) ?? 0 }"#,
-    r#"var rows = Table[Row].new()
+    r#"var rows = Table.[Row].new()
     for i in 0..n { rows.push(Row { x: value(i), offset: i }) catch _ => assert(false) }
     var parts = mut rows.span()
     for i in 0..parts.len() {
         parts.x[i] += parts.offset[i]
         total += parts.x[i] - i
     }"#,
-    r#"var pool = Pool[Row].new()
+    r#"var pool = Pool.[Row].new()
     for i in 0..n {
         let id = pool.insert(Row { x: value(i), offset: i }) catch _ => return -1
         if let mut row = pool.entry(id) { let delta = row.offset; row.x += delta }
@@ -42,7 +42,7 @@ const STORAGE: [&str; 6] = [
         arena.reset()
     }"#,
     r#"var i = 0
-    while i < n {
+    for i < n {
         defer { i += 1 }
         if i % 2 == 0 { total += value(i); continue }
         let text = text("é:odd") catch _ => return -1
@@ -63,11 +63,11 @@ fn consume(x: int) {
     }
     print(result) catch _ => assert(false)
 }"#,
-    r#"fn require(x: int) -> int ! int { if x < 0 { fail x }; x * 2 }
+    r#"fn require(x: int) -> int ! int { if x < 0 { fail x }; return x * 2 }
 fn checked(x: int) -> int ! int {
     defer print("leave", x) catch _ => assert(false)
     let y = require(x)?
-    y + 1
+    return y + 1
 }
 fn consume(x: int) {
     for i in [x, -x] {
@@ -75,18 +75,18 @@ fn consume(x: int) {
         print(result) catch _ => assert(false)
     }
 }"#,
-    r#"fn apply[T, R: Storable](x: T, f: (T) -> R) -> R { f(x) }
+    r#"fn apply[T, R: Storable](x: T, f: (T) -> R) -> R { return f(x) }
 fn consume(x: int) {
     var bias = 1
     for i in 0..4 {
-        let result = apply(i, |k| { bias += k; x * bias })
+        let result = apply(i, |k| { bias += k; return x * bias })
         print(result, bias) catch _ => assert(false)
     }
 }"#,
     r#"trait Weight { fn weight(self) -> int }
 struct Scale { factor: int }
-impl Weight for Row { fn weight(self) -> int { self.x + self.offset } }
-impl Weight for Scale { fn weight(self) -> int { self.factor * 3 } }
+impl Weight for Row { fn weight(self) -> int { return self.x + self.offset } }
+impl Weight for Scale { fn weight(self) -> int { return self.factor * 3 } }
 fn weigh[...T: Weight](items: ...T) {
     var result = 0
     comptime for item in items { result += item.weight() }
@@ -116,7 +116,7 @@ fn consume(x: int) {
     r#"struct Token { id: int }
 impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
 fn consume(x: int) {
-    var tokens = List[Token].new()
+    var tokens = List.[Token].new()
     for i in 0..4 { tokens.push(Token { id: x + i }) catch _ => assert(false) }
     defer print("leaving") catch _ => assert(false)
     for t in take tokens { if t.id == x + 2 { break }; print(t.id) catch _ => assert(false) }
@@ -163,11 +163,11 @@ fn case(mut seed: u32, storage: &str, index: usize) -> (String, String) {
     let source = format!(
         r#"import std.mem.Arena
 struct Row {{ x: int, offset: int }}
-fn value(i:int)->int {{ ({expr}) + 1 }}
+fn value(i:int)->int {{ return ({expr}) + 1 }}
 fn collect(n:int)->int {{
     var total=0
     {storage}
-    total
+    return total
 }}
 {consumer}
 pub fn run(){{ let x=collect({n}); assert(x == {x}); consume(x) }}

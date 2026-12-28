@@ -29,16 +29,20 @@ fn package() -> TempDir {
         "dep/src/model/lib.vro",
         r#"pub struct Record { pub n: int }
 pub trait Size { fn size(self) -> int }
-impl Size for Record { fn size(self) -> int { self.n } }
-pub fn make(n: int) -> Record { Record { n } }
+impl Size for Record { fn size(self) -> int { return self.n } }
+pub fn make(n: int) -> Record { return Record { n } }
 "#,
     );
     put(
         root,
         "src/app/sub/lib.vro",
-        "pub fn answer() -> int { 42 }\nfn secret() {}\n",
+        "pub fn answer() -> int { return 42 }\nfn secret() {}\n",
     );
-    put(root, "src/other/lib.vro", "pub fn answer() -> int { 7 }\n");
+    put(
+        root,
+        "src/other/lib.vro",
+        "pub fn answer() -> int { return 7 }\n",
+    );
     dir
 }
 
@@ -73,9 +77,13 @@ fn public_alias_precedes_a_physical_child_in_either_file_order() {
     put(
         root,
         "src/app/real/lib.vro",
-        "pub fn value() -> int { 1 }\n",
+        "pub fn value() -> int { return 1 }\n",
     );
-    put(root, "src/app/x/lib.vro", "pub fn value() -> int { 2 }\n");
+    put(
+        root,
+        "src/app/x/lib.vro",
+        "pub fn value() -> int { return 2 }\n",
+    );
     put(
         root,
         "src/app/main.vro",
@@ -182,7 +190,7 @@ impl Reader {
         import widgets as model
         import model.{Record as Row, Size as Measure, make}
         let row: Row = make(self.n)
-        row.size()
+        return row.size()
     }
 }
 fn example(answer: int) -> int {
@@ -195,13 +203,13 @@ fn example(answer: int) -> int {
         if true {
             import "../other" as api
             assert(api.answer() == 7)
-            let answer = 5
-            assert(answer == 5)
+            let local_answer = 5
+            assert(local_answer == 5)
         }
         assert(answer() == 42)
     }
     assert(api.answer() == 7)
-    answer
+    return answer
 }
 fn main() {
     import std.path.{is_absolute as absolute}
@@ -221,7 +229,7 @@ fn main() {
     let row = make(4)
     let pair = if true { import widgets.Size; (row.size(), 0) } else { (1, 2) }
     assert(pair.0 == 4)
-    let calculate = |x: int| { import .sub.answer; answer() + x }
+    let calculate = |x: int| { import .sub.answer; return answer() + x }
     assert(calculate(1) == 43)
 }
 "#,
@@ -242,7 +250,7 @@ fn main() {
     put(
         dir.path(),
         "src/app/sub/lib.vro",
-        "pub fn answer() -> int { missing() }\n",
+        "pub fn answer() -> int { return missing() }\n",
     );
     let edited = invoke(&dir, &["check"], 1);
     assert!(String::from_utf8_lossy(&edited.stderr).contains("sub/lib.vro:1:"));
@@ -301,7 +309,7 @@ fn trait_imports_do_not_leak_through_module_aliases_or_sibling_branches() {
         r#"fn f() -> int {
     import widgets as w
     let row = w.make(1)
-    if true { import w.Size; row.size() } else {
+    return if true { import w.Size; row.size() } else {
         row.size()
     }
 }"#,
@@ -313,7 +321,7 @@ fn trait_imports_do_not_leak_through_module_aliases_or_sibling_branches() {
         r#"fn f() -> int {
     import widgets.{make, Size}
     let row = make(1)
-    if true {
+    return if true {
         import .sub as Size
         row.size()
     } else { 0 }

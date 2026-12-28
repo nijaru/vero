@@ -15,7 +15,7 @@ pub enum EntryError {
     NegativeSize,
     TooManyRows,
     DuplicateName(Text),
-    @from Allocation(AllocationError),
+    Allocation(AllocationError),
 }
 
 pub fn check_name(name: Str) -> ! EntryError {
@@ -31,7 +31,7 @@ pub fn check_size(size: int) -> ! EntryError {
 }
 
 pub fn normalize(mut rows: List[Entry]) -> ! EntryError {
-    rows.sort(by: |a, b| Order.cmp(a.name.str(), b.name.str()))?
+    rows.sort(by: |a, b| Order.cmp(a.name.str(), b.name.str())) catch cause => fail .Allocation(take cause)
     for i in 1..rows.len() {
         if rows[i - 1].name.str() == rows[i].name.str() {
             fail .DuplicateName(rows[i].name.clone())
@@ -40,7 +40,7 @@ pub fn normalize(mut rows: List[Entry]) -> ! EntryError {
 }
 
 fn entry_failure(take err: EntryError) -> Failure {
-    match take err {
+    return match take err {
         .InvalidName => .InvalidName(0),
         .NegativeSize => .Usage,
         .TooManyRows => .TooManyRows(0),
@@ -55,16 +55,16 @@ fn entry_failure(take err: EntryError) -> Failure {
 # metadata and special files are refusals, not silently omitted entries.
 pub fn scan(dir: Str) -> List[Entry] ! Failure {
     var names = fs.read_dir(dir, max_entries: MAX_ROWS).map_err(Failure.Directory)?
-    var rows = List[Entry].new()
-    while let Some(name) = names.pop() {
+    var rows = List.[Entry].new()
+    for let Some(name) = names.pop() {
         check_name(name) catch e => fail entry_failure(take e)
-        let full = path.join(dir, name)?
+        let full = path.join(dir, name) catch cause => fail .Allocation(take cause)
         if fs.is_dir(full) {
             continue
         }
         let size = fs.file_size(full) catch err => fail .Metadata(take name, err)
-        rows.push(Entry { name: take name, size: size })?
+        rows.push(Entry { name: take name, size: size }) catch cause => fail .Allocation(take cause)
     }
     normalize(mut rows) catch e => fail entry_failure(take e)
-    take rows
+    return take rows
 }

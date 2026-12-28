@@ -4,9 +4,12 @@ view struct Lines {
     rest: Str
 }
 
-impl Pull[Str, IoError] for Lines {
-    fn next(mut self) -> Str? ! IoError from self {
-        self.rest.next_line(crlf: true)
+impl Cursor[Result[Str, IoError]] for Lines {
+    fn next(mut self) -> Result[Str, IoError]? from self {
+        let Some(line) = self.rest.next_line(crlf: true) else {
+            return None
+        }
+        return Some(Ok(line))
     }
 }
 

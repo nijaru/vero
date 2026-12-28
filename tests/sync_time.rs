@@ -61,7 +61,7 @@ fn both[T: Send + Share]() { send.[T](); share.[T]() }
 struct Node {{ next: Arc[Node]? }}
 fn pass[T: Send + Share](x: T) {{}}
 fn transfer[T: Send](x: T) {{}}
-fn hide() -> opaque Send + Share {{ 42 }}
+fn hide() -> opaque Send + Share {{ return 42 }}
 trait Projection {{ type Item: Share }}
 fn from_bound[T: Projection]() {{ share.[T.Item]() }}
 fn bump(mut n: int) {{ n += 1 }}
@@ -76,7 +76,7 @@ fn main() {{
     both.[Map[int, int]]()
     both.[Node]()
     both.[Array[int, 2]]()
-    both.[Span[int]]()
+    both.[view [int]]()
     both.[fn() -> void]()
     let n = 1
     let c = own || n
@@ -101,7 +101,7 @@ fn main() {{
         "ArcWeak[Local]",
         "List[Local]",
         "Map[int, Local]",
-        "Span[Local]",
+        "view [Local]",
         "BadNode",
     ] {
         for (f, bound) in [("send", "Send"), ("share", "Share")] {
@@ -138,7 +138,7 @@ fn main() {{
         ),
         ("pass(hide())", "Send"),
     ] {
-        fs::write(&file, format!("{prefix}\nfn pass[T: Send + Share](x: T) {{}}\nfn hide() -> opaque Debug {{ 1 }}\nfn bump(mut n: int) {{ n += 1 }}\nfn main() {{ {body} }}")).unwrap();
+        fs::write(&file, format!("{prefix}\nfn pass[T: Send + Share](x: T) {{}}\nfn hide() -> opaque Debug {{ return 1 }}\nfn bump(mut n: int) {{ n += 1 }}\nfn main() {{ {body} }}")).unwrap();
         failure(
             vero(root, &["check"]),
             &format!("does not implement {marker}"),
@@ -189,7 +189,7 @@ pub fn selecting_wait(flag: bool) {{
 }}
 pub fn generic_ready() {{ generic(Ready {{}}) }}
 pub fn generic_wait() {{ generic(Job {{}}) }}
-pub fn sync_snapshot(s: Str) -> Text ! AllocationError {{ text(s)? }}
+pub fn sync_snapshot(s: Str) -> Text ! AllocationError {{ return text(s)? }}
 pub fn always_wait[T: Work](x: T) {{ x.work(); wait() }}
 pub fn unconditional() {{ always_wait(Ready {{}}) }}
 pub fn trait_wait() {{ Job {{}}.work() }}
@@ -352,9 +352,9 @@ fn atomics() {
     assert(a.load() == 127)
     update(a)
     assert(a.swap(-7, .AcqRel) == 42)
-    let previous = a.compare_exchange(-7, 8) catch _ => { assert(false); 0 }
-    assert(previous == -7)
-    let mismatch = a.compare_exchange(-7, 9, .AcqRel, .Acquire) catch actual => actual
+    let old_value = a.compare_exchange(-7, 8) catch _ => { assert(false); 0 }
+    assert(old_value == -7)
+    let mismatch = a.compare_exchange(-7, 9, .AcqRel, .Acquire) catch observed => observed
     assert(mismatch == 8 and a.load() == 8)
     a.store(5, order: .Release)
     assert(a.load(order: .Relaxed) == 5)

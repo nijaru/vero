@@ -18,9 +18,9 @@ fn main() -> ! Error {
         repair(path, limit)?
     } else if mode == "append" or mode == "append-sync" {
         let sync = mode == "append-sync"
-        append(path, fs.read("message", max_bytes: limit)?, limit, sync: sync)?
+        append(path, fs.read("message", max_bytes: limit) catch cause => fail .File(take cause), limit, sync: sync)?
         if sync {
-            print("file synced")?
+            print("file synced") catch cause => fail .File(take cause)
         }
     } else {
         fail .Usage
