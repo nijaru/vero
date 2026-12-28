@@ -1295,6 +1295,7 @@ impl Checker<'_> {
         };
         let id = OpaqueId(self.checked.opaques.len());
         self.checked.opaques.push(CheckedOpaque {
+            collection: None,
             bounds,
             callable,
             dependent,

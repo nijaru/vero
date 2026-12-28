@@ -85,7 +85,6 @@ enum BackingOrigin {
     Known(Origin),
     Projection(LocalId),
     GpuScope(usize, FileId, u32, u32),
-    AdapterFrame(FileId, u32, u32),
     /// The acquisition that borrowed this temporary, and the storage site.
     Temporary(ExprId, Span),
 }
@@ -254,13 +253,13 @@ enum Event {
         receiver: Slot,
         map: Option<(Footprint, Vec<usize>)>,
     },
+    EndStep(ExprId, Span),
     EndProjection(LocalId),
     EndLocal(LocalId),
     Environment {
         out: Slot,
         captures: Vec<(Slot, Acquisition, Span)>,
-        frame: Option<Span>,
-        /// Scoped tasks and traversal adapters retain even moved-in loans.
+        /// Scoped tasks and named captures retain even moved-in loans.
         dependent: bool,
     },
     Spawn(scope::Spawn),
@@ -373,6 +372,7 @@ struct Instruction {
 
 #[derive(Clone)]
 enum Cleanup {
+    EndStep(ExprId, Span),
     Local(LocalId),
     Defer(DeferId, Box<CheckedExpr>),
     Argument(ExprId),

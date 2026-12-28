@@ -652,7 +652,8 @@ mod file_io {
     struct LineCursor {
         // For files, `from self` prevents closing the borrowed descriptor.
         input: Input,
-        limit: Result<usize, LineError>,
+        // A fatal framing error produces one Err item, then exhausts the cursor.
+        limit: Option<usize>,
         crlf: bool,
         bytes: Vec<u8>,
         start: usize,
@@ -664,10 +665,8 @@ mod file_io {
         fn next_line(&mut self) -> Result<Option<&[u8]>, LineError> {
             // Framing errors stop the stream. Decode only after consuming
             // the record so malformed UTF-8 does not poison the next one.
-            let limit = self.limit?;
-            let record = self
-                .next_record(limit)
-                .inspect_err(|&err| self.limit = Err(err))?;
+            let Some(limit) = self.limit else { return Ok(None) };
+            let record = self.next_record(limit).inspect_err(|_| self.limit = None)?;
             let Some(range) = record else { return Ok(None) };
             // Validate buffered records together. LF and CR are ASCII, so
             // stripping them cannot split a scalar. A partial scalar at the
@@ -756,7 +755,7 @@ mod file_io {
         Box::into_raw(Box::new(LineCursor {
             input,
             crlf,
-            limit: Ok(usize::try_from(limit).unwrap_or(usize::MAX)),
+            limit: Some(usize::try_from(limit).unwrap_or(usize::MAX)),
             bytes: Vec::new(),
             start: 0,
             valid_until: 0,

@@ -317,71 +317,36 @@ impl Checker<'_> {
                     return_ty: Type::Int,
                     result_header_err: Some(pw_err),
                     from_sources: Vec::new(),
-                    default_body: Some(MethodDefault::Function(pw_default_fn)),
+                    default_body: Some(pw_default_fn),
                     span,
                 },
             ],
             span,
         });
 
-        let mut traversal = |name: &str, method: &str, receiver, visit_item| {
-            let id = TraitId(self.checked.traits.len());
-            let mut inputs = vec![("self", receiver, Type::Param(0))];
-            let (return_ty, from_sources) = if let Some(intent) = visit_item {
-                let visit = search::callback(
-                    vec![(intent, Type::Param(1))],
-                    Type::Enum(control_enum, vec![]),
-                );
-                inputs.push(("visit", Read, visit));
-                (Type::Void, vec![])
-            } else {
-                (
-                    Type::Option(Box::new(Type::Param(1))),
-                    vec![DependencySource::broad(0)],
-                )
-            };
-            self.checked.traits.push(CheckedTrait {
-                name: name.into(),
-                is_pub: true,
-                is_builtin: true,
-                generics: GenericParams {
-                    params: ["Item", "E"]
-                        .into_iter()
-                        .map(|name| GenericParam {
-                            callable: None,
-                            name: name.into(),
-                            bounds: Vec::new(),
-                            implicit: false,
-                            const_ty: None,
-                            default: None,
-                        })
-                        .collect(),
-                    predicates: Vec::new(),
-                },
-                defaults: vec![None, Some(Type::Never)],
-                supertraits: Vec::new(),
-                assoc_types: Vec::new(),
-                methods: vec![CheckedTraitMethod {
-                    lending: Default::default(),
-                    name: method.into(),
-                    portable: false,
-                    generics: GenericParams::default(),
-                    params: io::params(&inputs),
-                    return_ty,
-                    result_header_err: Some(Type::Param(2)),
-                    from_sources,
-                    default_body: None,
-                    span,
-                }],
+        let cursor_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Cursor".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: io::binder("Item", vec![]),
+            defaults: vec![None],
+            supertraits: vec![],
+            assoc_types: vec![],
+            methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
+                name: "next".into(),
+                portable: false,
+                generics: GenericParams::default(),
+                params: io::params(&[("self", ParamIntent::Mut, Type::Param(0))]),
+                return_ty: Type::Option(Box::new(Type::Param(1))),
+                result_header_err: None,
+                from_sources: vec![DependencySource::broad(0)],
+                default_body: None,
                 span,
-            });
-            id
-        };
-        use ParamIntent::{Mut, Read, Take};
-        let each_trait = traversal("Each", "each", Read, Some(Read));
-        let pull_trait = traversal("Pull", "next", Mut, None);
-        let each_mut_trait = traversal("EachMut", "each_mut", Mut, Some(Mut));
-        let each_take_trait = traversal("EachTake", "each_take", Take, Some(Take));
+            }],
+            span,
+        });
 
         let (hash_trait, hasher_trait, allocation_error_enum) = self.register_hash(equal_trait);
         let pool_error_enum = self.register_pool_error();
@@ -401,10 +366,7 @@ impl Checker<'_> {
             write_trait,
             progress_write_trait,
             control_enum,
-            each_trait,
-            pull_trait,
-            each_mut_trait,
-            each_take_trait,
+            cursor_trait,
             ordering_enum,
             io_error_enum,
             math_constants: math::MathConstants::register(&mut self.checked.consts, span),
@@ -477,7 +439,6 @@ impl Checker<'_> {
         self.register_deque();
         self.register_push_methods();
         self.register_box();
-        self.register_search_defaults();
         self.register_sum_methods();
         self.register_mut_methods();
         self.register_integer_arithmetic();

@@ -757,9 +757,6 @@ impl Body<'_, '_> {
 
     fn note_callee(&self, callee: &ast::Expr, kind: &C) {
         let span = match &callee.kind {
-            // An implicit pull step has no written method name. Don't
-            // attribute the last four bytes of the source to "next".
-            E::Field(base, _) if base.span == callee.span => return,
             E::Field(_, name) => Span {
                 start: callee.span.end - name.len() as u32,
                 ..callee.span
@@ -776,7 +773,7 @@ impl Body<'_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn function_call_with_impl_subst(
+    pub(super) fn function_call_with_impl_subst(
         &mut self,
         id: FnId,
         impl_bindings: Vec<Option<Type>>,
@@ -940,7 +937,7 @@ impl Body<'_, '_> {
         )?;
         let mut pending = None;
         for (arg, index) in args.iter().zip(indices) {
-            self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
+            self.complete_cursor_bounds(&f.generics, &mut solved, &mut pending);
             let p = &f.params[index];
             if pack.is_some_and(|(param, _)| index == param) {
                 let spread = match &arg.value.kind {
@@ -1056,7 +1053,7 @@ impl Body<'_, '_> {
         {
             return Err(invalid(span, "missing required atomic argument"));
         }
-        self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
+        self.complete_cursor_bounds(&f.generics, &mut solved, &mut pending);
         if let Some((param, slot)) = pack {
             // A compile-time list only. A forwarded group still occupies one
             // symbolic position until the enclosing instance is specialized.
@@ -1548,10 +1545,10 @@ impl Body<'_, '_> {
         Ok((indices, used))
     }
 
-    // A new source type may expose another bound (Rows: Each[Row],
-    // Row: Each[T]). Slots only fill, so the number of holes both bounds
+    // A new source type may expose another bound (Rows: Cursor[Row],
+    // Row: Cursor[T]). Slots only fill, so the number of holes both bounds
     // this loop and tells us when the last argument added no evidence.
-    pub(super) fn complete_traversal_bounds(
+    pub(super) fn complete_cursor_bounds(
         &self,
         generics: &GenericParams,
         solved: &mut [Option<Type>],
@@ -1563,24 +1560,18 @@ impl Body<'_, '_> {
                 return;
             }
             *pending = Some(holes);
-            self.infer_traversal_bounds(generics, solved);
+            self.infer_cursor_bounds(generics, solved);
         }
     }
 
     // Use only the evidence already available at this argument. Match each
     // witness independently: a partial or failed match must not bind a slot.
-    fn infer_traversal_bounds(&self, generics: &GenericParams, solved: &mut [Option<Type>]) {
+    fn infer_cursor_bounds(&self, generics: &GenericParams, solved: &mut [Option<Type>]) {
         let b = self.program().builtins;
         let mut hints = None;
         let mut infer = |source: &Type, bounds: &[TraitRef]| {
             for bound in bounds {
-                if ![
-                    b.each_trait,
-                    b.each_mut_trait,
-                    b.each_take_trait,
-                    b.pull_trait,
-                ]
-                .contains(&bound.trait_id)
+                if bound.trait_id != b.cursor_trait
                     || bound
                         .args
                         .iter()
@@ -1589,7 +1580,7 @@ impl Body<'_, '_> {
                     continue;
                 }
                 let mut candidates = self
-                    .traversal_witnesses(source, bound.trait_id)
+                    .cursor_witnesses(source, bound.trait_id)
                     .into_iter()
                     .filter_map(|witness| {
                         let mut candidate = solved.to_vec();

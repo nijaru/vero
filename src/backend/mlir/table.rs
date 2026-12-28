@@ -2,7 +2,7 @@
 //! at the API boundary; each live field has exactly one owning column slot.
 
 use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
-use crate::checked::{CheckedArgument, TableKind, TableOp};
+use crate::checked::{CheckedArgument, ParamIntent, TableKind, TableOp};
 
 const PTR: &str = "!llvm.ptr";
 
@@ -120,6 +120,66 @@ impl<'p> Function<'_, 'p> {
                     },
                     |this| Some(this.unaccepted_item(ty, &incoming)),
                 )
+            }
+        }
+    }
+
+    // Assemble one row at a time, writing changed fields back even on an
+    // early exit. The temporary never owns a borrowed row's fields.
+    pub(super) fn visit_table(
+        &mut self,
+        table: &Value,
+        ty: &Type,
+        intent: ParamIntent,
+        visit: impl FnOnce(&mut Self, Value) -> Value,
+    ) {
+        let Type::Table(kind, row) = ty else {
+            unreachable!()
+        };
+        let ir = self.ty(ty);
+        let len_slot = self.gep(table, &ir, "0, 0", "");
+        let len = self.load(&len_slot, "i64");
+        let fields = layout::row_fields(self.module.program, row);
+        let columns = self.table_columns(table, &ir, *kind, fields);
+        let row_ir = self.ty(row);
+        let slot = self.slot(&row_ir);
+        self.counted_until(&len, |this, index, end| {
+            let mut value = this.zero(&row_ir);
+            for (i, column) in columns.iter().enumerate() {
+                let ptr = this.element_ptr(&column.data, &column.elem.ir, &index);
+                let field = this.load(&ptr, &column.elem.ir);
+                value = this.insert(&value, i, &field);
+            }
+            this.store(&slot, &value);
+            let stopped = visit(this, slot.clone());
+            if intent == ParamIntent::Mut {
+                let updated = this.load(&slot, &row_ir);
+                for (i, column) in columns.iter().enumerate() {
+                    let ptr = this.element_ptr(&column.data, &column.elem.ir, &index);
+                    let field = this.extract(&updated, i, &column.elem.ir);
+                    this.store(&ptr, &field);
+                }
+            }
+            let advance = this.label();
+            if intent == ParamIntent::Take && this.module.drop_id(row).is_some() {
+                let cleanup = this.label();
+                this.conditional(&stopped, cleanup, advance);
+                this.begin(cleanup);
+                let one = this.int("i64", 1);
+                let next = this.op("add", &index, &one);
+                let count = this.op("sub", &len, &next);
+                this.drop_last_rows(&columns, fields, &len, &count);
+                this.jump(end);
+            } else {
+                this.conditional(&stopped, end, advance);
+            }
+            this.begin(advance);
+        });
+        if intent == ParamIntent::Take {
+            let cap_slot = self.gep(table, &ir, "0, 1", "");
+            let cap = self.load(&cap_slot, "i64");
+            for column in &columns {
+                self.table_free_column(column, &cap);
             }
         }
     }
@@ -339,6 +399,23 @@ impl<'p> Function<'_, 'p> {
             let zero = self.int("i64", 0);
             self.store(&len_slot, &zero);
         }
+        self.drop_last_rows(&columns, fields, &len, &len);
+        if release {
+            let cap_slot = self.gep(table, &ir, "0, 1", "");
+            let cap = self.load(&cap_slot, "i64");
+            for col in &columns {
+                self.table_free_column(col, &cap);
+            }
+        }
+    }
+
+    fn drop_last_rows(
+        &mut self,
+        columns: &[Column],
+        fields: &[crate::checked::CheckedField],
+        len: &Value,
+        count: &Value,
+    ) {
         let destructors: Vec<_> = columns
             .iter()
             .zip(fields)
@@ -347,22 +424,14 @@ impl<'p> Function<'_, 'p> {
             .collect();
         if !destructors.is_empty() {
             let one = self.int("i64", 1);
-            let last = self.op("sub", &len, &one);
-            self.counted(&len, |this, index| {
+            let last = self.op("sub", len, &one);
+            self.counted(count, |this, index| {
                 let reverse = this.op("sub", &last, &index);
                 for (col, field) in &destructors {
                     let ptr = this.element_ptr(&col.data, &col.elem.ir, &reverse);
                     this.drop_ptr(&ptr, &field.ty);
                 }
             });
-        }
-        if !release {
-            return;
-        }
-        let cap_slot = self.gep(table, &ir, "0, 1", "");
-        let cap = self.load(&cap_slot, "i64");
-        for col in &columns {
-            self.table_free_column(col, &cap);
         }
     }
 }

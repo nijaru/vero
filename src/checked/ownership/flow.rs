@@ -184,6 +184,7 @@ impl Builder<'_> {
         let mut drained = false;
         for (registrar, entry) in entries {
             match entry {
+                Cleanup::EndStep(receiver, span) => self.emit(Event::EndStep(receiver, span)),
                 Cleanup::Local(id) => {
                     let local = &self.locals[id.0];
                     if !local.borrowed && !local.ty.is_copy_in(self.program, self.env()) {

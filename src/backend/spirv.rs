@@ -1731,12 +1731,12 @@ impl Body<'_, '_> {
                     }
                 }
             }
-            CheckedLoopHead::Loop | CheckedLoopHead::While(_) => {
+            CheckedLoopHead::Loop | CheckedLoopHead::While(_) | CheckedLoopHead::Cursor(_) => {
                 let condition = std::cell::Cell::new(None);
                 self.looped(
                     targets,
                     |s| {
-                        if let CheckedLoopHead::While(c) = head {
+                        if let CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) = head {
                             let (test, bind) = s.condition(c, f)?;
                             condition.set(bind);
                             Ok(test)

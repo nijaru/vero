@@ -109,7 +109,7 @@ impl Path {
             return;
         }
         match &expr.kind {
-            E::Block(body) | E::Traversal(body) => self.block(body),
+            E::Block(body) => self.block(body),
             E::Scope {
                 registrar, body, ..
             } => {
@@ -123,7 +123,9 @@ impl Path {
                 }
             }
             E::Loop(_, head, body, _) => match head.as_ref() {
-                CheckedLoopHead::While(cond) => self.condition(cond, body),
+                CheckedLoopHead::While(cond) | CheckedLoopHead::Cursor(cond) => {
+                    self.condition(cond, body)
+                }
                 CheckedLoopHead::For(pattern, _) | CheckedLoopHead::ComptimeFor(pattern, _)
                     if self.contains(body.span) =>
                 {

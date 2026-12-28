@@ -1,5 +1,4 @@
 use super::*;
-use crate::checked::types::stable_traversal;
 
 // Zero-capacity construction needs no allocator, even in unoptimized builds.
 // Fold only a checked literal: a capacity expression may have side effects.
@@ -364,9 +363,6 @@ impl Specializer<'_> {
             return expr.clone();
         }
         let ty_c = self.expression_type(expr, src_subst);
-        if let (CheckedExprKind::Closure(_), Type::Opaque(id, _)) = (&expr.kind, &expr.ty) {
-            self.adapter_shapes.insert(*id, ty_c.clone());
-        }
         let mono_ty = self.mono_type(&ty_c);
         let kind = match &expr.kind {
             CheckedExprKind::Literal(c) => CheckedExprKind::Literal(c.clone()),
@@ -408,9 +404,7 @@ impl Specializer<'_> {
                 self.call_site = prev;
                 CheckedExprKind::FunctionAddress(mono, vec![])
             }
-            CheckedExprKind::Block(b) | CheckedExprKind::Traversal(b) => {
-                CheckedExprKind::Block(self.lower_block(b, src_subst))
-            }
+            CheckedExprKind::Block(b) => CheckedExprKind::Block(self.lower_block(b, src_subst)),
             CheckedExprKind::Scope {
                 registrar,
                 deadline,
@@ -573,62 +567,17 @@ impl Specializer<'_> {
                             .iter()
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
-                        if *method_index == 0
-                            && self.src.builtins.is_search_trait(*trait_id)
-                            && let Type::Closure(shape) = &concrete_recv
-                        {
-                            let mut types = vec![shape.fields[0].1.clone()];
-                            types.extend_from_slice(&shape.type_args);
-                            let mut shapes =
-                                BTreeMap::from([(LocalId(1), shape.fields[1].1.clone())]);
-                            if let Some(visitor) = args.iter().find(|arg| arg.parameter == 1) {
-                                shapes.insert(
-                                    LocalId(2),
-                                    self.expression_type(&visitor.value, src_subst),
-                                );
-                            }
-                            let id = self.request_shaped_fn(
-                                shape.function,
-                                types,
-                                shapes,
-                                BTreeMap::new(),
-                            );
-                            CallTarget::Builtin(BuiltinOp::TraverseAdapter(id))
-                        } else if *method_index == 0
-                            && stable_traversal(self.src, &concrete_recv, *trait_id)
-                                .is_some_and(|tr| tr.args == concrete_trait_args)
-                        {
-                            let item_intent = if *trait_id == self.src.builtins.each_mut_trait {
-                                ParamIntent::Mut
-                            } else if *trait_id == self.src.builtins.each_take_trait {
-                                ParamIntent::Take
-                            } else {
-                                ParamIntent::Read
-                            };
-                            let visitor =
-                                &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
-                            let visit = match self.expression_type(visitor, src_subst) {
-                                Type::Closure(shape) => Some(self.request_closure(*shape)),
-                                Type::FnPointer(_) | Type::Box(_) => None,
-                                _ => unreachable!("checked traversal callback"),
-                            };
-                            CallTarget::Builtin(crate::checked::BuiltinOp::Traverse {
-                                intent: item_intent,
-                                visit,
-                            })
-                        } else {
-                            let mono_fn = self.resolve_trait_dispatch(
-                                *trait_id,
-                                *method_index,
-                                &concrete_recv,
-                                &concrete_trait_args,
-                                &concrete_fn_args,
-                                |spec, function, type_args| {
-                                    spec.request_call_instance(function, type_args, args, src_subst)
-                                },
-                            );
-                            CallTarget::Function(mono_fn, Vec::new())
-                        }
+                        let mono_fn = self.resolve_trait_dispatch(
+                            *trait_id,
+                            *method_index,
+                            &concrete_recv,
+                            &concrete_trait_args,
+                            &concrete_fn_args,
+                            |spec, function, type_args| {
+                                spec.request_call_instance(function, type_args, args, src_subst)
+                            },
+                        );
+                        CallTarget::Function(mono_fn, Vec::new())
                     }
                     CallTarget::DynMethod { .. } | CallTarget::Erase(_) => {
                         self.lower_erasure(target, args, src_subst)
@@ -737,6 +686,17 @@ impl Specializer<'_> {
                                 renders,
                             }
                         }
+                        BuiltinOp::Traverse { intent, .. } => {
+                            let Type::Closure(shape) =
+                                self.expression_type(&args[1].value, src_subst)
+                            else {
+                                unreachable!()
+                            };
+                            BuiltinOp::Traverse {
+                                intent: *intent,
+                                visit: Some(self.request_closure(*shape)),
+                            }
+                        }
                         crate::checked::BuiltinOp::HashTraverse { item, intent, .. } => {
                             let visit = match self.expression_type(&args[1].value, src_subst) {
                                 Type::Closure(shape) => Some(self.request_closure(*shape)),
@@ -763,7 +723,12 @@ impl Specializer<'_> {
                             }
                         }
                         crate::checked::BuiltinOp::SimdChunksVisit { mutable, .. } => {
-                            let width = self.concrete(&src_subst[1], &[]).array_length();
+                            let Type::Struct(_, types) =
+                                self.concrete(&args[0].value.ty, src_subst)
+                            else {
+                                unreachable!()
+                            };
+                            let width = types[1].array_length();
                             let visit = match self.expression_type(&args[1].value, src_subst) {
                                 Type::Closure(shape) => Some(self.request_closure(*shape)),
                                 Type::FnPointer(_) | Type::Box(_) => None,
@@ -955,7 +920,7 @@ impl Specializer<'_> {
             CheckedExprKind::Loop(id, head, body, cleanup) => {
                 let lowered_head = match head.as_ref() {
                     CheckedLoopHead::Loop => CheckedLoopHead::Loop,
-                    CheckedLoopHead::While(c) => {
+                    CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) => {
                         CheckedLoopHead::While(self.lower_condition(c, src_subst))
                     }
                     CheckedLoopHead::For(p, r) => CheckedLoopHead::For(
@@ -1065,25 +1030,13 @@ impl Specializer<'_> {
                 full_subst.extend(concrete_fn_args.iter().cloned());
                 return instantiate(self, *fn_id, full_subst);
             }
-            if let Some(default_fn) = method.default_function() {
+            if let Some(default_fn) = method.default_body {
                 let mut full_subst = vec![concrete_recv.clone()];
                 full_subst.extend(concrete_trait_args.iter().cloned());
                 full_subst.extend(concrete_fn_args.iter().cloned());
                 return instantiate(self, default_fn, full_subst);
             }
             unreachable!("checked impl missing required method {}", method.name);
-        }
-
-        if let Some(default_fn) = method.default_function()
-            && ((self.src.builtins.is_search_trait(trait_id)
-                && matches!(concrete_recv, Type::Closure(_)))
-                || stable_traversal(self.src, concrete_recv, trait_id)
-                    .is_some_and(|tr| tr.args == concrete_trait_args))
-        {
-            let mut full_subst = vec![concrete_recv.clone()];
-            full_subst.extend_from_slice(concrete_trait_args);
-            full_subst.extend_from_slice(concrete_fn_args);
-            return instantiate(self, default_fn, full_subst);
         }
 
         // 2. Built-in / `@derive` implementations of Equal, Order, Clone.

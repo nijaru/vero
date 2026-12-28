@@ -116,7 +116,6 @@ impl Checker<'_> {
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());
         let map_args = vec![key.clone(), value.clone()];
-        let pair = Type::Tuple(map_args.clone());
         let set_id = self.collection_wrapper(
             "Set",
             true,
@@ -204,42 +203,6 @@ impl Checker<'_> {
         ] {
             self.register_capacity_methods(&owner, &unbounded);
         }
-        for (owner, item, visit, generics) in [
-            (set.clone(), key.clone(), EntryVisit::Set, set_gen.clone()),
-            (map.clone(), pair.clone(), EntryVisit::Pair, map_gen.clone()),
-        ] {
-            for (trait_id, name, intent) in [
-                (b.each_trait, "each", Read),
-                (b.each_take_trait, "each_take", Take),
-            ] {
-                let witness = TraitRef {
-                    trait_id,
-                    args: vec![item.clone(), Type::Never],
-                };
-                let callback = self.checked.traits[trait_id.0].methods[0].params[1]
-                    .ty
-                    .substitute(&[owner.clone(), item.clone(), Type::Never]);
-                let mut f = io_function(
-                    name,
-                    params(&[("self", intent, owner.clone()), ("visit", Read, callback)]),
-                    Type::Void,
-                    None,
-                );
-                f.generics = generics.clone();
-                f.impl_generic_count = generics.params.len();
-                let id = self.primitive(
-                    BuiltinOp::HashTraverse {
-                        item: visit,
-                        intent,
-                        visit: None,
-                    },
-                    None,
-                    f,
-                    None,
-                );
-                self.collection_impl(owner.clone(), witness, id);
-            }
-        }
         let mut storable = set_gen;
         storable.params[0]
             .bounds
@@ -285,31 +248,10 @@ impl Checker<'_> {
                 &format!("fn body() {{ var out = Set.[T].new(); {body}; return take out }}"),
             );
         }
-        for (name, item, visit, trait_id, receiver, intent) in [
-            (
-                "keys",
-                key.clone(),
-                EntryVisit::Key,
-                b.each_trait,
-                Read,
-                Read,
-            ),
-            (
-                "values",
-                value.clone(),
-                EntryVisit::Value,
-                b.each_trait,
-                Read,
-                Read,
-            ),
-            (
-                "values",
-                value.clone(),
-                EntryVisit::ValueMut,
-                b.each_mut_trait,
-                Mut,
-                Mut,
-            ),
+        for (name, visit, receiver) in [
+            ("keys", EntryVisit::Key, Read),
+            ("values", EntryVisit::Value, Read),
+            ("values", EntryVisit::ValueMut, Mut),
         ] {
             let wrapper = self.collection_wrapper(
                 if receiver == Mut { "MutValues" } else { name },
@@ -319,13 +261,10 @@ impl Checker<'_> {
                 Type::Span(Box::new(map.clone())),
             );
             let hidden = Type::Struct(wrapper, map_args.clone());
-            let witness = TraitRef {
-                trait_id,
-                args: vec![item.clone(), Type::Never],
-            };
             let opaque = OpaqueId(self.checked.opaques.len());
             self.checked.opaques.push(CheckedOpaque {
-                bounds: vec![witness.clone()],
+                bounds: vec![],
+                collection: Some(CollectionView::Map(visit)),
                 callable: None,
                 dependent: true,
                 hidden: Some(hidden.clone()),
@@ -340,32 +279,6 @@ impl Checker<'_> {
             f.generics = map_gen.clone();
             f.impl_generic_count = 2;
             self.primitive(BuiltinOp::MapView, Some(map.clone()), f, Some(0));
-            let method = &self.checked.traits[trait_id.0].methods[0];
-            let callback = method.params[1]
-                .ty
-                .substitute(&[hidden.clone(), item, Type::Never]);
-            let mut f = io_function(
-                &method.name,
-                params(&[
-                    ("self", receiver, hidden.clone()),
-                    ("visit", Read, callback),
-                ]),
-                Type::Void,
-                None,
-            );
-            f.generics = map_gen.clone();
-            f.impl_generic_count = 2;
-            let id = self.primitive(
-                BuiltinOp::HashTraverse {
-                    item: visit,
-                    intent,
-                    visit: None,
-                },
-                None,
-                f,
-                None,
-            );
-            self.collection_impl(hidden, witness, id);
         }
         let visitor = Type::Callable(Box::new(CallableSignature {
             effects: CallableEffects::default(),

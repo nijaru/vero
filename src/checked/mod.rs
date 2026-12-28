@@ -12,7 +12,6 @@ pub(crate) use operators::Operator;
 mod ownership;
 mod regions;
 pub(crate) mod representation;
-mod stop;
 mod transfer;
 pub mod types;
 
@@ -99,10 +98,7 @@ pub struct Builtins {
     pub write_trait: TraitId,
     pub progress_write_trait: TraitId,
     pub control_enum: EnumId,
-    pub each_trait: TraitId,
-    pub pull_trait: TraitId,
-    pub each_mut_trait: TraitId,
-    pub each_take_trait: TraitId,
+    pub cursor_trait: TraitId,
     pub ordering_enum: EnumId,
     pub io_error_enum: EnumId,
     pub utf8_error: EnumId,
@@ -477,24 +473,8 @@ pub struct CheckedTraitMethod {
     pub result_header_err: Option<Type>,
     pub lending: LendingContract,
     pub from_sources: Vec<DependencySource>,
-    pub default_body: Option<MethodDefault>,
+    pub default_body: Option<FnId>,
     pub span: Span,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum MethodDefault {
-    Function(FnId),
-    /// Construct a scoped environment now; invoke its producer only on traversal.
-    EachAdapter,
-}
-
-impl CheckedTraitMethod {
-    pub fn default_function(&self) -> Option<FnId> {
-        match self.default_body {
-            Some(MethodDefault::Function(id)) => Some(id),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -843,6 +823,7 @@ impl CheckedParam {
 
 #[derive(Clone, Debug)]
 pub struct CheckedOpaque {
+    pub collection: Option<CollectionView>,
     pub bounds: Vec<TraitRef>,
     pub callable: Option<CallableSignature>,
     pub dependent: bool,
@@ -1050,7 +1031,6 @@ pub enum CheckedExprKind {
     ConstValue(Box<ConstExpr>),
     Place(CheckedPlace),
     Block(CheckedBlock),
-    Traversal(CheckedBlock),
     Scope {
         registrar: Option<LocalId>,
         deadline: Option<Box<CheckedExpr>>,
@@ -1234,6 +1214,8 @@ pub enum ComptimePredicate {
 pub enum CheckedLoopHead {
     Loop,
     While(CheckedCondition),
+    /// Like `while let`, but the receiver loan ends with each step.
+    Cursor(CheckedCondition),
     For(CheckedPattern, CheckedExpr),
     /// A half-open range with two checked compile-time endpoints.
     ComptimeFor(CheckedPattern, CheckedExpr),
@@ -1600,6 +1582,12 @@ pub enum RawOp {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CollectionView {
+    Map(EntryVisit),
+    Simd { mutable: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryVisit {
     Pair,
     Key,
@@ -1695,8 +1683,6 @@ pub enum BuiltinOp {
         width: u64,
         visit: Option<FnId>,
     },
-    /// Direct invocation of a specialized Each environment with its visitor.
-    TraverseAdapter(FnId),
     SequenceReorder(ReorderOp),
     ParseInt,
     Trap,

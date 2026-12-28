@@ -792,16 +792,14 @@ fn main() {
         "V1010",
         "scoped callable cannot outlive",
     );
-    reject(
-        "import std.collections.Control\nfn broken(visit: (int) -> Control) { let f = || visit(1); let _ = f() }\nfn main() {}",
-        "V1012",
-        "visit result cannot be ignored",
-    );
-    reject(
-        "import std.collections.Control\nfn broken(visit: fn(int) -> Control) { let step = own |n: int| visit(n); let _ = step(1) }\nfn main() {}",
-        "V1012",
-        "use a scoped adapter",
-    );
+    // Control is ordinary data, not an affine loop-exit signal.
+    fs::write(
+        root.join("src/main.vro"),
+        r#"fn apply(visit: (int) -> Control) { let f = || visit(1); let _ = f() }
+fn main() { apply(|_| .Stop) }"#,
+    )
+    .unwrap();
+    success(vero(root, &["run", "--no-cache", "src"]));
 }
 
 #[test]

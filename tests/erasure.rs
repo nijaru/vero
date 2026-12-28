@@ -77,7 +77,7 @@ pub fn descending() -> Box[own (int, int) -> Ordering] ! AllocationError {
     fs::write(
         root.join("src/main.vro"),
         r#"import .rules.{apply, choose, counter, descending, finish}
-import std.collections.{Each, Control}
+import std.collections.Control
 import std.mem.Box as Heap
 fn forward[A, B: Copy](ignored: A, x: B) -> B ! AllocationError from x {
     let result = finish(x, Heap.new(own once |y| y)?)
@@ -109,7 +109,7 @@ fn main() {
     xs.sort(by: descending()?)?
     assert(xs[0] == 3 and xs[2] == 1)
     let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); return .Stop })?
-    xs.each(first)
+    for x in xs { if first(x) == .Stop { break } }
 }
 "#,
     )

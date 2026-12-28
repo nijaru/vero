@@ -64,7 +64,6 @@ impl Body<'_, '_> {
                     }
                     if matches!(&pattern.kind, P::Wildcard) {
                         scope::check_discard(&value)?;
-                        traversal::check_discard(&value)?;
                     }
                     let otherwise = otherwise
                         .as_ref()
@@ -175,7 +174,6 @@ impl Body<'_, '_> {
                 StmtKind::Expression(expr) => {
                     let expr = self.value(expr, None)?;
                     scope::check_discard(&expr)?;
-                    traversal::check_discard(&expr)?;
                     self.check_must_use(&expr)?;
                     if expr.ty == Type::Never {
                         block.ty = Type::Never;

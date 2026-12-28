@@ -7,10 +7,11 @@ pub enum QueryError {
     Save(AllocationError)
 }
 
-pub fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
+pub fn max_by[S: Cursor[Result[Str, IoError]]](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
     var best = TextBuilder.new()
     var score: int? = None
-    for let Some(line) = input.next() catch e => fail .Read(take e) {
+    for item in mut input {
+        let line = (take item) catch e => fail .Read(take e)
         if not where(line) {
             continue
         }

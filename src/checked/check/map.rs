@@ -164,7 +164,7 @@ impl Checker<'_> {
                 f.from_sources.push(DependencySource::inherited(2, vec![]));
             }
         }
-        let keep = search::callback(vec![(Read, key), (Read, value)], Type::Bool);
+        let keep = io::callback(vec![(Read, key), (Read, value)], Type::Bool);
         self.register_intrinsic(
             "retain",
             Some(map),
@@ -238,7 +238,7 @@ impl Checker<'_> {
                 ("entry_or_insert", ("default", Take, value.clone())),
                 (
                     "entry_or_insert_with",
-                    ("make", Read, search::callback(vec![], value.clone())),
+                    ("make", Read, io::callback(vec![], value.clone())),
                 ),
             ] {
                 let id = self.register_intrinsic(

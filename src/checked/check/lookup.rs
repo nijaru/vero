@@ -22,10 +22,7 @@ fn collections(b: Builtins) -> impl Iterator<Item = Entry> {
         ("Mut", Mut),
         ("Box", Box),
         ("AllocationError", Enum(b.allocation_error_enum)),
-        ("Each", Trait(b.each_trait)),
-        ("Pull", Trait(b.pull_trait)),
-        ("EachMut", Trait(b.each_mut_trait)),
-        ("EachTake", Trait(b.each_take_trait)),
+        ("Cursor", Trait(b.cursor_trait)),
     ]
     .into_iter()
     .chain(
@@ -441,6 +438,7 @@ impl Checker<'_> {
             b.display_trait,
             b.text_sink_trait,
             b.drop_trait,
+            b.cursor_trait,
         ] {
             push(id);
         }

@@ -755,8 +755,8 @@ fn main() {
             "r.advance(); continue",
             "r.advance(); r.row = key; continue",
         ),
-        "V1005",
-        "cannot retain a view of 'key' in 'r'",
+        "V1004",
+        "conflicting loan acquired here and still held by 'r'",
     );
     // A broad result must still retain the receiver itself through cleanup.
     let broad = library
@@ -839,7 +839,7 @@ fn main() {
             .replace("region work { scratch }", "")
             .replace("region data { row }", "region data { row, scratch }"),
         "V1005",
-        "survives changes to this capture",
+        "returned view would escape",
     );
 }
 
@@ -1049,7 +1049,7 @@ fn main() {
         )
         .replace("self.row = self.next", "self.row = self.scratch[0]")
         .replace("self.scratch[0] += 1", "self.scratch[0] = \"done\"");
-    reject(&linked, "V1005", "survives changes to this capture");
+    reject(&linked, "V1005", "returned view would escape");
 }
 
 #[test]
@@ -1148,7 +1148,7 @@ impl Cursor {{
 }}
 "
         );
-        reject(&loop_lib, "V1005", "survives changes to this capture");
+        reject(&loop_lib, "V1005", "returned view would escape");
     }
 }
 

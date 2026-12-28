@@ -1002,6 +1002,7 @@ impl Checker<'_> {
                         });
                         let opaque = OpaqueId(self.checked.opaques.len());
                         self.checked.opaques.push(CheckedOpaque {
+                            collection: None,
                             bounds,
                             callable: Some(signature.clone()),
                             dependent: false,

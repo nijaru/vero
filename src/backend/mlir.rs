@@ -771,7 +771,7 @@ fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
                 collect_projection(projection, out, count);
             }
         }
-        Expr::Block(block) | Expr::Traversal(block) => collect_block(block, out, count),
+        Expr::Block(block) => collect_block(block, out, count),
         Expr::Scope { deadline, body, .. } => {
             if let Some(deadline) = deadline {
                 collect_expr(deadline, out, count);
@@ -880,7 +880,9 @@ fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
         Expr::Loop(_, head, body, _) => {
             match head.as_ref() {
                 CheckedLoopHead::Loop => {}
-                CheckedLoopHead::While(condition) => collect_condition(condition, out, count),
+                CheckedLoopHead::While(condition) | CheckedLoopHead::Cursor(condition) => {
+                    collect_condition(condition, out, count)
+                }
                 CheckedLoopHead::For(_, expr) | CheckedLoopHead::ComptimeFor(_, expr) => {
                     collect_expr(expr, out, count)
                 }

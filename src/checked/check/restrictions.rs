@@ -494,7 +494,9 @@ impl Ceiling<'_> {
                     CheckedLoopHead::For(_, source) if self.limit != Limit::Portable => {
                         self.expr(source)?
                     }
-                    CheckedLoopHead::While(condition) if self.limit != Limit::Portable => {
+                    CheckedLoopHead::While(condition) | CheckedLoopHead::Cursor(condition)
+                        if self.limit != Limit::Portable =>
+                    {
                         if let CheckedCondition::Value(e) | CheckedCondition::Let(_, e) = condition
                         {
                             self.expr(e)?;
@@ -539,7 +541,7 @@ impl Ceiling<'_> {
                 .iter()
                 .find(|(name, _)| *name == method.name)
                 .map(|(_, id)| *id)
-                .or(method.default_function())
+                .or(method.default_body)
                 .expect("checked trait witness")
         };
         let abstract_dispatch = recv.has_generic()

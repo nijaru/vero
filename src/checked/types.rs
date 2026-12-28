@@ -1683,28 +1683,6 @@ pub fn collect_bound_traits(
     all
 }
 
-pub(crate) fn stable_traversal(
-    program: &CheckedProgram,
-    ty: &Type,
-    trait_id: TraitId,
-) -> Option<TraitRef> {
-    let b = program.builtins;
-    let item = match ty {
-        Type::Array { elem, .. } | Type::List(elem) | Type::Deque(elem)
-            if [b.each_trait, b.each_mut_trait, b.each_take_trait].contains(&trait_id) =>
-        {
-            elem
-        }
-        Type::Range(elem) | Type::Span(elem) if trait_id == b.each_trait => elem,
-        Type::MutSpan(elem) if [b.each_trait, b.each_mut_trait].contains(&trait_id) => elem,
-        _ => return None,
-    };
-    Some(TraitRef {
-        trait_id,
-        args: vec![*item.clone(), Type::Never],
-    })
-}
-
 fn implements_trait_depth(
     program: &CheckedProgram,
     env: &GenericParams,
@@ -1903,9 +1881,6 @@ fn implements_trait_depth(
         && [b.equal_trait, b.order_trait].contains(&target.trait_id)
     {
         return false;
-    }
-    if stable_traversal(program, &ty, target.trait_id).as_ref() == Some(&target) {
-        return true;
     }
     if let Type::Table(kind, _) = ty
         && [b.copy_trait, b.clone_trait].contains(&target.trait_id)

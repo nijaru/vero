@@ -376,16 +376,11 @@ impl Checker<'_> {
             None,
         );
         let receiver = [("self", Mut, cursor.clone())];
-        let next = self.primitive(
+        self.register_fallible_cursor(
+            cursor.clone(),
+            item.clone(),
+            error.clone(),
             BuiltinOp::Hosted(HostedOp::NextDirEntry),
-            Some(cursor.clone()),
-            io_function(
-                "next",
-                params(&receiver),
-                Type::Option(Box::new(item.clone())),
-                Some(error.clone()),
-            ),
-            Some(0),
         );
         self.primitive(
             BuiltinOp::Hosted(HostedOp::NextDirEntryWithKind),
@@ -404,13 +399,7 @@ impl Checker<'_> {
             io_function("drop", params(&receiver), Type::Void, None),
             None,
         );
-        self.io_impl(cursor.clone(), trait_ref(b.drop_trait), vec![], drop);
-
-        let stream = TraitRef {
-            trait_id: b.pull_trait,
-            args: vec![item, error],
-        };
-        self.io_impl(cursor, stream, vec![], next);
+        self.io_impl(cursor, trait_ref(b.drop_trait), vec![], drop);
     }
 
     fn register_process_stream(&mut self, command: Type, channel: Type, error: Type) {
@@ -558,7 +547,7 @@ impl Checker<'_> {
         );
     }
 
-    fn host_struct(
+    pub(super) fn host_struct(
         &mut self,
         module: Option<&'static str>,
         name: &'static str,

@@ -677,59 +677,49 @@ impl Body<'_, '_> {
     ) -> Result<CheckedExpr> {
         let id = LoopId(self.next_loop);
         self.next_loop += 1;
-        let pull_head = match head {
-            ForHead::In(pattern, source)
-                if argument_intent(source).1 == Some(ParamIntent::Mut)
-                    && !matches!(pattern.kind, P::Access(..)) =>
-            {
-                Some((pattern, source))
-            }
-            _ => None,
-        };
-        let range = if pull_head.is_none()
-            && let ForHead::In(pattern, source) = head
-        {
+        self.scopes.push(BTreeMap::new());
+        let mut range = None;
+        let mut condition = None;
+        let mut cursor = None;
+        if let ForHead::In(pattern, source) = head {
             let (source, written) = argument_intent(source);
-            let (pattern, mutable) = match &pattern.kind {
-                P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
-                P::Access(..) => {
-                    return Err(invalid(pattern.span, "invalid for binding intent"));
+            let (pattern, intent) = match &pattern.kind {
+                P::Access(ast::Intent::Mut, inner) if written.is_none() => {
+                    (inner.as_ref(), ParamIntent::Mut)
                 }
-                _ => (pattern, false),
+                P::Access(..) => return Err(invalid(pattern.span, "invalid for binding intent")),
+                _ => (pattern, written.unwrap_or(ParamIntent::Read)),
             };
-            let source = self.expr_with_access(source, None, mutable)?;
+            let source = self.expr_with_access(source, None, intent == ParamIntent::Mut)?;
             if source.ty == Type::Never {
+                self.scopes.pop();
                 return Ok(source);
             }
             if self.gpu_partition_element(&source.ty).is_some() {
-                if !mutable || written.is_some() {
+                if intent != ParamIntent::Mut || written.is_some() {
                     return Err(invalid(
                         source.span,
                         "GPU partition requires a mutable iteration binding",
                     ));
                 }
-            } else if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
-                let value =
-                    self.traversal(id, label, pattern, mutable, written, source, body, span)?;
-                if expected == Some(&Type::Void) {
-                    traversal::check_discard(&value)?;
-                }
+                range = Some(source);
+            } else if matches!(source.ty, Type::Range(_)) && intent == ParamIntent::Read {
+                range = Some(source);
+            } else if let Some((item, operation)) =
+                self.collection_step(&source.ty, intent, source.span)?
+            {
+                let value = self.collection_loop(
+                    id, label, pattern, intent, &item, operation, source, body, span,
+                )?;
+                self.scopes.pop();
                 self.expect(span, &value.ty, expected)?;
                 return Ok(value);
+            } else {
+                let (step, binding) = self.cursor_condition(pattern, source, written)?;
+                condition = Some(step);
+                cursor = binding;
             }
-            Some(source)
-        } else {
-            None
-        };
-        self.scopes.push(BTreeMap::new());
-        // The cursor initializer runs outside the loop. In particular,
-        // a transfer in a call argument cannot target this loop.
-        let (pull, cursor) = if let Some((pattern, source)) = pull_head {
-            let (condition, binding) = self.pull_condition(pattern, source)?;
-            (Some(condition), binding)
-        } else {
-            (None, None)
-        };
+        }
         let result = match head {
             ForHead::Repeat => expected.cloned(),
             _ => Some(Type::Void),
@@ -743,7 +733,7 @@ impl Body<'_, '_> {
             index_bounds: BTreeMap::new(),
         });
         let head = match head {
-            ForHead::In(..) if pull.is_some() => CheckedLoopHead::While(pull.unwrap()),
+            ForHead::In(..) if condition.is_some() => CheckedLoopHead::Cursor(condition.unwrap()),
             ForHead::Repeat => CheckedLoopHead::Loop,
             ForHead::Condition(condition) => CheckedLoopHead::While(self.condition(condition)?),
             ForHead::In(pattern, _) => {

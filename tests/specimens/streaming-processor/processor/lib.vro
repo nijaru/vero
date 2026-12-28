@@ -1,4 +1,4 @@
-import std.collections.Pull
+import std.collections.Cursor
 import std.fs.File
 import std.io.IoError
 
@@ -30,18 +30,22 @@ impl Processor {
     }
 }
 
-pub fn measure(mut lines: some Pull[Str, IoError], threshold: int) -> int ! IoError {
+pub fn measure(mut lines: some Cursor[Result[Str, IoError]], threshold: int) -> int ! IoError {
     var first = 0
-    if let Some(line) = lines.find(|line| line.len() >= threshold)? {
-        first = line.len()
-    }
-    let second = lines.find_map(|line| {
-        let size = line.len()
-        return if size >= threshold {
-            Some(size)
-        } else {
-            None
+    for item in mut lines {
+        let line = (take item)?
+        if line.len() >= threshold {
+            first = line.len()
+            break
         }
-    })?
+    }
+    var second: int? = None
+    for next in mut lines {
+        let line = (take next)?
+        if line.len() >= threshold {
+            second = Some(line.len())
+            break
+        }
+    }
     return first + (second ?? 0)
 }

@@ -389,13 +389,14 @@ pub(super) fn result_carriers(
     generics: &GenericParams,
     ty: &Type,
 ) -> Vec<(Path, bool)> {
-    let each_mut = program.builtins.each_mut_trait;
     let is_exclusive = |ty: &Type| match ty {
         Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => true,
-        Type::Opaque(id, _) => program.opaques[id.0]
-            .bounds
-            .iter()
-            .any(|bound| bound.trait_id == each_mut),
+        Type::Opaque(id, _) => matches!(
+            program.opaques[id.0].collection,
+            Some(
+                CollectionView::Simd { mutable: true } | CollectionView::Map(EntryVisit::ValueMut)
+            )
+        ),
         _ => false,
     };
     map_carriers_with(program, generics, ty, &is_exclusive)

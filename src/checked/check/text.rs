@@ -674,7 +674,12 @@ impl Checker<'_> {
             );
         }
         self.register_arg_each(Type::Args, str.clone(), Some(utf8), "self.get(i)?");
-        let raw = Type::Tuple(vec![Type::Args]);
+        let raw = self.host_struct(
+            None,
+            "$byte_args",
+            false,
+            &[("args", Type::Args), ("index", Type::Int)],
+        );
         let byte_args = self.text_opaque(&raw, &span_bytes, false);
         self.primitive(
             BuiltinOp::Text(ArgsByteTraversal),
@@ -687,7 +692,12 @@ impl Checker<'_> {
             ),
             None,
         );
-        self.register_arg_each(raw, span_bytes.clone(), None, "self.0.get_bytes(i)");
+        self.register_text_step(
+            raw,
+            span_bytes.clone(),
+            GenericParams::default(),
+            "fn body() { let i = self.index; self.index += 1; return self.args.get_bytes(i) }",
+        );
         self.register_split(str.clone(), str);
         self.register_split(span_bytes, Type::U8);
         self.register_span_groups();
@@ -718,8 +728,6 @@ impl Checker<'_> {
     fn register_span_groups(&mut self) {
         let generics = io::binder("T", vec![]);
         let view = Type::Span(Box::new(Type::Param(0)));
-        // A private nominal cursor keeps the Each implementation off user
-        // tuples with the same representation. Both widths share one body.
         let wrapper = StructId(self.checked.structs.len());
         self.checked.structs.push(CheckedStruct {
             name: "$span_groups".into(),
@@ -739,6 +747,7 @@ impl Checker<'_> {
                 ("items", view.clone()),
                 ("size", Type::Int),
                 ("sliding", Type::Bool),
+                ("index", Type::Int),
             ]
             .map(|(name, ty)| CheckedField {
                 name: name.into(),
@@ -769,34 +778,20 @@ impl Checker<'_> {
             );
             self.primitive_flag(id, sliding);
         }
-        let witness = self.checked.opaques[opaque.0].bounds[0].clone();
-        let visit = self.checked.traits[witness.trait_id.0].methods[0].params[1]
-            .ty
-            .substitute(&[cursor.clone(), view, Type::Never]);
-        let mut f = io_function(
-            "each",
-            params(&[("self", Read, cursor.clone()), ("visit", Read, visit)]),
-            Type::Void,
-            None,
-        );
-        f.impl_generic_count = 1;
-        f.generics = generics.clone();
-        self.check_io_body(
-            &mut f,
+        self.register_text_step(
+            cursor,
+            view,
+            generics,
             r#"fn body() {
-            var i = 0
-            for i < self.items.len() {
-                let left = self.items.len() - i
-                if self.sliding and left < self.size { return }
-                let end = i + min(left, self.size)
-                if visit(self.items[i..end]) == .Stop { return }
-                i = if self.sliding { i + 1 } else { end }
-            }
+            let i = self.index
+            if i >= self.items.len() { return None }
+            let left = self.items.len() - i
+            if self.sliding and left < self.size { return None }
+            let end = i + min(left, self.size)
+            self.index = if self.sliding { i + 1 } else { end }
+            return Some(self.items[i..end])
         }"#,
         );
-        let id = self.push_io_function(f);
-        self.io_impl(cursor, witness, vec![], id);
-        self.checked.impls.last_mut().unwrap().generics = generics;
     }
 
     fn register_string_methods(&mut self) {
@@ -964,9 +959,10 @@ impl Checker<'_> {
     fn text_opaque(&mut self, hidden: &Type, item: &Type, dependent: bool) -> Type {
         let id = OpaqueId(self.checked.opaques.len());
         self.checked.opaques.push(CheckedOpaque {
+            collection: None,
             bounds: vec![TraitRef {
-                trait_id: self.checked.builtins.each_trait,
-                args: vec![item.clone(), Type::Never],
+                trait_id: self.checked.builtins.cursor_trait,
+                args: vec![item.clone()],
             }],
             callable: None,
             dependent,
@@ -997,7 +993,25 @@ impl Checker<'_> {
             .parameter_defaults
             .insert(id, vec![None, Some(Self::crlf_default())]);
 
-        let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::U8]);
+        let cursor = self.host_struct(
+            None,
+            if item == Type::Str {
+                "$str_parts"
+            } else {
+                "$byte_parts"
+            },
+            false,
+            &[
+                ("input", item.clone()),
+                ("separator", separator.clone()),
+                ("mode", Type::U8),
+                ("index", Type::Int),
+            ],
+        );
+        let Type::Struct(id, _) = &cursor else {
+            unreachable!()
+        };
+        self.checked.structs[id.0].is_view = true;
         let view = self.text_opaque(&cursor, &item, true);
         let lines = self.primitive(
             BuiltinOp::Text(TextOp::Lines),
@@ -1050,33 +1064,45 @@ impl Checker<'_> {
             Some(0),
         );
         self.checked.functions[next.0].is_pub = false;
-        let each = self.checked.builtins.each_trait;
-        let witness = TraitRef {
-            trait_id: each,
-            args: vec![item.clone(), Type::Never],
-        };
-        let visit = self.checked.traits[each.0].methods[0].params[1]
-            .ty
-            .substitute(&[cursor.clone(), item, Type::Never]);
-        let mut f = io_function(
-            "each",
-            params(&[("self", Read, cursor.clone()), ("visit", Read, visit)]),
-            Type::Void,
-            None,
-        );
-        self.check_io_body(
-            &mut f,
+        // Parts borrow the descriptor's backing, not the position field.
+        self.checked.functions[next.0].from_sources = vec![DependencySource::inherited(0, vec![])];
+        self.register_text_step(
+            cursor,
+            item,
+            GenericParams::default(),
             r#"fn body() {
-            var i = 0
-            for i >= 0 {
-                let Some((part, next)) = self.split_next(i) else { return }
-                if visit(part) == .Stop { return }
-                i = next
-            }
+            if self.index < 0 { return None }
+            let Some((part, next)) = self.split_next(self.index) else { return None }
+            self.index = next
+            return Some(part)
         }"#,
         );
+    }
+
+    fn register_text_step(
+        &mut self,
+        cursor: Type,
+        item: Type,
+        generics: GenericParams,
+        source: &str,
+    ) {
+        let witness = TraitRef {
+            trait_id: self.checked.builtins.cursor_trait,
+            args: vec![item.clone()],
+        };
+        let mut f = io_function(
+            "next",
+            params(&[("self", Mut, cursor.clone())]),
+            Type::Option(Box::new(item)),
+            None,
+        );
+        f.from_sources.push(DependencySource::broad(0));
+        f.impl_generic_count = generics.params.len();
+        f.generics = generics.clone();
+        self.check_io_body(&mut f, source);
         let id = self.push_io_function(f);
         self.io_impl(cursor, witness, vec![], id);
+        self.checked.impls.last_mut().unwrap().generics = generics;
     }
 
     fn text_body(&mut self, name: &str, owner: Type, ret: Type, source: &str) {
@@ -1087,14 +1113,10 @@ impl Checker<'_> {
     }
 
     fn register_arg_each(&mut self, owner: Type, item: Type, error: Option<Type>, get: &str) {
-        let each = self.checked.builtins.each_trait;
-        let trait_ref = TraitRef {
-            trait_id: each,
-            args: vec![item.clone(), error.clone().unwrap_or(Type::Never)],
-        };
-        let visit = self.checked.traits[each.0].methods[0].params[1]
-            .ty
-            .substitute(&[owner.clone(), item, trait_ref.args[1].clone()]);
+        let visit = io::callback(
+            vec![(Read, item)],
+            Type::Enum(self.checked.builtins.control_enum, vec![]),
+        );
         let mut f = io_function(
             "each",
             params(&[("self", Read, owner.clone()), ("visit", Read, visit)]),
@@ -1114,7 +1136,7 @@ impl Checker<'_> {
         }}"#
             ),
         );
-        let id = self.push_io_function(f);
-        self.io_impl(owner, trait_ref, vec![], id);
+        f.inherent_on = Some(owner);
+        self.push_io_function(f);
     }
 }

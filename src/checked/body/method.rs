@@ -327,9 +327,6 @@ impl Body<'_, '_> {
             self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
         }
         let ret_ty = self.method_result(&tm, &full_subst);
-        if matches!(tm.default_body, Some(MethodDefault::EachAdapter)) {
-            return self.each_adapter(ret_ty, checked, span);
-        }
         Ok((
             ret_ty,
             C::Call(
@@ -350,16 +347,6 @@ impl Body<'_, '_> {
         recv_ty: &Type,
         name: &str,
         span: Span,
-    ) -> Vec<(TraitRef, usize)> {
-        self.dot_trait_candidates_with(recv_ty, name, span, false)
-    }
-
-    fn dot_trait_candidates_with(
-        &self,
-        recv_ty: &Type,
-        name: &str,
-        span: Span,
-        pull_next_fallback: bool,
     ) -> Vec<(TraitRef, usize)> {
         let receiver_method = |m: &CheckedTraitMethod| {
             m.name == name && m.params.first().is_some_and(|p| p.name == "self")
@@ -384,20 +371,6 @@ impl Body<'_, '_> {
         } else {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
             let mut queue = self.checker.traits_in_scope(span.file);
-            let b = self.program().builtins;
-            if pull_next_fallback && name == "next" {
-                queue.push(b.pull_trait);
-            } else {
-                for (id, _) in b.search_traits() {
-                    if self.program().traits[id.0]
-                        .methods
-                        .iter()
-                        .any(|m| m.default_body.is_some() && receiver_method(m))
-                    {
-                        queue.push(id);
-                    }
-                }
-            }
             let mut checked_traits = BTreeSet::new();
             while let Some(tid) = queue.pop() {
                 if !checked_traits.insert(tid) {
@@ -444,11 +417,7 @@ impl Body<'_, '_> {
                         })
                         .collect()
                 };
-                for tr in
-                    matched_refs
-                        .into_iter()
-                        .chain(stable_traversal(self.program(), recv_ty, tid))
-                {
+                for tr in matched_refs {
                     if let Some(m_idx) = self.program().traits[tid.0]
                         .methods
                         .iter()
@@ -510,9 +479,6 @@ impl Body<'_, '_> {
     ) -> Result<(Type, C)> {
         let recv_ty = self.normalize(&base.ty);
         let mut candidates = self.dot_trait_candidates(&recv_ty, name, span);
-        if candidates.is_empty() && name == "next" {
-            candidates = self.dot_trait_candidates_with(&recv_ty, name, span, true);
-        }
         if candidates.is_empty() {
             if name == "drop" {
                 return Err(Diagnostic::invalid(
@@ -576,16 +542,9 @@ impl Body<'_, '_> {
         let self_acq = match self_param.intent {
             ParamIntent::Read | ParamIntent::RangeRead => Acquisition::Read,
             ParamIntent::Mut | ParamIntent::RangeMut => {
-                // Fresh producers supply their own storage. An adapter can
-                // also embed an explicitly transferred source.
-                let fresh = trait_ref.trait_id == self.program().builtins.pull_trait
+                let fresh = trait_ref.trait_id == self.program().builtins.cursor_trait
                     && !matches!(base.kind, C::Place(_) | C::Project(..));
-                let transferred = matches!(tm.default_body, Some(MethodDefault::EachAdapter))
-                    && matches!(
-                        base.acquisition,
-                        Some(Acquisition::Move | Acquisition::Copy)
-                    );
-                if !fresh && !transferred {
+                if !fresh {
                     self.writable_expr(&base)?;
                 }
                 Acquisition::Mut
@@ -618,9 +577,6 @@ impl Body<'_, '_> {
             self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
         }
         let ret_ty = self.method_result(&tm, &full_subst);
-        if matches!(tm.default_body, Some(MethodDefault::EachAdapter)) {
-            return self.each_adapter(ret_ty, checked, span);
-        }
         Ok((
             ret_ty,
             C::Call(
@@ -786,10 +742,10 @@ impl Body<'_, '_> {
         )?;
         let mut pending = None;
         for (arg, index) in args.iter().zip(indices) {
-            self.complete_traversal_bounds(&method.generics, solved, &mut pending);
+            self.complete_cursor_bounds(&method.generics, solved, &mut pending);
             checked.push(self.trait_argument(&method.params[index], &arg.value, solved)?);
         }
-        self.complete_traversal_bounds(&method.generics, solved, &mut pending);
+        self.complete_cursor_bounds(&method.generics, solved, &mut pending);
         Ok(checked)
     }
 

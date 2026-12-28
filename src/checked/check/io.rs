@@ -40,6 +40,19 @@ fn error_projection(trait_id: TraitId) -> Type {
     }
 }
 
+pub(super) fn callback(params: Vec<(ParamIntent, Type)>, result: Type) -> Type {
+    Type::Callable(Box::new(CallableSignature {
+        effects: CallableEffects::default(),
+        abi: CallableAbi::Native,
+        owned: false,
+        send: false,
+        share: false,
+        mode: CallableMode::Serial,
+        params,
+        result,
+    }))
+}
+
 pub(super) fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
     spec.iter()
         .enumerate()
@@ -227,13 +240,16 @@ impl Checker<'_> {
             false,
         );
 
-        let stream = TraitRef {
-            trait_id: b.pull_trait,
-            args: vec![Type::Str, io_error.clone()],
-        };
+        let stream = self.register_fallible_cursor(
+            FileLines,
+            Type::Str,
+            io_error.clone(),
+            BuiltinOp::Io(IoOp::NextLine),
+        );
         let opaque = OpaqueId(self.checked.opaques.len());
         self.checked.opaques.push(CheckedOpaque {
-            bounds: vec![stream.clone()],
+            collection: None,
+            bounds: vec![stream],
             callable: None,
             dependent: true,
             hidden: Some(FileLines),
@@ -270,17 +286,6 @@ impl Checker<'_> {
         }
         self.register_reader(File, BuiltinOp::Io(IoOp::Read));
         self.register_lines(File, Mut, IoOp::Lines, opaque_lines.clone());
-        let next = self.io_primitive(
-            "next",
-            IoOp::NextLine,
-            Some(FileLines),
-            &cursor_receiver,
-            Type::Option(Box::new(Type::Str)),
-            Some(io_error.clone()),
-            true,
-        );
-        self.io_impl(FileLines, stream, vec![], next);
-
         let drop_file = self.io_primitive(
             "drop",
             IoOp::DropFile,
@@ -302,6 +307,45 @@ impl Checker<'_> {
         );
         self.io_impl(FileLines, trait_ref(b.drop_trait), vec![], drop_lines);
         self.register_standard_streams(opaque_lines);
+    }
+
+    // Keep the host ABI's Result[Option[T], E] private. An error is a
+    // produced item; only successful exhaustion ends a cursor loop.
+    pub(super) fn register_fallible_cursor(
+        &mut self,
+        owner: Type,
+        item: Type,
+        error: Type,
+        op: BuiltinOp,
+    ) -> TraitRef {
+        let receiver = [("self", ParamIntent::Mut, owner.clone())];
+        let mut raw = io_function(
+            "read_step",
+            params(&receiver),
+            Type::Option(Box::new(item.clone())),
+            Some(error.clone()),
+        );
+        raw.is_pub = false;
+        self.primitive(op, Some(owner.clone()), raw, Some(0));
+        let result = Type::result(item, error);
+        let mut step = io_function(
+            "next",
+            params(&receiver),
+            Type::Option(Box::new(result.clone())),
+            None,
+        );
+        step.from_sources.push(DependencySource::broad(0));
+        self.check_io_body(&mut step, r#"fn body() {
+            let Some(item) = self.read_step() catch e => return Some(.Err(take e)) else { return None }
+            return Some(.Ok(take item))
+        }"#);
+        let next = self.push_io_function(step);
+        let witness = TraitRef {
+            trait_id: self.checked.builtins.cursor_trait,
+            args: vec![result],
+        };
+        self.io_impl(owner, witness.clone(), vec![], next);
+        witness
     }
 
     pub(super) fn register_reader(&mut self, owner: Type, op: BuiltinOp) {

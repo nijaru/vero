@@ -5709,8 +5709,8 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
             &[("let local", "local backing storage is declared here")],
         ),
         (
-            "loop exit captured binding",
-            "fn bad(names: Str, mut owner: Text) -> Str? from owner {\n    for name in names.split(\",\") {\n        owner = text(name) catch _ => trap()\n        return Some(owner.str())\n    }\n    return None\n}\nfn main() { assert(true) }\n",
+            "collection loop exit captured binding",
+            "fn bad(names: Str, mut owner: Text) -> Str? from owner {\n    for name in [names] {\n        owner = text(name) catch _ => trap()\n        return Some(owner.str())\n    }\n    return None\n}\nfn main() { assert(true) }\n",
             "return Some(owner.str())",
             &[(
                 "mut owner: Text",

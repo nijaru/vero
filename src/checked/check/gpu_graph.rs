@@ -246,7 +246,7 @@ impl Uses {
                 }
             }
             C::Place(place) => self.place(p, locals, place),
-            C::Block(b) | C::Traversal(b) => self.block(p, locals, b),
+            C::Block(b) => self.block(p, locals, b),
             C::Scope { deadline, body, .. } => {
                 self.optional(p, locals, deadline.as_deref());
                 self.block(p, locals, body);
@@ -313,7 +313,9 @@ impl Uses {
                     CheckedLoopHead::For(_, e) | CheckedLoopHead::ComptimeFor(_, e) => {
                         visit(self, e)
                     }
-                    CheckedLoopHead::While(c) => self.condition(p, locals, c),
+                    CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) => {
+                        self.condition(p, locals, c)
+                    }
                     _ => (),
                 }
                 self.block(p, locals, b);
@@ -351,7 +353,7 @@ impl Uses {
                                         .iter()
                                         .find(|(name, _)| *name == method.name)
                                         .map(|(_, id)| *id)
-                                        .or_else(|| method.default_function())
+                                        .or(method.default_body)
                                 {
                                     self.edges.push((id, e.span));
                                 }

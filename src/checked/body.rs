@@ -53,7 +53,7 @@ use place::YieldShape;
 
 use erasure::erased_box;
 
-use super::types::{collect_bound_traits, stable_traversal, unify_pattern};
+use super::types::{collect_bound_traits, unify_pattern};
 use super::*;
 use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
@@ -134,7 +134,6 @@ pub(super) fn check(
     if body.accessor.is_some() {
         YieldShape {
             unvisited: body.yield_sites,
-            resume_sites: &mut body.checker.resume_sites,
         }
         .check(&block)?;
     }
@@ -522,7 +521,7 @@ impl Body<'_, '_> {
                 && let Some(tail) = &block.tail
             {
                 scope::check_discard(tail)?;
-                traversal::check_discard(tail)?;
+
                 self.check_must_use(tail)?;
             }
             if self.ret != Type::Void || block.ty != Type::Void {

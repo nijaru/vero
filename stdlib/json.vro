@@ -596,8 +596,8 @@ fn value_at(source: Str, nodes: [Node], index: int) -> Value from (source, nodes
     return Value { source: source, nodes: nodes[index..index + nodes[index].width] }
 }
 
-impl Items {
-    pub fn next(mut self) -> Value? from value self {
+impl Cursor[Value] for Items {
+    fn next(mut self) -> Value? from self {
         let i = self.pos
         if i == self.nodes.len() {
             return None
@@ -607,8 +607,8 @@ impl Items {
     }
 }
 
-impl Members {
-    pub fn next(mut self) -> (Value, Value)? from value self {
+impl Cursor[(Value, Value)] for Members {
+    fn next(mut self) -> (Value, Value)? from self {
         let key = self.pos
         if key == self.nodes.len() {
             return None
@@ -616,24 +616,14 @@ impl Members {
         let value = self.advance()
         return Some((value_at(self.source, self.nodes, key), value_at(self.source, self.nodes, value)))
     }
+}
 
+impl Members {
     # The key at pos always occupies one index entry.
     fn advance(mut self) -> int {
         let value = self.pos + 1
         self.pos = value + self.nodes[value].width
         return value
-    }
-}
-
-impl Pull[Value] for Items {
-    fn next(mut self) -> Value? {
-        return self.next()
-    }
-}
-
-impl Pull[(Value, Value)] for Members {
-    fn next(mut self) -> (Value, Value)? {
-        return self.next()
     }
 }
 
@@ -688,26 +678,22 @@ impl[K: Copy, const N: int] Schema[K, N] {
     }
 }
 
-impl[K: Copy, const N: int] Pull[(K, Value), FieldsError] for Fields[K, N] {
-    fn next(mut self) -> (K, Value)? ! FieldsError {
-        return self.next()?
-    }
-}
-
-impl[K: Copy, const N: int] Fields[K, N] {
-    pub fn next(mut self) -> (K, Value)? ! FieldsError from value self {
-        if self.members.pos < self.members.nodes.len() {
-            let key = value_at(self.members.source, self.members.nodes, self.members.pos)
-            let i = self.schema.field_index(key)?
-            if self.seen[i] {
-                fail .Duplicate(key.offset())
-            }
-            self.seen[i] = true
-            let pos = self.members.advance()
-            let tag = self.schema.entries[i].1
-            return Some((tag, value_at(self.members.source, self.members.nodes, pos)))
+impl[K: Copy, const N: int] Cursor[Result[(K, Value), FieldsError]] for Fields[K, N] {
+    fn next(mut self) -> Result[(K, Value), FieldsError]? from self {
+        let key_pos = self.members.pos
+        if key_pos == self.members.nodes.len() {
+            return None
         }
-        return None
+        # An invalid field is still one item. Consume it before reporting the error.
+        let pos = self.members.advance()
+        let key = value_at(self.members.source, self.members.nodes, key_pos)
+        let i = self.schema.field_index(key) catch e => return Some(.Err(take e))
+        if self.seen[i] {
+            return Some(.Err(.Duplicate(key.offset())))
+        }
+        self.seen[i] = true
+        let tag = self.schema.entries[i].1
+        return Some(.Ok((tag, value_at(self.members.source, self.members.nodes, pos))))
     }
 }
 

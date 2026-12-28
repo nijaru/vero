@@ -48,7 +48,6 @@ impl Builder<'_> {
             captures: match &expr.kind {
                 CheckedExprKind::Closure(captures) => captures
                     .iter()
-                    // An adapter may own a temporary rather than borrow a local.
                     .filter_map(|c| {
                         let place = c.value.place()?;
                         Some(InspectedCapture {
@@ -294,8 +293,6 @@ impl Builder<'_> {
                 self.extend_temporary(expr);
             }
             if let Some(borrower) = borrower
-                && !(matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent)
-                    && Self::borrowed_cursor_root(expr).is_some())
                 && (!expr.ty.may_carry_view(self.program, self.env())
                     || may_own_backing(self.program, self.env(), &expr.ty))
             {
@@ -368,15 +365,8 @@ impl Builder<'_> {
             }
             FunctionAddress(..) => self.set(out, vec![]),
             Closure(captures) => {
-                let adapter =
-                    matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent);
-                let frame = if adapter {
-                    Self::adapter_frame(captures)
-                } else {
-                    None
-                };
                 let named = matches!(&expr.ty, Type::Closure(shape) if shape.named_captures);
-                self.prepare_environment(out, captures, adapter || named, frame);
+                self.prepare_environment(out, captures, named);
             }
             Scope {
                 registrar,
@@ -409,7 +399,7 @@ impl Builder<'_> {
                     fixed,
                 });
             }
-            Block(block) | Traversal(block) => self.block(block, Some(out), None),
+            Block(block) => self.block(block, Some(out), None),
             Tuple(items) | Array(items) => {
                 let array = matches!(expr.ty, Type::Array { .. });
                 let mut inputs = Vec::new();
@@ -573,7 +563,7 @@ impl Builder<'_> {
                             .get(&Self::receiver_value(&arg.value).id)
                             .cloned();
                         let transfers =
-                            self.source_transfers(target, arg, slot, place, slice_window);
+                            self.source_transfers(target, arg, slot, place, slice_window, &expr.ty);
                         for mut transfer in transfers {
                             self.record_application(target, args, arg, &mut transfer);
                             deps.push(transfer);
@@ -981,12 +971,23 @@ impl Builder<'_> {
                     },
                 );
                 self.cleanup.push(Vec::new());
+                let cursor_step = matches!(head.as_ref(), CheckedLoopHead::Cursor(_));
                 match head.as_mut() {
                     CheckedLoopHead::Loop => {
                         self.jump(iterate);
                         self.current = Some(iterate);
                     }
-                    CheckedLoopHead::While(condition) => {
+                    CheckedLoopHead::While(condition) | CheckedLoopHead::Cursor(condition) => {
+                        if cursor_step {
+                            let CheckedCondition::Let(_, step) = condition else {
+                                unreachable!()
+                            };
+                            let Call(_, args) = &step.kind else {
+                                unreachable!()
+                            };
+                            self.current_scope()
+                                .push(Cleanup::EndStep(args[0].value.id, step.span));
+                        }
                         self.jump(iterate);
                         self.current = Some(iterate);
                         self.condition(condition, enter, end);
@@ -1074,26 +1075,6 @@ impl Builder<'_> {
                 }
                 self.current = None;
             }
-        }
-    }
-
-    // A fresh Pull adapter can forward views into a borrowed cursor, but
-    // not into a producer owned by the temporary. Returning the root cursor
-    // expression keeps callback captures (which cannot escape via bool or
-    // `from value item`) off the returned item's loan.
-    fn borrowed_cursor_root(expr: &CheckedExpr) -> Option<ExprId> {
-        let CheckedExprKind::Closure(captures) = &expr.kind else {
-            return None;
-        };
-        let source = captures.first()?;
-        if source.formation == Acquisition::Mut {
-            Some(source.value.id)
-        } else if source.formation == Acquisition::Move
-            && matches!(source.value.ty, Type::Opaque(..))
-        {
-            Self::borrowed_cursor_root(&source.value)
-        } else {
-            None
         }
     }
 
@@ -1213,6 +1194,7 @@ impl Builder<'_> {
         slot: Slot,
         place: Option<Footprint>,
         slice_window: Option<(Option<i128>, Option<i128>)>,
+        result: &Type,
     ) -> Vec<Transfer> {
         let window = match target {
             // `from` identifies possible sources, never an identity mapping.
@@ -1280,41 +1262,19 @@ impl Builder<'_> {
                 ..
             } => {
                 let method = &self.program.traits[trait_id.0].methods[*method_index];
-                // Component paths are declared against Result, but ! never
-                // exposes the success payload directly, including its loans.
-                // On DynMethod, `strip_never_error` is `error != Type::Never`.
-                let infallible = *trait_id == self.program.builtins.pull_trait
-                    && (matches!(target, CallTarget::TraitMethod { trait_args, .. }
-                        if trait_args.last() == Some(&Type::Never))
-                        || matches!(
-                            target,
-                            CallTarget::DynMethod {
-                                strip_never_error: false,
-                                ..
-                            }
-                        ));
-                let cursor_root = (*trait_id == self.program.builtins.pull_trait
-                    && arg.parameter == 0)
-                    .then(|| Self::borrowed_cursor_root(&arg.value))
-                    .flatten();
-                method
-                    .from_sources
+                // Substitution can reveal new alternatives inside a generic
+                // result (notably Cursor[Result[T, E]]). Resolve their lending
+                // keys separately so a publication for Ok cannot cover Err.
+                let mut sources = method.from_sources.clone();
+                super::super::check::lending::receiver_sources(
+                    &method.params,
+                    result,
+                    &mut sources,
+                );
+                sources
                     .iter()
                     .filter(|s| s.param == arg.parameter)
-                    .filter_map(|source| {
-                        let mut transfer = declared(source);
-                        if let Some(root) = cursor_root {
-                            transfer.slot = Slot::Expr(root);
-                            transfer.place = self.places.get(&root).cloned();
-                        }
-                        if infallible && !transfer.component.is_empty() {
-                            transfer.component = transfer
-                                .component
-                                .strip_prefix(payload_path(VariantId::Ok).as_slice())?
-                                .to_vec();
-                        }
-                        Some(transfer)
-                    })
+                    .map(declared)
                     .collect()
             }
             CallTarget::Builtin(BuiltinOp::Span | BuiltinOp::SpanMut)
@@ -1404,8 +1364,14 @@ impl Builder<'_> {
                 .iter()
                 .filter(|b| !b.growth)
             {
+                // A requirement compares existing publications, not a new
+                // writeback. Keep the original span-window identity.
+                let mut allowed = self.writeback_transfers(args, &bound.sources);
+                for source in &mut allowed {
+                    source.window = None;
+                }
                 self.emit(Event::Require {
-                    allowed: self.writeback_transfers(args, &bound.sources),
+                    allowed,
                     argument: Slot::Expr(arg.value.id),
                     span: arg.value.span,
                     bound: bound.clone(),

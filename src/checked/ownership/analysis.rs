@@ -251,10 +251,6 @@ impl Analyzer<'_> {
             BackingOrigin::Projection(local) => {
                 Some((self.locals[local.0].span, "projection is bound here".into()))
             }
-            BackingOrigin::AdapterFrame(file, start, end) => Some((
-                Span { file, start, end },
-                "adapter borrows this call's storage here".into(),
-            )),
             BackingOrigin::GpuScope(_, file, start, end) => {
                 Some((Span { file, start, end }, "GPU work admitted here".into()))
             }
@@ -823,20 +819,8 @@ impl Analyzer<'_> {
                 out,
                 captures,
                 dependent,
-                frame,
             } => {
                 let mut values = Dependencies::new();
-                if let Some(span) = frame {
-                    values.insert(Dependency {
-                        carrier: None,
-                        lent: None,
-                        origin: BackingOrigin::AdapterFrame(span.file, span.start, span.end),
-                        loan: None,
-                        component: vec![],
-                        role: DependencyRole::Provenance,
-                        via: None,
-                    });
-                }
                 for (slot, formation, span) in captures {
                     let deps = state.values.get(slot).into_iter().flatten();
                     if *dependent || matches!(formation, Acquisition::Read | Acquisition::Mut) {
@@ -963,6 +947,28 @@ impl Analyzer<'_> {
                     }
                 }
                 state.values.insert(Slot::Local(*local), values);
+            }
+            Event::EndStep(receiver, span) => {
+                // Only the receiver borrow expires. Published inherited backing
+                // can outlive this step, even when it was returned inside a sum.
+                let id = LoanId::Argument(*receiver);
+                if validate
+                    && self.live[node].iter().any(|(slot, demand)| {
+                        state.values.get(slot).into_iter().flatten().any(|dep| {
+                            demand.includes(self.program, dep)
+                                && dep
+                                    .loan
+                                    .as_ref()
+                                    .is_some_and(|loan| loan.id == id || loan.parents.contains(&id))
+                        })
+                    })
+                {
+                    return Err(Diagnostic::invalid(
+                        "V1004",
+                        "cursor step loan cannot outlive the iteration",
+                    )
+                    .at(*span));
+                }
             }
             Event::EndProjection(local) => {
                 if validate {
@@ -1698,13 +1704,6 @@ impl Analyzer<'_> {
                         let cause = match dep.origin {
                             BackingOrigin::Projection(local) => {
                                 return Err(self.projection_escape(*span, local));
-                            }
-                            BackingOrigin::AdapterFrame(..) => {
-                                return Err(self.dependency_violation(
-                                    dep,
-                                    *span,
-                                    "a scoped traversal adapter cannot escape its defining call",
-                                ));
                             }
                             BackingOrigin::GpuScope(..) => {
                                 return Err(self.dependency_violation(

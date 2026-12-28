@@ -70,40 +70,11 @@ impl Builder<'_> {
         self.block_in(body, Some(Slot::Expr(id)), None, vec![cleanup]);
     }
 
-    // The argument slot itself can die even when all the data it points
-    // to survives. Record that dependency at formation, before a generic
-    // helper can hide the adapter's representation behind its result.
-    pub(super) fn adapter_frame(captures: &[Capture]) -> Option<Span> {
-        let [source, callback] = captures else {
-            unreachable!()
-        };
-        let borrowed = |access| matches!(access, Acquisition::Read | Acquisition::Mut);
-        if borrowed(callback.formation)
-            || matches!(callback.value.ty, Type::Callable(_))
-            || matches!(&callback.value.ty, Type::Closure(c) if c.fields.iter().any(|(a, _)| borrowed(*a)))
-        {
-            return Some(callback.value.span);
-        }
-        // Mutable receivers always borrow the caller's place. Only a read
-        // receiver can point at a by-value parameter slot in this frame.
-        (source.formation == Acquisition::Read
-            && !matches!(
-                source.value.ty,
-                Type::List(_)
-                    | Type::Array { .. }
-                    | Type::Struct(..)
-                    | Type::Enum(..)
-                    | Type::Deque(_)
-            ))
-        .then_some(source.value.span)
-    }
-
     pub(super) fn prepare_environment(
         &mut self,
         out: Slot,
         captures: &mut [Capture],
         dependent: bool,
-        frame: Option<Span>,
     ) {
         let mut prepared = Vec::new();
         for capture in captures.iter_mut() {
@@ -172,7 +143,6 @@ impl Builder<'_> {
             out,
             captures: prepared,
             dependent,
-            frame,
         });
     }
 
@@ -195,7 +165,7 @@ impl Builder<'_> {
             unreachable!()
         };
         let result_paths = carrier_paths(self.program, self.env(), &shape.signature.result);
-        self.prepare_environment(Slot::Expr(task.id), captures, true, None);
+        self.prepare_environment(Slot::Expr(task.id), captures, true);
         let local = self
             .cleanup
             .iter()

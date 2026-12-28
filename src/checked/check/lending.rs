@@ -56,7 +56,7 @@ fn operation(
                 && program.traits[imp.trait_ref.trait_id.0]
                     .methods
                     .iter()
-                    .any(|m| m.name == *name && m.default_function().is_some())
+                    .any(|m| m.name == *name && m.default_body.is_some())
             {
                 bounds.push(imp.trait_ref.substitute(args));
             }
@@ -168,7 +168,11 @@ fn alternatives(ty: &Type) -> Vec<Vec<VariantId>> {
 
 // A maximum on a sum applies independently to each payload. Keep these
 // coordinates on the transfer, so refining one leaf cannot mask its siblings.
-fn receiver_sources(params: &[CheckedParam], result: &Type, sources: &mut Vec<DependencySource>) {
+pub(in crate::checked) fn receiver_sources(
+    params: &[CheckedParam],
+    result: &Type,
+    sources: &mut Vec<DependencySource>,
+) {
     if params.first().is_none_or(|p| p.name != "self") {
         return;
     }

@@ -756,35 +756,33 @@ fn select(src: Str) -> Str from src {
 }
 
 #[test]
-fn deferred_helper_cannot_restart_traversal_after_stop() {
+fn cached_cursor_loops_recheck_a_changed_step_interface() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let library = r#"import std.collections.Pull
-pub struct Cursor { pos: int, cleanups: int }
-impl Pull[int] for Cursor {
+    let library = r#"pub struct Counter { pos: int }
+impl Cursor[int] for Counter {
     fn next(mut self) -> int? {
         self.pos += 1
         return Some(self.pos)
     }
 }
-fn finish(mut c: Cursor) { c.cleanups += 1 }
-pub fn cleanup(mut c: Cursor) { finish(mut c) }
 "#;
     let (lib, app) = pair(
         temp.path(),
         library,
-        r#"import lib.{Cursor, cleanup}
-fn produce(mut c: Cursor, visit: (int) -> Control) {
-    defer { cleanup(mut c) }
-    if let .Stop = visit(1) { return }
+        r#"import lib.Counter
+fn produce(mut c: Counter) -> int {
+    for n in mut c { return n }
+    return 0
 }
 "#,
     );
     success(vero(&app, &["check"]));
-    // Only a private body changes. A cached success must not mask the new
-    // traversal through an otherwise unchanged public helper.
     fs::write(
         &lib,
-        library.replace("c.cleanups += 1", "for n in mut c { break }"),
+        library
+            .replace("Cursor[int]", "Cursor[bool]")
+            .replace("int?", "bool?")
+            .replace("Some(self.pos)", "Some(self.pos > 0)"),
     )
     .unwrap();
     for args in [
@@ -794,15 +792,8 @@ fn produce(mut c: Cursor, visit: (int) -> Control) {
         let rejected = vero(&app, args);
         assert!(!rejected.status.success(), "accepted: {args:?}");
         let diag: Value = serde_json::from_slice(&rejected.stderr).unwrap();
-        assert_eq!(diag["code"], "V1012", "{diag}");
         assert_eq!(diag["primary"]["line"], 3, "{diag}");
-        assert!(
-            diag["message"]
-                .as_str()
-                .unwrap()
-                .contains("advance a stream"),
-            "{diag}"
-        );
+        assert!(diag["message"].as_str().unwrap().contains("int"), "{diag}");
     }
     fs::write(&lib, library).unwrap();
     success(vero(&app, &["check"]));

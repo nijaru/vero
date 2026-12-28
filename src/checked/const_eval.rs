@@ -632,8 +632,12 @@ impl Eval<'_> {
             self.tick(body.span)?;
             match head {
                 CheckedLoopHead::Loop => (),
-                CheckedLoopHead::While(c) if !self.condition(c, frame)? => return Ok(None),
-                CheckedLoopHead::While(_) => (),
+                CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c)
+                    if !self.condition(c, frame)? =>
+                {
+                    return Ok(None);
+                }
+                CheckedLoopHead::While(_) | CheckedLoopHead::Cursor(_) => (),
                 CheckedLoopHead::Expanded(_) => {
                     unreachable!("constant evaluation precedes specialization")
                 }
@@ -773,7 +777,7 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
         C::Loop(_, head, body, _) => {
             match &**head {
                 CheckedLoopHead::Loop => (),
-                CheckedLoopHead::While(c) => cond(c)?,
+                CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) => cond(c)?,
                 CheckedLoopHead::For(p, range) | CheckedLoopHead::ComptimeFor(p, range) => {
                     validate_pattern(p)?;
                     let C::Range {

@@ -488,12 +488,11 @@ impl Body<'_, '_> {
 // A marker denotes a path that can fall through having yielded. A return
 // kills that path; a loop back edge must never be reached with a marker.
 // Yields in value operands (and other unhandled shapes) are not continuations.
-pub(super) struct YieldShape<'a> {
+pub(super) struct YieldShape {
     pub(super) unvisited: BTreeMap<ExprId, Span>,
-    pub(super) resume_sites: &'a mut BTreeSet<ExprId>,
 }
 
-impl YieldShape<'_> {
+impl YieldShape {
     pub(super) fn check(mut self, block: &CheckedBlock) -> Result<()> {
         self.block(block, None)?;
         if let Some((_, &span)) = self.unvisited.first_key_value() {
@@ -536,14 +535,7 @@ impl YieldShape<'_> {
             | C::WithProjection {
                 body, otherwise, ..
             } => {
-                let remaining = self.unvisited.len();
                 let yes = self.block(body, prior)?;
-                // A forwarded projection resumes only if its body yielded,
-                // not if the accessor missed and the else branch yielded.
-                if matches!(expr.kind, C::WithProjection { .. }) && self.unvisited.len() < remaining
-                {
-                    self.resume_sites.insert(expr.id);
-                }
                 let no = otherwise
                     .as_ref()
                     .map(|e| self.expr(e, prior))
@@ -579,7 +571,6 @@ impl YieldShape<'_> {
     }
 
     fn block(&mut self, block: &CheckedBlock, mut site: Option<Span>) -> Result<Option<Span>> {
-        let mut deferred = Vec::new();
         for stmt in &block.statements {
             match stmt {
                 CheckedStmt::Yield(value) | CheckedStmt::YieldIfPresent(value) => {
@@ -592,13 +583,7 @@ impl YieldShape<'_> {
                     }
                     site = Some(value.span);
                 }
-                CheckedStmt::Defer(_, expr) => {
-                    if site.is_some() {
-                        self.resume_sites.insert(expr.id);
-                    } else {
-                        deferred.push((expr.id, self.unvisited.len()));
-                    }
-                }
+                CheckedStmt::Defer(..) => {}
                 CheckedStmt::Expression(expr) => site = self.expr(expr, site)?,
                 CheckedStmt::Bind { value, .. } | CheckedStmt::Assign { value, .. } => {
                     if let Some(first) = site {
@@ -609,13 +594,6 @@ impl YieldShape<'_> {
         }
         if let Some(tail) = &block.tail {
             site = self.expr(tail, site)?;
-        }
-        // A yield followed by return still runs enclosing defers, even
-        // though no yielded path reaches the end of this block.
-        for (id, remaining) in deferred {
-            if self.unvisited.len() < remaining {
-                self.resume_sites.insert(id);
-            }
         }
         Ok(if block.ty == Type::Never { None } else { site })
     }

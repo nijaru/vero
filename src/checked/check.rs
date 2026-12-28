@@ -24,7 +24,7 @@ mod gpu_proof;
 mod header;
 mod hosted;
 mod io;
-mod lending;
+pub(super) mod lending;
 
 // Mixed modules expose native names to the loader without allocating checker IDs.
 type Intrinsic = (&'static str, fn(Builtins) -> Declaration);
@@ -52,8 +52,6 @@ mod pool;
 mod restrictions;
 mod result_sources;
 pub(super) use result_sources::component as result_component;
-#[path = "search.rs"]
-mod search;
 mod set;
 mod simd;
 mod sync;
@@ -246,10 +244,8 @@ impl BuiltinContext {
             hir: &self.empty,
             checked: CheckedProgram::default(),
             reporting_entry: None,
-            visit_exits: BTreeMap::new(),
             lending_resolved: false,
             provider_checks: Default::default(),
-            resume_sites: BTreeSet::new(),
             declarations: BTreeMap::new(),
             active_aliases: BTreeSet::new(),
             pending_structs: BTreeMap::new(),
@@ -723,7 +719,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                             return_ty: ret,
                             result_header_err: err,
                             from_sources: from,
-                            default_body: default_body.map(MethodDefault::Function),
+                            default_body,
                             span: member.span,
                         });
                 }
@@ -1057,15 +1053,6 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                             ),
                         ));
                     };
-                    if matches!(
-                        checker.checked.traits[trait_id.0].methods[method_idx].default_body,
-                        Some(MethodDefault::EachAdapter)
-                    ) {
-                        return Err(invalid(
-                            member.span,
-                            "traversal adapters cannot be overridden",
-                        ));
-                    }
                     if !seen_methods.insert(f.name.as_str()) {
                         return Err(invalid(
                             member.span,
@@ -1275,7 +1262,6 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     while let Some(&key) = checker.pending_callbacks.keys().next() {
         checker.prepare_callback_default(key)?;
     }
-    checker.check_search_defaults()?;
     // Collect every publishing body as one group. Calls between publishers
     // use signatures only; their saved graphs are validated together before
     // checking any ordinary transition. Keep source order within each group.
@@ -1440,11 +1426,9 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     restrictions::check_portable(&checker.checked, &checker.compute_callbacks)?;
     restrictions::check_actions(&checker.checked)?;
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
-    let stream_calls = time::check_effects(&mut checker.checked, &checker.resume_sites)?;
-    let checks_cleanup = super::stop::check(&checker.checked, &stream_calls, &checker.visit_exits)?;
+    time::check_effects(&mut checker.checked)?;
     // Constructor bodies determine which provider fields a downstream write may change.
-    checker.checked.body_sensitive_checks = checks_cleanup
-        || !checker.checked.provider_invariants.is_empty()
+    checker.checked.body_sensitive_checks = !checker.checked.provider_invariants.is_empty()
         || !checker.checked.action_bounds.is_empty()
         || !checker.compute_callbacks.is_empty()
         || !checker.checked.gpu.kernels.is_empty();
@@ -1687,10 +1671,8 @@ pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
     pub(super) reporting_entry: Option<FnId>,
-    pub(super) visit_exits: BTreeMap<FnId, BTreeSet<LocalId>>,
     lending_resolved: bool,
     pub(super) provider_checks: ownership::ProviderChecks,
-    pub(super) resume_sites: BTreeSet<ExprId>,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,
     active_aliases: BTreeSet<DeclId>,
     pending_structs: BTreeMap<StructId, DeclId>,
@@ -1961,7 +1943,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 for method in &self.checked.traits[trait_id.0].methods {
-                    if let Some(MethodDefault::Function(fn_id)) = method.default_body {
+                    if let Some(fn_id) = method.default_body {
                         enqueue_fn(fn_id, &mut queue);
                     }
                 }
@@ -2185,9 +2167,7 @@ fn collect_expr_refs(
         | CheckedExprKind::ConstParam(_)
         | CheckedExprKind::ConstValue(_) => {}
         CheckedExprKind::Place(place) => collect_place_refs(place, program, fns, traits),
-        CheckedExprKind::Block(block) | CheckedExprKind::Traversal(block) => {
-            collect_block_refs(block, program, fns, traits)
-        }
+        CheckedExprKind::Block(block) => collect_block_refs(block, program, fns, traits),
         CheckedExprKind::Scope { deadline, body, .. } => {
             if let Some(d) = deadline {
                 collect_expr_refs(d, program, fns, traits);
@@ -2318,12 +2298,10 @@ fn collect_expr_refs(
         CheckedExprKind::Loop(_, head, body, _) => {
             match head.as_ref() {
                 CheckedLoopHead::Loop => {}
-                CheckedLoopHead::While(cond) => collect_cond_refs(cond, program, fns, traits),
+                CheckedLoopHead::While(cond) | CheckedLoopHead::Cursor(cond) => {
+                    collect_cond_refs(cond, program, fns, traits)
+                }
                 CheckedLoopHead::For(_, iter) => {
-                    traits.push(b.pull_trait);
-                    traits.push(b.each_trait);
-                    traits.push(b.each_mut_trait);
-                    traits.push(b.each_take_trait);
                     collect_expr_refs(iter, program, fns, traits);
                 }
                 CheckedLoopHead::ComptimeFor(_, iter) => {
@@ -2352,7 +2330,7 @@ fn collect_builtin_refs(
     traits: &mut Vec<TraitId>,
 ) {
     match op {
-        BuiltinOp::GpuSubmit(id, _) | BuiltinOp::TraverseAdapter(id) => fns.push(*id),
+        BuiltinOp::GpuSubmit(id, _) => fns.push(*id),
         BuiltinOp::Print { write, renders, .. } => {
             if let Some(id) = write {
                 fns.push(*id);

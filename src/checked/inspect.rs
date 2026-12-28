@@ -257,7 +257,7 @@ fn render_impl(
                 .methods
                 .iter()
                 .find_map(|(n, id)| (n == &method.name).then_some(*id))
-                .or(method.default_function())?;
+                .or(method.default_body)?;
             let f = &program.functions[id.0];
             let mut effects = json!({"name": method.name, "may_suspend": f.may_suspend,
                 "portable": program.portable_functions.contains(&id)});
@@ -957,7 +957,7 @@ fn declaration(
                         "portable": m.portable,
                         "has_default": m.default_body.is_some(),
                         "may_suspend": !m.portable,
-                        "default_may_suspend": m.default_function().map(|id| program.functions[id.0].may_suspend),
+                        "default_may_suspend": m.default_body.map(|id| program.functions[id.0].may_suspend),
                         "generics": generics,
                         "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone() }),
                         "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": p.intent.parameter_type(&p.ty, |ty| display_with(&mscope, ty))})).collect::<Vec<_>>(),

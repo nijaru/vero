@@ -59,7 +59,7 @@ impl<'p> Function<'_, 'p> {
                 }
                 self.load(&ptr, &ir)
             }
-            Expr::Block(block) | Expr::Traversal(block) => return self.block(block),
+            Expr::Block(block) => return self.block(block),
             Expr::Scope {
                 registrar,
                 deadline,

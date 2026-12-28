@@ -1348,8 +1348,8 @@ fn full_streaming_processor_and_readme_controls() {
         root,
         &[],
         "processor/lib.vro",
-        "lines.find_map",
-        &["conflicts with a live loan"],
+        "for item in mut lines",
+        &["cursor step loan cannot outlive"],
     );
 
     write(root, "processor/lib.vro", STREAM_PROCESSOR);

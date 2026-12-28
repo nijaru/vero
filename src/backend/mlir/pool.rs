@@ -471,6 +471,44 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_dealloc", &[data.clone(), size, align], UNIT);
     }
 
+    pub(super) fn visit_pool(
+        &mut self,
+        pool: &Value,
+        item: &Type,
+        taking: bool,
+        visit: impl FnOnce(&mut Self, Value) -> Value,
+    ) {
+        let slots = self.pool_slots(item);
+        let data_ptr = self.pool_member(pool, DATA);
+        let data = self.load(&data_ptr, PTR);
+        let used_ptr = self.pool_member(pool, USED);
+        let (used, _) = self.pool_pair(&used_ptr);
+        let count = self.cast("zext", &used, "i64");
+        self.counted_until(&count, |this, i, end| {
+            let slot = this.element_ptr(&data, &slots.ir, &i);
+            let state_ptr = this.pool_field(&slot, &slots, STATE);
+            let state = this.load(&state_ptr, "i8");
+            let occupied = this.int("i8", OCCUPIED);
+            let live = this.icmp("eq", &state, &occupied);
+            let yes = this.label();
+            let next = this.label();
+            this.conditional(&live, yes, next);
+            this.begin(yes);
+            if taking {
+                // The owner is consumed: no free-list rebuild is necessary.
+                let vacant = this.int("i8", 0);
+                this.store(&state_ptr, &vacant);
+            }
+            let payload = this.pool_field(&slot, &slots, PAYLOAD);
+            let stopped = visit(this, payload);
+            this.conditional(&stopped, end, next);
+            this.begin(next);
+        });
+        if taking {
+            self.drop_pool(pool, item);
+        }
+    }
+
     pub(super) fn drop_pool(&mut self, pool: &Value, item: &Type) {
         self.destroy_pool(pool, item, true);
     }

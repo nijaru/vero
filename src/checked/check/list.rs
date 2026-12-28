@@ -263,7 +263,7 @@ impl Checker<'_> {
                 fail lo
             }"#,
         );
-        let predicate = search::callback(vec![(Read, elem.clone())], Type::Bool);
+        let predicate = io::callback(vec![(Read, elem.clone())], Type::Bool);
         if list {
             let allocation = Type::Enum(b.allocation_error_enum, vec![]);
             self.collection_body(

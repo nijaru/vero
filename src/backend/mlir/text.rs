@@ -367,12 +367,9 @@ impl<'p> Function<'_, 'p> {
             SplitNext => {
                 let cursor = self.expr(arg(0))?;
                 let index = self.expr(arg(1))?;
-                let Type::Tuple(fields) = &arg(0).ty else {
-                    unreachable!()
-                };
                 let text = self.extract(&cursor, 0, layout::VIEW);
                 let (ptr, len) = self.view_parts(&text);
-                let (sep, n) = if fields[1] == Type::Str {
+                let (sep, n) = if layout::field(self.module.program, &arg(0).ty, 1) == &Type::Str {
                     let sep = self.extract(&cursor, 1, layout::VIEW);
                     self.view_parts(&sep)
                 } else {

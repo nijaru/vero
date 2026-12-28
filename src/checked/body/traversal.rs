@@ -1,13 +1,5 @@
 use super::*;
 
-pub(super) fn check_discard(expr: &CheckedExpr) -> Result<()> {
-    if matches!(expr.ty, Type::Result { .. }) && matches!(expr.kind, C::Traversal(_)) {
-        return Err(invalid(expr.span, "fallible traversal result must be used")
-            .hint("Put `?` after the loop's closing brace (`}?`) to propagate the error, or use `catch` to handle it."));
-    }
-    Ok(())
-}
-
 impl Body<'_, '_> {
     pub(super) fn method_result(&self, method: &CheckedTraitMethod, args: &[Type]) -> Type {
         let subst =
@@ -62,119 +54,43 @@ impl Body<'_, '_> {
         }
     }
 
-    pub(super) fn each_adapter(
-        &mut self,
-        result: Type,
-        args: Vec<CheckedArgument>,
-        span: Span,
-    ) -> Result<(Type, C)> {
-        let Type::Opaque(template, mut types) = result else {
-            unreachable!()
-        };
-        let [source, callback]: [_; 2] = args.try_into().expect("checked adapter arguments");
-        if source.parameter != 0 {
-            return Err(invalid(
-                span,
-                "supply the traversal source before its callback",
-            ));
-        }
-        // Borrow places, but embed temporary producers and callbacks directly.
-        // In particular a chained adapter must not point into a dead stack slot.
-        let capture = |name: &str, value: CheckedExpr, access| Capture {
-            requirements: vec![],
-            name: name.into(),
-            intent: if access == Acquisition::Mut {
-                ParamIntent::Mut
-            } else {
-                ParamIntent::Read
-            },
-            formation: if let Some(owned @ (Acquisition::Move | Acquisition::Copy)) =
-                value.acquisition
-            {
-                // Explicit transfers still carry their source place for loan checking.
-                owned
-            } else if value.place().is_none() {
-                Acquisition::Move
-            } else if access == Acquisition::Read
-                && matches!(value.ty, Type::Span(_) | Type::Str | Type::Range(_))
-                && self.is_copy(&value.ty)
-            {
-                // Keep the descriptor, not an address into a callee's frame.
-                // Its inherited backing still participates in loan checking.
-                Acquisition::Copy
-            } else {
-                access
-            },
-            value,
-            accesses: vec![],
-            exit_sources: vec![],
-            writebacks: vec![],
-        };
-        let captures = vec![
-            capture("source", source.value, source.acquisition),
-            capture("callback", callback.value, callback.acquisition),
-        ];
-        let mut opaque = self.program().opaques[template.0].clone();
-        let Some(Type::Closure(shape)) = &mut opaque.hidden else {
-            unreachable!()
-        };
-        for ((formation, _), capture) in shape.fields.iter_mut().zip(&captures) {
-            *formation = capture.formation;
-        }
-        *types.last_mut().unwrap() = captures[1].value.ty.clone();
-        opaque.span = span;
-        let id = OpaqueId(self.program().opaques.len());
-        self.checker.checked.opaques.push(opaque);
-        Ok((Type::Opaque(id, types), C::Closure(captures)))
-    }
-
-    // A pull loop is a conditional loop, not a visit. Only a fresh cursor needs
-    // storage in the enclosing block; a named cursor is advanced in place.
-    pub(super) fn pull_condition(
+    // Check the source exactly once. Only owned cursors need a loop-local slot.
+    pub(super) fn cursor_condition(
         &mut self,
         pattern: &ast::Pattern,
-        source: &ast::Expr,
+        source: CheckedExpr,
+        intent: Option<ParamIntent>,
     ) -> Result<(CheckedCondition, Option<CheckedStmt>)> {
         self.ensure_transfer(pattern.span)?;
-        let (source, intent) = super::call::argument_intent(source);
         let span = source.span;
-        fn is_place(expr: &ast::Expr) -> bool {
-            match &expr.kind {
-                E::Name(_) => true,
-                E::Field(base, _) => is_place(base),
-                _ => false,
-            }
-        }
-        let (receiver, binding) = match (&source.kind, intent) {
-            (_, Some(ParamIntent::Mut)) if is_place(source) => (source.clone(), None),
-            (E::Call(..) | E::Propagate(_), None | Some(ParamIntent::Mut)) => {
-                let value = self.value(source, None)?;
-                let name = "$cursor";
-                let local = self.local(name, value.ty.clone(), true, span);
-                (
-                    ast::Expr {
-                        span,
-                        kind: E::Name(name.into()),
-                    },
-                    Some(self.bind_slot(local, value)),
-                )
-            }
-            _ => {
+        let (receiver, binding) = if source.place().is_some() && intent != Some(ParamIntent::Take) {
+            if intent != Some(ParamIntent::Mut) {
                 return Err(invalid(
                     span,
-                    "use 'in mut cursor' for a named cursor or supply a fresh cursor call",
+                    "use `in mut cursor` to advance a named cursor or `in take cursor` to consume it",
                 ));
             }
+            (source, None)
+        } else {
+            let value = self.own(source)?;
+            let local = self.local("$cursor", value.ty.clone(), true, span);
+            (
+                self.slot_expr(local, span),
+                Some(self.bind_slot(local, value)),
+            )
         };
-        let method = ast::Expr {
-            span,
-            kind: E::Field(Box::new(receiver), "next".into()),
+        let ty = self.normalize(&receiver.ty);
+        let mut missing = None;
+        let hint = call::CallHint::Exact(None);
+        let (result, kind) = if matches!(ty, Type::Dyn(_)) || ty.is_erased_box() {
+            self.dyn_method(receiver, "next", None, &[], span)?
+        } else if let Some((id, subst)) = self.inherent(&ty, "next", span, &mut missing, true)? {
+            self.check_dot_collision(&ty, "next", Some(id), false, span)?;
+            self.function_call_with_impl_subst(id, subst, Some(receiver), None, &[], hint, span)?
+        } else {
+            self.dot_trait_method(receiver, missing, "next", None, &[], hint, span)?
         };
-        let call = ast::Expr {
-            span,
-            kind: E::Call(Box::new(method), vec![]),
-        };
-        let step = self.sum_value(&call, None)?;
+        let step = self.node(span, result, kind);
         if !matches!(&step.kind, C::Call(_, args) if matches!(args.as_slice(), [arg] if arg.acquisition == Acquisition::Mut))
         {
             return Err(invalid(span, "cursor loop requires next(mut self)"));
@@ -184,7 +100,7 @@ impl Body<'_, '_> {
             Type::Result { .. } => {
                 return Err(invalid(
                     span,
-                    "handle a fallible step with `for let Some(x) = cursor.next() catch e => ...`",
+                    "cursor next must return Option[Item]; put fallibility in Item as Option[Result[T, E]] or handle a fallible step with `for let Some(x) = cursor.next() catch e => ...`",
                 ));
             }
             _ => {
@@ -213,14 +129,13 @@ impl Body<'_, '_> {
         Ok((CheckedCondition::Let(some, value), binding))
     }
 
-    pub(super) fn traversal_witnesses(
+    pub(super) fn cursor_witnesses(
         &self,
         receiver: &Type,
         trait_id: TraitId,
     ) -> BTreeSet<TraitRef> {
         let mut witnesses: Vec<_> =
             collect_bound_traits(self.program(), &self.env.generics, receiver);
-        witnesses.extend(stable_traversal(self.program(), receiver, trait_id));
         witnesses.extend(self.program().impls.iter().filter_map(|imp| {
             if imp.trait_ref.trait_id != trait_id {
                 return None;
@@ -243,62 +158,120 @@ impl Body<'_, '_> {
             .collect()
     }
 
+    pub(super) fn collection_step(
+        &self,
+        ty: &Type,
+        intent: ParamIntent,
+        span: Span,
+    ) -> Result<Option<(Type, BuiltinOp)>> {
+        use ParamIntent::{Mut, Read, Take};
+        let stored = |item: &Type| {
+            (
+                item.clone(),
+                BuiltinOp::Traverse {
+                    intent,
+                    visit: None,
+                },
+            )
+        };
+        let hash = |item, entry| {
+            (
+                item,
+                BuiltinOp::HashTraverse {
+                    item: entry,
+                    intent,
+                    visit: None,
+                },
+            )
+        };
+        let denied = || invalid(span, "collection does not support this iteration intent");
+        let step = match ty {
+            Type::List(elem) | Type::Deque(elem) | Type::Array { elem, .. } => stored(elem),
+            Type::Pool(PoolKind::Pool, elem) => stored(elem),
+            Type::Table(kind, row) => {
+                if *kind == TableKind::Shared && intent != Read
+                    || *kind != TableKind::Owned && intent == Take
+                {
+                    return Err(denied());
+                }
+                stored(row)
+            }
+            Type::Span(elem) if intent == Read => stored(elem),
+            Type::MutSpan(elem) if intent != Take => stored(elem),
+            Type::Str | Type::Text if intent == Read => stored(&Type::U8),
+            Type::Struct(id, args) if *id == self.program().builtins.set_struct => {
+                if intent == Mut {
+                    return Err(denied());
+                }
+                hash(args[0].clone(), EntryVisit::Set)
+            }
+            Type::Map { key, value } => {
+                if intent == Mut {
+                    return Err(denied());
+                }
+                hash(
+                    Type::Tuple(vec![(**key).clone(), (**value).clone()]),
+                    EntryVisit::Pair,
+                )
+            }
+            Type::Opaque(id, args) => match self.program().opaques[id.0].collection {
+                Some(CollectionView::Map(entry))
+                    if intent
+                        == if entry == EntryVisit::ValueMut {
+                            Mut
+                        } else {
+                            Read
+                        } =>
+                {
+                    hash(args[usize::from(entry != EntryVisit::Key)].clone(), entry)
+                }
+                Some(CollectionView::Simd { mutable })
+                    if intent == if mutable { Mut } else { Read } =>
+                {
+                    (
+                        Type::Simd(Box::new(args[0].clone()), Box::new(args[1].clone())),
+                        BuiltinOp::SimdChunksVisit {
+                            mutable,
+                            width: 0,
+                            visit: None,
+                        },
+                    )
+                }
+                Some(_) => return Err(denied()),
+                None => return Ok(None),
+            },
+            Type::Span(_) | Type::MutSpan(_) | Type::Str | Type::Text => return Err(denied()),
+            _ => return Ok(None),
+        };
+        Ok(Some(step))
+    }
+
+    // Direct collection storage is not a trait witness. The compiler owns
+    // both ends of this internal visit, including all nonlocal exits.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn traversal(
+    pub(super) fn collection_loop(
         &mut self,
         id: LoopId,
         label: &Option<String>,
         pattern: &ast::Pattern,
-        mutable: bool,
-        written: Option<ParamIntent>,
+        receiver_intent: ParamIntent,
+        item: &Type,
+        operation: BuiltinOp,
         mut source: CheckedExpr,
         body: &ast::Block,
         span: Span,
     ) -> Result<CheckedExpr> {
         use ParamIntent::{Mut, Read, Take};
-        let b = self.program().builtins;
-        let (trait_id, receiver_intent, item_intent) = match (mutable, written) {
-            (false, None) => (b.each_trait, Read, Read),
-            (true, None) => (b.each_mut_trait, Mut, Mut),
-            (false, Some(Take)) => (b.each_take_trait, Take, Take),
-            _ => return Err(invalid(span, "conflicting for traversal intents")),
-        };
-        let recv = self.normalize(&source.ty);
-        let witnesses = self.traversal_witnesses(&recv, trait_id);
-        let trait_name = &self.program().traits[trait_id.0].name;
-        let witness = match witnesses.len() {
-            1 => witnesses.into_iter().next().unwrap(),
-            0 => {
-                return Err(invalid(
-                    source.span,
-                    format!("missing {trait_name} traversal witness"),
-                ));
-            }
-            _ => {
-                return Err(invalid(
-                    source.span,
-                    format!("ambiguous {trait_name} traversal witness"),
-                ));
-            }
-        };
-        let [item, err] = witness.args.as_slice() else {
-            unreachable!()
-        };
-        let result_ty = if *err == Type::Never {
-            Type::Void
-        } else {
-            Type::result(Type::Void, err.clone())
-        };
+        let mutable = receiver_intent == Mut;
+        let item_intent = receiver_intent;
         let mut block = empty_block(span);
-        block.ty = result_ty.clone();
         let acquisition = match receiver_intent {
             Read | ParamIntent::RangeRead => Acquisition::Read,
             Mut | ParamIntent::RangeMut => {
                 if let Some(place) = source.place() {
                     self.writable(place)?;
                 } else {
-                    // An advancing producer may be a freshly prepared value,
-                    // such as `mut file.lines()`. Lend its private stack slot.
+                    // A fresh mutable collection view needs addressable storage.
                     let site = source.span;
                     let slot = self.local("$producer", source.ty.clone(), true, site);
                     block
@@ -442,15 +415,9 @@ impl Body<'_, '_> {
         }
         let call = self.node(
             span,
-            result_ty.clone(),
+            Type::Void,
             C::Call(
-                CallTarget::TraitMethod {
-                    trait_id,
-                    method_index: 0,
-                    receiver_ty: recv,
-                    trait_args: witness.args,
-                    fn_args: Vec::new(),
-                },
+                CallTarget::Builtin(operation),
                 vec![
                     CheckedArgument {
                         parameter: 0,
@@ -465,53 +432,44 @@ impl Body<'_, '_> {
                 ],
             ),
         );
-        // The producer's own result is kept separate from exits requested by the
-        // body. Test those slots only after the producer has returned and released
-        // the receiver and capture loans, and before exposing its result.
-        if dispatch.is_empty() {
-            block.tail = Some(Box::new(call));
-        } else {
-            let result = self.local("$traversal_result", result_ty, false, span);
-            block.statements.push(self.bind_slot(result, call));
-            for (slot, pending) in dispatch {
-                let pending_span = pending.span;
-                let read = self.slot_expr(slot, pending_span);
-                let read = self.own(read)?;
-                let payload = self.local("$payload", pending.payload, false, pending_span);
-                let pattern = CheckedPattern {
-                    ty: read.ty.clone(),
-                    span: pending_span,
-                    kind: Pat::Variant(
-                        VariantId::Some,
-                        vec![(0, self.slot_pattern(payload, pending_span))],
-                    ),
-                };
-                let value = if let Some(value) = pending.protected {
-                    value
-                } else {
-                    let value = self.slot_expr(payload, pending_span);
-                    self.own(value)?
-                };
-                let resume = self.route_exit(pending_span, pending.exit, Some(Box::new(value)));
-                let mut yes = empty_block(pending_span);
-                yes.ty = Type::Never;
-                yes.tail = Some(Box::new(resume));
-                let check = self.node(
-                    pending_span,
-                    Type::Void,
-                    C::If(
-                        Box::new(CheckedCondition::Let(pattern, read)),
-                        yes,
-                        None,
-                        Vec::new(),
-                    ),
-                );
-                block.statements.push(CheckedStmt::Expression(check));
-            }
-            let result_expr = self.slot_expr(result, span);
-            block.tail = Some(Box::new(self.own(result_expr)?));
+        // Resume outer exits only after releasing the storage and capture loans.
+        block.statements.push(CheckedStmt::Expression(call));
+        for (slot, pending) in dispatch {
+            let pending_span = pending.span;
+            let read = self.slot_expr(slot, pending_span);
+            let read = self.own(read)?;
+            let payload = self.local("$payload", pending.payload, false, pending_span);
+            let pattern = CheckedPattern {
+                ty: read.ty.clone(),
+                span: pending_span,
+                kind: Pat::Variant(
+                    VariantId::Some,
+                    vec![(0, self.slot_pattern(payload, pending_span))],
+                ),
+            };
+            let value = if let Some(value) = pending.protected {
+                value
+            } else {
+                let value = self.slot_expr(payload, pending_span);
+                self.own(value)?
+            };
+            let resume = self.route_exit(pending_span, pending.exit, Some(Box::new(value)));
+            let mut yes = empty_block(pending_span);
+            yes.ty = Type::Never;
+            yes.tail = Some(Box::new(resume));
+            let check = self.node(
+                pending_span,
+                Type::Void,
+                C::If(
+                    Box::new(CheckedCondition::Let(pattern, read)),
+                    yes,
+                    None,
+                    Vec::new(),
+                ),
+            );
+            block.statements.push(CheckedStmt::Expression(check));
         }
-        Ok(self.node(span, block.ty.clone(), C::Traversal(block)))
+        Ok(self.node(span, Type::Void, C::Block(block)))
     }
 
     // Mutable destructuring introduces names for field projections, not

@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 use vero::util::TempDir;
 
 const LIB: &str = r#"
-import std.collections.Each
+import std.collections.Cursor
 
 pub trait Metric[T] { fn measure(self, bias: T) -> T }
 pub trait Flag { fn present(self) -> bool }
@@ -17,7 +17,15 @@ impl Extra for Hidden { fn extra(self) { return self.n } }
 impl Hidden { fn secret(self) -> int { return self.n } }
 pub fn metric(n: int) -> opaque Metric[int] + Flag { return Hidden { n: n } }
 pub fn second(n: int) -> opaque Metric[int] + Flag { return Hidden { n: n } }
-pub fn stable() -> opaque Each[int] { return [3, 4] }
+struct Numbers { n: int }
+impl Cursor[int] for Numbers {
+    fn next(mut self) -> int? {
+        if self.n > 4 { return None }
+        self.n += 1
+        return Some(self.n - 1)
+    }
+}
+pub fn stable() -> opaque Cursor[int] { return Numbers { n: 3 } }
 struct Tag[T] { n: int }
 impl[T] Metric[int] for Tag[T] { fn measure(self, bias) { return self.n + bias } }
 pub fn tagged[T](n: int) -> opaque Metric[int] {
@@ -52,7 +60,7 @@ pub struct Buf { bytes: Array[u8, 4] }
 impl Buf {
     pub fn new() -> Buf { return Buf { bytes: [1, 2, 3, 4] } }
     pub fn first(self) -> u8 { return self.bytes[0] }
-    pub fn stream(mut self) -> opaque Pull[view [u8], ScanError] from self {
+    pub fn stream(mut self) -> opaque Cursor[Result[view [u8], ScanError]] from self {
         return stream_of(mut self)
     }
 }
@@ -63,24 +71,24 @@ impl Reader {
     }
 }
 impl Drop for Reader { fn drop(mut self) { self.scrub() } }
-impl Pull[view [u8], ScanError] for Reader {
-    fn next(mut self) -> view [u8]? ! ScanError {
+impl Cursor[Result[view [u8], ScanError]] for Reader {
+    fn next(mut self) -> Result[view [u8], ScanError]? from self {
         self.scrub()
-        if self.cursor == self.bytes.len() { fail .End }
+        if self.cursor == self.bytes.len() { return Some(Err(.End)) }
         let i = self.cursor
         self.cursor += 1
-        return Some(self.bytes[i..self.cursor])
+        return Some(Ok(self.bytes[i..self.cursor]))
     }
 }
-pub fn stream_of(mut buf: Buf) -> opaque Pull[view [u8], ScanError] from buf {
+pub fn stream_of(mut buf: Buf) -> opaque Cursor[Result[view [u8], ScanError]] from buf {
     return Reader { bytes: mut buf.bytes[..], cursor: 0 }
 }
 pub fn direct_reader(mut buf: Buf) -> void ! ScanError {
     var reader = Reader { bytes: mut buf.bytes[..], cursor: 0 }
-    let Some(first) = reader.find(|item| item[0] == 1)? else { assert(false); return }
+    let Some(Ok(first)) = reader.next() else { trap() }
     assert(first[0] == 1)
-    let .Some(n) = reader.find_map(|item| Some(item[0]))? else { assert(false); return }
-    assert(n == 2)
+    let Some(Ok(second)) = reader.next() else { trap() }
+    assert(second[0] == 2)
 }
 "#;
 
@@ -89,22 +97,17 @@ const IMPORT: &str = "import .lib.{Extra, Metric, Buf, ScanError, direct_reader,
 const MAIN: &str = r#"
 fn add[T: Metric[int]](v: T) -> int { return v.measure(2) }
 fn same[T](a: T, b: T) {}
-fn double(x: int) -> Option[int] { return Some(x * 2) }
 fn apply(f: (int) -> int, n: int) -> int { return f(n) }
 fn exercise_stream(mut buf: Buf) -> void ! ScanError {
     var s = stream_of(mut buf)
-    for let Some(item) = s.next()? {
-        assert(item[0] == 1)
-        break
+    var expected: u8 = 1
+    for item in mut s {
+        let bytes = (take item)?
+        assert(bytes[0] == expected)
+        expected += 1
+        if expected == 5 { break }
     }
-    let Some(matched) = s.find(|item| item[0] == 2)? else { assert(false); return }
-    assert(matched[0] == 2)
-    let .Some(n) = s.find_map(|item| Some(item[0]))? else { assert(false); return }
-    assert(n == 3)
-    let .Some(last) = s.find_map.[u8](|item| if item[0] == 4 { Some(item[0]) } else { None })? else { assert(false); return }
-    assert(last == 4)
-    let .Err(.End) = s.find(|_| true) else { assert(false); return }
-    let .Err(.End) = s.find_map(|item| Some(item[0])) else { assert(false); return }
+    let Some(Err(.End)) = s.next() else { trap() }
 }
 fn exercise() {
     let m = metric(7)
@@ -133,29 +136,17 @@ fn exercise() {
     assert(buf.first() == 0)
     var method_buf = Buf.new()
     var stream = method_buf.stream()
-    let .Ok(Some(_)) = stream.find(|item| item[0] == 1) else { assert(false); return }
+    let Some(Ok(_)) = stream.next() else { trap() }
     drop(take stream)
     assert(method_buf.first() == 0)
-    let xs = [6, 7, 8]
-    var seen = 0
-    assert(xs.find(|x| x == 7, |x| { seen = x }))
-    assert(seen == 7)
-    let .Some(x) = xs.find_map(|x| if x > 6 { Some(x + 1) } else { None }) else { assert(false); return }
-    assert(x == 8)
-    let slice = xs[..]
-    assert(not slice.find(|x| x == 9, |_| { assert(false) }))
-    let .Some(doubled) = slice.find_map(double) else { assert(false); return }
-    assert(doubled == 12)
-    let absent: Option[int] = slice.find_map(|_| None)
-    let .None = absent else { assert(false); return }
-    let source = stable()
+    var source = stable()
     var sum = 0
-    for item in source { sum += item }
+    for item in mut source { sum += item }
     assert(sum == 7)
-    assert(source.find(|x| x == 4, |_| {}))
+    let None = source.next() else { trap() }
 }
 fn main() { exercise() }
-test "opaque results and traversal defaults" { exercise() }
+test "opaque results and cursor traversal" { exercise() }
 "#;
 
 fn project(lib: &str, main: &str) -> TempDir {
@@ -191,7 +182,7 @@ fn success(out: Output) -> String {
 }
 
 #[test]
-fn opaque_returns_and_search_use_native_direct_calls_and_cleanup() {
+fn opaque_returns_and_cursors_use_native_direct_calls_and_cleanup() {
     let dir = project(LIB, MAIN);
     let root = dir.path();
     for command in ["check", "run", "build", "test"] {
@@ -210,7 +201,7 @@ fn opaque_returns_and_search_use_native_direct_calls_and_cleanup() {
             "{output}"
         );
         assert!(
-            output.contains("opaque Pull[view [u8], ScanError] from buf"),
+            output.contains("opaque Cursor[Result[view [u8], ScanError]] from buf"),
             "{output}"
         );
         if mode == Some("--api") {
@@ -329,12 +320,12 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "expected opaque",
         ),
         (
-            "fn bad(mut buf: Buf) -> opaque Pull[view [u8], ScanError] { return Reader { bytes: mut buf.bytes[..], cursor: 0 } }",
+            "fn bad(mut buf: Buf) -> opaque Cursor[Result[view [u8], ScanError]] { return Reader { bytes: mut buf.bytes[..], cursor: 0 } }",
             "",
             "opaque view result requires a `from`",
         ),
         (
-            "fn bad(mut a: Buf, mut b: Buf) -> opaque Pull[view [u8], ScanError] from a { return stream_of(mut b) }",
+            "fn bad(mut a: Buf, mut b: Buf) -> opaque Cursor[Result[view [u8], ScanError]] from a { return stream_of(mut b) }",
             "",
             "returned view would escape",
         ),
@@ -370,17 +361,17 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
         ),
         (
             "",
-            "fn main() { var b = Buf.new(); var s = stream_of(mut b); let _ = s.find_map(|item| Some(item)) }",
-            "returned view would escape",
+            "fn main() { var b = Buf.new(); var s = stream_of(mut b); let first = s.next(); let _ = s.next(); drop(take first) }",
+            "loan",
         ),
         (
             "",
-            "fn main() { var b = Buf.new(); var s = stream_of(mut b); var saved: Option[view [u8]] = None; let _ = s.find(|item| { saved = Some(item); return true }) }",
-            "cannot retain a view of 'item' in 'saved'",
+            "fn main() { var b = Buf.new(); var s = stream_of(mut b); for item in mut s { let _ = s.next(); drop(take item) } }",
+            "loan",
         ),
         (
             "",
-            "fn main() { var b = Buf.new(); var s = stream_of(mut b); let _ = b.first(); let _ = s.find(|_| true) }",
+            "fn main() { var b = Buf.new(); var s = stream_of(mut b); let _ = b.first(); let _ = s.next() }",
             "loan",
         ),
     ] {

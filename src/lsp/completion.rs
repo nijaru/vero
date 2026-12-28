@@ -692,6 +692,7 @@ fn members(
             b.display_trait,
             b.text_sink_trait,
             b.drop_trait,
+            b.cursor_trait,
         ];
         for (i, tr) in program.traits.iter().enumerate() {
             let id = TraitId(i);
@@ -701,12 +702,10 @@ fn members(
                     Name::Standard(parts) => tr.is_builtin && parts.last() == Some(&tr.name),
                     _ => false,
                 });
-            if implicit && id != b.each_trait && id != b.pull_trait {
+            if implicit {
                 continue;
             }
-            let implemented = if types::stable_traversal(program, ty, id).is_some() {
-                true
-            } else if tr.generics.params.is_empty() {
+            let implemented = if tr.generics.params.is_empty() {
                 ty.implements_trait(
                     program,
                     env,
@@ -735,14 +734,7 @@ fn members(
                                 })
                     })
             };
-            if implemented && implicit {
-                // Traversal helpers are available without importing the primitive.
-                for method in &tr.methods {
-                    if method.default_body.is_some() {
-                        items.entry(method.name.clone()).or_insert(METHOD);
-                    }
-                }
-            } else if implemented {
+            if implemented {
                 traits.insert(id);
             }
         }

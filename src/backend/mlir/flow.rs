@@ -481,7 +481,7 @@ impl<'p> Function<'_, 'p> {
         self.begin(start);
         match head {
             CheckedLoopHead::Loop => self.jump(enter),
-            CheckedLoopHead::While(condition) => {
+            CheckedLoopHead::While(condition) | CheckedLoopHead::Cursor(condition) => {
                 self.condition(condition, enter, end);
             }
             CheckedLoopHead::For(pattern, _) => {
@@ -509,8 +509,8 @@ impl<'p> Function<'_, 'p> {
         self.joined(end, ir)
     }
 
-    // Direct loops and Each visitors must agree even when the range has no
-    // representable length. Only continuing past an item needs a successor.
+    // Even for ranges without a representable length, only continuing
+    // past an item needs a successor.
     pub(super) fn range_item(&mut self, range: &Value, cursor: &Value, end: usize) -> Value {
         let bound = self.extract(range, 1, "i64");
         let inclusive = self.extract(range, 2, "i1");

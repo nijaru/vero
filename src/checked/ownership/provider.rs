@@ -89,7 +89,7 @@ impl Invariant {
                 continue;
             };
             let method = &program.traits[tr.0].methods[slot];
-            let Some(default) = method.default_function() else {
+            let Some(default) = method.default_body else {
                 continue;
             };
             if !program.impls_for_trait(tr).iter().any(|id| {

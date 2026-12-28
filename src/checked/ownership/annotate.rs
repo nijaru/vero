@@ -85,7 +85,7 @@ fn annotate(
                 annotate_part(part, exprs, defers);
             }
         }
-        Block(block) | Traversal(block) => annotate_block(block, exprs, defers),
+        Block(block) => annotate_block(block, exprs, defers),
         Scope { deadline, body, .. } => {
             if let Some(deadline) = deadline {
                 annotate(deadline, exprs, defers);
@@ -171,7 +171,9 @@ fn annotate(
         Loop(_, head, body, _) => {
             match head.as_mut() {
                 CheckedLoopHead::Loop => {}
-                CheckedLoopHead::While(condition) => annotate_condition(condition, exprs, defers),
+                CheckedLoopHead::While(condition) | CheckedLoopHead::Cursor(condition) => {
+                    annotate_condition(condition, exprs, defers)
+                }
                 CheckedLoopHead::For(_, range) => annotate(range, exprs, defers),
                 CheckedLoopHead::ComptimeFor(..) => {}
                 CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),

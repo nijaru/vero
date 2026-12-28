@@ -1,13 +1,9 @@
-use super::{BinaryOp, Function, Span, Type, Value, VariantId, deque::Ring, indirect, layout};
-use crate::checked::{
-    Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, ListOp, LocalId,
-    ParamIntent,
+use super::{
+    BinaryOp, Function, Span, Type, Value, VariantId, deque::Ring, indirect_input, layout,
 };
-
-enum TraversalSource {
-    Range(Value),
-    Stored(TraversalStorage),
-}
+use crate::checked::{
+    Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, FnId, ListOp, ParamIntent,
+};
 
 enum TraversalStorage {
     Linear { base: Value, len: Value },
@@ -161,33 +157,14 @@ impl<'p> Function<'_, 'p> {
             | Time(_) => {
                 unreachable!()
             }
-            TraverseAdapter(id) => {
-                let callee = &self.module.program.functions[id.0];
-                let mut captures = Vec::new();
-                let mut visitor = None;
-                for arg in args {
-                    if arg.parameter == 0 {
-                        let env = self.address(&arg.value)?;
-                        captures = self.closure_operands(&env, &arg.value.ty, *id);
-                    } else {
-                        visitor = Some(if indirect(&callee.params[2]) {
-                            self.address(&arg.value)?
-                        } else {
-                            self.expr(&arg.value)?
-                        });
-                    }
-                }
-                captures.extend(visitor);
-                let ret = callee.call_type();
-                let value = self.call_fn(*id, &captures, &self.ty(&ret));
-                return self.adapt_call_result(value, ret, ty);
-            }
             ScopeCancel => return self.scope_query(receiver, false),
             ScopeIsCancelled => return self.scope_query(receiver, true),
             TaskJoin => return self.task_join(receiver, ty),
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
-            Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
+            Traverse { intent, visit } => {
+                return self.traverse(args, *intent, visit.expect("specialized collection loop"));
+            }
             SequenceReorder(crate::checked::ReorderOp::Swap) if args.len() == 2 => {
                 // Whole-place exchange transfers owners without an intermediate
                 // drop. replace takes the second operand instead of writing back.
@@ -416,175 +393,127 @@ impl<'p> Function<'_, 'p> {
         &mut self,
         args: &'p [CheckedArgument],
         intent: ParamIntent,
-        visit: Option<FnId>,
-        ty: &Type,
+        visit: FnId,
     ) -> Option<Value> {
-        let mut sequence = None;
-        let mut owner = None;
-        let mut owned_list = None;
-        let mut callback = None;
-        for arg in args {
-            if arg.parameter == 0 {
-                sequence = Some(if matches!(arg.value.ty, Type::Range(_)) {
-                    TraversalSource::Range(self.expr(&arg.value)?)
-                } else if matches!(arg.value.ty, Type::Deque(_)) {
-                    let deque = if intent == ParamIntent::Take {
-                        let value = self.expr(&arg.value)?;
-                        let ptr = self.spill(&value);
-                        owner = self.own_temporary(&ptr, &arg.value.ty);
-                        value
-                    } else {
-                        let ptr = self.address(&arg.value)?;
-                        self.load(&ptr, layout::DEQUE)
-                    };
-                    let ring = self.deque_ring(&deque);
-                    TraversalSource::Stored(TraversalStorage::Ring(ring))
-                } else if let Type::Array { len, .. } = &arg.value.ty {
-                    let ptr = if intent == ParamIntent::Take {
-                        let value = self.expr(&arg.value)?;
-                        let ptr = self.spill(&value);
-                        owner = self.own_temporary(&ptr, &arg.value.ty);
-                        ptr
-                    } else if arg.acquisition == Acquisition::Copy {
-                        let value = self.expr(&arg.value)?;
-                        self.spill(&value)
-                    } else {
-                        self.address(&arg.value)?
-                    };
-                    TraversalSource::Stored(TraversalStorage::Linear {
-                        base: ptr,
-                        len: self.int("i64", len.array_length()),
-                    })
-                } else {
-                    let view =
-                        if intent == ParamIntent::Take && matches!(arg.value.ty, Type::List(_)) {
-                            let list = self.expr(&arg.value)?;
-                            let ptr = self.spill(&list);
-                            owner = self.own_temporary(&ptr, &arg.value.ty);
-                            owned_list = Some(list.clone());
-                            list
-                        } else {
-                            self.sequence(&arg.value)?
-                        };
-                    let (base, len) = self.view_parts(&view);
-                    TraversalSource::Stored(TraversalStorage::Linear { base, len })
-                });
-            } else {
-                callback = Some(if visit.is_some() {
-                    self.address(&arg.value)?
-                } else {
-                    self.read_operand(&arg.value)?
-                });
-            }
-        }
-        let callback = callback.unwrap();
-        self.relinquish(owner);
-        let source = &args.iter().find(|arg| arg.parameter == 0).unwrap().value;
-        let visitor = &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
-        let ret = if let Some(id) = visit {
-            &self.module.program.functions[id.0].return_ty
+        let source = &args[0].value;
+        let visitor = &args[1].value;
+        let taking = intent == ParamIntent::Take;
+        let owner = if taking {
+            let value = self.expr(source)?;
+            Some(self.spill(&value))
         } else {
-            &visitor.ty.indirect_signature().result
+            None
         };
+        let address = |this: &mut Self| match &owner {
+            Some(ptr) => Some(ptr.clone()),
+            None => this.address(source),
+        };
+        let ret = &self.module.program.functions[visit.0].return_ty;
         let Type::Enum(control, _) = ret else {
             unreachable!()
         };
         let control_ir = self.ty(ret);
-        let stopped = |this: &mut Self, value: Value| {
-            let result = if let Some(id) = visit {
-                let mut operands = this.closure_operands(&callback, &visitor.ty, id);
-                operands.push(value);
-                this.call_fn(id, &operands, &control_ir)
+        let stopped = |this: &mut Self, callback: &Value, slot: Value, item: &Type| {
+            let mut operands = this.closure_operands(callback, &visitor.ty, visit);
+            operands.push(if indirect_input(intent, item) {
+                slot
             } else {
-                this.indirect_callback(&callback, &visitor.ty, &[value], &control_ir)
-            };
+                this.load(&slot, &this.ty(item))
+            });
+            let result = this.call_fn(visit, &operands, &control_ir);
             this.tag_is(&result, VariantId::Enum(*control, 1))
         };
-        match sequence.unwrap() {
-            TraversalSource::Range(range) => {
-                let first = self.extract(&range, 0, "i64");
-                let cursor = self.spill(&first);
-                let start = self.label();
-                let advance = self.label();
-                let end = self.label();
-                self.jump(start);
-                self.begin(start);
-                let index = self.range_item(&range, &cursor, end);
-                let done = stopped(self, index);
-                self.conditional(&done, end, advance);
-                self.begin(advance);
-                self.advance_range(&range, &cursor, source.span, start, end);
-                self.begin(end);
-            }
-            TraversalSource::Stored(storage) => {
-                let len = match &storage {
-                    TraversalStorage::Linear { len, .. } => len,
-                    TraversalStorage::Ring(ring) => &ring.len,
-                };
-                let item = match &source.ty {
-                    Type::Deque(elem) => elem,
-                    ty => ty.element().unwrap(),
-                };
-                let ir = self.ty(item);
-                let param = CheckedParam {
-                    local: LocalId(0),
-                    name: String::new(),
-                    intent,
-                    regions: Vec::new(),
-                    writeback_from: Vec::new(),
-                    ty: item.clone(),
-                    span: source.span,
-                };
-                let drop_suffix =
-                    intent == ParamIntent::Take && self.module.drop_id(item).is_some();
-                let slot_at = |this: &mut Self, index: &Value| match &storage {
-                    TraversalStorage::Linear { base, .. } => this.element_ptr(base, &ir, index),
-                    TraversalStorage::Ring(ring) => this.deque_slot(ring, &ir, index),
-                };
-                self.counted_until(len, |this, index, end| {
-                    let address = slot_at(this, &index);
-                    let value = if indirect(&param) {
-                        address
-                    } else {
-                        this.load(&address, &ir)
-                    };
-                    let stopped = stopped(this, value);
-                    let advance = this.label();
-                    if drop_suffix {
-                        let cleanup = this.label();
-                        this.conditional(&stopped, cleanup, advance);
-                        this.begin(cleanup);
-                        let one = this.int("i64", 1);
-                        let next = this.op("add", &index, &one);
-                        let remaining = this.op("sub", len, &next);
-                        let last = this.op("sub", len, &one);
-                        this.counted(&remaining, |this, offset| {
-                            let reverse = this.op("sub", &last, &offset);
-                            let slot = slot_at(this, &reverse);
-                            this.drop_ptr(&slot, item);
-                        });
-                        this.jump(end);
-                    } else {
-                        this.conditional(&stopped, end, advance);
-                    }
-                    this.begin(advance);
+        let (storage, item) = match &source.ty {
+            Type::Table(_, row) => {
+                let table = address(self)?;
+                let callback = self.address(visitor)?;
+                self.visit_table(&table, &source.ty, intent, |this, slot| {
+                    stopped(this, &callback, slot, row)
                 });
-                if let Some(list) = owned_list {
-                    self.free_list(&list, item);
-                }
-                if intent == ParamIntent::Take
-                    && let TraversalStorage::Ring(ring) = storage
-                {
-                    self.free_deque(&ring, item);
-                }
+                return Some(self.unit());
+            }
+            Type::Pool(_, item) => {
+                let pool = address(self)?;
+                let callback = self.address(visitor)?;
+                self.visit_pool(&pool, item, taking, |this, slot| {
+                    stopped(this, &callback, slot, item)
+                });
+                return Some(self.unit());
+            }
+            Type::Deque(elem) => {
+                let ptr = address(self)?;
+                let deque = self.load(&ptr, layout::DEQUE);
+                (
+                    TraversalStorage::Ring(self.deque_ring(&deque)),
+                    elem.as_ref(),
+                )
+            }
+            Type::Array { len, elem } => (
+                TraversalStorage::Linear {
+                    base: address(self)?,
+                    len: self.int("i64", len.array_length()),
+                },
+                elem.as_ref(),
+            ),
+            ty => {
+                let (view, item) = match ty {
+                    Type::Text => {
+                        let text = self.expr(source)?;
+                        (self.text_view(&text), &Type::U8)
+                    }
+                    Type::Str => (self.expr(source)?, &Type::U8),
+                    Type::List(elem) if taking => (
+                        self.load(owner.as_ref().unwrap(), &self.ty(ty)),
+                        elem.as_ref(),
+                    ),
+                    _ => (self.sequence(source)?, ty.element().unwrap()),
+                };
+                let (base, len) = self.view_parts(&view);
+                (TraversalStorage::Linear { base, len }, item)
+            }
+        };
+        let callback = self.address(visitor)?;
+        let len = match &storage {
+            TraversalStorage::Linear { len, .. } => len,
+            TraversalStorage::Ring(ring) => &ring.len,
+        };
+        let ir = self.ty(item);
+        let slot_at = |this: &mut Self, index: &Value| match &storage {
+            TraversalStorage::Linear { base, .. } => this.element_ptr(base, &ir, index),
+            TraversalStorage::Ring(ring) => this.deque_slot(ring, &ir, index),
+        };
+        self.counted_until(len, |this, index, end| {
+            let slot = slot_at(this, &index);
+            let done = stopped(this, &callback, slot, item);
+            let advance = this.label();
+            if taking && this.module.drop_id(item).is_some() {
+                let cleanup = this.label();
+                this.conditional(&done, cleanup, advance);
+                this.begin(cleanup);
+                let one = this.int("i64", 1);
+                let next = this.op("add", &index, &one);
+                let remaining = this.op("sub", len, &next);
+                let last = this.op("sub", len, &one);
+                this.counted(&remaining, |this, offset| {
+                    let reverse = this.op("sub", &last, &offset);
+                    let slot = slot_at(this, &reverse);
+                    this.drop_ptr(&slot, item);
+                });
+                this.jump(end);
+            } else {
+                this.conditional(&done, end, advance);
+            }
+            this.begin(advance);
+        });
+        if let Some(ptr) = owner {
+            if let TraversalStorage::Ring(ring) = storage {
+                self.free_deque(&ring, item);
+            } else if matches!(source.ty, Type::List(_)) {
+                let list = self.load(&ptr, &self.ty(&source.ty));
+                self.free_list(&list, item);
             }
         }
-        let unit = self.unit();
-        Some(if matches!(ty, Type::Result { .. }) {
-            self.sum(ty, VariantId::Ok, &[(0, unit)])
-        } else {
-            unit
-        })
+        Some(self.unit())
     }
 
     fn capacity_operation(

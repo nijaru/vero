@@ -631,12 +631,12 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
         items
     };
     let methods = check("", "fn run(xs: [u8]) { xs.| }");
-    for name in [
-        "any", "all", "find", "find_map", "fold", "try_fold", "map", "filter",
-    ] {
+    for name in ["position", "chunks", "windows", "lines"] {
         assert_eq!(methods.get(name), Some(&2), "{name}: {methods:?}");
     }
-    assert!(!methods.contains_key("each"));
+    for name in ["each", "next", "find_map", "try_fold"] {
+        assert!(!methods.contains_key(name));
+    }
     let names = check(
         prefix,
         "fn run(arg: Item) { if true { let gone = 1 }; let local = create(); |; let later = 2 }",
