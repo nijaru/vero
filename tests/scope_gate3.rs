@@ -156,7 +156,7 @@ fn process(mut ledger: Ledger) -> void ! SpawnError {
 
 const LEDGER_HELPERS: &str = r#"
 impl Ledger {
-    fn ceiling(read(policy) self) -> int { self.limit }
+    fn ceiling(read(policy) self) -> int { return self.limit }
     fn set_limit(mut(policy) self) { self.limit = 30 }
 }
 fn consume(take ledger: Ledger) {}
@@ -220,7 +220,7 @@ fn process(mut ledger: Ledger, trace: Atomic[int]) -> void ! SpawnError {{
                 # Only the parent defer can publish 1. If the parent starts
                 # draining before its local cleanup, this task cannot finish.
                 let watchdog = Instant.now().after(Duration.secs(5))
-                while trace.load() == 0 {{ assert(Instant.now() < watchdog) }}
+                for trace.load() == 0 {{ assert(Instant.now() < watchdog) }}
                 assert(trace.load() == 1 and s.is_cancelled())
                 ledger.charge()
                 trace.store(12)
@@ -428,7 +428,7 @@ test "recover the designated input, not the closure" -> ! SpawnError {
         assert(attempts == 0)
         let h = s.spawn_with(take pending, |x| {
             attempts += 1
-            take x
+            return take x
         }) catch (e, _) => fail e
         let result = (take h).join()
         assert_drops(input, 0)
@@ -471,12 +471,12 @@ pub struct Position { pub index: int }
 pub enum Lookup { Outside(Position) }
 fn lookup(table: Table, i: int) -> int ! Lookup {
     if i < 0 or i >= 3 { fail .Outside(Position { index: i }) }
-    table.scores[i]
+    return table.scores[i]
 }
 pub fn scale(drops: Arc[Atomic[int]], middle: int) -> (pure (int) -> Result[int, Lookup]) + Send ! Setup {
     let table = Table { scores: [3, middle, 9], drops: drops.share() }
     if middle < 3 or middle > 9 { fail .Unsorted }
-    own |i| -> Result[int, Lookup] { lookup(table, i) }
+    return own |i| -> Result[int, Lookup] { return lookup(table, i) }
 }
 "#;
     write(root, "src/policy/lib.vro", policy);
@@ -488,7 +488,7 @@ import .policy.{scale, Lookup}
 import std.sync.{Arc, Atomic}
 
 pure fn total(score: pure (int) -> Result[int, Lookup]) -> int ! Lookup {
-    score(0)? + score(2)?
+    return score(0)? + score(2)?
 }
 fn expect(drops: Arc[Atomic[int]], n: int) {
     with count = drops.inspect() { assert(count.load() == n) }
@@ -544,7 +544,10 @@ test "retry a refused scorer and abandon another" -> ! SpawnError {
     // No worker or test body is needed to check the provider's promise.
     for (edit, expected, site) in [
         (
-            policy.replace("table.scores[i]", "print(i) catch _ => {}; table.scores[i]"),
+            policy.replace(
+                "return table.scores[i]",
+                "print(i) catch _ => {}; return table.scores[i]",
+            ),
             "pure contract",
             "print(i)",
         ),
@@ -589,7 +592,7 @@ fn spawn_with_transfers_generic_owners_across_modules_and_cancellation() {
         "src/jobs/lib.vro",
         r#"
 pub fn transfer[T: Send + Storable](take item: T, cancel: bool) -> T ! (SpawnError, T) {
-    scope s {
+    return scope s {
         if cancel { s.cancel() }
         let h = s.spawn_with(take item, |x| take x)?
         (take h).join()
@@ -819,7 +822,7 @@ fn main() -> void ! SpawnError {
     scope s {
         defer { ready.store(true) }
         s.spawn(|| {
-            while not ready.load() { sleep(Duration.ms(1)) catch _ => assert(false) }
+            for not ready.load() { sleep(Duration.ms(1)) catch _ => assert(false) }
             assert(not s.is_cancelled())
             s.spawn(|| {
                 defer { completed.fetch_add(1); }
@@ -869,7 +872,7 @@ fn main() -> ! SpawnError {
             input.store(i, order: .Relaxed)
             let parent = s.spawn(|| -> int ! int {
                 s.spawn(|| { scratch = 7 }) catch _ => fail 0;
-                attempt(input, cleaned)?
+                return attempt(input, cleaned)?
             })?
             let Err(code) = (take parent).join() else { assert(false); return }
             assert(code == i and cleaned.load(order: .Relaxed) == 42)
@@ -911,7 +914,7 @@ fn main() -> void ! SpawnError {
     var view_result = empty[..]
     var answer = 0
     scope s {
-        let h = s.spawn(|| { (42, backing[..]) })?
+        let h = s.spawn(|| { return (42, backing[..]) })?
         let (value, bytes) = (take h).join()
         answer = value
         view_result = bytes
@@ -957,7 +960,7 @@ fn main() -> void ! SpawnError {
     var buf = mut data[..]
     scope s {
         let task = s.spawn(|| take buf)?
-        var slots: Array[TaskHandle[MutSpan[int]]?, 2] = [None, None]
+        var slots: Array[TaskHandle[view mut [int]]?, 2] = [None, None]
         drop(replace(mut slots[0], Some(take task)))
         let Some(h) = replace(mut slots[0], None) else { return }
         buf = (take h).join()
@@ -997,7 +1000,7 @@ fn generic_task_delivers_a_moved_view_with_the_published_dependency() {
         dir.path(),
         r#"
 fn through[T: Send](take item: T) -> T ! SpawnError from item {
-    scope s {
+    return scope s {
         let handle = s.spawn(|| take item)?
         (take handle).join()
     }
@@ -1036,7 +1039,7 @@ fn bad() -> void ! SpawnError {
     scope s {
         let h = s.spawn(|| {
             let local = [42]
-            local[..]
+            return local[..]
         })?
         let v = (take h).join()
         assert(v[0] == 42)
@@ -1069,7 +1072,7 @@ fn drain_destroys_an_abandoned_result_with_its_backing_still_live() {
     check_run(
         dir.path(),
         r#"
-view struct Receipt { ledger: MutSpan[int] }
+view struct Receipt { ledger: view mut [int] }
 impl Drop for Receipt {
     fn drop(mut self) {
         assert(self.ledger[0] == 7)
@@ -1077,12 +1080,12 @@ impl Drop for Receipt {
     }
 }
 fn receipt(mut ledger: Array[int, 1]) -> Receipt from ledger {
-    Receipt { ledger: mut ledger[..] }
+    return Receipt { ledger: mut ledger[..] }
 }
 fn exercise(mut ledger: Array[int, 1]) -> void ! SpawnError {
     defer { assert(ledger[0] == 8); ledger[0] += 1 }
     scope s {
-        let h = s.spawn(|| { receipt(mut ledger) })?
+        let h = s.spawn(|| { return receipt(mut ledger) })?
         drop(take h)
     }
 }
@@ -1170,7 +1173,7 @@ fn disjoint_mutspan_split_can_be_updated_by_two_tasks() {
     check_run(
         dir.path(),
         r#"
-fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
+fn bump_pair(mut xs: [u32]) -> void ! SpawnError {
     var (left, right) = mut xs.split_at(1)
     scope s {
         s.spawn(|| { left[0] = left[0].wrapping_add(1) })?
@@ -1204,11 +1207,11 @@ fn main() -> void ! SpawnError {
                 started.fetch_add(1);
                 # No task may finish before all 1,024 have started. A worker
                 # blocked by sleep instead of parking its fiber cannot do this.
-                while not release.load() { sleep(Duration.ms(2)) catch _ => assert(false) }
+                for not release.load() { sleep(Duration.ms(2)) catch _ => assert(false) }
                 finished.fetch_add(1);
             })?;
         }
-        while started.load() != 1024 { sleep(Duration.ms(2)) catch _ => assert(false) }
+        for started.load() != 1024 { sleep(Duration.ms(2)) catch _ => assert(false) }
         assert(finished.load() == 0)
         release.store(true)
     }

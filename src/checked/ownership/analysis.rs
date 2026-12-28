@@ -22,7 +22,7 @@ impl Analyzer<'_> {
         let accesses = self.captures.exit_inputs.get(&source)?;
         let param = &self.params[source];
         match param.intent {
-            ParamIntent::Read => Some(match &dep.via {
+            ParamIntent::Read | ParamIntent::RangeRead => Some(match &dep.via {
                 Some(path) if path.is_empty() => TransferMode::WholeValue,
                 Some(path) => TransferMode::Selector(path.clone()),
                 None => {
@@ -100,7 +100,7 @@ impl Analyzer<'_> {
                         }))
                 .then_some(mode)
             }
-            ParamIntent::Mut => {
+            ParamIntent::Mut | ParamIntent::RangeMut => {
                 (dep.via.as_ref().is_some_and(|path| {
                     carrier_paths(self.program, self.generics, &param.ty).contains(path)
                 }) && dep.loan.as_ref().is_some_and(|loan| {
@@ -166,7 +166,7 @@ impl Analyzer<'_> {
                                 "stored view depends on callback parameter '{}', which cannot escape the closure",
                                 source_param.name
                             )
-                        } else if source_param.intent == ParamIntent::Mut {
+                        } else if source_param.intent.access() == ParamIntent::Mut {
                             format!(
                                 "stored view depends on mutable capture '{}', which can be modified across invocations",
                                 source_param.name
@@ -1117,7 +1117,7 @@ impl Analyzer<'_> {
                         {
                             error.related.push(site);
                         }
-                        if param.intent == ParamIntent::Mut
+                        if param.intent.access() == ParamIntent::Mut
                             && !self.captures.params.contains(&index)
                         {
                             error = error.hint("A `mut` parameter must stay initialized even on failure. Use `take` if the caller should give up ownership.");
@@ -1563,7 +1563,7 @@ impl Analyzer<'_> {
                             self.preserve(index, &canonical.path, &incoming, *span, false)?;
                             let violation = incoming.iter().find(|dep| {
                                 if direct {
-                                    param.intent == ParamIntent::Mut
+                                    param.intent.access() == ParamIntent::Mut
                                         && !self.allowed_for_param(dep, index, true)
                                 } else {
                                     !self.allowed_for_param(dep, index, false)
@@ -1573,7 +1573,7 @@ impl Analyzer<'_> {
                                 let message = if direct {
                                     "assignment would publish an undeclared or self-referential view dependency through a mut parameter"
                                 } else {
-                                    "assignment through a span would publish an undeclared view dependency"
+                                    "assignment through a range would publish an undeclared view dependency"
                                 };
                                 return Err(self.writeback_violation(index, dep, *span, message));
                             }
@@ -1772,7 +1772,11 @@ impl Analyzer<'_> {
                         return Err(error);
                     }
                 }
-                for p in self.params.iter().filter(|p| p.intent == ParamIntent::Mut) {
+                for p in self
+                    .params
+                    .iter()
+                    .filter(|p| p.intent.access() == ParamIntent::Mut)
+                {
                     self.ready(
                         state,
                         &Footprint {
@@ -2348,7 +2352,7 @@ impl Analyzer<'_> {
                             }
                         }
                         // Follow nested writable descriptors (such as
-                        // `MutSpan[Wrap]` or `MutSpan[MutSpan[Str]]`) through
+                        // `view mut [Wrap]` or `view mut [view mut [Str]]`) through
                         // the caller's store so writes through inner spans
                         // reach their actual backing cells.
                         let mut expanded = BTreeSet::new();
@@ -2421,8 +2425,8 @@ impl Analyzer<'_> {
                                     dep,
                                     *span,
                                     match captured_assignment {
-                                        Some(true) => "assignment through a span would publish an undeclared view dependency",
-                                        Some(false) => "call through a span would publish an undeclared view dependency",
+                                        Some(true) => "assignment through a range would publish an undeclared view dependency",
+                                        Some(false) => "call through a range would publish an undeclared view dependency",
                                         None => "call would publish an undeclared or self-referential writeback dependency",
                                     },
                                 ));

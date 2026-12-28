@@ -51,27 +51,27 @@ fn physics_table_verifies_a_discovered_gpu_on_hardware() {
 
 const COMPUTE: &str = r#"
 import std.compute
-portable fn id(x: f32) -> f32 { x }
-portable fn add(a: f32, b: f32) -> f32 { a + b }
-portable fn sub(a: f32, b: f32) -> f32 { a - b }
-portable fn id32(x: u32) -> u32 { x }
-portable fn id64(x: u64) -> u64 { x }
-portable fn wrap32(a: u32, b: u32) -> u32 { a.wrapping_add(b) }
-portable fn wrap64(a: u64, b: u64) -> u64 { a.wrapping_add(b) }
+portable fn id(x: f32) -> f32 { return x }
+portable fn add(a: f32, b: f32) -> f32 { return a + b }
+portable fn sub(a: f32, b: f32) -> f32 { return a - b }
+portable fn id32(x: u32) -> u32 { return x }
+portable fn id64(x: u64) -> u64 { return x }
+portable fn wrap32(a: u32, b: u32) -> u32 { return a.wrapping_add(b) }
+portable fn wrap64(a: u64, b: u64) -> u64 { return a.wrapping_add(b) }
 portable fn boundaries(x: f32) -> (u32, u32, u32, u32) {
     let tiny = f32.from_bits(1u32)
-    ((x + tiny).to_bits(), (x * 0.5f32).to_bits(),
+    return ((x + tiny).to_bits(), (x * 0.5f32).to_bits(),
         (x / 3.0f32).to_bits(), x.mul_add(0.5f32, tiny).to_bits())
 }
 
-fn fixed(target: compute.Target, values: Span[f32]) -> ! compute.Error {
+fn fixed(target: compute.Target, values: [f32]) -> ! compute.Error {
     let input = compute.Tensor.from_span(values)?
     let actual = compute.map_reduce(target, input, id, add, seed: -0.0f32, policy: .FixedTree)?
     let cpu = compute.map_reduce(.Cpu, input, id, add, seed: -0.0f32, policy: .FixedTree)?
     assert(actual.to_bits() == cpu.to_bits())
-    let actual = compute.map_reduce(target, input, id, sub, seed: 11.0f32, policy: .FixedTree)?
-    let cpu = compute.map_reduce(.Cpu, input, id, sub, seed: 11.0f32, policy: .FixedTree)?
-    assert(actual.to_bits() == cpu.to_bits())
+    let difference = compute.map_reduce(target, input, id, sub, seed: 11.0f32, policy: .FixedTree)?
+    let cpu_difference = compute.map_reduce(.Cpu, input, id, sub, seed: 11.0f32, policy: .FixedTree)?
+    assert(difference.to_bits() == cpu_difference.to_bits())
 }
 
 fn verify(target: compute.Target) -> ! compute.Error {
@@ -85,32 +85,32 @@ fn verify(target: compute.Target) -> ! compute.Error {
         floats[i] = (i % 29 - 14).round_to.[f32]() * 0.25
     }
     fixed(target, floats)?
-    let t = compute.Tensor.from_span(floats)?
+    let samples = compute.Tensor.from_span(floats)?
     let gain = 0.25f32
     let bias = 0.5f32
     let map = own |v: f32| v * gain + bias
-    let gpu = compute.map_to_host(target, t, map)?
-    let cpu = compute.map_to_host(.Cpu, t, map)?
-    assert(gpu.len() == floats.len())
-    for i in 0..gpu.len() {
-        assert(gpu[i].to_bits() == cpu[i].to_bits())
+    let transformed = compute.map_to_host(target, samples, map)?
+    let reference = compute.map_to_host(.Cpu, samples, map)?
+    assert(transformed.len() == floats.len())
+    for i in 0..transformed.len() {
+        assert(transformed[i].to_bits() == reference[i].to_bits())
     }
-    let a = f32.from_bits(0x3f800001u32)
-    let b = f32.from_bits(0x3f7ffffeu32)
-    let t = compute.Tensor.from_span([a, a])?
-    let affine = own |x: f32| x * b - 1.0
-    let gpu = compute.map_reduce(target, t, affine, add, seed: 0.0f32, policy: .FixedTree)?
-    assert(gpu.to_bits() == 0u32)
+    let factor = f32.from_bits(0x3f800001u32)
+    let scale = f32.from_bits(0x3f7ffffeu32)
+    let t = compute.Tensor.from_span([factor, factor])?
+    let affine = own |x: f32| x * scale - 1.0
+    let rounded = compute.map_reduce(target, t, affine, add, seed: 0.0f32, policy: .FixedTree)?
+    assert(rounded.to_bits() == 0u32)
     let boundaries_input = compute.Tensor.from_span([
         0.0f32, -0.0f32, tiny, -tiny, f32.from_bits(3u32), f32.from_bits(0x007fffffu32),
         f32.from_bits(0x00800000u32), f32.from_bits(0x00800001u32),
         f32.from_bits(0x7f7fffffu32), f32.from_bits(0x7f800000u32), 1.25f32,
     ])?
-    let gpu = compute.map_to_host(target, boundaries_input, boundaries)?
-    let cpu = compute.map_to_host(.Cpu, boundaries_input, boundaries)?
-    for i in 0..gpu.len() {
-        let (a, b, c, d) = gpu[i]
-        let (e, f, g, h) = cpu[i]
+    let device_bits = compute.map_to_host(target, boundaries_input, boundaries)?
+    let host_bits = compute.map_to_host(.Cpu, boundaries_input, boundaries)?
+    for i in 0..device_bits.len() {
+        let (a, b, c, d) = device_bits[i]
+        let (e, f, g, h) = host_bits[i]
         assert(a == e and b == f and c == g and d == h)
     }
     let adjust = 4.0f32
@@ -137,10 +137,10 @@ fn verify(target: compute.Target) -> ! compute.Error {
         byte = byte.wrapping_add(37)
     }
     let actual = compute.histogram_u8(target, bytes)?
-    let cpu = compute.histogram_u8(.Cpu, bytes)?
+    let cpu_bins = compute.histogram_u8(.Cpu, bytes)?
     let empty_bins = compute.histogram_u8(target, [0u8; 0])?
     for i in 0..256 {
-        assert(actual[i] == cpu[i] and empty_bins[i] == 0)
+        assert(actual[i] == cpu_bins[i] and empty_bins[i] == 0)
     }
 }
 
@@ -197,7 +197,7 @@ trait Scale {
     portable fn scaled(self, factor: Self) -> Self
 }
 impl Scale for f32 {
-    portable fn scaled(self, factor: f32) -> f32 { self * factor }
+    portable fn scaled(self, factor: f32) -> f32 { return self * factor }
 }
 kernel[gpu] fn scale[T: Scale + Transfer + Copy](grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[T], factor: T) {
     for mut x in grid.partition(mut xs) { x = x.scaled(factor) }
@@ -211,7 +211,7 @@ pub kernel[gpu] fn tile_copy[T: Transfer + Copy, const S: int](
     let block = grid.block()
     let tile = block.tabulate(|r, c| {
         let i = r * S + c
-        if i < src.len() { src[i] } else { pad }
+        return if i < src.len() { src[i] } else { pad }
     })
     let (x, y) = block.lane()
     let value = tile[y][x]
@@ -220,7 +220,7 @@ pub kernel[gpu] fn tile_copy[T: Transfer + Copy, const S: int](
     dst[i] = value
 }
 
-fn tile_case[const S: int](src: Span[u32], mut host: MutSpan[u32]) -> ! gpu.Error {
+fn tile_case[const S: int](src: [u32], mut host: [u32]) -> ! gpu.Error {
     let device = gpu.open()?
     let input = device.upload(src)?
     var output = device.allocate_zeroed.[u32](host.len())?

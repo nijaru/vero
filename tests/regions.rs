@@ -318,7 +318,7 @@ struct Processor {
 }
 
 impl Processor {
-    fn scan(read(input) self) -> Span[int] from self { return self.bytes[..] }
+    fn scan(read(input) self) -> view [int] from self { return self.bytes[..] }
     fn clear(mut(input) self) { self.bytes[0] = 0 }
     fn charge(mut(accounting) self) { self.total += 1 }
 }
@@ -775,7 +775,7 @@ fn regional_cursor_can_leave_exclusive_scratch_outside_the_grant() {
 pub view struct Cursor {
     pub row: Str,
     pub next: Str,
-    pub scratch: MutSpan[int],
+    pub scratch: view mut [int],
     region work { scratch }
     region data { row }
     region pending { next }
@@ -849,7 +849,7 @@ fn regional_exit_keeps_the_read_field_not_the_cleanup_scratch() {
 pub view struct Cursor {
     pub row: Str,
     pub next: Str,
-    pub scratch: MutSpan[int],
+    pub scratch: view mut [int],
     region work { scratch }
     region data { row }
     region pending { next }
@@ -966,7 +966,7 @@ fn regional_rebinding_keeps_independent_scratch_out_of_the_result() {
 pub view struct Cursor {
     pub row: Str,
     pub next: Str,
-    pub scratch: MutSpan[int],
+    pub scratch: view mut [int],
     region work { scratch }
     region data { row }
     region pending { next }
@@ -1042,7 +1042,7 @@ fn main() {
     );
     // A previous visit can now copy a view from scratch into the result.
     let linked = library
-        .replace("MutSpan[int]", "MutSpan[Str]")
+        .replace("view mut [int]", "view mut [Str]")
         .replace(
             "advance(mut(data) read(pending)",
             "advance(mut(data) read(work)",
@@ -1055,7 +1055,7 @@ fn main() {
 #[test]
 fn regional_indirect_stores_preserve_closure_and_disjoint_regions() {
     let library = r#"
-pub view struct Wrap { pub sp: MutSpan[Str] }
+pub view struct Wrap { pub sp: view mut [Str] }
 pub fn put(mut w: Wrap <= s, s: Str) { w.sp[0] = s }
 
 pub view struct Cursor {
@@ -1063,14 +1063,14 @@ pub view struct Cursor {
     pub row: Str,
     pub next: Str,
     pub label: Str,
-    pub scratch: MutSpan[Str],
+    pub scratch: view mut [Str],
     region work { scratch }
     region data { rows, row }
     region pending { next }
     region meta { label }
 }
 impl Cursor {
-    pub fn rows_mut(mut(data) self) -> MutSpan[Str] from self { return mut self.rows[..] }
+    pub fn rows_mut(mut(data) self) -> view mut [Str] from self { return mut self.rows[..] }
     pub fn wrap_mut(mut(data) self) -> Wrap from self { return Wrap { sp: mut self.rows[..] } }
     pub fn peek(read(work) self) -> Str from value self.scratch[*] { return self.scratch[0] }
     pub fn text(read(data) self) -> Str from value self.row { return self.row }
@@ -1341,7 +1341,7 @@ fn main() {
 #[test]
 fn bounded_region_checks_reachable_cells_and_copied_views() {
     let library = r#"pub view struct Cursor {
-    pub scratch: MutSpan[Str],
+    pub scratch: view mut [Str],
     pub file: Str,
     region work { scratch }
     region origin { file }
@@ -1386,7 +1386,7 @@ impl Cursor {
     }
     // A branch can select either region. Both must authorize the write.
     let either = library
-        .replace("file: Str", "file: MutSpan[Str]")
+        .replace("file: Str", "file: view mut [Str]")
         .replace("self.file = path", "self.file[0] = path")
         .replace("self.scratch[0] = line", "var dest = if line.is_empty() { mut self.file[..] } else { mut self.scratch[..] }\n        dest[0] = line");
     reject(&either, "V1005", "writeback to region 'origin'");
@@ -1446,8 +1446,8 @@ fn regional_bounds_require_a_single_writable_view_region() {
 fn regional_writeback_preserves_receiver_view_dependencies() {
     let source = r#"
 view struct Windows {
-    input: Span[int],
-    output: Span[int],
+    input: view [int],
+    output: view [int],
     region input { input }
     region output { output }
 }
@@ -1490,7 +1490,7 @@ fn main() {
 fn regional_writeback_keeps_views_copied_out_of_scratch() {
     let library = r#"pub view struct Cursor {
     pub row: Str,
-    pub scratch: MutSpan[Str],
+    pub scratch: view mut [Str],
     region result { row }
     region work { scratch }
 }

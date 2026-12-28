@@ -13,7 +13,7 @@ impl Body<'_, '_> {
         }
         if matches!(base.ty, Type::Span(_)) {
             return Err(
-                Diagnostic::invalid("V1003", "cannot borrow a shared span exclusively")
+                Diagnostic::invalid("V1003", "cannot borrow a shared view exclusively")
                     .at(base.span),
             );
         }

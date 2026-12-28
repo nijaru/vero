@@ -74,7 +74,7 @@ impl Checker<'_> {
             || signature
                 .params
                 .iter()
-                .any(|p| p.intent == ParamIntent::Mut || !const_scalar(&p.ty, false))
+                .any(|p| p.intent.access() == ParamIntent::Mut || !const_scalar(&p.ty, false))
         {
             return Err(invalid(
                 decl.span,

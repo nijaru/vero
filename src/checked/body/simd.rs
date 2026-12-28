@@ -211,7 +211,12 @@ impl Body<'_, '_> {
                     ));
                 };
                 let raw = Type::Simd(Box::new(elem.clone()), Box::new(n));
-                let src = self.argument(src, 0, read, Some(&Type::Span(Box::new(elem))))?;
+                let src = self.argument(
+                    src,
+                    0,
+                    ParamIntent::RangeRead,
+                    Some(&Type::Span(Box::new(elem))),
+                )?;
                 let base = self.argument(base, 1, read, Some(&Type::Int))?;
                 (raw, SimdOp::Load, vec![src, base])
             }
@@ -234,7 +239,12 @@ impl Body<'_, '_> {
                     ));
                 };
                 let raw = Type::Simd(Box::new(elem.clone()), Box::new(n));
-                let src = self.argument(src, 0, read, Some(&Type::Span(Box::new(elem.clone()))))?;
+                let src = self.argument(
+                    src,
+                    0,
+                    ParamIntent::RangeRead,
+                    Some(&Type::Span(Box::new(elem.clone()))),
+                )?;
                 let base = self.argument(base, 1, read, Some(&Type::Int))?;
                 let fill = self.argument(fill, 2, read, Some(&elem))?;
                 (raw, op, vec![src, base, fill])
@@ -251,7 +261,12 @@ impl Body<'_, '_> {
                     ));
                 };
                 let raw = Type::Simd(Box::new(elem.clone()), Box::new(n.clone()));
-                let src = self.argument(src, 0, read, Some(&Type::Span(Box::new(elem))))?;
+                let src = self.argument(
+                    src,
+                    0,
+                    ParamIntent::RangeRead,
+                    Some(&Type::Span(Box::new(elem))),
+                )?;
                 let base = self.argument(base, 1, read, Some(&Type::Int))?;
                 let mask_ty = self.normalize(&Type::Mask(Box::new(n)));
                 let mask = self.argument(mask, 2, read, Some(&mask_ty))?;
@@ -515,7 +530,7 @@ impl Body<'_, '_> {
                 values.push(self.argument(
                     dst,
                     1,
-                    ParamIntent::Mut,
+                    ParamIntent::RangeMut,
                     Some(&Type::MutSpan(Box::new(elem))),
                 )?);
                 values.push(self.argument(base, 2, ParamIntent::Read, Some(&Type::Int))?);
@@ -525,7 +540,7 @@ impl Body<'_, '_> {
                 values.push(self.argument(
                     dst,
                     1,
-                    ParamIntent::Mut,
+                    ParamIntent::RangeMut,
                     Some(&Type::MutSpan(Box::new(elem))),
                 )?);
                 values.push(self.argument(base, 2, ParamIntent::Read, Some(&Type::Int))?);

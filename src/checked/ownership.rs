@@ -561,7 +561,7 @@ pub(super) fn check(
         .clone()
         .map(|index| (index, &params[index]))
         .filter(|(_, param)| {
-            (param.intent == ParamIntent::Mut
+            (param.intent.access() == ParamIntent::Mut
                 || ((param.intent == ParamIntent::Take || once_captures.contains(&param.local))
                     && loans::mutable_elements(program, generics, &param.ty)
                         .next()

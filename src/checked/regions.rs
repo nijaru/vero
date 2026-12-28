@@ -152,8 +152,8 @@ pub(super) fn receiver_json(program: &CheckedProgram, param: &CheckedParam) -> s
 pub(super) fn receiver_text(program: &CheckedProgram, param: &CheckedParam) -> String {
     if param.regions.is_empty() {
         return match param.intent {
-            ParamIntent::Read => "read self",
-            ParamIntent::Mut => "mut self",
+            ParamIntent::Read | ParamIntent::RangeRead => "read self",
+            ParamIntent::Mut | ParamIntent::RangeMut => "mut self",
             ParamIntent::Take => "take self",
         }
         .into();

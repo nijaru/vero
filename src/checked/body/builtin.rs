@@ -180,7 +180,7 @@ impl Body<'_, '_> {
                 Acquisition::Copy,
                 None,
             ),
-            "bytes" if base.ty == Type::Str => (
+            "bytes" | "as_bytes" if base.ty == Type::Str => (
                 BuiltinOp::BytesView,
                 Type::Span(Box::new(Type::U8)),
                 Acquisition::Read,

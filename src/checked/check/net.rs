@@ -67,8 +67,8 @@ impl Checker<'_> {
         let stream_mut = ("self", Mut, stream.clone());
         let udp_ref = ("self", Read, udp.clone());
         let udp_mut = ("self", Mut, udp.clone());
-        let buffer = ("buf", Mut, mut_bytes.clone());
-        let input = ("input", Read, bytes.clone());
+        let buffer = ("buf", ParamIntent::RangeMut, mut_bytes.clone());
+        let input = ("input", ParamIntent::RangeRead, bytes.clone());
         let mut method = |owner: &Type, name, op, ps: &[(&str, ParamIntent, Type)], ret, err| {
             self.primitive(
                 BuiltinOp::Net(op),
@@ -175,7 +175,7 @@ impl Checker<'_> {
             &udp,
             "send_to",
             SendTo,
-            &[udp_ref, ("data", Read, bytes), endpoint],
+            &[udp_ref, ("data", ParamIntent::RangeRead, bytes), endpoint],
             Type::Int,
             fallible.clone(),
         );

@@ -216,7 +216,7 @@ impl Checker<'_> {
                     CheckedParam {
                         local: LocalId(1),
                         name: "input".into(),
-                        intent: ParamIntent::Read,
+                        intent: ParamIntent::RangeRead,
                         regions: Vec::new(),
                         writeback_from: Vec::new(),
                         ty: Type::Span(Box::new(Type::U8)),
@@ -273,7 +273,7 @@ impl Checker<'_> {
                         CheckedParam {
                             local: LocalId(1),
                             name: "input".into(),
-                            intent: ParamIntent::Read,
+                            intent: ParamIntent::RangeRead,
                             regions: Vec::new(),
                             writeback_from: Vec::new(),
                             ty: Type::Span(Box::new(Type::U8)),
@@ -307,7 +307,7 @@ impl Checker<'_> {
                         CheckedParam {
                             local: LocalId(1),
                             name: "bytes".into(),
-                            intent: ParamIntent::Read,
+                            intent: ParamIntent::RangeRead,
                             regions: Vec::new(),
                             writeback_from: Vec::new(),
                             ty: Type::Span(Box::new(Type::U8)),
@@ -871,7 +871,7 @@ impl Checker<'_> {
             .map(|p| CheckedLocal {
                 name: p.name.clone(),
                 ty: ty.clone(),
-                mutable: p.intent == ParamIntent::Mut,
+                mutable: p.intent.access() == ParamIntent::Mut,
                 borrowed: false,
                 span,
             })

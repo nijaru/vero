@@ -356,7 +356,7 @@ impl Checker<'_> {
             "try_from_bytes",
             Validate,
             Some(str.clone()),
-            &[("bytes", Read, span_bytes.clone())],
+            &[("bytes", ParamIntent::RangeRead, span_bytes.clone())],
             str.clone(),
             Some(utf8.clone()),
             Some(0),
@@ -523,7 +523,7 @@ impl Checker<'_> {
                     Some(span_bytes.clone()),
                     &[
                         ("self", Read, span_bytes.clone()),
-                        (param, Read, span_bytes.clone()),
+                        (param, ParamIntent::RangeRead, span_bytes.clone()),
                     ],
                     byte_ret,
                     None,
@@ -697,7 +697,11 @@ impl Checker<'_> {
         let mut join = io_function(
             "join",
             params(&[
-                ("parts", Read, Type::Span(Box::new(Type::Str))),
+                (
+                    "parts",
+                    ParamIntent::RangeRead,
+                    Type::Span(Box::new(Type::Str)),
+                ),
                 ("sep", Read, Type::Str),
             ]),
             Type::Text,

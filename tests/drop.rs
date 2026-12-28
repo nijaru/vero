@@ -62,7 +62,7 @@ fn success(output: Output) {
 }
 
 const COUNTS: &str = r#"
-view struct Counter { cell: MutSpan[int] }
+view struct Counter { cell: view mut [int] }
 impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
 fn counter(mut cell: Array[int, 1]) -> Counter from cell {
     return Counter { cell: mut cell[..] }
@@ -665,7 +665,7 @@ fn native_drop_interleaves_with_parameterized_accessors_and_binary_temps() {
         dir.join("main.vro"),
         r#"
 view struct Counter {
-    cell: MutSpan[int],
+    cell: view mut [int],
     id: int,
 }
 

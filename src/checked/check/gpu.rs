@@ -221,7 +221,7 @@ impl Checker<'_> {
             Read,
             0,
             transfer_copy.clone(),
-            vec![("input", Read, host)],
+            vec![("input", ParamIntent::RangeRead, host)],
             buffer.clone(),
             failure.clone(),
             vec![],
@@ -257,7 +257,10 @@ impl Checker<'_> {
             Read,
             0,
             transfer_copy,
-            vec![("src", Read, span.clone()), ("dst", Mut, host_mut)],
+            vec![
+                ("src", Read, span.clone()),
+                ("dst", ParamIntent::RangeMut, host_mut),
+            ],
             done,
             failure.clone(),
             vec![DependencySource::broad(1), DependencySource::broad(2)],
@@ -483,7 +486,11 @@ impl Checker<'_> {
                 "expected a kernel[gpu] function returning void",
             ));
         }
-        let Some(first) = f.params.first().filter(|p| p.intent == ParamIntent::Read) else {
+        let Some(first) = f
+            .params
+            .first()
+            .filter(|p| p.intent.access() == ParamIntent::Read)
+        else {
             return Err(invalid(
                 f.span,
                 "GPU kernel needs a Grid[R, C] first parameter",
@@ -510,11 +517,11 @@ impl Checker<'_> {
         }
         for p in &f.params[1..] {
             let valid = match self.checked.gpu.kind(&p.ty) {
-                Some(GpuType::Span) => p.intent == ParamIntent::Read,
-                Some(GpuType::MutSpan) => p.intent == ParamIntent::Mut,
+                Some(GpuType::Span) => p.intent.access() == ParamIntent::Read,
+                Some(GpuType::MutSpan) => p.intent.access() == ParamIntent::Mut,
                 Some(_) => false,
                 None => {
-                    p.intent == ParamIntent::Read
+                    p.intent.access() == ParamIntent::Read
                         && transfer::facts(&self.checked, &f.generics, &p.ty).transfer
                 }
             };

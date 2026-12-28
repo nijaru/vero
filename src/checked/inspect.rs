@@ -577,7 +577,6 @@ fn declaration(
                 "signature": format!("pub type {name}{generics}")})
         }
         Declaration::RawPtr(_)
-        | Declaration::RawSpan(_)
         | Declaration::Mut
         | Declaration::CVoid
         | Declaration::CInteger(_) => {
@@ -673,12 +672,16 @@ fn declaration(
             };
             let format_param = |p: &CheckedParam| {
                 let intent = match (&p.ty, p.intent) {
-                    (Type::Callable(_), _) | (_, ParamIntent::Read) => "",
-                    (_, ParamIntent::Mut) => "mut ",
+                    (Type::Callable(_), _) | (_, ParamIntent::Read | ParamIntent::RangeRead) => "",
+                    (_, ParamIntent::Mut | ParamIntent::RangeMut) => "mut ",
                     (_, ParamIntent::Take) => "take ",
                 };
                 let mut signature = if p.regions.is_empty() {
-                    format!("{intent}{}: {}", p.name, display_with(g, &p.ty))
+                    format!(
+                        "{intent}{}: {}",
+                        p.name,
+                        p.intent.parameter_type(&p.ty, |ty| display_with(g, ty))
+                    )
                 } else {
                     regions::receiver_text(program, p)
                 };
@@ -694,8 +697,7 @@ fn declaration(
                 signature
             };
             let param_json = |p: &CheckedParam| {
-                let mut entry =
-                    json!({"name": p.name, "intent": p.intent, "type": display_with(g, &p.ty)});
+                let mut entry = json!({"name": p.name, "intent": p.intent, "type": p.intent.parameter_type(&p.ty, |ty| display_with(g, ty))});
                 if let Some(default) = param_default(p) {
                     entry["default"] = json!(default);
                 }
@@ -935,8 +937,8 @@ fn declaration(
                     let mut mscope = scope.clone();
                     mscope.params.extend(m.generics.params.iter().cloned());
                     let params = m.params.iter().map(|p| {
-                        let intent = match p.intent { ParamIntent::Read => "", ParamIntent::Mut => "mut ", ParamIntent::Take => "take " };
-                        let mut text = format!("{intent}{}: {}", p.name, display_with(&mscope, &p.ty));
+                        let intent = match p.intent { ParamIntent::Read | ParamIntent::RangeRead => "", ParamIntent::Mut | ParamIntent::RangeMut => "mut ", ParamIntent::Take => "take " };
+                        let mut text = format!("{intent}{}: {}", p.name, p.intent.parameter_type(&p.ty, |ty| display_with(&mscope, ty)));
                         let writebacks: Vec<String> = p.writeback_from.iter().map(|s| s.display(&m.params)).collect();
                         match writebacks.as_slice() {
                             [] => {},
@@ -958,7 +960,7 @@ fn declaration(
                         "default_may_suspend": m.default_function().map(|id| program.functions[id.0].may_suspend),
                         "generics": generics,
                         "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone() }),
-                        "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": display_with(&mscope, &p.ty)})).collect::<Vec<_>>(),
+                        "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": p.intent.parameter_type(&p.ty, |ty| display_with(&mscope, ty))})).collect::<Vec<_>>(),
                         "from": m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>(),
                         "from_params": m.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(),
                         "from_sources": result_sources_json(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources),

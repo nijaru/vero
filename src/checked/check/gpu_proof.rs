@@ -276,7 +276,7 @@ impl Proof<'_> {
         if f.params
             .iter()
             .zip(&args)
-            .any(|(p, a)| p.intent == ParamIntent::Mut && !matches!(a, Value::Span(_)))
+            .any(|(p, a)| p.intent.access() == ParamIntent::Mut && !matches!(a, Value::Span(_)))
         {
             return Err(invalid(
                 span,
@@ -422,7 +422,10 @@ impl Proof<'_> {
                     }
                 }
                 CheckedStmt::Expression(e) => {
-                    self.expr(e, state)?;
+                    let value = self.expr(e, state)?;
+                    if state.returned {
+                        return Ok(value);
+                    }
                 }
                 _ => {
                     return Err(invalid(
@@ -672,6 +675,11 @@ impl Proof<'_> {
                     .as_deref()
                     .map_or(Ok(Value::Unknown(false)), |e| self.expr(e, state))?;
                 state.returned = true;
+                // A uniformly returned tile retains its checked workgroup shape.
+                // The caller still discards summaries with partial returns.
+                if matches!(value, Value::Tile) && !state.divergent {
+                    return Ok(value);
+                }
                 // A helper with explicit early returns has no single affine
                 // return summary. Do not infer one from its fallthrough path.
                 Ok(Value::Unknown(value.varies() || state.divergent))
@@ -939,7 +947,10 @@ impl Proof<'_> {
                 let transfer = |ty| transfer::facts(self.program, env, ty).transfer;
                 if !method.portable
                     || method.result_header_err.is_some()
-                    || method.params.iter().any(|p| p.intent == ParamIntent::Mut)
+                    || method
+                        .params
+                        .iter()
+                        .any(|p| p.intent.access() == ParamIntent::Mut)
                     || !args.iter().all(|a| transfer(&a.value.ty))
                     || !transfer(&e.ty)
                 {
@@ -1004,7 +1015,7 @@ impl Proof<'_> {
                     };
                     let mut values = vec![];
                     for cap in captures {
-                        if cap.intent != ParamIntent::Read {
+                        if cap.intent.access() != ParamIntent::Read {
                             return Err(invalid(
                                 cap.value.span,
                                 "tabulate captures must be read-only",

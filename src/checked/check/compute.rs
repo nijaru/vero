@@ -81,7 +81,7 @@ impl Checker<'_> {
             Some(tensor_ty.clone()),
             1,
             generic(vec![binder("T", true)]),
-            vec![("input", Read, span_of(t.clone()))],
+            vec![("input", ParamIntent::RangeRead, span_of(t.clone()))],
             tensor_ty.clone(),
             err(),
             vec![],
@@ -145,7 +145,7 @@ impl Checker<'_> {
             generic(vec![]),
             vec![
                 ("target", Read, target_ty),
-                ("input", Read, span_of(Type::U8)),
+                ("input", ParamIntent::RangeRead, span_of(Type::U8)),
             ],
             Type::Array {
                 elem: Box::new(Type::U64),

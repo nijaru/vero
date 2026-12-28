@@ -17,7 +17,7 @@ fn interrupted(error: SinkError) -> bool {
     if let .Interrupted = error {
         return true
     }
-    false
+    return false
 }
 
 struct Sink {
@@ -28,7 +28,7 @@ struct Sink {
 
 impl ProgressWrite for Sink {
     type Error = SinkError
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, SinkError]) {
         if input.len() == 0 {
             return (0, Ok(()))
         }
@@ -47,11 +47,11 @@ impl ProgressWrite for Sink {
             self.interrupt = false
             return (count, Err(.Interrupted))
         }
-        (count, Ok(()))
+        return (count, Ok(()))
     }
 }
 
-fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8], retry: (S.Error) -> bool) -> ! (ProgressError[S.Error], int) {
+fn deliver[S: ProgressWrite](mut sink: S, data: [u8], retry: (S.Error) -> bool) -> ! (ProgressError[S.Error], int) {
     let Err((error, accepted)) = write_all_progress(mut sink, data) else {
         return
     }

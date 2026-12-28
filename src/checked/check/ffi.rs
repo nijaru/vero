@@ -78,23 +78,11 @@ impl Checker<'_> {
                 span,
                 "C integer aliases do not take type arguments",
             )),
-            Declaration::RawPtr(mutable) | Declaration::RawSpan(mutable) => {
+            Declaration::RawPtr(mutable) => {
                 let [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)] = args else {
-                    return Err(invalid(
-                        span,
-                        "raw pointer or span requires one element type",
-                    ));
+                    return Err(invalid(span, "raw pointer requires one element type"));
                 };
-                Ok(match decl {
-                    Declaration::RawPtr(_) => {
-                        Type::RawPtr(mutable, Box::new(self.raw_pointee(arg, env)?))
-                    }
-                    Declaration::RawSpan(_) if mutable => {
-                        Type::MutSpan(Box::new(self.ty_in(arg, env)?))
-                    }
-                    Declaration::RawSpan(_) => Type::Span(Box::new(self.ty_in(arg, env)?)),
-                    _ => unreachable!(),
-                })
+                Ok(Type::RawPtr(mutable, Box::new(self.raw_pointee(arg, env)?)))
             }
             _ => unreachable!(),
         }
@@ -181,7 +169,7 @@ fn c_signature(
     depth: usize,
 ) -> Result<()> {
     for (intent, ty) in &sig.params {
-        if *intent != ParamIntent::Read {
+        if intent.access() != ParamIntent::Read {
             return Err(invalid(
                 span,
                 "extern C parameters are by value; use raw pointers for indirect access",

@@ -1,4 +1,4 @@
-# Body of Span[u8].next_line, registered in checked/check/text.rs.
+# Body of view [u8].next_line, registered in checked/check/text.rs.
 fn body() {
     if self.is_empty() {
         return None

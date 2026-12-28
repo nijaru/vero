@@ -712,7 +712,7 @@ import "../utilities" as utility
 @derive(Copy, Debug)
 pub struct Location { x: int, y: int }
 @must_use
-view struct Page { payload: Span[u8] }
+view struct Page { payload: view [u8] }
 enum Error { BadTag, TooShort(int), Invalid { position: int } }
 
 trait Visit[T, E = never] {
@@ -724,8 +724,8 @@ impl Visit[int] for Location {
 }
 
 fn choose[const N: int = 8](
-    read left: Span[u8], take right: Array[u8, N], run: own once (int) -> bool,
-) -> Result[Span[u8], Error]? from left,
+    read left: view [u8], take right: Array[u8, N], run: own once (int) -> bool,
+) -> Result[view [u8], Error]? from left,
     right
 {
     let a = [0; N]
@@ -928,7 +928,7 @@ struct Edge {
     to: int,
 }
 
-fn slice_from(bytes: Span[u8], from: int, to: int) -> Span[u8] from bytes {
+fn slice_from(bytes: [u8], from: int, to: int) -> view [u8] from bytes {
     bytes[from..to]
 }
 

@@ -29,11 +29,11 @@ portable fn bits(input: (f64, f64, f64, u64)) -> (u64, u64, u64) {
     for _ in 0..2 {
         converted = c.round_to.[f32]().widen.[f64]()
     }
-    (quotient.to_bits(), a.mul_add(b, c).to_bits(), converted.to_bits())
+    return (quotient.to_bits(), a.mul_add(b, c).to_bits(), converted.to_bits())
 }
 
 fn same(a: u64, b: u64) -> bool {
-    a == b or (a & 0x7fffffffffffffffu64 > 0x7ff0000000000000u64 and b & 0x7fffffffffffffffu64 > 0x7ff0000000000000u64)
+    return a == b or (a & 0x7fffffffffffffffu64 > 0x7ff0000000000000u64 and b & 0x7fffffffffffffffu64 > 0x7ff0000000000000u64)
 }
 
 fn verify() -> ! compute.Error {

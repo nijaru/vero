@@ -2,7 +2,7 @@ import std.ffi.{Ptr, CULong, CSize}
 
 extern "C" fn crc32_z(seed: CULong, ptr: Ptr[u8], len: CSize) -> CULong
 
-pub fn crc32(data: Span[u8]) -> u32 {
+pub fn crc32(data: [u8]) -> u32 {
     if data.len() == 0 {
         return 0
     }

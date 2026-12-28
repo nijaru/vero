@@ -13,7 +13,7 @@ pub struct Processor {
 
 impl Processor {
     pub fn new(threshold: int) -> Processor {
-        Processor { scanned_bytes: 0, charged: 0, threshold }
+        return Processor { scanned_bytes: 0, charged: 0, threshold }
     }
     pub fn scan(mut(input) read(policy) self, path: Str) -> ! IoError {
         var file = File.open(path)?
@@ -26,7 +26,7 @@ impl Processor {
         }
     }
     pub fn totals(self) -> (int, int) {
-        (self.scanned_bytes, self.charged)
+        return (self.scanned_bytes, self.charged)
     }
 }
 
@@ -37,11 +37,11 @@ pub fn measure(mut lines: some Pull[Str, IoError], threshold: int) -> int ! IoEr
     }
     let second = lines.find_map(|line| {
         let size = line.len()
-        if size >= threshold {
+        return if size >= threshold {
             Some(size)
         } else {
             None
         }
     })?
-    first + (second ?? 0)
+    return first + (second ?? 0)
 }

@@ -2,7 +2,7 @@
 
 import std.text as strings
 
-fn component_end(bytes: Span[u8]) -> int {
+fn component_end(bytes: [u8]) -> int {
     var end = bytes.len()
     for end > 0 and bytes[end - 1] == b'/' {
         end -= 1
@@ -10,7 +10,7 @@ fn component_end(bytes: Span[u8]) -> int {
     return end
 }
 
-fn component_start(bytes: Span[u8], end: int) -> int {
+fn component_start(bytes: [u8], end: int) -> int {
     var start = end
     for start > 0 and bytes[start - 1] != b'/' {
         start -= 1
@@ -18,7 +18,7 @@ fn component_start(bytes: Span[u8], end: int) -> int {
     return start
 }
 
-fn extension_dot(bytes: Span[u8], start: int, end: int) -> int? {
+fn extension_dot(bytes: [u8], start: int, end: int) -> int? {
     if end - start == 2 and bytes[start] == b'.' and bytes[start + 1] == b'.' {
         return None
     }

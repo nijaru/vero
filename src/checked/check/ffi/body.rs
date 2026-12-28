@@ -100,7 +100,7 @@ impl Body<'_, '_> {
                     vec![],
                 ))
             }
-            Declaration::RawSpan(mutable)
+            Declaration::RawPtr(mutable)
                 if name == "from_raw_parts" || (name == "from_static_raw_parts" && !mutable) =>
             {
                 self.raw_span(mutable, name, head, explicit, args, expected, span)
@@ -134,7 +134,10 @@ impl Body<'_, '_> {
             || head.len() > 1
             || explicit.len() > usize::from(!static_view)
         {
-            return Err(invalid(span, "incorrect raw span constructor arguments"));
+            return Err(invalid(
+                span,
+                "incorrect raw range view constructor arguments",
+            ));
         }
         let hint = expected.map(|ty| self.normalize(ty));
         let hint = head.first().or(match hint.as_ref() {
@@ -151,11 +154,11 @@ impl Body<'_, '_> {
                 Some(label) => labels
                     .iter()
                     .position(|&p| p == label)
-                    .ok_or_else(|| invalid(arg.value.span, "unknown raw span parameter"))?,
+                    .ok_or_else(|| invalid(arg.value.span, "unknown raw range view parameter"))?,
                 None => written,
             };
             if !seen.insert(parameter) {
-                return Err(invalid(arg.value.span, "duplicate raw span argument"));
+                return Err(invalid(arg.value.span, "duplicate raw range view argument"));
             }
             let label = labels[parameter];
             let (intent, expected) = match label {
@@ -167,18 +170,21 @@ impl Body<'_, '_> {
             let arg = self.argument(&arg.value, parameter, intent, expected)?;
             if label == "ptr" {
                 let Type::RawPtr(m, pointee) = self.normalize(&arg.value.ty) else {
-                    return Err(invalid(arg.value.span, "raw span requires a raw pointer"));
+                    return Err(invalid(
+                        arg.value.span,
+                        "raw range view requires a raw pointer",
+                    ));
                 };
                 if *pointee == Type::CVoid {
                     return Err(invalid(
                         arg.value.span,
-                        "CVoid cannot be an element of a raw span",
+                        "CVoid cannot be an element of a raw range view",
                     ));
                 }
                 if m != mutable {
                     return Err(invalid(
                         arg.value.span,
-                        "pointer mutability does not match the raw span",
+                        "pointer mutability does not match the raw range view",
                     ));
                 }
                 elem = Some(pointee);

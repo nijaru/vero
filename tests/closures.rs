@@ -188,7 +188,7 @@ fn empty_bounds_are_checked_not_elided() {
         "fn bad[T: Copy](s: Str, control: T) -> Str { return s }",
         "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { return s } }",
         "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { return f(s) }\nfn bad(s: Str) -> Str from () { return apply(\"\", |x| s) }",
-        "fn prefix(xs: List[int], n: int) -> Span[int] { return xs[..n] }\nfn bad() -> Span[int] { let list = List.of(1, 2) catch _ => trap(); return prefix(list, 1) }",
+        "fn prefix(xs: List[int], n: int) -> view [int] { return xs[..n] }\nfn bad() -> view [int] { let list = List.of(1, 2) catch _ => trap(); return prefix(list, 1) }",
     ] {
         reject(
             &format!("{source}\nfn main() {{}}"),
@@ -901,7 +901,7 @@ fn parse(n: int) -> int ! int {
     if n < 0 { fail 42 }
     return n + 1
 }
-fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
+fn visit(xs: [u8], cb: (view [u8]) -> void) { cb(xs) }
 struct Pair { visited: int, accumulated: int }
 fn disjoint(mut item: int, cb: () -> void) { item += 3; cb() }
 fn add(mut count: int) { count += 2 }
@@ -961,7 +961,7 @@ fn main() { var n = 0; visit(|| { n += 1 }, || { n += 2 }) }
     );
     reject(
         r#"
-fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
+fn visit(xs: [u8], cb: (view [u8]) -> void) { cb(xs) }
 fn main() {
     var saved = b"old"
     let xs: Array[u8, 1] = [7]
@@ -973,8 +973,8 @@ fn main() {
     );
     reject(
         r#"
-fn visit(xs: Span[u8], cb: (Span[u8]) -> Span[u8]) -> Span[u8] { return cb(xs) }
-fn bad() -> Span[u8] { let xs: Array[u8, 1] = [7]; return visit(xs, |item| item) }
+fn visit(xs: [u8], cb: (view [u8]) -> view [u8]) -> view [u8] { return cb(xs) }
+fn bad() -> view [u8] { let xs: Array[u8, 1] = [7]; return visit(xs, |item| item) }
 fn main() {}
 "#,
         "V1005",
@@ -982,7 +982,7 @@ fn main() {}
     );
     reject(
         r#"
-fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
+fn visit(xs: [u8], cb: (view [u8]) -> void) { cb(xs) }
 fn write[T: Copy](mut destination: T, src: T) { destination = src }
 fn main() {
     var saved = b"old"
@@ -1366,7 +1366,7 @@ fn main() {
     );
     reject(
         r#"
-view struct Wrap { pub sp: MutSpan[Str] }
+view struct Wrap { pub sp: view mut [Str] }
 fn main() {
     let local = text("dead")?
     var arr = [local.str(), "ok"]

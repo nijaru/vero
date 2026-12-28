@@ -292,8 +292,8 @@ impl Body<'_, '_> {
         let mut block = empty_block(span);
         block.ty = result_ty.clone();
         let acquisition = match receiver_intent {
-            Read => Acquisition::Read,
-            Mut => {
+            Read | ParamIntent::RangeRead => Acquisition::Read,
+            Mut | ParamIntent::RangeMut => {
                 if let Some(place) = source.place() {
                     self.writable(place)?;
                 } else {
@@ -336,6 +336,7 @@ impl Body<'_, '_> {
                 accessor: None,
                 yield_sites: BTreeMap::new(),
                 projection_roots: BTreeMap::new(),
+                range_parameters: self.range_parameters.clone(),
                 guard_bindings: self.guard_bindings.clone(),
                 outer_count: Some(outer_count),
                 visit: Some(Visit {
@@ -561,7 +562,7 @@ impl Body<'_, '_> {
 
     fn mark_visit_pattern(&mut self, pat: &CheckedPattern, intent: ParamIntent) {
         match &pat.kind {
-            Pat::Bind(local) if intent == ParamIntent::Read && !self.is_copy(&pat.ty) => {
+            Pat::Bind(local) if intent.access() == ParamIntent::Read && !self.is_copy(&pat.ty) => {
                 self.locals[local.0].borrowed = true;
             }
             Pat::Tuple(parts) => {

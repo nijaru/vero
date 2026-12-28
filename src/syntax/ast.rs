@@ -255,6 +255,11 @@ pub struct Type {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
+    BorrowedRange(Box<Type>),
+    RangeView {
+        mutable: bool,
+        elem: Box<Type>,
+    },
     Sourced(Box<Type>, ResultSources),
     FieldSourced(Box<Type>, FieldSources),
     Path(Vec<TypeSegment>),

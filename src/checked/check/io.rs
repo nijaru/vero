@@ -187,7 +187,10 @@ impl Checker<'_> {
                 name: "read".into(),
                 portable: false,
                 generics: GenericParams::default(),
-                params: params(&[("self", Mut, Type::Param(0)), ("buf", Mut, mut_bytes)]),
+                params: params(&[
+                    ("self", Mut, Type::Param(0)),
+                    ("buf", ParamIntent::RangeMut, mut_bytes),
+                ]),
                 return_ty: Type::Int,
                 result_header_err: Some(error_projection(read)),
                 from_sources: vec![],
@@ -306,7 +309,11 @@ impl Checker<'_> {
         let error = Type::Enum(b.io_error_enum, vec![]);
         let ps = params(&[
             ("self", Mut, owner.clone()),
-            ("buf", Mut, Type::MutSpan(Box::new(Type::U8))),
+            (
+                "buf",
+                ParamIntent::RangeMut,
+                Type::MutSpan(Box::new(Type::U8)),
+            ),
         ]);
         let read = self.primitive(
             op,
@@ -390,7 +397,7 @@ impl Checker<'_> {
         }
     }
 
-    // Native outputs write the same byte range for Str and Span[u8].
+    // Native outputs write the same byte range for Str and view [u8].
     // Register both contracts on these types, not on arbitrary Write impls.
     pub(super) fn register_output(&mut self, owner: Type, write: BuiltinOp, flush: BuiltinOp) {
         let b = self.checked.builtins;
@@ -400,7 +407,11 @@ impl Checker<'_> {
             (
                 b.write_trait,
                 "write_all",
-                ("input", Read, Type::Span(Box::new(Type::U8))),
+                (
+                    "input",
+                    ParamIntent::RangeRead,
+                    Type::Span(Box::new(Type::U8)),
+                ),
             ),
             (b.text_sink_trait, "write_str", ("text", Read, Type::Str)),
         ] {
@@ -586,8 +597,8 @@ impl Checker<'_> {
             .iter()
             .map(|p| {
                 let acquisition = match p.intent {
-                    Mut => Acquisition::Mut,
-                    Read => Acquisition::Read,
+                    Mut | ParamIntent::RangeMut => Acquisition::Mut,
+                    Read | ParamIntent::RangeRead => Acquisition::Read,
                     ParamIntent::Take => Acquisition::Move,
                 };
                 CheckedArgument {
@@ -618,7 +629,7 @@ impl Checker<'_> {
             .map(|p| CheckedLocal {
                 name: p.name.clone(),
                 ty: p.ty.clone(),
-                mutable: p.intent == Mut,
+                mutable: p.intent.access() == Mut,
                 borrowed: false,
                 span,
             })

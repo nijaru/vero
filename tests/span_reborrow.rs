@@ -7,50 +7,50 @@ use vero::util::TempDir;
 const PAGE: &str = r#"
 pub enum PageError { WrongSize, BadTag, ShortPayload }
 
-fn payload_end(page: Span[u8]) -> int ! PageError {
+fn payload_end(page: [u8]) -> int ! PageError {
     if page.len() != 8 { fail .WrongSize }
     if page[0] != b'P' { fail .BadTag }
     let end = 3 + page.read_be.[u16](1).or_trap().widen.[int]()
     if end > page.len() { fail .ShortPayload }
-    end
+    return end
 }
 
-pub fn payload(page: Span[u8]) -> Span[u8] ! PageError from page {
+pub fn payload(page: [u8]) -> view [u8] ! PageError from page {
     let end = payload_end(page)?
-    page[3..end]
+    return page[3..end]
 }
 
-pub fn payload_mut(mut page: MutSpan[u8]) -> MutSpan[u8] ! PageError from page {
+pub fn payload_mut(mut page: [u8]) -> view mut [u8] ! PageError from page {
     let end = payload_end(page)?
-    mut page[3..end]
+    return mut page[3..end]
 }
 
-pub fn selected[T](first: bool, a: Span[T], b: Span[T]) -> Span[T] from (a, b) {
+pub fn selected[T](first: bool, a: [T], b: [T]) -> view [T] from (a, b) {
     if first { return a }
-    b
+    return b
 }
 "#;
 
 const MAIN: &str = r#"import .page.{payload, payload_mut, selected}
-fn length(bytes: Span[u8]) -> int { bytes.len() }
-fn identity[T: Copy](x: T) -> T { x }
-fn inferred[T]() -> T { trap() }
-fn index_hint(a: Span[u8]) -> u8 { a[inferred()] }
-fn advance(mut bytes: MutSpan[u8]) {
+fn length(bytes: [u8]) -> int { return bytes.len() }
+fn identity[T: Copy](x: T) -> T { return x }
+fn inferred[T]() -> T { return trap() }
+fn index_hint(a: [u8]) -> u8 { return a[inferred()] }
+fn advance(mut bytes: view mut [u8]) {
     bytes = mut bytes[1..]
     bytes[0] = b'G'
 }
-fn checked_tail(mut page: MutSpan[u8], start: int) -> ! SliceError {
+fn checked_tail(mut page: [u8], start: int) -> ! SliceError {
     advance(mut page.try_slice(start..)?)
 }
 fn bound(mut calls: int, n: int) -> int {
     assert(calls == n)
     calls += 1
-    n
+    return n
 }
-fn counted(mut bytes: MutSpan[u8], mut calls: int) -> MutSpan[u8] from bytes {
+fn counted(mut bytes: [u8], mut calls: int) -> view mut [u8] from bytes {
     calls += 1
-    mut bytes[..]
+    return mut bytes[..]
 }
 fn main() {
     var page: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
@@ -62,7 +62,7 @@ fn main() {
     let chosen = selected(true, bytes, b"fallback")
     assert(chosen[3] == b'C')
     var calls = 0
-    let f: fn(Span[u8]) -> int = length
+    let f: fn([u8]) -> int = length
     assert(f(counted(mut bytes, mut calls)) == 8 and calls == 1)
     var (lo, hi) = mut counted(mut bytes, mut calls).split_at(4)
     assert(calls == 2)
@@ -118,12 +118,12 @@ fn extracting_a_conditional_page_projection_preserves_repair_and_loans() {
     fs::write(root.join("src/page/lib.vro"), PAGE).unwrap();
     let main = root.join("src/main.vro");
     let template = r#"import .page.{payload, PageError}
-fn recover(mut page: MutSpan[u8], fix: bool) -> Span[u8] ! PageError from page {
+fn recover(mut page: [u8], fix: bool) -> view [u8] ! PageError from page {
     READ_OR_RETURN
     if not fix { fail .ShortPayload }
     page[1] = 0
     page[2] = 1
-    READ_REPAIRED
+    return READ_REPAIRED
 }
 fn main() {
     var bytes: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
@@ -180,19 +180,19 @@ fn inferred_column_and_dispatch_paths_share_the_selected_span() {
     fs::write(&src, r#"struct Row { x: int }
 struct Counter {}
 trait Measure[Input] { fn size(self, input: Input) -> int }
-impl Measure[Span[int]] for Counter { fn size(self, input: Span[int]) -> int { input.len() } }
-fn direct[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { r.size(xs) }
-fn qualified[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { Measure.[Span[int]].size(r, xs) }
-fn erased(r: dyn Measure[Span[int]], xs: MutSpan[int]) -> int { r.size(xs) }
-fn both[T](a: Span[T], b: Span[T]) -> int { a.len() + b.len() }
-fn columns(mut rows: MutTableSpan[Row]) -> int { both(rows.x, rows.x) }
-fn copy_count[T: Copy](x: T) -> int { 1 }
+impl Measure[view [int]] for Counter { fn size(self, input: view [int]) -> int { return input.len() } }
+fn direct[R: Measure[view [int]]](r: R, xs: view mut [int]) -> int { return r.size(xs[..]) }
+fn qualified[R: Measure[view [int]]](r: R, xs: view mut [int]) -> int { return Measure.[view [int]].size(r, xs[..]) }
+fn erased(r: dyn Measure[view [int]], xs: view mut [int]) -> int { return r.size(xs[..]) }
+fn both[T](a: [T], b: [T]) -> int { return a.len() + b.len() }
+fn columns(mut rows: MutTableSpan[Row]) -> int { return both(rows.x, rows.x) }
+fn copy_count[T: Copy](x: T) -> int { return 1 }
 fn main() {
     var vals: Array[int, 3] = [1, 2, 3]
     var xs = mut vals[..]
     let r = Counter {}
     assert(direct(r, xs) == 3 and erased(r, xs) == 3 and qualified(r, xs) == 3)
-    assert(copy_count.[Span[int]](xs) == 1)
+    assert(copy_count.[view [int]](xs[..]) == 1)
     var rows = Table.[Row].new()
     rows.push(Row { x: 5 })?
     var grid = mut rows.span()
@@ -263,7 +263,7 @@ fn page_projections_share_validation_not_write_access() {
         "V1004",
         "page[0] = 0",
     );
-    reject("import .page.selected\nfn bad(mut a: MutSpan[u8], b: Span[u8]) -> Span[u8] from a {\n    selected(true, a, b)\n}\nfn main() {}\n".into(), "V1005", "selected(true");
+    reject("import .page.selected\nfn bad(mut a: [u8], b: [u8]) -> view [u8] from a {\n    return selected(true, a, b)\n}\nfn main() {}\n".into(), "V1005", "selected(true");
     reject(
         MAIN.replace("let chosen =", "var chosen =").replace(
             "    assert(chosen[3]",
@@ -273,13 +273,12 @@ fn page_projections_share_validation_not_write_access() {
         "chosen[0] = 0",
     );
     reject(
-        "fn write(mut dst: MutSpan[int]) {}\nfn main() { var a = [0]; write(a[..]) }".into(),
+        "fn write(mut dst: [int]) {}\nfn main() { var a = [0]; write(a[..]) }".into(),
         "V1010",
         "write(a[..])",
     );
     reject(
-        "fn write(mut dst: MutSpan[int]) {}\nfn main() { var a = [0]; write(mut (mut a[..])) }"
-            .into(),
+        "fn write(mut dst: [int]) {}\nfn main() { var a = [0]; write(mut (mut a[..])) }".into(),
         "V1010",
         "write(mut (mut",
     );
@@ -353,18 +352,18 @@ fn page_projections_share_validation_not_write_access() {
         );
     }
     for (statement, code) in [
-        ("let v: Span[u8] = m", "V1010"),
-        ("let v: Span[u8] = echo(m)", "V1010"),
+        ("let v: view [u8] = m", "V1010"),
+        ("let v: view [u8] = echo(m)", "V1010"),
         ("consume(take m)", "V1010"),
         ("length(mut m)", "V1003"),
     ] {
         reject(
             format!(
-                "fn echo[T: Copy](x: T) -> T {{ x }}\nfn consume(take x: Span[u8]) {{}}\nfn length(x: Span[u8]) -> int {{ x.len() }}\nfn main() {{\n    var a: Array[u8, 2] = [0; 2]\n    var m = mut a[..]\n    {statement}\n}}"
+                "fn echo[T: Copy](x: T) -> T {{ return x }}\nfn consume(take x: view [u8]) {{}}\nfn length(x: [u8]) -> int {{ return x.len() }}\nfn main() {{\n    var a: Array[u8, 2] = [0; 2]\n    var m = mut a[..]\n    {statement}\n}}"
             ),
             code,
             statement,
         );
     }
-    reject("import .page.payload\nfn bad(fallback: Span[u8]) -> Span[u8] from fallback {\n    var local: Array[u8, 8] = [0; 8]\n    let m = mut local[..]\n    payload(m) catch _ => fallback\n}\nfn main() {}\n".into(), "V1005", "payload(m)");
+    reject("import .page.payload\nfn bad(fallback: [u8]) -> view [u8] from fallback {\n    var local: Array[u8, 8] = [0; 8]\n    let m = mut local[..]\n    return payload(m) catch _ => fallback\n}\nfn main() {}\n".into(), "V1005", "payload(m)");
 }

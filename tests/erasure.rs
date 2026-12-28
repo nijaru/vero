@@ -58,18 +58,18 @@ fn boxed_callbacks_cross_modules_and_share_one_collection_type() {
     fs::create_dir_all(root.join("src/rules")).unwrap();
     fs::write(
         root.join("src/rules/lib.vro"),
-        r#"fn inc(x: int) -> int { x + 1 }
-pub fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
-pub fn finish[T, R](x: T, take f: Box[own once (item: T) -> R from item]) -> R from x { f(x) }
+        r#"fn inc(x: int) -> int { return x + 1 }
+pub fn apply[T](f: Box[own (int) -> T]) -> T { return f(3) }
+pub fn finish[T, R](x: T, take f: Box[own once (item: T) -> R from item]) -> R from x { return f(x) }
 pub fn choose(n: int) -> Box[own (int) -> int] ! AllocationError {
-    if n == 0 { Box.new(inc)? } else { Box.new(own |x| x + n)? }
+    return if n == 0 { Box.new(inc)? } else { Box.new(own |x| x + n)? }
 }
 pub fn counter(n: int) -> Box[own mut (int) -> int] ! AllocationError {
     var total = n
-    Box.new(own mut |x| { total += x; total })?
+    return Box.new(own mut |x| { total += x; return total })?
 }
 pub fn descending() -> Box[own (int, int) -> Ordering] ! AllocationError {
-    Box.new(own |a, b| Order.cmp(b, a))?
+    return Box.new(own |a, b| Order.cmp(b, a))?
 }
 "#,
     )
@@ -81,11 +81,11 @@ import std.collections.{Each, Control}
 import std.mem.Box as Heap
 fn forward[A, B: Copy](ignored: A, x: B) -> B ! AllocationError from x {
     let result = finish(x, Heap.new(own once |y| y)?)
-    result
+    return result
 }
-fn positive(x: int) -> bool { x > 0 }
-fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
-fn read(f: Box[own (int) -> int]) -> int { f(4) }
+fn positive(x: int) -> bool { return x > 0 }
+fn consume(take f: Box[own (int) -> int]) -> int { return f(4) }
+fn read(f: Box[own (int) -> int]) -> int { return f(4) }
 fn main() {
     var fs = List.[Box[own (int) -> int]].new()
     fs.push(choose(0)?)?
@@ -108,7 +108,7 @@ fn main() {
     var xs = List.from([1, 3, 2])?
     xs.sort(by: descending()?)?
     assert(xs[0] == 3 and xs[2] == 1)
-    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); .Stop })?
+    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); return .Stop })?
     xs.each(first)
 }
 "#,
@@ -124,13 +124,13 @@ fn boxed_callbacks_drop_once_on_call_abandonment_and_argument_failure() {
         dir.path().join("main.vro"),
         r#"struct Token { n: int }
 impl Drop for Token { fn drop(mut self) { print("drop", self.n) catch _ => assert(false) } }
-fn get(t: Token) -> int { t.n }
-fn consume(take x: Token) -> int { x.n }
-fn finish(f: own once () -> int) -> int { f() }
-fn read(f: (int) -> int) -> int { f(1) + f(2) }
+fn get(t: Token) -> int { return t.n }
+fn consume(take x: Token) -> int { return x.n }
+fn finish(f: own once () -> int) -> int { return f() }
+fn read(f: (int) -> int) -> int { return f(1) + f(2) }
 fn make(n: int) -> Box[own (int) -> int] ! AllocationError {
     let t = Token { n }
-    if n > 0 { Box.new(own |x| get(t) + x)? } else { Box.new(own |x| x - get(t))? }
+    return if n > 0 { Box.new(own |x| get(t) + x)? } else { Box.new(own |x| x - get(t))? }
 }
 fn cancel() -> int ! int { fail 8 }
 fn early() -> ! int {
@@ -166,37 +166,37 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
     let dir = fixture();
     for (source, message, site) in [
         (
-            "fn read(f: Box[own () -> int]) -> int { f() }\nfn bad() -> int { let thin = Box.new(own || 1) catch _ => trap(); read(thin) }",
+            "fn read(f: Box[own () -> int]) -> int { return f() }\nfn bad() -> int { let thin = Box.new(own || 1) catch _ => trap(); return read(thin) }",
             "erasing a named Box owner requires take",
             "read(thin)",
         ),
         (
-            "fn bad(f: Box[own once () -> int]) -> int { f() }",
+            "fn bad(f: Box[own once () -> int]) -> int { return f() }",
             "cannot move out of a borrowed parameter",
             "f()",
         ),
         (
-            "fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }\nfn bad() { let n = apply(Box.new(own |x: bool| x) catch _ => trap()) }",
+            "fn apply[T](f: Box[own (int) -> T]) -> T { return f(3) }\nfn bad() { let n = apply(Box.new(own |x: bool| x) catch _ => trap()) }",
             "cannot erase",
             "Box.new(own |x: bool|",
         ),
         (
-            "fn read[T](f: Box[own () -> T]) -> T { f() }\nfn bad() { let n = read(Box.new(own once || 1) catch _ => trap()) }",
+            "fn read[T](f: Box[own () -> T]) -> T { return f() }\nfn bad() { let n = read(Box.new(own once || 1) catch _ => trap()) }",
             "cannot erase",
             "Box.new(own once",
         ),
         (
-            "fn bad() -> Box[own () -> int] { Box.new(own once || 1) catch _ => trap() }",
+            "fn bad() -> Box[own () -> int] { return Box.new(own once || 1) catch _ => trap() }",
             "found closure own once",
             "own once",
         ),
         (
-            "fn bad() -> Box[own () -> int] { let n = 1; Box.new(|| n) catch _ => trap() }",
+            "fn bad() -> Box[own () -> int] { let n = 1; return Box.new(|| n) catch _ => trap() }",
             "found closure ()",
             "|| n",
         ),
         (
-            "fn bad() -> Box[own () -> int] { let f = Box.new(own || 1) catch _ => trap(); f }",
+            "fn bad() -> Box[own () -> int] { let f = Box.new(own || 1) catch _ => trap(); return f }",
             "requires take",
             "f }",
         ),
@@ -211,7 +211,7 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
             "f() }",
         ),
         (
-            "fn left(x: Str, y: Str) -> Str from value x { x }\nfn bad() -> Box[own (x: Str, y: Str) -> Str from value y] { Box.new(left) catch _ => trap() }",
+            "fn left(x: Str, y: Str) -> Str from value x { return x }\nfn bad() -> Box[own (x: Str, y: Str) -> Str from value y] { return Box.new(left) catch _ => trap() }",
             "from value arg1",
             "Box.new(left)",
         ),
@@ -229,7 +229,7 @@ const STORAGE: &str = r#"
 import std.sync.{Atomic, Arc}
 
 @derive(Debug)
-pub enum StoreError { Unavailable, @from Storage(AllocationError) }
+pub enum StoreError { Unavailable, Storage(AllocationError) }
 pub trait SizedStore { fn len(self) -> int }
 pub trait Store[T]: SizedStore {
     type Error
@@ -242,41 +242,41 @@ pub struct Memory { pub value: int, drops: Arc[Atomic[int]] }
 struct Alternate { value: int, drops: Arc[Atomic[int]] }
 impl Memory {
     pub fn new(value: int, drops: Arc[Atomic[int]]) -> Memory {
-        Memory { value: value, drops: drops.share() }
+        return Memory { value: value, drops: drops.share() }
     }
     pub fn inc(mut self) { self.value += 1 }
     pub fn boxed(value: int, drops: Arc[Atomic[int]]) -> Box[Memory] ! AllocationError {
-        Box.new(Memory.new(value, drops))?
+        return Box.new(Memory.new(value, drops))?
     }
 }
 impl Drop for Memory { fn drop(mut self) { with count = self.drops.inspect() { count.fetch_add(1); } } }
 impl Drop for Alternate { fn drop(mut self) { with count = self.drops.inspect() { count.fetch_add(1); } } }
-impl SizedStore for Memory { fn len(self) { 1 } }
-impl SizedStore for Alternate { fn len(self) { 2 } }
+impl SizedStore for Memory { fn len(self) { return 1 } }
+impl SizedStore for Alternate { fn len(self) { return 2 } }
 impl Store[int] for Memory {
     type Error = StoreError
-    fn get(self, key) { if key < 0 { fail .Unavailable }; self.value }
+    fn get(self, key) { if key < 0 { fail .Unavailable }; return self.value }
     fn put(mut self, take value) { self.value = value }
-    fn close(take self) { self.value }
+    fn close(take self) { return self.value }
 }
 impl Store[int] for Alternate {
     type Error = StoreError
-    fn get(self, key) { self.value + key }
+    fn get(self, key) { return self.value + key }
     fn put(mut self, take value) { self.value = value * 2 }
-    fn close(take self) { self.value }
+    fn close(take self) { return self.value }
 }
 
 pub fn alternate(drops: Arc[Atomic[int]]) -> Box[dyn Store[int, Error = StoreError] + Send + Share] ! AllocationError {
     let box = Box.new(Alternate { value: 0, drops: drops.share() })?
-    take box
+    return take box
 }
 
 pub fn handle(mut store: dyn Store[int, Error = StoreError], value: int) -> int ! StoreError {
     store.put(value)?
-    store.get(0)? + store.len()
+    return store.get(0)? + store.len()
 }
 
-pub fn forward[T](store: dyn Store[T, Error = StoreError], key: int) -> T ! StoreError from store { store.get(key)? }
+pub fn forward[T](store: dyn Store[T, Error = StoreError], key: int) -> T ! StoreError from store { return store.get(key)? }
 "#;
 
 const FLOW: &str = r#"
@@ -285,23 +285,23 @@ import std.sync.{Atomic, Arc}
 import std.mem.Box
 
 fn exit_early(drops: Arc[Atomic[int]]) -> void ! StoreError {
-    let a: Box[dyn Store[int, Error = StoreError]] = Box.new(Memory.new(11, drops))?
+    let a: Box[dyn Store[int, Error = StoreError]] = (Box.new(Memory.new(11, drops)) catch e => fail .Storage(e))
     a.get(-1)?;
 }
 
 fn read_owner(owner: Box[dyn Store[int, Error = StoreError] + Send + Share]) -> int {
-    owner.len()
+    return owner.len()
 }
 fn flow() -> void ! StoreError {
-    let temporary_drops = Arc.new(Atomic.new(0))?
-    assert(alternate(temporary_drops)?.get(0)? == 0)
-    assert(forward.[int](alternate(temporary_drops)?, 0)? == 0)
-    assert(read_owner(alternate(temporary_drops)?) == 2)
-    assert(read_owner(Memory.boxed(7, temporary_drops)?) == 1)
+    let temporary_drops = (Arc.new(Atomic.new(0)) catch e => fail .Storage(e))
+    assert((alternate(temporary_drops) catch e => fail .Storage(e)).get(0)? == 0)
+    assert(forward.[int]((alternate(temporary_drops) catch e => fail .Storage(e)), 0)? == 0)
+    assert(read_owner((alternate(temporary_drops) catch e => fail .Storage(e))) == 2)
+    assert(read_owner((Memory.boxed(7, temporary_drops) catch e => fail .Storage(e))) == 1)
     with count = temporary_drops.inspect() { assert(count.load() == 4) }
-    let drops = Arc.new(Atomic.new(0))?
+    let drops = (Arc.new(Atomic.new(0)) catch e => fail .Storage(e))
     {
-        var thin = Memory.boxed(2, drops)?
+        var thin = (Memory.boxed(2, drops) catch e => fail .Storage(e))
         thin.inc()
         assert(thin.value == 3)
         thin.value = 5
@@ -310,20 +310,20 @@ fn flow() -> void ! StoreError {
         var concrete = Memory.new(0, drops)
         assert(handle(mut concrete, 1)? == 2)
         let a: Box[dyn Store[int, Error = StoreError] + Send] = take thin
-        let b: Box[dyn Store[int, Error = StoreError] + Send] = alternate(drops)?
+        let alternate_store: Box[dyn Store[int, Error = StoreError] + Send] = (alternate(drops) catch e => fail .Storage(e))
         assert(forward.[int](a, 0)? == 6)
         var list = List.[Box[dyn Store[int, Error = StoreError] + Send]].new()
-        list.push(take a)?
-        list.push(take b)?
+        (list.push(take a) catch e => fail .Storage(e))
+        (list.push(take alternate_store) catch e => fail .Storage(e))
         assert(handle(mut list[1], 8)? == 18)
-        let Some(b) = list.pop() else { assert(false); return }
+        let Some(pending) = list.pop() else { assert(false); return }
         scope s {
             let task = s.spawn(own || {
-                var b = take b
+                var b = take pending
                 let Ok(result) = handle(mut b, 4) else { assert(false); return }
                 assert(result == 10)
                 assert((take b).close() == 8)
-            }) catch _ => { assert(false); loop {} }
+            }) catch _ => { assert(false); for {} }
             (take task).join()
         }
         with count = drops.inspect() { assert(count.load() == 1) }
@@ -423,7 +423,7 @@ fn main() {
 const FIXTURE: &str = r#"
 trait Store { type Error; fn get(self) -> int }
 struct S { count: int }
-impl Store for S { type Error = int; fn get(self) { self.count } }
+impl Store for S { type Error = int; fn get(self) { return self.count } }
 "#;
 
 #[test]
@@ -471,7 +471,10 @@ fn rejects_invalid_interfaces_and_access() {
             "fn bad(take x: dyn Store[Error = int]) {}",
             "cannot use take",
         ),
-        ("fn bad() -> dyn Store[Error = int] { loop {} }", "bare dyn"),
+        (
+            "fn bad() -> dyn Store[Error = int] { return for {} }",
+            "bare dyn",
+        ),
         ("fn bad(x: List[dyn Store[Error = int]]) {}", "bare dyn"),
         ("fn bad(x: dyn Drop) {}", "not dyn-compatible"),
         ("fn bad(x: dyn Send) {}", "not dyn-compatible"),
@@ -577,11 +580,11 @@ fn main() {{}}
     reject(
         root,
         r#"
-trait Read { fn bytes(self) -> Span[int] from self }
+trait Read { fn bytes(self) -> view [int] from self }
 struct Data { values: Array[int, 2] }
-impl Read for Data { fn bytes(self) { self.values[..] } }
-fn lend(x: dyn Read) -> Span[int] from x { x.bytes() }
-fn bad() -> Span[int] {
+impl Read for Data { fn bytes(self) { return self.values[..] } }
+fn lend(x: dyn Read) -> view [int] from x { return x.bytes() }
+fn bad() -> view [int] {
     let owner: Box[dyn Read] = Box.new(Data { values: [1, 2] }) catch _ => trap()
     return lend(owner)
 }
@@ -605,13 +608,13 @@ fn erased_from_and_infallible_specialization_preserve_abi() {
     fs::write(
         root.join("main.vro"),
         r#"
-trait Read { fn bytes(self) -> Span[int] from self }
+trait Read { fn bytes(self) -> view [int] from self }
 struct Data { values: Array[int, 2] }
-impl Read for Data { fn bytes(self) { self.values[..] } }
-fn lend(x: dyn Read) -> Span[int] from x { x.bytes() }
+impl Read for Data { fn bytes(self) { return self.values[..] } }
+fn lend(x: dyn Read) -> view [int] from x { return x.bytes() }
 trait Counter { type Error; fn count(self) -> int ! Self.Error }
-impl Counter for int { type Error = never; fn count(self) { self } }
-fn forward[E](v: dyn Counter[Error = E]) -> int ! E from v { v.count()? }
+impl Counter for int { type Error = never; fn count(self) { return self } }
+fn forward[E](v: dyn Counter[Error = E]) -> int ! E from v { return v.count()? }
 fn main() {
     let owner: Box[dyn Read] = Box.new(Data { values: [7, 9] })?
     let items = lend(owner)
@@ -644,29 +647,29 @@ pub type Scorer = Box[(pure own (int) -> Result[int, Lookup]) + Send]
 pub type SharedScorer = Box[(pure own (int) -> int) + Send + Share]
 
 pub fn make_scorer(limit: int) -> Scorer ! AllocationError {
-    if limit == 0 {
+    return if limit == 0 {
         Box.new(own |x| -> Result[int, Lookup] {
             if x < 0 { fail .Negative }
-            Ok(x)
+            return Ok(x)
         })?
     } else {
         Box.new(own |x| -> Result[int, Lookup] {
             if x < 0 { fail .Negative }
-            Ok(if x > limit { limit } else { x })
+            return Ok(if x > limit { limit } else { x })
         })?
     }
 }
 
 pub fn make_shared(bias: int) -> SharedScorer ! AllocationError {
-    Box.new(own |x| x + bias)?
+    return Box.new(own |x| x + bias)?
 }
 
 pub pure fn total(rule: Scorer) -> int ! Lookup {
-    rule(3)? + rule(10)?
+    return rule(3)? + rule(10)?
 }
 
 pub fn run_on_worker(f: (pure own (int) -> int) + Send, x: int) -> int ! SpawnError {
-    scope s {
+    return scope s {
         let h = s.spawn_with(take f, |cb| cb(x)) catch (e, _) => fail e
         (take h).join()
     }
@@ -718,11 +721,11 @@ fn main() {
     let reject_dir = fixture();
     for (line, diagnostic) in [
         (
-            "fn bad() -> Box[(own (int) -> int) + Send] ! AllocationError { let s = Shared.new(1)?; Box.new(own |x| { var out = x; with v = s.inspect() { out += v }; out })? }",
+            "fn bad() -> Box[(own (int) -> int) + Send] ! AllocationError { let s = Shared.new(1)?; return Box.new(own |x| { var out = x; with v = s.inspect() { out += v }; return out })? }",
             "does not implement Send",
         ),
         (
-            "fn bad() -> Box[pure own (int) -> int] ! AllocationError { Box.new(own |x| { print(x) catch _ => trap(); x })? }",
+            "fn bad() -> Box[pure own (int) -> int] ! AllocationError { return Box.new(own |x| { print(x) catch _ => trap(); return x })? }",
             "pure contract",
         ),
         (
@@ -730,20 +733,20 @@ fn main() {
             "Share on a callable requires shared serial invocation",
         ),
         (
-            "pure fn bad(f: Box[own (int) -> int]) -> int { f(1) }",
+            "pure fn bad(f: Box[own (int) -> int]) -> int { return f(1) }",
             "pure contract",
         ),
         (
-            "pure fn bad(take f: Box[pure own (int) -> int]) -> int { f(1) }",
+            "pure fn bad(take f: Box[pure own (int) -> int]) -> int { return f(1) }",
             "pure storage and cleanup contract",
         ),
         (
-            "fn bad() -> ! AllocationError { let s = Shared.new(1)?; let _ = takes_send(own |x| { var out = x; with v = s.inspect() { out += v }; out }) }",
+            "fn bad() -> ! AllocationError { let s = Shared.new(1)?; let _ = takes_send(own |x| { var out = x; with v = s.inspect() { out += v }; return out }) }",
             "does not implement Send",
         ),
     ] {
         let source = format!(
-            "fn takes_send(f: (own (int) -> int) + Send) -> int {{ f(1) }}\n{line}\nfn main() {{}}\n"
+            "fn takes_send(f: (own (int) -> int) + Send) -> int {{ return f(1) }}\n{line}\nfn main() {{}}\n"
         );
         reject(reject_dir.path(), &source, diagnostic, line);
     }

@@ -12,7 +12,7 @@ const SLOT: &str = r#"pub struct Slot {
 
 impl Slot {
     pub fn new(enabled: bool) -> Slot {
-        Slot { enabled: enabled, value: 1, bytes: [2, 3] }
+        return Slot { enabled: enabled, value: 1, bytes: [2, 3] }
     }
 
     pub fn mark(mut self, digit: int) { self.value = self.value * 10 + digit }
@@ -42,7 +42,7 @@ impl Slot {
         yield mut self.bytes
     }
 
-    pub fn current(self) -> int { self.value }
+    pub fn current(self) -> int { return self.value }
 }
 "#;
 
@@ -96,7 +96,7 @@ fn exercise() {
 fn exercise_loop() {
     var slot = Slot.new(true)
     var retry = true
-    let captured = loop {
+    let captured = for {
         defer slot.mark(6)
         if let mut v = slot.entry() {
             defer { v = v * 10 + 3 }
@@ -180,7 +180,7 @@ fn reject(dir: &TempDir, code: &str, msg: &str, line: usize) -> Value {
 
 const COUNTER: &str = r#"pub struct Counter { n: int }
 impl Counter {
-    pub fn new() -> Counter { Counter { n: 1 } }
+    pub fn new() -> Counter { return Counter { n: 1 } }
     pub fn mark(mut self, digit: int) { self.n = self.n * 10 + digit }
     pub accessor always read_value(self) -> read int { yield self.n }
     pub accessor always forwarded(mut self) -> mut int {
@@ -201,7 +201,7 @@ import std.collections.{List, Map}
 fn refuse() -> void ! int { fail 7 }
 struct IndexOwner { i: int }
 impl Drop for IndexOwner { fn drop(mut self) { print("index") catch _ => assert(false) } }
-fn index(mut count: int) -> IndexOwner { count += 1; IndexOwner { i: 0 } }
+fn index(mut count: int) -> IndexOwner { count += 1; return IndexOwner { i: 0 } }
 fn update(mut records: List[Counter], mut count: int) -> void ! int {
     defer { records[0].mark(6); print("outer") catch _ => assert(false) }
     with mut n = records[index(mut count).i].value() {
@@ -415,9 +415,9 @@ fn main() {{}}
         );
     }
     let caller = r#"import .storage.Counter
-fn bad(mut records: Array[Counter, 2]) -> Span[Counter] from records {
+fn bad(mut records: Array[Counter, 2]) -> view [Counter] from records {
     defer { with mut n = records[0].value() { n += 1 } }
-    records[..]
+    return records[..]
 }
 fn main() {}
 "#;
@@ -437,13 +437,13 @@ fn replaced_descriptor_reaches_private_storage_after_both_cleanups() {
 }
 impl Route {
     pub fn new(name: Str) -> Route from value name {
-        Route { primary: name, backup: "" }
+        return Route { primary: name, backup: "" }
     }
     pub accessor always target(mut self) -> mut Str {
         defer { self.backup = self.primary }
         yield mut self.primary
     }
-    pub fn saved(self) -> Str from value self { self.backup }
+    pub fn saved(self) -> Str from value self { return self.backup }
 }
 "#;
     let caller = r#"import .storage.Route
@@ -508,7 +508,7 @@ fn main() {
     );
 
     write(dir.path(), "src/main.vro", caller);
-    let exclusive = storage.replace("primary: Str,", "primary: Str, scratch: MutSpan[u8],");
+    let exclusive = storage.replace("primary: Str,", "primary: Str, scratch: view mut [u8],");
     write(dir.path(), "src/storage/slot.vro", &exclusive);
     reject(
         &dir,
@@ -561,18 +561,18 @@ fn main() {
 #[test]
 fn replaced_span_reaches_the_indexed_receiver_not_just_its_descriptor() {
     let storage = r#"pub view struct Route {
-    primary: Span[u8],
-    backup: Span[u8],
+    primary: view [u8],
+    backup: view [u8],
 }
 impl Route {
-    pub fn new(name: Span[u8]) -> Route from value name {
-        Route { primary: name, backup: b"" }
+    pub fn new(name: [u8]) -> Route from value name {
+        return Route { primary: name, backup: b"" }
     }
-    pub accessor always target(mut self) -> mut Span[u8] {
+    pub accessor always target(mut self) -> mut view [u8] {
         defer { self.backup = self.primary }
         yield mut self.primary
     }
-    pub fn saved(self) -> Span[u8] from value self { self.backup }
+    pub fn saved(self) -> view [u8] from value self { return self.backup }
 }
 "#;
     let caller = r#"import .storage.Route
@@ -594,7 +594,7 @@ fn main() {
 #[test]
 fn mutable_projection_borrows_only_the_independent_region_across_callbacks() {
     let storage = r#"pub view struct Page {
-    pub bytes: Span[u8],
+    pub bytes: view [u8],
     pub count: int,
     region stats { count }
     region data { bytes }
@@ -604,7 +604,7 @@ impl Page {
         defer { self.count *= 2 }
         yield mut self.count
     }
-    pub fn size(read(data) self) -> int { self.bytes.len() }
+    pub fn size(read(data) self) -> int { return self.bytes.len() }
 }
 "#;
     let caller = r#"import .storage.Page
@@ -666,7 +666,7 @@ fn main() {
 #[test]
 fn read_accessor_through_a_pattern_keeps_the_original_list_borrowed() {
     let storage = r#"pub enum Item { Saved(Shared[Text]), Empty }
-pub fn make() -> Item ! AllocationError { .Saved(Shared.new(text("abc")?)?) }"#;
+pub fn make() -> Item ! AllocationError { return .Saved(Shared.new(text("abc")?)?) }"#;
     let caller = r#"import .storage.{Item, make}
 fn main() {
     var items = List.of(make()?)?
@@ -706,14 +706,14 @@ impl[T] Field[T] {
 }
 
 pub view struct Page {
-    pub payload: Span[u8],
+    pub payload: view [u8],
     pub label: Str,
 }
 impl Page {
     pub accessor name(self) -> read Str {
         if not self.label.is_empty() { yield self.label }
     }
-    pub fn bytes(self) -> Span[u8] from value self.payload { self.payload }
+    pub fn bytes(self) -> view [u8] from value self.payload { return self.payload }
 }
 "#;
     let caller = r#"import .storage.{Field, Page}
@@ -742,10 +742,10 @@ fn main() {
         r#"fn escape[T: Copy](field: Field[T]) -> T from value field {
     with item = field.inspect() { return item }
 }"#,
-        r#"fn escape(field: Field[Page]) -> Span[u8] from field {
+        r#"fn escape(field: Field[Page]) -> view [u8] from field {
     with page = field.inspect() { return page.bytes() }
 }"#,
-        r#"fn escape(field: Field[Span[Str]]) -> Str from field {
+        r#"fn escape(field: Field[view [Str]]) -> Str from field {
     with item = field.inspect() { let copy = item; return copy[0] }
 }"#,
         r#"fn escape(page: Page) -> ! Str from page {
@@ -799,7 +799,7 @@ fn fallible_projection_separates_acquisition_from_caller_exits() {
     let storage = format!(
         r#"{COUNTER}
 @derive(Debug)
-pub enum OpenError {{ @from Denied(Text) }}
+pub enum OpenError {{ Denied(Text) }}
 impl Counter {{
     pub accessor always open(mut self, bad: bool) -> mut int ! Text {{
         defer self.mark(6)
@@ -807,7 +807,7 @@ impl Counter {{
         with mut v = self.value() {{ yield mut v }}
     }}
     pub accessor always checked(mut self, bad: bool) -> mut int ! OpenError {{
-        with mut v = self.open(bad) {{ yield mut v }}?
+        with mut v = self.open(bad) {{ yield mut v }} catch e => fail .Denied(take e)
     }}
 }}
 "#
@@ -944,7 +944,7 @@ fn main() {
 fn guaranteed_bindings_preserve_contextual_names_and_loop_exits() {
     let source = r#"pub struct Count { n: int }
 impl Count {
-    pub fn new() -> Count { Count { n: 0 } }
+    pub fn new() -> Count { return Count { n: 0 } }
     pub accessor always next(mut self) -> mut int {
         if self.n == 0 { yield mut self.n; return }
         yield mut self.n
@@ -975,8 +975,8 @@ fn guarded_match_resumes_only_the_selected_arm_before_dropping_its_binding() {
 struct Choice { left: bool }
 impl Drop for Choice { fn drop(mut self) { print("drop") catch _ => assert(false) } }
 impl Pair {
-    pub fn new() -> Pair { Pair { left: 1, right: 2 } }
-    pub fn values(self) -> (int, int) { (self.left, self.right) }
+    pub fn new() -> Pair { return Pair { left: 1, right: 2 } }
+    pub fn values(self) -> (int, int) { return (self.left, self.right) }
     pub accessor choose(mut self, side: Option[bool]) -> mut int {
         match side {
             Some(true) => { yield mut self.left; return },
@@ -1255,8 +1255,8 @@ fn checker_rejects_bad_yields_and_non_cleanup_resumption() {
         ),
         (
             "mut self",
-            "loop { yield mut self.value }",
-            "loop { yield",
+            "for { yield mut self.value }",
+            "for { yield",
             "V0501",
             "yield outside a structured accessor block",
         ),
@@ -1310,11 +1310,11 @@ fn requires_a_lexical_continuation_and_read_bindings_stay_read_only() {
 #[test]
 fn yielded_backing_cannot_escape_even_when_receiver_is_a_declared_origin() {
     let caller = r#"import .storage.{Slot}
-fn leak(mut slot: Slot) -> Span[u8] from slot {
+fn leak(mut slot: Slot) -> view [u8] from slot {
     if let mut bytes = slot.buffer() {
         return bytes[..]
     }
-    b""
+    return b""
 }
 fn main() {}
 "#;
@@ -1327,8 +1327,8 @@ fn main() {}
     assert_eq!(diagnostic["related"][0]["line"], line(caller, "if let"));
 
     let caller = r#"import .storage.{Slot}
-fn reject(bytes: Span[u8]) -> void ! Span[u8] from bytes { fail bytes }
-fn leak(mut slot: Slot) -> void ! Span[u8] from slot {
+fn reject(bytes: [u8]) -> void ! view [u8] from bytes { fail bytes }
+fn leak(mut slot: Slot) -> void ! view [u8] from slot {
     if let mut bytes = slot.buffer() {
         reject(bytes)?
     }
@@ -1354,7 +1354,7 @@ fn main() {}
             r#"import .storage.Slot
 fn main() {{
     var slot = Slot.new(true)
-    var escaped: Span[u8] = b""
+    var escaped: view [u8] = b""
     {body}
     assert(escaped.len() == 2)
 }}
@@ -1390,17 +1390,17 @@ fn update(mut xs: List[Text], i: int, suffix: Str) -> bool ! Err {
         slot = text(suffix) catch _ => trap()
         return true
     }
-    false
+    return false
 }
 
-fn read_len(sp: Span[Text], i: int) -> int {
+fn read_len(sp: [Text], i: int) -> int {
     var out = -2
     if let item = sp.inspect(i) {
         out = item.len()
     } else {
         out = -1
     }
-    out
+    return out
 }
 
 fn main() {
@@ -1470,7 +1470,7 @@ fn main() {
             "let _ = xs[1].len()",
         ),
         (
-            "fn bad(sp: Span[Text]) -> Str? from sp {\n    if let item = sp.inspect(0) {\n        return Some(item.str())\n    }\n    None\n}\nfn main() {}\n",
+            "fn bad(sp: [Text]) -> Str? from sp {\n    if let item = sp.inspect(0) {\n        return Some(item.str())\n    }\n    return None\n}\nfn main() {}\n",
             "V1005",
             "yielded place would escape",
             "return Some(item.str())",

@@ -568,6 +568,35 @@ pub enum ParamIntent {
     Read,
     Mut,
     Take,
+    // Range parameters borrow elements. The body uses the same two-word
+    // representation as a stored view, but never owns a replaceable slot.
+    #[serde(rename = "read")]
+    RangeRead,
+    #[serde(rename = "mut")]
+    RangeMut,
+}
+
+impl ParamIntent {
+    pub(crate) fn access(self) -> Self {
+        match self {
+            Self::RangeRead => Self::Read,
+            Self::RangeMut => Self::Mut,
+            other => other,
+        }
+    }
+
+    pub(crate) fn borrows_range(self) -> bool {
+        matches!(self, Self::RangeRead | Self::RangeMut)
+    }
+
+    pub(crate) fn parameter_type(self, ty: &Type, display: impl Fn(&Type) -> String) -> String {
+        match (self, ty) {
+            (Self::RangeRead, Type::Span(elem)) | (Self::RangeMut, Type::MutSpan(elem)) => {
+                format!("[{}]", display(elem))
+            }
+            _ => display(ty),
+        }
+    }
 }
 
 impl Type {
@@ -1265,8 +1294,8 @@ impl Type {
                     .enumerate()
                     .map(|(i, (intent, ty))| {
                         let access = match intent {
-                            ParamIntent::Read => "",
-                            ParamIntent::Mut => "mut ",
+                            ParamIntent::Read | ParamIntent::RangeRead => "",
+                            ParamIntent::Mut | ParamIntent::RangeMut => "mut ",
                             ParamIntent::Take => "take ",
                         };
                         let binder = if named {
@@ -1274,7 +1303,8 @@ impl Type {
                         } else {
                             String::new()
                         };
-                        let mut text = format!("{access}{binder}{}", name(ty));
+                        let mut text =
+                            format!("{access}{binder}{}", intent.parameter_type(ty, name));
                         if let Some(terms) = effects.writes.get(&i) {
                             let terms = terms.iter().map(label).collect::<Vec<_>>();
                             if terms.len() == 1 {
@@ -1328,8 +1358,8 @@ impl Type {
                 format!("{}[{}]", if *m { "MutPtr" } else { "Ptr" }, name(elem))
             }
             Self::CVoid => "CVoid".into(),
-            Self::Span(elem) => format!("Span[{}]", name(elem)),
-            Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
+            Self::Span(elem) => format!("view [{}]", name(elem)),
+            Self::MutSpan(elem) => format!("view mut [{}]", name(elem)),
             Self::Mut(elem) => format!("Mut[{}]", name(elem)),
             Self::Table(kind, row) => format!("{}[{}]", kind.name(), name(row)),
             Self::Arena => "Arena".into(),

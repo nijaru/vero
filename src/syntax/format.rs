@@ -446,7 +446,10 @@ impl<'a> Layout<'a> {
                     self.hint(field.sources.span.start).separate_after = true;
                 }
             }
-            TypeKind::Pack(ty) | TypeKind::Option(ty) => self.ty(ty),
+            TypeKind::BorrowedRange(ty)
+            | TypeKind::RangeView { elem: ty, .. }
+            | TypeKind::Pack(ty)
+            | TypeKind::Option(ty) => self.ty(ty),
             TypeKind::Projection {
                 receiver, trait_, ..
             }

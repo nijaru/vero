@@ -309,7 +309,7 @@ pub fn fixed[T: Float](value: T, decimals: int) -> Fixed {
 # Convert a finite binary64 to an exact integer times 10^-scale. Negative
 # binary exponents contribute factors of five instead of divisions. The
 # largest coefficient fits in 86 base-billion limbs (2^53 * 5^1074).
-fn coefficient(bits: u64, mut digits: MutSpan[u8]) -> (int, int) {
+fn coefficient(bits: u64, mut digits: [u8]) -> (int, int) {
     let hidden = 1u64 << 52
     var mantissa = bits % hidden
     var exponent = ((bits / hidden) % 2048).exact.[int]().or_trap() - 1075
@@ -386,7 +386,7 @@ fn coefficient(bits: u64, mut digits: MutSpan[u8]) -> (int, int) {
     }, scale)
 }
 
-fn round_up(digits: Span[u8], end: int) -> bool {
+fn round_up(digits: [u8], end: int) -> bool {
     if end == digits.len() {
         return false
     }
@@ -410,11 +410,11 @@ view struct Decimal {
 }
 
 trait PrepareDecimal {
-    fn prepare(self, mut digits: MutSpan[u8]) -> Decimal from digits
+    fn prepare(self, mut digits: [u8]) -> Decimal from digits
 }
 
 impl PrepareDecimal for Fixed {
-    fn prepare(self, mut digits: MutSpan[u8]) -> Decimal from digits {
+    fn prepare(self, mut digits: [u8]) -> Decimal from digits {
         let bits = self.value.to_bits()
         let negative = bits >> 63 != 0
         if (bits >> 52) % 2048 == 2047 {

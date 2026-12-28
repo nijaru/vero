@@ -18,15 +18,15 @@ impl Checker<'_> {
                 kind: ConstExprKind::Bool(false),
             }))
         };
-        for (name, arg, ty) in [
-            ("write", "text", Type::Str),
-            ("write_bytes", "data", byte_span),
+        for (name, input) in [
+            ("write", ("text", Read, Type::Str)),
+            ("write_bytes", ("data", ParamIntent::RangeRead, byte_span)),
         ] {
             let id = self.host_function(
                 "fs",
                 io_function(
                     name,
-                    params(&[path.clone(), (arg, Read, ty), ("atomic", Read, Type::Bool)]),
+                    params(&[path.clone(), input, ("atomic", Read, Type::Bool)]),
                     Type::Void,
                     fallible.clone(),
                 ),
@@ -191,7 +191,11 @@ impl Checker<'_> {
                 CommandNew,
                 params(&[
                     ("program", Read, Type::Str),
-                    ("args", Read, Type::Span(Box::new(Type::Str))),
+                    (
+                        "args",
+                        ParamIntent::RangeRead,
+                        Type::Span(Box::new(Type::Str)),
+                    ),
                 ]),
                 command.clone(),
             ),
@@ -222,7 +226,11 @@ impl Checker<'_> {
                 CommandArg,
                 params(&[
                     ("self", Mut, command.clone()),
-                    ("input", Read, Type::Span(Box::new(Type::U8))),
+                    (
+                        "input",
+                        ParamIntent::RangeRead,
+                        Type::Span(Box::new(Type::U8)),
+                    ),
                 ]),
                 Type::Void,
             ),

@@ -1,4 +1,4 @@
-import std.collections.{List, Span}
+import std.collections.List
 
 const record_tag: u8 = b'K'
 
@@ -26,7 +26,7 @@ fn encode_record(key: Str, val: Str) -> Bytes ! StoreError {
     return frame
 }
 
-fn decode_record(frame: Span[u8]) -> (Str, Str) ! StoreError from frame {
+fn decode_record(frame: [u8]) -> (Str, Str) ! StoreError from frame {
     let tag = frame.get(0) ?? fail .InvalidFrame
     if tag != record_tag {
         fail .InvalidFrame

@@ -38,6 +38,164 @@ fn reject(source: &str, message: &str) {
         "{source}\n{err}"
     );
 }
+const RANGES: &str = r#"view struct Slot[B] { bytes: B }
+view struct Frame[B] { slot: Slot[B] }
+
+pub fn fill(mut dst: [u8], byte: u8) {
+    for i in 0..dst.len() { dst[i] = byte }
+}
+pub fn sum(xs: [int]) -> int {
+    var total = 0
+    for x in xs { total += x }
+    return total
+}
+pub fn prefix(xs: [u8], n: int) -> view [u8] from xs { return xs[..n] }
+pub fn reset(mut dst: view [u8] <= value other, other: view [u8]) { dst = other }
+pub fn replace_tail(mut dst: view mut [u8] <= value other, take other: view mut [u8]) {
+    dst = take other
+    dst[0] = 9
+}
+fn exchange_slots[B](mut a: Frame[B] <= value b, mut b: Frame[B] <= value a) {
+    swap(mut a.slot, mut b.slot)
+}
+trait Painter { fn paint(self, mut dst: [u8]) }
+struct Brush {}
+impl Painter for Brush {
+    fn paint(self, mut dst) { fill(mut dst, 4) }
+}
+fn paint(mut a: Frame[view mut [u8]]) { Brush {}.paint(mut a.slot.bytes) }
+fn apply(f: (mut [u8], u8) -> int, mut row: [u8]) -> int { return f(mut row, 7) }
+fn main() {
+    var arr: Array[u8, 3] = [0; 3]
+    fill(mut arr, 1)
+    fill(mut arr[1..], 2)
+    assert(arr[0] == 1 and arr[2] == 2)
+    var list = List.of(0u8)?
+    fill(mut list, 3)
+    assert(list[0] == 3)
+    var a = Frame { slot: Slot { bytes: mut arr[..] } }
+    var b = Frame { slot: Slot { bytes: mut list[..] } }
+    paint(mut a)
+    exchange_slots(mut a, mut b)
+    fill(mut a.slot.bytes, 5)
+    assert(arr[0] == 4 and list[0] == 5)
+    var ints = [1, 2, 3]
+    let numbers = List.of(6)?
+    let head = ints[..2]
+    assert(sum(ints) == 6 and sum(numbers) == 6 and sum(head) == 3 and sum(ints[..2]) == 3)
+    var tail = mut ints[1..]
+    assert(sum(tail) == 5)
+    var shared = prefix(arr, 1)
+    let copy = shared
+    reset(mut shared, list[..])
+    assert(copy[0] == 4 and shared[0] == 5)
+    var exclusive = mut arr[..]
+    replace_tail(mut exclusive, take mut list[..])
+    assert(exclusive[0] == 9)
+    let count = apply(|mut row: [u8], byte: u8| { fill(mut row, byte); return row.len() }, mut arr)
+    assert(count == 3 and arr[2] == 7)
+    assert(apply(|mut row, byte| { row[0] = byte; return row.len() }, mut list) == 1)
+    let label = text("ok")?
+    let bytes: view [u8] = label.as_bytes()
+    assert(bytes[0] == "ok".bytes()[0])
+}
+"#;
+
+#[test]
+fn ranges_lend_elements_and_exchange_stored_views() {
+    success(invoke(RANGES, &["run"]));
+    reject(
+        &RANGES
+            .replace(" <= value b,", ",")
+            .replace(" <= value a)", ")"),
+        "undeclared",
+    );
+    for mode in ["--api", "--public"] {
+        let text = success(invoke(RANGES, &["inspect", mode]));
+        for fragment in ["mut dst: [u8]", "xs: [int]", "view [u8]", "view mut [u8]"] {
+            assert!(text.contains(fragment), "{mode}: {text}");
+        }
+        assert!(!text.contains("Span["));
+    }
+}
+
+#[test]
+fn independent_slots_need_no_cross_writeback() {
+    let source = r#"view struct Slot[B] { bytes: B }
+view struct Frame[B] { slot: Slot[B] }
+fn exchange_slots(mut a: Frame[List[u8]], mut b: Frame[List[u8]]) {
+    swap(mut a.slot, mut b.slot)
+}
+fn main() {}"#;
+    check(source);
+    reject(&source.replace("List[u8]", "view mut [u8]"), "undeclared");
+}
+
+#[test]
+fn borrowed_ranges_are_not_stored_values() {
+    for decl in [
+        "fn bad() -> [u8] { return b\"\" }",
+        "view struct Bad { data: [u8] }",
+        "view enum Bad { Data([u8]) }",
+        "type Bad = [u8]",
+        "fn bad(take data: [u8]) {}",
+        "fn bad() { let data: [u8] = b\"\" }",
+        "fn bad() { var data: [u8] = b\"\" }",
+        "fn bad(data: Option[[u8]]) {}",
+        "view struct Frame[B] { bytes: B }\nfn bad(data: Frame[[u8]]) {}",
+        "fn bad(f: (take [u8]) -> int) {}",
+    ] {
+        reject(
+            &format!("{decl}\nfn main() {{}}"),
+            "view [T] or view mut [T]",
+        );
+    }
+    for old in ["Span", "MutSpan"] {
+        reject(
+            &format!("fn bad(x: {old}[u8]) {{}}\nfn main() {{}}"),
+            "unknown type",
+        );
+    }
+}
+
+#[test]
+fn descriptor_mutability_is_independent_of_element_access() {
+    for (decl, message) in [
+        ("fn bad(xs: List[view [u8]]) {}", "cannot store"),
+        ("fn bad(dst: [u8]) { dst[0] = 0 }", "immutable"),
+        (
+            "fn rebind(mut v: view mut [u8]) { v = mut v[1..] }\nfn bad(mut dst: [u8]) { rebind(mut dst) }",
+            "cannot rebind",
+        ),
+        (
+            "fn bad(dst: [u8], other: [u8]) { dst = other }",
+            "cannot rebind",
+        ),
+        (
+            "fn bad(mut dst: [u8], other: view mut [u8]) { dst = other }",
+            "cannot rebind",
+        ),
+        ("fn bad(mut dst: view [u8]) { dst[0] = 0 }", "mut dst: [u8]"),
+        ("fn bad(dst: view [u8]) { dst[0] = 0 }", "immutable"),
+        ("fn bad(dst: view [u8]) { dst = b\"\" }", "immutable"),
+        ("fn bad(dst: view mut [u8]) { dst[0] = 0 }", "immutable"),
+        (
+            "fn bad(mut dst: view [u8], other: view [u8]) { dst = other }",
+            "undeclared",
+        ),
+        (
+            "fn store(x: view [u8]) {}\nfn bad() { store([1u8]) }",
+            "view [u8]",
+        ),
+        (
+            "fn bad() { var a = [1]; let v = mut a[..]; let copy = v; assert(v[0] == 1) }",
+            "moved",
+        ),
+    ] {
+        reject(&format!("{decl}\nfn main() {{}}"), message);
+    }
+}
+
 const WORDS: &str = r#"pub trait Feed { fn next(mut self) -> Option[Result[Str, Str]] from self }
 pub view struct Words { slot: Text, route: Str, key: Str }
 impl Feed for Words {

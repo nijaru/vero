@@ -28,7 +28,7 @@ pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst
         let row = by * side + r
         let col = bx * side + c
         let index = row * width + col
-        if row < height and col < width and index < src.len() {
+        return if row < height and col < width and index < src.len() {
             src[index]
         } else {
             0.0

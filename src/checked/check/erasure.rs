@@ -739,7 +739,7 @@ impl Body<'_, '_> {
                 "a dyn parameter borrows its argument; it cannot take it",
             ));
         }
-        if intent == ParamIntent::Mut {
+        if intent.access() == ParamIntent::Mut {
             self.writable_expr(&value)?;
         }
         if actual == ty || actual == Type::Never {
@@ -776,7 +776,7 @@ impl Body<'_, '_> {
             value,
             erasure,
             ty,
-            if intent == ParamIntent::Mut {
+            if intent.access() == ParamIntent::Mut {
                 Acquisition::Mut
             } else {
                 Acquisition::Read
@@ -830,8 +830,8 @@ impl Body<'_, '_> {
         params[0].ty = receiver;
         let mut base = base;
         let acquisition = match params[0].intent {
-            ParamIntent::Read => Acquisition::Read,
-            ParamIntent::Mut => {
+            ParamIntent::Read | ParamIntent::RangeRead => Acquisition::Read,
+            ParamIntent::Mut | ParamIntent::RangeMut => {
                 self.writable_expr(&base)?;
                 Acquisition::Mut
             }

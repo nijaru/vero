@@ -278,13 +278,26 @@ fn scalar_leaf(f: &crate::checked::CheckedFunction) -> bool {
             _ => false,
         }
     }
+    // A named mapper returns explicitly; an expression closure has a tail.
+    let expression = match (f.body.statements.as_slice(), f.body.tail.as_deref()) {
+        ([], Some(e)) | ([CheckedStmt::Expression(e)], None) => e,
+        _ => return false,
+    };
+    let result = match &expression.kind {
+        Expr::Transfer {
+            exit: crate::checked::Exit::Return,
+            value: Some(value),
+            ..
+        } => value.as_ref(),
+        _ if f.body.statements.is_empty() => expression,
+        _ => return false,
+    };
     f.params.len() <= 3
-        && f.body.statements.is_empty()
         && matches!(
             f.body.cleanup.as_slice(),
             [] | [crate::checked::CleanupStep::ProtectOutgoing]
         )
-        && f.body.tail.as_deref().is_some_and(|e| small(e, 2))
+        && small(result, 2)
 }
 
 // Only the compiler-provided operator witnesses, never user trait bodies.
@@ -971,7 +984,8 @@ fn indirect(param: &CheckedParam) -> bool {
 
 fn indirect_input(intent: ParamIntent, ty: &Type) -> bool {
     !matches!(ty, Type::Dyn(_))
-        && (intent == ParamIntent::Mut || (intent == ParamIntent::Read && read_indirect(ty)))
+        && (intent.access() == ParamIntent::Mut
+            || (intent.access() == ParamIntent::Read && read_indirect(ty)))
 }
 
 fn read_indirect(ty: &Type) -> bool {
@@ -1036,7 +1050,7 @@ impl<'m, 'p> Function<'m, 'p> {
             .map(|(i, p)| {
                 let abi = parameter_abi(self.module.program, p);
                 let noalias = allow_noalias
-                    && p.intent == ParamIntent::Mut
+                    && p.intent.access() == ParamIntent::Mut
                     && p.regions.is_empty()
                     && indirect(p)
                     && !contains_sync(self.module.program, &p.ty);

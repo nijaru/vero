@@ -14,7 +14,7 @@ pub(super) enum CallHint<'a> {
 impl<'a> CallHint<'a> {
     fn argument(param: &'a CheckedParam, ty: Option<&'a Type>, solved: &'a [Option<Type>]) -> Self {
         if ty.is_none()
-            && param.intent != ParamIntent::Mut
+            && param.intent.access() != ParamIntent::Mut
             && let Some(sig) = param.ty.boxed_callable()
         {
             return Self::Boxed(sig, solved);
@@ -369,9 +369,7 @@ impl Body<'_, '_> {
                                         format!("{} has no such associated function", kind.name()),
                                     ));
                                 }
-                                Declaration::RawPtr(_)
-                                | Declaration::RawSpan(_)
-                                | Declaration::CInteger(_) => {
+                                Declaration::RawPtr(_) | Declaration::CInteger(_) => {
                                     let explicit = self.raw_call_generics(
                                         written,
                                         ffi::is_cast(inner_callee),
@@ -895,9 +893,6 @@ impl Body<'_, '_> {
             }
         }
 
-        // Only receiver/interface bindings and written type arguments may fix
-        // a bare parameter to Span. Result and value inference come later.
-        let fixed = solved.clone();
         let call_ret_template = f.call_type();
         self.infer_call_result(&call_ret_template, context, &mut solved);
         let mut checked = Vec::new();
@@ -908,8 +903,8 @@ impl Body<'_, '_> {
                 .filter(|p| p.name == "self")
                 .ok_or_else(|| invalid(span, "associated function requires a type name"))?;
             let acquisition = match param.intent {
-                ParamIntent::Read => Acquisition::Read,
-                ParamIntent::Mut => {
+                ParamIntent::Read | ParamIntent::RangeRead => Acquisition::Read,
+                ParamIntent::Mut | ParamIntent::RangeMut => {
                     self.writable_expr(&value)?;
                     Acquisition::Mut
                 }
@@ -961,7 +956,7 @@ impl Body<'_, '_> {
                 continue;
             }
             if matches!(p.ty, Type::Callable(_)) {
-                let callback = self.trait_argument(p, &arg.value, &fixed, &mut solved)?;
+                let callback = self.trait_argument(p, &arg.value, &mut solved)?;
                 if let Some(ParameterBinder::Owned { slot, .. }) =
                     self.program().parameter_binder(p.span)
                 {
@@ -1002,7 +997,6 @@ impl Body<'_, '_> {
             {
                 hint = Some(elem);
             }
-            let span_requested = self.requests_span(p, &fixed);
             let arg_hint = match context {
                 CallHint::Boxed(sig, outer) if boxed_literal => CallHint::Closure(sig, outer),
                 _ => CallHint::argument(p, hint.as_ref(), &solved),
@@ -1020,22 +1014,21 @@ impl Body<'_, '_> {
             {
                 return Err(Diagnostic::invalid("V1005","owned callable parameter requires an owned closure or plain function; a scoped callable cannot escape").at(argument_intent(&arg.value).0.span));
             }
-            let checked_arg = self.argument_with_span_view(
+            let checked_arg = self.argument_with_hint(
                 &arg.value,
                 index,
                 p.intent,
                 arg_hint,
-                span_requested,
                 Some((p.span, p.name.as_str())),
             )?;
             let mut checked_arg = self.infer_argument(p, checked_arg, &mut solved)?;
-            // A Span[T] template can infer T from the actual element type.
+            // A [T] parameter can infer T from the actual element type.
             if hint.is_none()
-                && span_requested
+                && p.intent.borrows_range()
                 && let Some(sub_p) =
                     partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved)
             {
-                match (p.intent, &sub_p, &checked_arg.value.ty) {
+                match (p.intent.access(), &sub_p, &checked_arg.value.ty) {
                     (
                         ParamIntent::Read,
                         Type::Span(want),
@@ -1180,7 +1173,7 @@ impl Body<'_, '_> {
                 };
                 checked.push(CheckedArgument {
                     parameter: i,
-                    acquisition: if param.intent == ParamIntent::Read {
+                    acquisition: if param.intent.access() == ParamIntent::Read {
                         Acquisition::Read
                     } else {
                         Acquisition::Copy
@@ -1427,9 +1420,14 @@ impl Body<'_, '_> {
             parameters, result, ..
         } = &operand.kind
         {
-            for ((_, want), param) in template.params.iter().zip(parameters) {
+            for ((mode, want), param) in template.params.iter().zip(parameters) {
                 if let Some(written) = &param.ty {
-                    let ty = self.ty(written)?;
+                    let mut intent = param
+                        .intent
+                        .map_or(mode.access(), |i| param_intent(Some(i)));
+                    let ty = self
+                        .checker
+                        .parameter_type(written, &mut self.env, &mut intent)?;
                     self.unify_pattern(want, &self.normalize(&ty), solved);
                 }
             }
@@ -1484,7 +1482,6 @@ impl Body<'_, '_> {
         let mut used: BTreeSet<_> = (0..offset).chain(pack).collect();
         let mut first_supplied: BTreeMap<usize, Span> = BTreeMap::new();
         // Resolve labels and collect fixed types before checking expressions.
-        // Never add these deductions to `fixed`: they cannot request a span.
         let mut indices = Vec::with_capacity(args.len());
         for (position, arg) in args.iter().enumerate() {
             let index = match &arg.name {
@@ -1549,23 +1546,6 @@ impl Body<'_, '_> {
             }
         }
         Ok((indices, used))
-    }
-
-    fn requests_span(&self, param: &CheckedParam, fixed: &[Option<Type>]) -> bool {
-        let requested = |ty: &Type| {
-            matches!(
-                (param.intent, ty),
-                (ParamIntent::Read, Type::Span(_)) | (ParamIntent::Mut, Type::MutSpan(_))
-            )
-        };
-        match &param.ty {
-            Type::Param(_) | Type::AssocProj { .. } => {
-                partial_subst_and_norm(self.program(), &self.env.generics, &param.ty, fixed)
-                    .as_ref()
-                    .is_some_and(requested)
-            }
-            ty => requested(ty),
-        }
     }
 
     // A new source type may expose another bound (Rows: Each[Row],
@@ -1664,7 +1644,6 @@ impl Body<'_, '_> {
         &mut self,
         param: &CheckedParam,
         source: &ast::Expr,
-        fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
     ) -> Result<CheckedArgument> {
         let (mut operand, written) = argument_intent(source);
@@ -1679,7 +1658,7 @@ impl Body<'_, '_> {
                 unreachable!()
             };
             hint.owned = false;
-            let mut arg = self.check_trait_argument(&invocation, source, fixed, solved)?;
+            let mut arg = self.check_trait_argument(&invocation, source, solved)?;
             while let E::Group(inner) = &operand.kind {
                 operand = inner;
             }
@@ -1706,7 +1685,7 @@ impl Body<'_, '_> {
             }
             arg
         } else {
-            self.check_trait_argument(param, source, fixed, solved)?
+            self.check_trait_argument(param, source, solved)?
         };
         // Check escape permission before suggesting a transfer. Taking a
         // scoped loan cannot make its environment independent.
@@ -1752,7 +1731,6 @@ impl Body<'_, '_> {
         &mut self,
         param: &CheckedParam,
         source: &ast::Expr,
-        fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
     ) -> Result<CheckedArgument> {
         // Check the callback once with the known parts of its signature.
@@ -1762,7 +1740,7 @@ impl Body<'_, '_> {
         let (inner, intent) = argument_intent(source);
         if let Type::Callable(sig) = &param.ty
             && hint.is_none()
-            && intent.map_or(param.intent != ParamIntent::Mut, |written| {
+            && intent.map_or(param.intent.access() != ParamIntent::Mut, |written| {
                 written == param.intent
             })
         {
@@ -1825,12 +1803,11 @@ impl Body<'_, '_> {
             }
             return self.callback_argument(value, param.local.0, param.intent);
         }
-        let checked = self.argument_with_span_view(
+        let checked = self.argument_with_hint(
             source,
             param.local.0,
             param.intent,
             CallHint::argument(param, hint.as_ref(), solved),
-            self.requests_span(param, fixed),
             Some((param.span, param.name.as_str())),
         )?;
         self.infer_argument(param, checked, solved)
@@ -1845,7 +1822,7 @@ impl Body<'_, '_> {
         let Type::Box(payload) = actual else {
             return None;
         };
-        if param.intent == ParamIntent::Mut || actual.is_erased_box() {
+        if param.intent.access() == ParamIntent::Mut || actual.is_erased_box() {
             return None;
         }
         Some((template, self.callable_signature(payload)?))
@@ -1881,12 +1858,12 @@ impl Body<'_, '_> {
         if !self.unify_pattern(param_ty, arg_ty, solved) {
             match (intent, param_ty, arg_ty) {
                 (
-                    ParamIntent::Read,
+                    ParamIntent::RangeRead,
                     Type::Span(want),
                     Type::Array { elem, .. } | Type::List(elem),
                 )
                 | (
-                    ParamIntent::Mut,
+                    ParamIntent::RangeMut,
                     Type::MutSpan(want),
                     Type::Array { elem, .. } | Type::List(elem),
                 ) => {
@@ -1941,15 +1918,21 @@ impl Body<'_, '_> {
         want: &Type,
     ) -> Result<()> {
         let coerced = match (intent, want, &arg.value.ty) {
-            (ParamIntent::Read, Type::Span(w), Type::Array { elem, .. } | Type::List(elem))
-                if self.normalize(elem) == self.normalize(w)
-                    && arg.acquisition == Acquisition::Span =>
+            (
+                ParamIntent::RangeRead,
+                Type::Span(w),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) if self.normalize(elem) == self.normalize(w)
+                && arg.acquisition == Acquisition::Span =>
             {
                 true
             }
-            (ParamIntent::Mut, Type::MutSpan(w), Type::Array { elem, .. } | Type::List(elem))
-                if self.normalize(elem) == self.normalize(w)
-                    && arg.acquisition == Acquisition::MutSpan =>
+            (
+                ParamIntent::RangeMut,
+                Type::MutSpan(w),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) if self.normalize(elem) == self.normalize(w)
+                && arg.acquisition == Acquisition::MutSpan =>
             {
                 true
             }
@@ -1992,7 +1975,7 @@ impl Body<'_, '_> {
         };
         let mut value = self.expr(source, hint)?;
         // An optional read keeps the same text view as a required Str.
-        if intent == ParamIntent::Read && written.is_none() && **inner == Type::Str {
+        if intent.access() == ParamIntent::Read && written.is_none() && **inner == Type::Str {
             value = self.borrow_str(value);
         }
         if &value.ty != inner.as_ref() {
@@ -2039,31 +2022,21 @@ impl Body<'_, '_> {
         intent: ParamIntent,
         expected: Option<&Type>,
     ) -> Result<CheckedArgument> {
-        self.argument_with_span_view(
-            source,
-            parameter,
-            intent,
-            CallHint::Exact(expected),
-            matches!(
-                (intent, expected),
-                (ParamIntent::Read, Some(Type::Span(_)))
-                    | (ParamIntent::Mut, Some(Type::MutSpan(_)))
-            ),
-            None,
-        )
+        self.argument_with_hint(source, parameter, intent, CallHint::Exact(expected), None)
     }
 
-    // Generic callers opt in from the parameter template, not the hint: an
-    // expected result can solve a bare T to Span, but cannot select this view.
-    fn argument_with_span_view(
+    // Only a declared [T] parameter lends elements. Inferring a generic
+    // parameter as a stored view never enables this conversion.
+    fn argument_with_hint(
         &mut self,
         source: &ast::Expr,
         parameter: usize,
         intent: ParamIntent,
         context: CallHint<'_>,
-        span_requested: bool,
         param_decl: Option<(Span, &str)>,
     ) -> Result<CheckedArgument> {
+        let range = intent.borrows_range();
+        let intent = intent.access();
         let expected = context.exact();
         let (source, written) = match argument_intent(source) {
             // In f(mut xs.try_slice(r)?) the projection acquires the loan
@@ -2081,8 +2054,8 @@ impl Body<'_, '_> {
                     "V1003",
                     match intent {
                         ParamIntent::Take => "argument intent does not match the parameter; use take to transfer ownership",
-                        ParamIntent::Read => "argument intent does not match the parameter; pass without mut or take",
-                        ParamIntent::Mut => "argument intent does not match the parameter; use mut for exclusive access to a place",
+                        ParamIntent::Read | ParamIntent::RangeRead => "argument intent does not match the parameter; pass without mut or take",
+                        ParamIntent::Mut | ParamIntent::RangeMut => "argument intent does not match the parameter; use mut for exclusive access to a place",
                     },
                 )
                 .at(source.span),
@@ -2095,7 +2068,7 @@ impl Body<'_, '_> {
         if written == Some(ParamIntent::Mut) && matches!(source.kind, E::Unary("mut", _)) {
             return Err(invalid(source.span, "duplicate mut on a projection"));
         }
-        let view = span_requested
+        let view = range
             && matches!(
                 (intent, expected),
                 (ParamIntent::Read, Some(Type::Span(_)))
@@ -2172,7 +2145,7 @@ impl Body<'_, '_> {
                 return Err(intent_error());
             }
         }
-        if span_requested
+        if range
             && intent == ParamIntent::Read
             && let Type::MutSpan(elem) = &value.ty
             && expected.is_none_or(
@@ -2230,14 +2203,12 @@ impl Body<'_, '_> {
                 ParamIntent::Read,
                 Some(Type::Span(want)),
                 Type::Array { elem, .. } | Type::List(elem),
-            ) if span_requested && self.normalize(elem) == self.normalize(want) => {
-                Some(Acquisition::Span)
-            }
+            ) if range && self.normalize(elem) == self.normalize(want) => Some(Acquisition::Span),
             (
                 ParamIntent::Mut,
                 Some(Type::MutSpan(want)),
                 Type::Array { elem, .. } | Type::List(elem),
-            ) if span_requested && self.normalize(elem) == self.normalize(want) => {
+            ) if range && self.normalize(elem) == self.normalize(want) => {
                 Some(Acquisition::MutSpan)
             }
             _ => None,
@@ -2247,8 +2218,8 @@ impl Body<'_, '_> {
                 .map_err(|err| attach_param(err, param_decl))?;
         }
         let acquisition = match intent {
-            ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
-            ParamIntent::Mut => {
+            ParamIntent::Read | ParamIntent::RangeRead => coercion.unwrap_or(Acquisition::Read),
+            ParamIntent::Mut | ParamIntent::RangeMut => {
                 if written.is_some() && !self.is_exclusive_projection(&value) {
                     let place = value.place().ok_or_else(|| {
                         attach_param(
@@ -2256,6 +2227,9 @@ impl Body<'_, '_> {
                             param_decl,
                         )
                     })?;
+                    if !range {
+                        self.require_replaceable(place)?;
+                    }
                     self.writable(place)?;
                 } else if coercion.is_some() {
                     return Err(intent_error());

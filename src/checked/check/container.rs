@@ -6,7 +6,7 @@ impl CheckedFunction {
         self.accessor = Some(CheckedAccessor {
             publish_receiver: false,
             always,
-            intent: if self.params[0].intent == ParamIntent::Mut {
+            intent: if self.params[0].intent.access() == ParamIntent::Mut {
                 ProjectionIntent::Mut
             } else {
                 ProjectionIntent::Read
@@ -210,8 +210,8 @@ impl Checker<'_> {
             .iter()
             .map(|p| {
                 let acquisition = match p.intent {
-                    ParamIntent::Read => Acquisition::Read,
-                    ParamIntent::Mut => Acquisition::Mut,
+                    ParamIntent::Read | ParamIntent::RangeRead => Acquisition::Read,
+                    ParamIntent::Mut | ParamIntent::RangeMut => Acquisition::Mut,
                     ParamIntent::Take => Acquisition::Move,
                 };
                 CheckedArgument {
@@ -254,7 +254,7 @@ impl Checker<'_> {
                 .map(|p| CheckedLocal {
                     name: p.name.clone(),
                     ty: p.ty.clone(),
-                    mutable: p.intent == ParamIntent::Mut,
+                    mutable: p.intent.access() == ParamIntent::Mut,
                     borrowed: false,
                     span,
                 })

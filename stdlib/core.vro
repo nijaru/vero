@@ -51,7 +51,7 @@ impl u8 {
     }
 }
 
-impl[T] Span[T] {
+impl[T] view [T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
         for item in self {
             if item == target {
@@ -62,7 +62,7 @@ impl[T] Span[T] {
     }
 }
 
-impl[T] MutSpan[T] {
+impl[T] view mut [T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
         return self[..].contains(target)
     }

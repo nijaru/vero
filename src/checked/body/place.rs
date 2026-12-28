@@ -47,7 +47,7 @@ impl Body<'_, '_> {
         } else if !self.is_copy(&expr.ty) && projects_through_span(&expr) {
             return Err(Diagnostic::invalid(
                 "V1002",
-                "cannot move non-Copy element out of an indexed span",
+                "cannot move non-Copy element out of an indexed range",
             )
             .at(expr.span));
         }
@@ -125,7 +125,7 @@ impl Body<'_, '_> {
                 } else {
                     Err(Diagnostic::invalid(
                         "V1003",
-                        "cannot mutate through a read-only span or temporary",
+                        "cannot mutate through a read-only range or temporary",
                     )
                     .at(expr.span))
                 }
@@ -226,7 +226,7 @@ impl Body<'_, '_> {
         // a replacement would also need the original destination.
         if self.locals[place.root.0].borrowed
             && root.is_none()
-            && receiver_param.intent != ParamIntent::Read
+            && receiver_param.intent.access() != ParamIntent::Read
         {
             return Err(unsupported(
                 receiver.span,
@@ -260,7 +260,7 @@ impl Body<'_, '_> {
             && root == place.root;
         if !map_entry
             && !contract.publish_receiver
-            && receiver_param.intent != ParamIntent::Read
+            && receiver_param.intent.access() != ParamIntent::Read
             && ((matches!(receiver.ty, Type::Map { .. })
                 && ty.may_carry_view(self.program(), &self.env.generics))
                 || ty.is_view_in(self.program(), &self.env.generics))
@@ -364,6 +364,16 @@ impl Body<'_, '_> {
         self.finish_expr(span, ty, kind, expected)
     }
 
+    pub(super) fn require_replaceable(&self, place: &CheckedPlace) -> Result<()> {
+        if place.projections.is_empty() && self.range_parameters.contains(&place.root) {
+            return Err(invalid(
+                place.span,
+                "cannot rebind a borrowed range; use `mut dst: view [T]` or `mut dst: view mut [T]` for a replaceable descriptor",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn writable(&self, place: &CheckedPlace) -> Result<()> {
         let local = &self.locals[place.root.0];
         let mut ty = local.ty.clone();
@@ -390,7 +400,18 @@ impl Body<'_, '_> {
                     }
                 }
                 (Projection::Index(_), Type::Span(elem)) => {
-                    writable = false;
+                    if writable {
+                        let message = if matches!(local.ty, Type::Span(_)) {
+                            let name = &local.name;
+                            let item = elem.display_in(self.program(), &self.env.generics);
+                            format!(
+                                "cannot mutate an immutable place through a shared view; use `mut {name}: [{item}]` for element access"
+                            )
+                        } else {
+                            "cannot mutate an immutable place through a shared view; store a `view mut [T]` for element access".into()
+                        };
+                        return Err(Diagnostic::invalid("V1003", message).at(place.span));
+                    }
                     *elem
                 }
                 (

@@ -44,7 +44,7 @@ impl Body<'_, '_> {
                         .place()
                         .is_some_and(|p| self.guard_bindings.contains(&p.root))
                 {
-                    return Err(Diagnostic::invalid("V1002", "cannot consume a callable through an indexed span or a guarded pattern binding").at(value.span));
+                    return Err(Diagnostic::invalid("V1002", "cannot consume a callable through an indexed range or a guarded pattern binding").at(value.span));
                 }
                 self.check_project_move(value)?;
             }
@@ -160,7 +160,22 @@ impl Body<'_, '_> {
         // either annotation provides context for the other input and result.
         let mut annotations = Vec::with_capacity(parameters.len());
         for (i, p) in parameters.iter().enumerate() {
-            let mut annotation = p.ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+            let mut intent = if task.is_some() {
+                ParamIntent::Take
+            } else {
+                let expected = hint.as_ref().map_or(ParamIntent::Read, |h| h.params[i].0);
+                match p.intent {
+                    Some(i) if param_intent(Some(i)) != expected.access() => param_intent(Some(i)),
+                    _ => expected,
+                }
+            };
+            let mut annotation =
+                p.ty.as_ref()
+                    .map(|ty| {
+                        intent = intent.access();
+                        self.checker.parameter_type(ty, &mut self.env, &mut intent)
+                    })
+                    .transpose()?;
             if let Some(input) = task.as_ref().and_then(|t| t.input.as_ref()) {
                 self.expect(span, &input.value.ty, annotation.as_ref())?;
                 annotation = Some(input.value.ty.clone());
@@ -171,7 +186,7 @@ impl Body<'_, '_> {
             {
                 self.unify_pattern(&h.params[i].1, &self.normalize(ty), solved);
             }
-            annotations.push(annotation);
+            annotations.push((intent, annotation));
         }
         let (ret_hint, err) = if result.is_some() {
             let (ret, err) = self.checker.result_in(result, &mut self.env)?;
@@ -211,6 +226,7 @@ impl Body<'_, '_> {
             accessor: None,
             yield_sites: BTreeMap::new(),
             projection_roots: BTreeMap::new(),
+            range_parameters: self.range_parameters.clone(),
             guard_bindings: self.guard_bindings.clone(),
             outer_count: Some(outer_count),
             visit: None,
@@ -238,25 +254,25 @@ impl Body<'_, '_> {
         child.scopes.callable_start = child.scopes.len();
         child.scopes.push(BTreeMap::new());
         let mut explicit = Vec::new();
-        for (i, (p, annotation)) in parameters.iter().zip(annotations).enumerate() {
+        for (i, (p, (intent, annotation))) in parameters.iter().zip(annotations).enumerate() {
             if child.scopes.last().unwrap().contains_key(&p.name) {
                 return Err(invalid(span, "duplicate closure parameter"));
             }
-            let intent = if task.is_some() {
-                ParamIntent::Take
-            } else {
-                p.intent.map_or_else(
-                    || hint.as_ref().map_or(ParamIntent::Read, |h| h.params[i].0),
-                    |intent| param_intent(Some(intent)),
-                )
-            };
             let ty = annotation
                 .or_else(|| hint.as_ref().and_then(|h| h.resolve(&child, &h.params[i].1)))
                 .ok_or_else(|| invalid(span, format!(
                     "cannot infer the type of closure parameter '{}'; annotate it or supply explicit type arguments",
                     p.name
                 )))?;
-            let local = child.local(&p.name, ty.clone(), intent != ParamIntent::Read, span);
+            let local = child.local(
+                &p.name,
+                ty.clone(),
+                intent.access() != ParamIntent::Read,
+                span,
+            );
+            if intent.borrows_range() {
+                child.range_parameters.insert(local);
+            }
             explicit.push(CheckedParam {
                 local,
                 name: p.name.clone(),
@@ -457,7 +473,7 @@ impl Body<'_, '_> {
                 )
                 .at(site));
             }
-            if owned && mode == CallableMode::Serial && intent == ParamIntent::Mut {
+            if owned && mode == CallableMode::Serial && intent.access() == ParamIntent::Mut {
                 return Err(invalid(
                     site,
                     "mutating an owned capture requires an own mut or own once closure",
@@ -465,7 +481,7 @@ impl Body<'_, '_> {
             }
             if !task
                 && unresolved_view(&ty)
-                && (owned || (child.visit.is_none() && intent != ParamIntent::Read))
+                && (owned || (child.visit.is_none() && intent.access() != ParamIntent::Read))
             {
                 return Err(unsupported(
                     site,
@@ -478,7 +494,7 @@ impl Body<'_, '_> {
                 } else {
                     Acquisition::Move
                 }
-            } else if intent == ParamIntent::Mut {
+            } else if intent.access() == ParamIntent::Mut {
                 Acquisition::Mut
             } else {
                 Acquisition::Read
@@ -520,7 +536,7 @@ impl Body<'_, '_> {
             child.locals.push(CheckedLocal {
                 name: original.name.clone(),
                 ty: ty.clone(),
-                mutable: intent != ParamIntent::Read,
+                mutable: intent.access() != ParamIntent::Read,
                 borrowed: false,
                 span: site,
             });

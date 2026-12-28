@@ -322,7 +322,6 @@ pub enum Declaration {
     File,
     Text(TextType),
     RawPtr(bool),
-    RawSpan(bool),
     Mut,
     CVoid,
     CInteger(CInteger),
@@ -936,13 +935,13 @@ impl CheckedFunction {
             return None;
         };
         match op {
-            BuiltinOp::MapView | BuiltinOp::Gpu(gpu::GpuOp::Span | gpu::GpuOp::SpanMut) => {
-                Some(if self.params.first()?.intent == ParamIntent::Mut {
+            BuiltinOp::MapView | BuiltinOp::Gpu(gpu::GpuOp::Span | gpu::GpuOp::SpanMut) => Some(
+                if self.params.first()?.intent.access() == ParamIntent::Mut {
                     ProjectionIntent::Mut
                 } else {
                     ProjectionIntent::Read
-                })
-            }
+                },
+            ),
             _ => None,
         }
     }

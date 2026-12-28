@@ -326,7 +326,7 @@ fn collectives_require_uniform_participation_across_calls() {
         .unwrap()
         .0;
     let helper = format!(
-        "import std.gpu\nimport std.compute.{{DeviceSpan, Tile}}\npub fn tile_cells(block: gpu.Block[2, 2], src: DeviceSpan[f32], bx: int, by: int, width: int, height: int, side: int) -> Tile[f32, 2, 2] from block {{\n    {tabulation}\n}}\n"
+        "import std.gpu\nimport std.compute.{{DeviceSpan, Tile}}\npub fn tile_cells(block: gpu.Block[2, 2], src: DeviceSpan[f32], bx: int, by: int, width: int, height: int, side: int) -> Tile[f32, 2, 2] from block {{\n    return {tabulation}\n}}\n"
     );
     fixture.write("helpers/lib.vro", &helper);
     let crossed = format!(
@@ -384,7 +384,7 @@ kernel[gpu] fn swap(grid: gpu.Grid[1, 2], mut xs: DeviceMutSpan[f32])
 "#;
     let f = Fixture::new(RACE, "");
     f.reject("main.vro", "xs[i] =", "unordered cross-lane");
-    f.write("kernels/lib.vro", "import std.compute.DeviceMutSpan\npub portable fn load_cell(xs: DeviceMutSpan[f32], i: int) -> f32 { xs[i] }\n");
+    f.write("kernels/lib.vro", "import std.compute.DeviceMutSpan\npub portable fn load_cell(xs: DeviceMutSpan[f32], i: int) -> f32 { return xs[i] }\n");
     f.write(
         "main.vro",
         &format!(
@@ -401,7 +401,7 @@ fn device_views_are_not_host_addressable_and_zeroable_is_nominal() {
         r#"
 import std.gpu
 import std.compute.DeviceSpan
-fn bad(xs: DeviceSpan[f32]) -> f32 { xs[0] }
+fn bad(xs: DeviceSpan[f32]) -> f32 { return xs[0] }
 "#,
         "",
     );
@@ -501,7 +501,7 @@ fn direct_kernel_proves_each_portable_comptime_iteration() {
         if i == 2 { y *= 2.0 } else { y += 1.0 }
     }
     comptime for _ in 0..0 { y = 0.0 }
-    y
+    return y
 }
 "#;
     let f = Fixture::new(

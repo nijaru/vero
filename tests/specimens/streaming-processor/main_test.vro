@@ -4,8 +4,8 @@ struct StallSink {}
 
 impl ProgressWrite for StallSink {
     type Error = SinkError
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
-        (0, Ok(()))
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, SinkError]) {
+        return (0, Ok(()))
     }
 }
 
@@ -17,7 +17,7 @@ struct FailingSink {
 
 impl ProgressWrite for FailingSink {
     type Error = SinkError
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, SinkError]) {
         if input.len() == 0 {
             return (0, Ok(()))
         }
@@ -26,7 +26,7 @@ impl ProgressWrite for FailingSink {
         }
         self.bytes[self.used] = input[0]
         self.used += 1
-        (1, Err(if self.interrupt {
+        return (1, Err(if self.interrupt {
             .Interrupted
         } else {
             .Full
@@ -34,9 +34,9 @@ impl ProgressWrite for FailingSink {
     }
 }
 
-fn deliver_via_some(mut sink: some ProgressWrite, data: Span[u8]) -> bool {
+fn deliver_via_some(mut sink: some ProgressWrite, data: [u8]) -> bool {
     let (n, outcome) = sink.write_some(data)
-    match take outcome {
+    return match take outcome {
         Ok(()) => n == data.len(),
         Err(_) => false,
     }

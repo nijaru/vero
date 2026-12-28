@@ -3,7 +3,7 @@ import std.env.args
 import std.fs
 import std.io.IoError
 
-fn recursive(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+fn recursive(input: [u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
         return take ledger
     }
@@ -12,7 +12,7 @@ fn recursive(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
     return recursive(input, at + 1, take ledger)?
 }
 
-fn per_entry(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+fn per_entry(input: [u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
         return take ledger
     }
@@ -22,7 +22,7 @@ fn per_entry(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
 
 # Two parser states call each other once per entry. The `?` pair forwards the
 # same Result through both states.
-fn mutual_even(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+fn mutual_even(input: [u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
         return take ledger
     }
@@ -30,7 +30,7 @@ fn mutual_even(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
     return mutual_odd(input, at + 1, take ledger)?
 }
 
-fn mutual_odd(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+fn mutual_odd(input: [u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
         return take ledger
     }
@@ -39,7 +39,7 @@ fn mutual_odd(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
 }
 
 # The same pair spelling the inter-state call as a direct Result return.
-fn mutual_result_even(input: Span[u8], at: int, take ledger: Ledger) -> Result[Ledger, int] {
+fn mutual_result_even(input: [u8], at: int, take ledger: Ledger) -> Result[Ledger, int] {
     if at == input.len() {
         return Ok(take ledger)
     }
@@ -47,7 +47,7 @@ fn mutual_result_even(input: Span[u8], at: int, take ledger: Ledger) -> Result[L
     return mutual_result_odd(input, at + 1, take ledger)
 }
 
-fn mutual_result_odd(input: Span[u8], at: int, take ledger: Ledger) -> Result[Ledger, int] {
+fn mutual_result_odd(input: [u8], at: int, take ledger: Ledger) -> Result[Ledger, int] {
     if at == input.len() {
         return Ok(take ledger)
     }
@@ -55,7 +55,7 @@ fn mutual_result_odd(input: Span[u8], at: int, take ledger: Ledger) -> Result[Le
     return mutual_result_even(input, at + 1, take ledger)
 }
 
-fn iterative(input: Span[u8], take ledger: Ledger) -> Ledger ! int {
+fn iterative(input: [u8], take ledger: Ledger) -> Ledger ! int {
     var at = 0
     for at < input.len() {
         apply_logged(mut ledger, input[at], at)?

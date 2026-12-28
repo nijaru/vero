@@ -189,13 +189,13 @@ impl Ceiling<'_> {
 
     fn action_body(&mut self, function: &CheckedFunction) -> Result<()> {
         for param in &function.params {
-            if param.intent == ParamIntent::Mut {
+            if param.intent.access() == ParamIntent::Mut {
                 return Err(invalid(
                     param.span,
                     "an action restriction cannot grant mutable caller access",
                 ));
             }
-            if param.intent != ParamIntent::Read || !self.lendable(&param.ty) {
+            if param.intent.access() != ParamIntent::Read || !self.lendable(&param.ty) {
                 self.storage(&param.ty, param.span)?;
             }
         }
@@ -214,7 +214,7 @@ impl Ceiling<'_> {
             Type::Never | Type::Mask(_) => Ok(()),
             Type::MutSpan(_) if self.limit != Limit::Portable => Err(invalid(
                 span,
-                "mutable span access has no checked action contract",
+                "mutable range access has no checked action contract",
             )),
             Type::Array { elem, .. }
             | Type::Span(elem)

@@ -28,7 +28,7 @@ impl[R: Read] Reader[R] {
             self.end = n
         }
     }
-    fn copy_prefix(mut self, mut buf: MutSpan[u8], n: int) {
+    fn copy_prefix(mut self, mut buf: [u8], n: int) {
         var dst = mut buf[..n]
         dst.copy_from(self.bytes[self.start..self.start + n])
         self.start += n
@@ -38,7 +38,7 @@ impl[R: Read] Reader[R] {
             fail take error
         }
     }
-    fn fragment(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+    fn fragment(mut self, mut buf: [u8]) -> int ! R.Error {
         if self.bytes.is_empty() {
             var byte: Array[u8, 1] = [0]
             let n = self.inner.read(mut byte)?
@@ -60,7 +60,7 @@ impl[R: Read] Reader[R] {
         self.copy_prefix(mut buf, n)
         return n
     }
-    pub fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+    pub fn read_line(mut self, mut buf: [u8]) -> int ! R.Error {
         if buf.is_empty() {
             return 0
         }
@@ -88,7 +88,7 @@ impl[R: Read] Reader[R] {
 
 impl[R: Read] Read for Reader[R] {
     type Error = R.Error
-    fn read(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+    fn read(mut self, mut buf: [u8]) -> int ! R.Error {
         if buf.is_empty() {
             return 0
         }
@@ -160,7 +160,7 @@ impl[W: Write] Writer[W] {
 }
 
 impl[W: Write] Writer[W] {
-    fn write_all_slow(mut self, input: Span[u8]) -> ! W.Error {
+    fn write_all_slow(mut self, input: [u8]) -> ! W.Error {
         self.drain()?
         if input.len() >= self.capacity {
             self.inner.write_all(input)?
@@ -172,7 +172,7 @@ impl[W: Write] Writer[W] {
 
 impl[W: Write] Write for Writer[W] {
     type Error = W.Error
-    fn write_all(mut self, input: Span[u8]) -> ! W.Error {
+    fn write_all(mut self, input: [u8]) -> ! W.Error {
         if input.is_empty() {
             return
         }
@@ -186,7 +186,7 @@ impl[W: Write] Write for Writer[W] {
 
 impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
     type Error = type[W as ProgressWrite].Error
-    fn write_some(mut self, input: Span[u8]) {
+    fn write_some(mut self, input: [u8]) {
         if input.is_empty() {
             return (0, Ok(()))
         }

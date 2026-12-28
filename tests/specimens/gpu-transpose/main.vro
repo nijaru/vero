@@ -3,7 +3,7 @@ import .kernels.{width, height, side, square, transpose}
 
 const cells: int = width * height
 
-fn check(host: Span[f32]) {
+fn check(host: [f32]) {
     for row in 0..height {
         for col in 0..width {
             let original = (row * width + col + 1).round_to.[f32]()

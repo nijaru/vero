@@ -574,8 +574,8 @@ impl Body<'_, '_> {
             .filter(|p| p.name == "self")
             .ok_or_else(|| invalid(span, "associated trait function requires Trait.name(...)"))?;
         let self_acq = match self_param.intent {
-            ParamIntent::Read => Acquisition::Read,
-            ParamIntent::Mut => {
+            ParamIntent::Read | ParamIntent::RangeRead => Acquisition::Read,
+            ParamIntent::Mut | ParamIntent::RangeMut => {
                 // Fresh producers supply their own storage. An adapter can
                 // also embed an explicitly transferred source.
                 let fresh = trait_ref.trait_id == self.program().builtins.pull_trait
@@ -768,9 +768,6 @@ impl Body<'_, '_> {
         if method.params.len() != args.len() + offset {
             return Err(invalid(span, "incorrect number of arguments"));
         }
-        // Inferred types provide context for literals and closures, but do
-        // not grant the conversions reserved for fixed parameter types.
-        let fixed = solved.to_vec();
         let template = match method.result_header_err.as_ref() {
             Some(err) if partial_subst(err, solved) != Some(Type::Never) => {
                 Type::result(method.return_ty.clone(), err.clone())
@@ -790,7 +787,7 @@ impl Body<'_, '_> {
         let mut pending = None;
         for (arg, index) in args.iter().zip(indices) {
             self.complete_traversal_bounds(&method.generics, solved, &mut pending);
-            checked.push(self.trait_argument(&method.params[index], &arg.value, &fixed, solved)?);
+            checked.push(self.trait_argument(&method.params[index], &arg.value, solved)?);
         }
         self.complete_traversal_bounds(&method.generics, solved, &mut pending);
         Ok(checked)

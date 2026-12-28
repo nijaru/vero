@@ -76,6 +76,18 @@ pub enum ArgumentForm {
 }
 impl ArgumentForm {
     pub(super) fn of(arg: &TypeArgument, damaged: bool) -> Self {
+        if let TypeArgument::Type(ty) = arg
+            && matches!(
+                ty.kind,
+                TypeKind::BorrowedRange(_) | TypeKind::RangeView { .. }
+            )
+        {
+            return if damaged {
+                Self::DamagedApplied
+            } else {
+                Self::Applied
+            };
+        }
         if damaged {
             return match arg {
                 TypeArgument::Type(ty) if matches!(&ty.kind, TypeKind::Path(path) if path.iter().any(|s| !s.arguments.is_empty())) => {

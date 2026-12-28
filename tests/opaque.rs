@@ -11,69 +11,69 @@ pub trait Flag { fn present(self) -> bool }
 pub trait Extra { fn extra(self) -> int }
 struct Hidden { n: int }
 impl Drop for Hidden { fn drop(mut self) { assert(self.n >= 0); self.n = -1 } }
-impl Metric[int] for Hidden { fn measure(self, bias) { self.n + bias } }
-impl Flag for Hidden { fn present(self) { true } }
-impl Extra for Hidden { fn extra(self) { self.n } }
-impl Hidden { fn secret(self) -> int { self.n } }
-pub fn metric(n: int) -> opaque Metric[int] + Flag { Hidden { n: n } }
-pub fn second(n: int) -> opaque Metric[int] + Flag { Hidden { n: n } }
-pub fn stable() -> opaque Each[int] { [3, 4] }
+impl Metric[int] for Hidden { fn measure(self, bias) { return self.n + bias } }
+impl Flag for Hidden { fn present(self) { return true } }
+impl Extra for Hidden { fn extra(self) { return self.n } }
+impl Hidden { fn secret(self) -> int { return self.n } }
+pub fn metric(n: int) -> opaque Metric[int] + Flag { return Hidden { n: n } }
+pub fn second(n: int) -> opaque Metric[int] + Flag { return Hidden { n: n } }
+pub fn stable() -> opaque Each[int] { return [3, 4] }
 struct Tag[T] { n: int }
-impl[T] Metric[int] for Tag[T] { fn measure(self, bias) { self.n + bias } }
+impl[T] Metric[int] for Tag[T] { fn measure(self, bias) { return self.n + bias } }
 pub fn tagged[T](n: int) -> opaque Metric[int] {
     if n > 0 { return Tag.[T] { n: n } }
-    Tag.[T] { n: 0 }
+    return Tag.[T] { n: 0 }
 }
 
-pub fn make_adder(base: int) -> (int) -> int { own |n| base + n }
+pub fn make_adder(base: int) -> (int) -> int { return own |n| base + n }
 struct Counted { n: int }
 impl Drop for Counted { fn drop(mut self) { assert(self.n > 0); self.n = 0 } }
-fn current(c: Counted) -> int { c.n }
-fn bump(mut c: Counted, by: int) -> int { c.n += by; c.n }
+fn current(c: Counted) -> int { return c.n }
+fn bump(mut c: Counted, by: int) -> int { c.n += by; return c.n }
 pub fn make_step(base: int) -> mut (int) -> int {
     var data = Counted { n: base }
-    own mut |n| bump(mut data, n)
+    return own mut |n| bump(mut data, n)
 }
 pub fn finish(n: int) -> once () -> int {
     let data = Counted { n: n }
-    own once || current(data)
+    return own once || current(data)
 }
 
 pub enum ScanError { End }
 pub fn checked_adder(base: int) -> ((int) -> int) ! ScanError {
     if base < 0 { fail .End }
-    own |n| base + n
+    return own |n| base + n
 }
 pub fn checked_metric(n: int) -> opaque Metric[int] ! ScanError {
     if n < 0 { fail .End }
-    Hidden { n: n }
+    return Hidden { n: n }
 }
 pub struct Buf { bytes: Array[u8, 4] }
 impl Buf {
-    pub fn new() -> Buf { Buf { bytes: [1, 2, 3, 4] } }
-    pub fn first(self) -> u8 { self.bytes[0] }
-    pub fn stream(mut self) -> opaque Pull[Span[u8], ScanError] from self {
-        stream_of(mut self)
+    pub fn new() -> Buf { return Buf { bytes: [1, 2, 3, 4] } }
+    pub fn first(self) -> u8 { return self.bytes[0] }
+    pub fn stream(mut self) -> opaque Pull[view [u8], ScanError] from self {
+        return stream_of(mut self)
     }
 }
-view struct Reader { bytes: MutSpan[u8], cursor: int }
+view struct Reader { bytes: view mut [u8], cursor: int }
 impl Reader {
     fn scrub(mut self) {
         if self.cursor > 0 { self.bytes[self.cursor - 1] = 0 }
     }
 }
 impl Drop for Reader { fn drop(mut self) { self.scrub() } }
-impl Pull[Span[u8], ScanError] for Reader {
-    fn next(mut self) -> Span[u8]? ! ScanError {
+impl Pull[view [u8], ScanError] for Reader {
+    fn next(mut self) -> view [u8]? ! ScanError {
         self.scrub()
         if self.cursor == self.bytes.len() { fail .End }
         let i = self.cursor
         self.cursor += 1
-        Some(self.bytes[i..self.cursor])
+        return Some(self.bytes[i..self.cursor])
     }
 }
-pub fn stream_of(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] from buf {
-    Reader { bytes: mut buf.bytes[..], cursor: 0 }
+pub fn stream_of(mut buf: Buf) -> opaque Pull[view [u8], ScanError] from buf {
+    return Reader { bytes: mut buf.bytes[..], cursor: 0 }
 }
 pub fn direct_reader(mut buf: Buf) -> void ! ScanError {
     var reader = Reader { bytes: mut buf.bytes[..], cursor: 0 }
@@ -87,13 +87,13 @@ pub fn direct_reader(mut buf: Buf) -> void ! ScanError {
 const IMPORT: &str = "import .lib.{Extra, Metric, Buf, ScanError, direct_reader, checked_metric, metric, second, stable, tagged, make_adder, make_step, finish, stream_of}\n";
 
 const MAIN: &str = r#"
-fn add[T: Metric[int]](v: T) -> int { v.measure(2) }
+fn add[T: Metric[int]](v: T) -> int { return v.measure(2) }
 fn same[T](a: T, b: T) {}
-fn double(x: int) -> Option[int] { Some(x * 2) }
-fn apply(f: (int) -> int, n: int) -> int { f(n) }
+fn double(x: int) -> Option[int] { return Some(x * 2) }
+fn apply(f: (int) -> int, n: int) -> int { return f(n) }
 fn exercise_stream(mut buf: Buf) -> void ! ScanError {
     var s = stream_of(mut buf)
-    for item? in mut s {
+    for let Some(item) = s.next()? {
         assert(item[0] == 1)
         break
     }
@@ -101,8 +101,8 @@ fn exercise_stream(mut buf: Buf) -> void ! ScanError {
     assert(matched[0] == 2)
     let .Some(n) = s.find_map(|item| Some(item[0]))? else { assert(false); return }
     assert(n == 3)
-    let .Some(n) = s.find_map.[u8](|item| if item[0] == 4 { Some(item[0]) } else { None })? else { assert(false); return }
-    assert(n == 4)
+    let .Some(last) = s.find_map.[u8](|item| if item[0] == 4 { Some(item[0]) } else { None })? else { assert(false); return }
+    assert(last == 4)
     let .Err(.End) = s.find(|_| true) else { assert(false); return }
     let .Err(.End) = s.find_map(|item| Some(item[0])) else { assert(false); return }
 }
@@ -144,13 +144,13 @@ fn exercise() {
     assert(x == 8)
     let slice = xs[..]
     assert(not slice.find(|x| x == 9, |_| { assert(false) }))
-    let .Some(x) = slice.find_map(double) else { assert(false); return }
-    assert(x == 12)
+    let .Some(doubled) = slice.find_map(double) else { assert(false); return }
+    assert(doubled == 12)
     let absent: Option[int] = slice.find_map(|_| None)
     let .None = absent else { assert(false); return }
     let source = stable()
     var sum = 0
-    for x in source { sum += x }
+    for item in source { sum += item }
     assert(sum == 7)
     assert(source.find(|x| x == 4, |_| {}))
 }
@@ -210,7 +210,7 @@ fn opaque_returns_and_search_use_native_direct_calls_and_cleanup() {
             "{output}"
         );
         assert!(
-            output.contains("opaque Pull[Span[u8], ScanError] from buf"),
+            output.contains("opaque Pull[view [u8], ScanError] from buf"),
             "{output}"
         );
         if mode == Some("--api") {
@@ -273,42 +273,42 @@ fn reject(lib: &str, main: &str, message: &str) {
 fn rejects_opaque_identity_leaks_and_visit_escapes() {
     for (lib, main, message) in [
         (
-            "struct Other {}\nimpl Flag for Other { fn present(self) { false } }\nfn bad(b: bool) -> opaque Flag { if b { return Hidden { n: 1 } }; Other {} }",
+            "struct Other {}\nimpl Flag for Other { fn present(self) { return false } }\nfn bad(b: bool) -> opaque Flag { if b { return Hidden { n: 1 } }; return Other {} }",
             "",
             "different concrete types",
         ),
         (
-            "fn bad() -> opaque Flag { 1 }",
+            "fn bad() -> opaque Flag { return 1 }",
             "",
             "hidden type does not implement Flag",
         ),
         (
-            "fn bad() -> opaque Flag { bad() }",
+            "fn bad() -> opaque Flag { return bad() }",
             "",
             "recursive opaque result",
         ),
         (
-            "fn a() -> opaque Flag { b() }\nfn b() -> opaque Flag { a() }",
+            "fn a() -> opaque Flag { return b() }\nfn b() -> opaque Flag { return a() }",
             "",
             "recursive opaque result",
         ),
         (
-            "fn boom() -> opaque Flag { loop {} }",
+            "fn boom() -> opaque Flag { return for {} }",
             "",
             "no concrete return type",
         ),
         (
-            "fn bad(bytes: Span[u8]) -> (int) -> u8 { own |i| bytes[i] }",
+            "fn bad(bytes: [u8]) -> (int) -> u8 { return own |i| bytes[i] }",
             "",
             "opaque view result requires a `from`",
         ),
         (
-            "view struct Wrap[T] { val: T }\nimpl[T] Flag for Wrap[T] { fn present(self) { true } }\nfn bad[T](take x: T, y: T) -> opaque Flag from value y { Wrap { val: take x } }",
+            "view struct Wrap[T] { val: T }\nimpl[T] Flag for Wrap[T] { fn present(self) { return true } }\nfn bad[T](take x: T, y: T) -> opaque Flag from value y { return Wrap { val: take x } }",
             "",
             "returned view would escape",
         ),
         (
-            "pub fn reader_fn(bytes: Span[u8]) -> (int) -> u8 from bytes { own |i| bytes[i] }",
+            "pub fn reader_fn(bytes: [u8]) -> (int) -> u8 from bytes { return own |i| bytes[i] }",
             "import .lib.reader_fn\nfn main() { var a: Array[u8, 2] = [1, 2]; let f = reader_fn(a[..]); a[0] = 9; assert(f(0) == 1) }",
             "loan",
         ),
@@ -329,12 +329,12 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "expected opaque",
         ),
         (
-            "fn bad(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] { Reader { bytes: mut buf.bytes[..], cursor: 0 } }",
+            "fn bad(mut buf: Buf) -> opaque Pull[view [u8], ScanError] { return Reader { bytes: mut buf.bytes[..], cursor: 0 } }",
             "",
             "opaque view result requires a `from`",
         ),
         (
-            "fn bad(mut a: Buf, mut b: Buf) -> opaque Pull[Span[u8], ScanError] from a { stream_of(mut b) }",
+            "fn bad(mut a: Buf, mut b: Buf) -> opaque Pull[view [u8], ScanError] from a { return stream_of(mut b) }",
             "",
             "returned view would escape",
         ),
@@ -349,11 +349,15 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "only permitted in a function result",
         ),
         (
-            "fn bad() -> opaque (int) -> int { |x| x }",
+            "fn bad() -> opaque (int) -> int { return |x| x }",
             "",
             "write a callable result directly",
         ),
-        ("fn bad() -> (int) -> int { |x| x }", "", "expected own"),
+        (
+            "fn bad() -> (int) -> int { return |x| x }",
+            "",
+            "expected own",
+        ),
         (
             "",
             "fn main() { let f = finish(1); let _ = f(); let _ = f() }",
@@ -371,7 +375,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
         ),
         (
             "",
-            "fn main() { var b = Buf.new(); var s = stream_of(mut b); var saved: Option[Span[u8]] = None; let _ = s.find(|item| { saved = Some(item); true }) }",
+            "fn main() { var b = Buf.new(); var s = stream_of(mut b); var saved: Option[view [u8]] = None; let _ = s.find(|item| { saved = Some(item); return true }) }",
             "cannot retain a view of 'item' in 'saved'",
         ),
         (

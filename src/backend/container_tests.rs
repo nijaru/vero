@@ -140,7 +140,7 @@ fn record_drop(id: int) { assert(id > 0) }
 impl Drop for Tracked { fn drop(mut self) { record_drop(self.id) } }
 impl Write for Tracked {
     type Error = int
-    fn write_all(mut self, input: Span[u8]) -> ! int { assert(false) }
+    fn write_all(mut self, input: [u8]) -> ! int { assert(false) }
 }
 
 fn exercise_arena(explicit: bool) -> ! AllocationError {
@@ -167,7 +167,7 @@ fn append[T](mut xs: List[T], take item: T) -> void ! (AllocationError, T) {
 }
 
 fn buffer() {
-    var xs = List[Tracked].new()
+    var xs = List.[Tracked].new()
     for id in 1..5 { xs.push(Tracked { id: id }) catch _ => assert(false) }
     append(mut xs, Tracked { id: 5 }) catch (.Refused, owner) => {
         assert(owner.id == 5 and xs.len() == 4 and xs[3].id == 4)
@@ -183,9 +183,9 @@ fn buffer() {
 }
 
 fn singleton(id: int) -> List[Tracked] {
-    var xs = List[Tracked].new()
+    var xs = List.[Tracked].new()
     xs.push(Tracked { id: id }) catch _ => assert(false)
-    xs
+    return xs
 }
 
 fn main() {
@@ -207,14 +207,14 @@ fn main() {
     exercise_arena(true)?
     buffer()
     {
-        var xs = List[Tracked].new()
+        var xs = List.[Tracked].new()
         xs.push(Tracked { id: 8 }) catch _ => assert(false)
         xs.push(Tracked { id: 9 }) catch _ => assert(false)
     }
     assert(singleton(10).len() == 1)
     for item in singleton(11) { assert(item.id == 11) }
 
-    var a = List[Tracked].new()
+    var a = List.[Tracked].new()
     for i in 0..4 { a.push(Tracked { id: 16 - i }) catch _ => assert(false) }
     var b = singleton(12)
     let cap_a = a.capacity()
@@ -225,7 +225,7 @@ fn main() {
     for i in 0..4 { assert(a[i].id == 16 - i) }
     let Ok(()) = a.append(mut b) else { assert(false); return }
     assert(a.len() == 5 and b.len() == 0)
-    let Err(.Refused) = a.sort(by: |x, y| { assert(false); Order.cmp(x.id, y.id) }) else {
+    let Err(.Refused) = a.sort(by: |x, y| { assert(false); return Order.cmp(x.id, y.id) }) else {
         assert(false)
         return
     }
@@ -252,7 +252,7 @@ fn main() {
     assert(writer.id == 17)
     drop(take writer)
 
-    var prefix = List[Tracked].with_capacity(1)?
+    var prefix = List.[Tracked].with_capacity(1)?
     prefix.push(Tracked { id: 18 })?
     let Err(.Refused) = prefix.push(Tracked { id: 19 }) else { assert(false); return }
     let Err(.Refused) = prefix.insert(0, Tracked { id: 20 }) else { assert(false); return }

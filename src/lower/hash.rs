@@ -118,7 +118,11 @@ impl Specializer<'_> {
             "write",
             [
                 ("self", ParamIntent::Mut, Type::NativeHasher),
-                ("bytes", ParamIntent::Read, Type::Span(Box::new(Type::U8))),
+                (
+                    "bytes",
+                    ParamIntent::RangeRead,
+                    Type::Span(Box::new(Type::U8)),
+                ),
             ],
             BuiltinOp::HasherWrite,
         );
@@ -139,7 +143,7 @@ impl Specializer<'_> {
         for (i, (name, intent, ty)) in signature.into_iter().enumerate() {
             args.push(CheckedArgument {
                 parameter: i,
-                acquisition: if intent == ParamIntent::Mut {
+                acquisition: if intent.access() == ParamIntent::Mut {
                     Acquisition::Mut
                 } else {
                     Acquisition::Read
@@ -149,7 +153,7 @@ impl Specializer<'_> {
             locals.push(CheckedLocal {
                 name: name.into(),
                 ty: ty.clone(),
-                mutable: intent == ParamIntent::Mut,
+                mutable: intent.access() == ParamIntent::Mut,
                 borrowed: false,
                 span,
             });

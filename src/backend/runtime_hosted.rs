@@ -420,7 +420,7 @@ unsafe extern "C" fn __vero_command_new(
         let mut args = Vec::new();
         args.try_reserve_exact(count).map_err(|_| Error::Allocation)?;
         for i in 0..count {
-            // The checked Span[Str] and all its backing bytes live through this call.
+            // The checked view [Str] and all its backing bytes live through this call.
             args.push(copy_arg(unsafe { (*views.add(i)).as_bytes() })?);
         }
         let builder = Box::write(host_storage()?, CommandBuilder {

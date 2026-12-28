@@ -1464,6 +1464,18 @@ impl<'a> Parser<'a> {
     fn type_atom(&mut self) -> Result<Type> {
         let start = self.token().span;
         let kind = match Self::word(self.token()) {
+            Some("[" | "view") => {
+                let stored = self.eat("view");
+                let mutable = stored && self.eat("mut");
+                self.expect("[")?;
+                let elem = Box::new(self.ty()?);
+                self.expect("]")?;
+                if stored {
+                    TypeKind::RangeView { mutable, elem }
+                } else {
+                    TypeKind::BorrowedRange(elem)
+                }
+            }
             Some("!") => return Err(self.error("write `Result[void, E]` for a fallible void type")),
             Some("...") => {
                 self.bump();

@@ -8,7 +8,7 @@ enum PageError {
     ShortPayload
 }
 
-fn decode(input: Span[u8]) -> Page ! PageError from input {
+fn decode(input: [u8]) -> Page ! PageError from input {
     if input.len() != page_size {
         fail .WrongSize
     }
@@ -27,11 +27,11 @@ fn decode(input: Span[u8]) -> Page ! PageError from input {
 }
 
 view struct Page {
-    payload: Span[u8],
+    payload: view [u8],
     padding: int,
 }
 
-fn inspect(input: Span[u8]) -> u8 ! PageError {
+fn inspect(input: [u8]) -> u8 ! PageError {
     let page = decode(input)?
     assert(page.padding == 3)
     assert(page.payload.len() == 2)

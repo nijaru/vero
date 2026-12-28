@@ -11,7 +11,7 @@ const MINI_MAP: &str = r#"pub struct MiniMap[K, V] {
 
 impl[K: Equal, V] MiniMap[K, V] {
     pub fn new(take keys: Array[K, 2], take values: Array[V, 2]) -> Self {
-        MiniMap { keys: take keys, values: take values }
+        return MiniMap { keys: take keys, values: take values }
     }
 
     pub accessor entry(mut self, key: K, mark: (mut V, int) -> void) -> mut V {
@@ -44,7 +44,7 @@ fn append(mut v: int, digit: int) { v = v * 10 + digit }
 
 impl[K: Equal] Tally[K] {
     pub fn new(take keys: Array[K, 2], direct: bool) -> Self {
-        Tally { inner: MiniMap.[K, int].new(take keys, [0, 1]), fallback: 9, direct: direct }
+        return Tally { inner: MiniMap.[K, int].new(take keys, [0, 1]), fallback: 9, direct: direct }
     }
 
     pub fn mark(mut self, digit: int) { self.inner.mark_last(digit, append) }
@@ -66,7 +66,7 @@ impl[K: Equal] Tally[K] {
 
     pub fn current(self) -> int {
         if let v = self.inner.last() { return v }
-        0
+        return 0
     }
 }
 "#;
@@ -121,7 +121,7 @@ fn disjoint() {
     var a = Tally.[int].new([1, 2], false)
     var b = Tally.[int].new([1, 2], false)
     var retry = true
-    let captured = loop {
+    let captured = for {
         defer a.mark(7)
         defer b.mark(8)
         if let mut av = a.entry(2) {
@@ -146,7 +146,7 @@ fn disjoint() {
 
 fn find_key(refuse: bool) -> int ! CountError {
     if refuse { fail .Refused(40, 50) }
-    2
+    return 2
 }
 
 fn update_both(mut a: Tally[int], mut b: Tally[int], fail_acquisition: bool) -> void ! CountError {
@@ -401,11 +401,11 @@ impl Buffer {
         if let bytes = self.inner.last() { yield bytes }
     }
 }
-fn leak(buffer: Buffer) -> Span[u8] from buffer {
+fn leak(buffer: Buffer) -> view [u8] from buffer {
     if let bytes = buffer.buffer() {
         return bytes[..]
     }
-    b""
+    return b""
 }
 fn main() {}
 "#;

@@ -67,6 +67,26 @@ fn roundtrip(source: &str) -> String {
 }
 
 #[test]
+fn range_types_are_distinct_from_arrays_and_type_arguments() {
+    let formatted = roundtrip(
+        "view struct Frame[B]{bytes:B}\nview enum Field{Data(view[u8]?)}\nfn f(xs:[int],mut dst:[u8],a:Frame[view mut[u8]],b:Result[view[u8],Error],c:List[view[u8]],d:view mut[u8]?,write:(mut[u8],u8)->int,read:(view[u8])->view[u8]){let row=[1,2];write(mut dst,row[0])}",
+    );
+    for expected in [
+        "Data(view [u8]?)",
+        "xs: [int]",
+        "mut dst: [u8]",
+        "Frame[view mut [u8]]",
+        "Result[view [u8], Error]",
+        "List[view [u8]]",
+        "d: view mut [u8]?",
+        "(mut [u8], u8) -> int",
+        "(view [u8]) -> view [u8]",
+    ] {
+        assert!(formatted.contains(expected), "{formatted}");
+    }
+}
+
+#[test]
 fn ranges_and_grouped_handlers_keep_their_operands() {
     let formatted = roundtrip("fn f(){let x=a+1..b*2==c and d;return x catch _=>(y catch _=>z)}");
     assert!(formatted.contains("a + 1..b * 2 == c and d"), "{formatted}");

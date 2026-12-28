@@ -51,8 +51,8 @@ impl Checker<'_> {
         self.checked.const_functions.insert(pw_id);
         self.checked.portable_functions.insert(pw_id);
 
-        // Span[T].simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
-        // MutSpan[T].simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
+        // view [T].simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], view [T]) from self
+        // view mut [T].simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], view mut [T]) from self
         let width_param = GenericParam {
             callable: None,
             name: "N".into(),

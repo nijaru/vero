@@ -40,7 +40,7 @@ impl<'p> Function<'_, 'p> {
             let value = match (&arg.value.ty, arg.acquisition) {
                 (Type::Array { .. } | Type::List(_), Acquisition::Span | Acquisition::MutSpan) => {
                     let view = self.sequence(&arg.value)?;
-                    if params[arg.parameter].intent == ParamIntent::Mut {
+                    if params[arg.parameter].intent.access() == ParamIntent::Mut {
                         self.spill(&view)
                     } else {
                         view

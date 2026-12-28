@@ -1908,7 +1908,7 @@ impl Body<'_, '_> {
         let mut params = vec![];
         let mut values = vec![];
         for (p, value) in f.params.iter().zip(args) {
-            if p.intent == ParamIntent::Mut && !matches!(value, Val::View(_)) {
+            if p.intent.access() == ParamIntent::Mut && !matches!(value, Val::View(_)) {
                 return Err(unsupported(p.span));
             }
             let value = match *value {

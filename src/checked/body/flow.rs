@@ -116,6 +116,7 @@ impl Body<'_, '_> {
                     if matches!(place.ty, Type::Dyn(_)) {
                         return Err(invalid(place.span, "cannot assign to a bare dyn place"));
                     }
+                    self.require_replaceable(&place)?;
                     self.writable(&place)?;
                     let ty = self.normalize(&place.ty);
                     if *op != "=" && !self.is_simd_lane(&ty) && !matches!(ty, Type::Simd(..)) {

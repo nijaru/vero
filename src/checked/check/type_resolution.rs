@@ -270,11 +270,17 @@ impl Checker<'_> {
                 if p.name != "_" && names.insert(p.name.as_str(), i).is_some() {
                     return Err(invalid(p.span, "duplicate callable input name"));
                 }
+                let mut intent = param_intent(p.accesses.first().map(|a| a.intent));
+                let ty = self.parameter_type(
+                    p.ty.as_ref().expect("typed invocation input"),
+                    env,
+                    &mut intent,
+                )?;
                 params.push(CheckedParam {
                     local: LocalId(i),
                     name: p.name.clone(),
-                    intent: param_intent(p.accesses.first().map(|a| a.intent)),
-                    ty: self.ty_in(p.ty.as_ref().expect("typed invocation input"), env)?,
+                    intent,
+                    ty,
                     regions: Vec::new(),
                     writeback_from: Vec::new(),
                     span: p.span,
@@ -469,6 +475,27 @@ impl Checker<'_> {
         Ok(())
     }
 
+    pub(in crate::checked) fn parameter_type(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+        intent: &mut ParamIntent,
+    ) -> Result<Type> {
+        if let TypeKind::BorrowedRange(elem) = &ty.kind
+            && *intent != ParamIntent::Take
+        {
+            let elem = Box::new(self.ty_in(elem, env)?);
+            return Ok(if intent.access() == ParamIntent::Mut {
+                *intent = ParamIntent::RangeMut;
+                Type::MutSpan(elem)
+            } else {
+                *intent = ParamIntent::RangeRead;
+                Type::Span(elem)
+            });
+        }
+        self.ty_in(ty, env)
+    }
+
     pub(in crate::checked) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
         let span = ty.span;
         Ok(match &ty.kind {
@@ -483,6 +510,20 @@ impl Checker<'_> {
                     span,
                     "field result dependencies belong on a view struct result",
                 ));
+            }
+            TypeKind::BorrowedRange(_) => {
+                return Err(invalid(
+                    span,
+                    "[T] is only valid on borrowed parameters; use view [T] or view mut [T] for a stored value",
+                ));
+            }
+            TypeKind::RangeView { mutable, elem } => {
+                let elem = Box::new(self.ty_in(elem, env)?);
+                if *mutable {
+                    Type::MutSpan(elem)
+                } else {
+                    Type::Span(elem)
+                }
             }
             TypeKind::Void => Type::Void,
             TypeKind::Never => Type::Never,
@@ -650,10 +691,9 @@ impl Checker<'_> {
                 if let Some(decl) = decl {
                     match decl {
                         Declaration::Alias(id) => self.alias_type(id, args, env, span)?,
-                        Declaration::RawPtr(_)
-                        | Declaration::RawSpan(_)
-                        | Declaration::CVoid
-                        | Declaration::CInteger(_) => self.ffi_type(decl, args, env, span)?,
+                        Declaration::RawPtr(_) | Declaration::CVoid | Declaration::CInteger(_) => {
+                            self.ffi_type(decl, args, env, span)?
+                        }
                         Declaration::Index | Declaration::Simd | Declaration::Mask => self
                             .simd_head(decl, args, env, span)?
                             .normalize(&self.checked, &env.generics),
@@ -799,12 +839,6 @@ impl Checker<'_> {
                                 let elem = Box::new(self.ty_in(elem, env)?);
                                 let len = Box::new(self.array_length_argument(len, env, span)?);
                                 Type::Array { elem, len }
-                            }
-                            ("Span", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
-                                Type::Span(Box::new(self.ty_in(arg, env)?))
-                            }
-                            ("MutSpan", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
-                                Type::MutSpan(Box::new(self.ty_in(arg, env)?))
                             }
                             ("Mut", [TypeArgument::Type(arg) | TypeArgument::PathArg(arg)]) => {
                                 Type::Mut(Box::new(self.ty_in(arg, env)?))

@@ -33,18 +33,18 @@ pub view struct Document {
 
 pub view struct Value {
     source: Str,
-    nodes: Span[Node]
+    nodes: view [Node]
 }
 
 pub view struct Items {
     source: Str,
-    nodes: Span[Node],
+    nodes: view [Node],
     pos: int
 }
 
 pub view struct Members {
     source: Str,
-    nodes: Span[Node],
+    nodes: view [Node],
     pos: int
 }
 
@@ -85,7 +85,7 @@ enum State {
     AfterValue
 }
 
-fn peek(input: Span[u8], pos: int) -> u8 {
+fn peek(input: [u8], pos: int) -> u8 {
     return if pos < input.len() {
         input[pos]
     } else {
@@ -93,7 +93,7 @@ fn peek(input: Span[u8], pos: int) -> u8 {
     }
 }
 
-fn space(input: Span[u8], mut pos: int) {
+fn space(input: [u8], mut pos: int) {
     for {
         let byte = peek(input, pos)
         if byte != b' ' and byte != b'\t' and byte != b'\n' and byte != b'\r' {
@@ -103,26 +103,26 @@ fn space(input: Span[u8], mut pos: int) {
     }
 }
 
-fn expect(input: Span[u8], mut pos: int, byte: u8) -> ! JsonError {
+fn expect(input: [u8], mut pos: int, byte: u8) -> ! JsonError {
     if peek(input, pos) != byte {
         fail .Syntax(pos)
     }
     pos += 1
 }
 
-fn word(input: Span[u8], mut pos: int, literal: Span[u8]) -> ! JsonError {
+fn word(input: [u8], mut pos: int, literal: [u8]) -> ! JsonError {
     for byte in literal {
         expect(input, mut pos, byte)?
     }
 }
 
-fn digits(input: Span[u8], mut pos: int) {
+fn digits(input: [u8], mut pos: int) {
     for peek(input, pos).is_ascii_digit() {
         pos += 1
     }
 }
 
-fn number(input: Span[u8], mut pos: int) -> ! JsonError {
+fn number(input: [u8], mut pos: int) -> ! JsonError {
     if peek(input, pos) == b'-' {
         pos += 1
     }
@@ -159,7 +159,7 @@ fn number(input: Span[u8], mut pos: int) -> ! JsonError {
     }
 }
 
-fn hex4(input: Span[u8], mut pos: int) -> int ! JsonError {
+fn hex4(input: [u8], mut pos: int) -> int ! JsonError {
     var code = 0
     for _ in 0..4 {
         let byte = peek(input, pos)
@@ -175,7 +175,7 @@ fn hex4(input: Span[u8], mut pos: int) -> int ! JsonError {
     return code
 }
 
-fn escape_unit(input: Span[u8], mut pos: int) -> int ! JsonError {
+fn escape_unit(input: [u8], mut pos: int) -> int ! JsonError {
     let byte = peek(input, pos)
     if byte == b'u' {
         pos += 1
@@ -196,7 +196,7 @@ fn escape_unit(input: Span[u8], mut pos: int) -> int ! JsonError {
     return code
 }
 
-fn escape(input: Span[u8], mut pos: int) -> int ! JsonError {
+fn escape(input: [u8], mut pos: int) -> int ! JsonError {
     let start = pos - 1 # The caller consumed the backslash.
     let code = escape_unit(input, mut pos)?
     if code >= 0xdc00 and code <= 0xdfff {
@@ -214,7 +214,7 @@ fn escape(input: Span[u8], mut pos: int) -> int ! JsonError {
     return 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
 }
 
-fn string(input: Span[u8], mut pos: int) -> bool ! JsonError {
+fn string(input: [u8], mut pos: int) -> bool ! JsonError {
     expect(input, mut pos, b'"')?
     var escaped = false
     for pos < input.len() {
@@ -263,7 +263,7 @@ impl Tape {
     }
 }
 
-fn scan(bytes: Span[u8], max_depth: int, mut tape: Tape) -> ! JsonError {
+fn scan(bytes: [u8], max_depth: int, mut tape: Tape) -> ! JsonError {
     if max_depth < 0 or max_depth > 64 {
         fail .Argument
     }
@@ -592,7 +592,7 @@ impl Document {
     }
 }
 
-fn value_at(source: Str, nodes: Span[Node], index: int) -> Value from (source, nodes) {
+fn value_at(source: Str, nodes: [Node], index: int) -> Value from (source, nodes) {
     return Value { source: source, nodes: nodes[index..index + nodes[index].width] }
 }
 
@@ -824,7 +824,7 @@ impl Value {
     }
 }
 
-fn write_scalar(mut dst: MutSpan[u8], c: int) -> int {
+fn write_scalar(mut dst: [u8], c: int) -> int {
     return if c < 128 {
         dst[0] = c.exact.[u8]().or_trap()
         1

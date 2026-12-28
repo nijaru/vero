@@ -175,7 +175,7 @@ pub pure fn improves(old: int?, next: int) -> bool {
     return if let Some(value) = old { exceeds(value, next) } else { true }
 }
 
-pub fn capped(config: Span[int]) -> (pure (int) -> int) + Send {
+pub fn capped(config: [int]) -> (pure (int) -> int) + Send {
     let limit = config[0]
     return own |x| if x > limit { limit } else { x }
 }
@@ -184,7 +184,7 @@ pub fn capped(config: Span[int]) -> (pure (int) -> int) + Send {
     let file = uri(&path);
     let main = r#"import .policy.{capped, improves}
 
-pure fn winner(xs: Span[int], score: pure (int) -> int) -> int? {
+pure fn winner(xs: [int], score: pure (int) -> int) -> int? {
     var best: int? = None
     var position: int? = None
     for i in 0..xs.len() {
@@ -630,7 +630,7 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
         client.finish();
         items
     };
-    let methods = check("", "fn run(xs: Span[u8]) { xs.| }");
+    let methods = check("", "fn run(xs: [u8]) { xs.| }");
     for name in [
         "any", "all", "find", "find_map", "fold", "try_fold", "map", "filter",
     ] {

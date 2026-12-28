@@ -65,6 +65,7 @@ impl Body<'_, '_> {
                     | "slice"
                     | "try_slice"
                     | "bytes"
+                    | "as_bytes"
             )
         {
             self.borrow_str(value)

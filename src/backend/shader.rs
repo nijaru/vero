@@ -378,7 +378,7 @@ impl<'p> Shader<'p> {
             "VERO_SHARED_PTR ulong* scratch".into(),
         ];
         for p in &f.params {
-            if p.intent == ParamIntent::Mut
+            if p.intent.access() == ParamIntent::Mut
                 && self.program.gpu.kind(&p.ty) != Some(GpuType::MutSpan)
             {
                 // Device descriptors share backing storage even by value.

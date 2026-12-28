@@ -317,7 +317,7 @@ impl Checker<'_> {
             owned: false,
             send: false,
             share: false,
-            mode: if intent == ParamIntent::Mut {
+            mode: if intent.access() == ParamIntent::Mut {
                 CallableMode::Mut
             } else {
                 CallableMode::Serial
@@ -338,7 +338,7 @@ impl Checker<'_> {
             type_args: (1..count).map(Type::Param).collect(),
             fields: vec![
                 (
-                    if intent == ParamIntent::Mut {
+                    if intent.access() == ParamIntent::Mut {
                         Acquisition::Mut
                     } else {
                         Acquisition::Read
@@ -382,7 +382,7 @@ impl Checker<'_> {
         // Check these standard definitions through the ordinary traversal,
         // callback and ownership checkers, before native specialization.
         for (trait_id, intent) in self.checked.builtins.search_traits() {
-            let pull = intent == ParamIntent::Mut;
+            let pull = intent.access() == ParamIntent::Mut;
             let (iteration, propagate) = if pull {
                 ("let Some(item) = self.next()?", "")
             } else {

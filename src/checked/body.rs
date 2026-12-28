@@ -104,6 +104,7 @@ pub(super) fn check(
         accessor,
         yield_sites: BTreeMap::new(),
         projection_roots: BTreeMap::new(),
+        range_parameters: BTreeSet::new(),
         guard_bindings: BTreeSet::new(),
         outer_count: None,
         visit: None,
@@ -111,7 +112,15 @@ pub(super) fn check(
         widen_index_at: None,
     };
     for p in params {
-        body.bind_local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span)?;
+        let local = body.bind_local(
+            &p.name,
+            p.ty.clone(),
+            p.intent.access() != ParamIntent::Read,
+            p.span,
+        )?;
+        if p.intent.borrows_range() {
+            body.range_parameters.insert(local);
+        }
     }
     let mut block = body.callable_block(source)?;
     if let Type::Opaque(id, _) = &ret
@@ -194,6 +203,7 @@ fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'
         accessor: None,
         yield_sites: BTreeMap::new(),
         projection_roots: BTreeMap::new(),
+        range_parameters: BTreeSet::new(),
         guard_bindings: BTreeSet::new(),
         outer_count: None,
         visit: None,
@@ -346,6 +356,7 @@ struct Body<'a, 'h> {
     yield_sites: BTreeMap<ExprId, Span>,
     // Only projections rooted in self may be forwarded by yield.
     projection_roots: BTreeMap<LocalId, LocalId>,
+    range_parameters: BTreeSet<LocalId>,
     guard_bindings: BTreeSet<LocalId>,
     infer_return: bool,
     outer_count: Option<usize>,

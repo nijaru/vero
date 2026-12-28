@@ -55,7 +55,7 @@ fn relay_chain(root: &Path, depth: usize) -> (String, String) {
             &dir,
             "src/lib.vro",
             &format!(
-                "import {package}.{name}\npub fn {forwarded}(data: Span[u8]) -> bool {{ return {name}(data) }}\n"
+                "import {package}.{name}\npub fn {forwarded}(data: view [u8]) -> bool {{ return {name}(data) }}\n"
             ),
         );
         package = next;
@@ -102,7 +102,7 @@ fn session(depth: usize, check_fresh: bool) -> [Duration; 6] {
     assert!(source.contains("if data.len() == 0"));
     let source = source.replacen("if data.len() == 0", "if empty(data)", 1);
     let base = format!(
-        "import std.time.{{sleep, Duration}}\n{source}\nfn zero(n: int) -> bool {{ return n == 0 }}\npub fn empty(data: Span[u8]) -> bool {{ return zero(data.len()) }}\n"
+        "import std.time.{{sleep, Duration}}\n{source}\nfn zero(n: int) -> bool {{ return n == 0 }}\npub fn empty(data: [u8]) -> bool {{ return zero(data.len()) }}\n"
     );
     let shifted = format!("\n{base}");
     let body = shifted.replacen("n == 0", "n < 1", 1);

@@ -38,7 +38,7 @@ impl Checker<'_> {
                         param(
                             1,
                             "bytes",
-                            ParamIntent::Read,
+                            ParamIntent::RangeRead,
                             Type::Span(Box::new(Type::U8)),
                         ),
                     ],

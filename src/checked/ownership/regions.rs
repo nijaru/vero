@@ -197,16 +197,17 @@ impl Builder<'_> {
                 place: Some(place),
                 argument: Slot::Expr(value.id),
                 rebind: rebind.then_some(value.id),
-                descriptor: matches!(
-                    ty,
-                    Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _)
-                ) || loans::mutable_elements(self.program, self.generics, ty).any(
-                    |(path, _)| {
-                        carriers
-                            .iter()
-                            .any(|c| paths_overlap(self.program, c, &path))
-                    },
-                ),
+                // Replacing a view may change its backing, but cannot publish
+                // the new backing into scalar cells of the old range.
+                descriptor: matches!(ty, Type::Table(TableKind::Exclusive, _))
+                    || loans::mutable_elements(self.program, self.generics, ty).any(
+                        |(path, elem)| {
+                            elem.may_carry_view(self.program, self.generics)
+                                && carriers
+                                    .iter()
+                                    .any(|c| paths_overlap(self.program, c, &path))
+                        },
+                    ),
                 deref_projections: self
                     .deref_projections(value.place().expect("checked writeback place")),
                 carriers,
@@ -768,7 +769,7 @@ impl CaptureProfile {
                 .map(|(path, (intent, span))| CaptureAccess {
                     path: path[capture.fields.len()..].to_vec(),
                     span,
-                    acquisition: if intent == ParamIntent::Mut {
+                    acquisition: if intent.access() == ParamIntent::Mut {
                         Acquisition::Mut
                     } else {
                         Acquisition::Read

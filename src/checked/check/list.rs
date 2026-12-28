@@ -23,7 +23,11 @@ impl Checker<'_> {
             }
             inputs.push(match op {
                 Append => ("other", Mut, list.clone()),
-                Extend | ExtendReserved => ("items", Read, Type::Span(Box::new(elem.clone()))),
+                Extend | ExtendReserved => (
+                    "items",
+                    ParamIntent::RangeRead,
+                    Type::Span(Box::new(elem.clone())),
+                ),
                 _ => ("n", Read, Type::Int),
             });
             if matches!(op, Filled | Resize) {
@@ -47,7 +51,11 @@ impl Checker<'_> {
             (
                 "from",
                 From,
-                vec![("items", Read, Type::Span(Box::new(elem.clone())))],
+                vec![(
+                    "items",
+                    ParamIntent::RangeRead,
+                    Type::Span(Box::new(elem.clone())),
+                )],
                 list.clone(),
                 Some(allocation_error),
             ),
@@ -341,7 +349,11 @@ impl Checker<'_> {
                 ),
                 (
                     "copy_from",
-                    ("src", Read, Type::Span(Box::new(elem.clone()))),
+                    (
+                        "src",
+                        ParamIntent::RangeRead,
+                        Type::Span(Box::new(elem.clone())),
+                    ),
                     vec![LoanProjection::Index(None)],
                     "fn body() { assert(self.len() == src.len()); for i in 0..self.len() { self[i] = src[i] } }",
                 ),

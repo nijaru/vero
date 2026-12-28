@@ -456,7 +456,7 @@ impl Checker<'_> {
         let (accessor, ret) = if let ast::FunctionFlavor::Accessor { always } = f.flavor {
             let intent = match f.result_intent {
                 Some(ast::Intent::Read) => ProjectionIntent::Read,
-                Some(ast::Intent::Mut) if params[0].intent == ParamIntent::Mut => {
+                Some(ast::Intent::Mut) if params[0].intent.access() == ParamIntent::Mut => {
                     ProjectionIntent::Mut
                 }
                 Some(ast::Intent::Mut) => {
@@ -512,14 +512,14 @@ impl Checker<'_> {
             // for the replacement. Storing them still requires a declared source.
             let publish_receiver = intent == ProjectionIntent::Mut
                 && params[1..].iter().all(|p| {
-                    p.intent == ParamIntent::Read
+                    p.intent.access() == ParamIntent::Read
                         && ownership::only_shared_backing(&self.checked, &env.generics, &p.ty)
                 })
                 && receiver.regions.len() <= 1
                 && matches!(ret, Type::Str | Type::Span(_))
                 && receiver.ty.may_carry_view(&self.checked, &env.generics)
                 && ownership::only_shared_backing(&self.checked, &env.generics, &receiver.ty);
-            if receiver.intent != ParamIntent::Read
+            if receiver.intent.access() != ParamIntent::Read
                 && !publish_receiver
                 && (ret.may_carry_view(&self.checked, &env.generics) || dependent_access())
             {
@@ -543,7 +543,7 @@ impl Checker<'_> {
         let mut defaults = Vec::new();
         for (raw, param) in f.parameters.iter().zip(&params) {
             let default = if let Some(source) = &raw.default {
-                if param.intent == ParamIntent::Mut || param.name == "self" {
+                if param.intent.access() == ParamIntent::Mut || param.name == "self" {
                     return Err(invalid(
                         source.span,
                         "mutable parameters and receivers cannot have defaults",
@@ -755,7 +755,7 @@ impl Checker<'_> {
                         _ => {
                             return Err(invalid(
                                 *span,
-                                "`[*]` dependency selector requires a checked array or span",
+                                "`[*]` dependency selector requires a checked array or range",
                             ));
                         }
                     };
@@ -844,7 +844,7 @@ impl Checker<'_> {
                     .collect::<Result<Vec<_>>>()?;
                 if clause.growth
                     && let Some(p) = index.map(|i| &params[i])
-                    && (p.intent != ParamIntent::Mut
+                    && (p.intent.access() != ParamIntent::Mut
                         || sources
                             .iter()
                             .any(|s| !p.writeback_sources().any(|w| w == s)))
@@ -948,7 +948,7 @@ impl Checker<'_> {
                             "pack parameter requires a trailing pack binder",
                         ));
                     };
-                    if intent != ParamIntent::Read {
+                    if intent.access() != ParamIntent::Read {
                         return Err(invalid(
                             p.span,
                             "pack parameters are read-only; mut and take are not allowed",
@@ -1026,13 +1026,18 @@ impl Checker<'_> {
                 {
                     self.dyn_type(bounds, env, ty.span)?
                 } else {
-                    self.ty_in(ty, env)?
+                    self.parameter_type(ty, env, &mut intent)?
                 }
             } else if p.name == "self" {
                 receiver
                     .clone()
                     .ok_or_else(|| invalid(p.span, "self is only available in methods"))?
             } else if let Some(tp) = trait_param {
+                // A written `mut` can repeat the access mode while inheriting
+                // the requirement's range type, just like an unmarked input.
+                if intent == tp.intent.access() {
+                    intent = tp.intent;
+                }
                 tp.ty.clone()
             } else {
                 return Err(invalid(p.span, "parameter type required"));
@@ -1272,7 +1277,7 @@ impl Checker<'_> {
                 grant.writeback_from = sources;
             }
             if !origins.is_empty()
-                && (!matches!(param.intent, ParamIntent::Mut | ParamIntent::Take)
+                && (!matches!(param.intent.access(), ParamIntent::Mut | ParamIntent::Take)
                     || !param.ty.may_carry_view(&self.checked, &env.generics))
             {
                 return Err(invalid(
@@ -1493,7 +1498,7 @@ fn elided_source(
         if matches!(&ty, Type::Callable(sig) if !sig.owned) {
             return false;
         }
-        if p.intent == ParamIntent::Read
+        if p.intent.access() == ParamIntent::Read
             && (matches!(ty, Type::Bool | Type::F32 | Type::F64 | Type::Index(_))
                 || ty.integer_bounds().is_some())
         {
