@@ -87,10 +87,10 @@ impl Instance<'_, '_> {
             n
         }
     }
-    pub(super) fn instruction(&mut self, inst: &Inst) -> Result<()> {
+    pub(super) fn instruction(&mut self, inst: &Inst) -> Result<std::ops::ControlFlow<()>> {
         use InstKind::*;
         if inst.result.is_some_and(|v| self.spread.contains(&v)) {
-            return Ok(());
+            return Ok(std::ops::ControlFlow::Continue(()));
         }
         let s = &self.input.semantics;
         let mut k = inst.kind.clone();
@@ -124,7 +124,7 @@ impl Instance<'_, '_> {
                     else {
                         unreachable!()
                     };
-                    c.value = MirConstantValue::from_checked(&e.literal().unwrap());
+                    c.value = MirConstantValue::from_checked_typed(&e.literal().unwrap(), &c.ty);
                 }
                 zero = c.value == MirConstantValue::Int(0);
                 *id = self.out.semantics.constants.push(c)
@@ -154,7 +154,12 @@ impl Instance<'_, '_> {
                     AggregateKind::Variant(v) => Self::variant(v, &t),
                     AggregateKind::Repeat(len) => {
                         if let RepeatLen::Symbolic(t) = len {
-                            *len = RepeatLen::Concrete(self.concrete(t).array_length())
+                            let concrete = self.concrete(t);
+                            *len =
+                                RepeatLen::Concrete(self.spec.repeat_length(
+                                    &concrete,
+                                    self.input.source.span(inst.origin),
+                                )?);
                         }
                     }
                     _ => (),
@@ -216,7 +221,27 @@ impl Instance<'_, '_> {
             } => {
                 *base = self.val(*base);
                 *index = self.val(*index);
-                *value = self.val(*value)
+                *value = self.val(*value);
+                if let MirTy::PlaceRef(t) = &self.out.values[*base].ty
+                    && !matches!(
+                        t,
+                        Type::Array { .. }
+                            | Type::Span(_)
+                            | Type::MutSpan(_)
+                            | Type::List(_)
+                            | Type::Deque(_)
+                            | Type::Simd(..)
+                            | Type::Mask(_)
+                    )
+                    && self.spec.out.gpu.kind(t).is_none()
+                {
+                    k = Store(self.out.semantics.stores.push(StorePlan {
+                        target: StoreTarget::Address(*base),
+                        value: *value,
+                        op: None,
+                        partial_init: false,
+                    }));
+                }
             }
             MakeSpan { place, .. } => *place = self.place(*place),
             MakeEnvironment(id) => {
@@ -246,7 +271,21 @@ impl Instance<'_, '_> {
                     .replace(self.input.source.span(inst.origin));
                 let p = self.call(&s.calls[*id]);
                 self.spec.call_site = old;
-                *id = self.out.semantics.calls.push(p)
+                let never = p.return_ty == Type::Never;
+                let unit = p.return_ty == Type::Void;
+                *id = self.out.semantics.calls.push(p);
+                if never {
+                    self.push(k, None);
+                    self.out.blocks[self.block].terminator = Terminator::Unreachable;
+                    return Ok(std::ops::ControlFlow::Break(()));
+                }
+                if unit && inst.result.is_some() {
+                    self.push(k, None);
+                    k = Constant(self.out.semantics.constants.push(MirConstant {
+                        value: MirConstantValue::Unit,
+                        ty: Type::Void,
+                    }));
+                }
             }
             Spawn {
                 registrar,
@@ -304,6 +343,6 @@ impl Instance<'_, '_> {
                 self.zeros.insert(n);
             }
         }
-        Ok(())
+        Ok(std::ops::ControlFlow::Continue(()))
     }
 }

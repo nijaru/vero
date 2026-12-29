@@ -119,6 +119,171 @@ fn qualify((program, sources): stage1::Program, case: Case) -> String {
 }
 
 #[test]
+fn expansion_labeled_outer_exits_run_continuation_once() {
+    qualify(
+        stage1::check(
+            r#"view struct Counter { cell: view mut [int] }
+impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
+fn run(stop: int, mut drops: Array[int, 1]) {
+    let token = Counter { cell: mut drops[..] }
+    var count = 0
+    'outer: for j in 0..4 {
+        comptime for i in 0..2 {
+            if j == stop and i == 1 { break 'outer }
+            if j == 0 { continue 'outer }
+            count += 1
+        }
+    }
+    assert(count == 3)
+    print(count) catch _ => trap()
+}
+fn main() { var drops = [0]; run(2, mut drops); assert(drops[0] == 1) }"#,
+        ),
+        Case::Output(b"3\n"),
+    );
+}
+
+#[test]
+fn expansion_runtime_break_continue_and_defer() {
+    qualify(
+        stage1::check(
+            r#"fn run(skip: int, stop: int) -> int {
+    var n = 0
+    comptime for i in 0..3 {
+        if i == skip { continue }
+        if i == stop { break }
+        n += i + 1
+    }
+    comptime for i in 0..3 {
+        defer { n += 10 }
+        if i == skip { continue }
+        if i == stop { break }
+        n += i + 1
+    }
+    return n
+}
+fn main() { assert(run(0, 2) == 34); assert(run(2, 1) == 22); assert(run(1, 4) == 38) }"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn expansion_selected_accessor_site() {
+    qualify(
+        stage1::check(
+            r#"struct Cell { x: int, y: int }
+impl Cell {
+    accessor always value(mut self) -> mut int {
+        defer { self.x += 1 }
+        comptime if false { yield mut self.x } else { yield mut self.y }
+    }
+}
+fn read(mut c: Cell, early: bool) -> int {
+    with mut v = c.value() { if early { return v }; v += 1 }
+    return c.x
+}
+fn main() { var c = Cell { x: 3, y: 9 }; assert(read(mut c, true) == 9); assert(read(mut c, false) == 5); assert(c.y == 10) }"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn expansion_repeated_accessor_site() {
+    qualify(
+        stage1::check(
+            r#"struct Cell { x: int }
+impl Cell {
+    accessor value(mut self, sel: int) -> mut int {
+        comptime for i in 0..2 {
+            if sel == i { defer { self.x += i }; yield mut self.x; return }
+        }
+    }
+}
+fn read(mut c: Cell, sel: int) -> int {
+    if let mut v = c.value(sel) { v += 2; return v }
+    return -1
+}
+fn main() { var c = Cell { x: 3 }; assert(read(mut c, 0) == 5); assert(read(mut c, 1) == 7); assert(c.x == 8); assert(read(mut c, 2) == -1) }"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn expansion_accessor_span_arguments() {
+    qualify(
+        stage1::check(
+            r#"struct Cell { x: int }
+impl Cell {
+    accessor always value(mut self, src: [int], mut dst: [int]) -> mut int {
+        self.x += src[0]
+        defer { dst[0] = self.x }
+        yield mut self.x
+    }
+}
+fn main() {
+    var c = Cell { x: 1 }
+    var a = [4, 7]
+    var xs = List.[int].new()
+    xs.push(0) catch _ => trap()
+    with mut v = c.value(a, mut xs) { v += 2 }
+    assert(xs[0] == 7)
+    with mut v = c.value(xs, mut a) { v += 2 }
+    assert(a[0] == 16)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn expansion_borrowed_arena_variant() {
+    qualify(
+        stage1::check(
+            r#"struct Record { name: Option[Text] }
+fn main() {
+    var arena = Arena.new(256) catch _ => trap()
+    let row = arena.alloc(Record { name: Some(text("ok") catch _ => trap()) }) catch _ => trap()
+    if let Some(s) = row.name { assert(s.str() == "ok") } else { trap() }
+    assert(row.name.is_some())
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn expansion_empty_clone() {
+    qualify(
+        stage1::check(
+            "@derive(Clone) enum Empty {}\nfn main() { let x: Option[Empty] = None; let _ = x.clone() }",
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn expansion_void_and_never_calls() {
+    qualify(
+        stage1::check(
+            r#"fn apply[R: Storable](f: () -> R) -> R { return f() }
+fn forward[R: Storable](f: () -> R) -> R { return apply.[R](f) }
+fn noop() { print("unit") catch _ => trap() }
+fn diverge() -> never { trap() }
+trait Convert { type Output; fn convert(self) -> Self.Output }
+struct Unit {}
+impl Convert for Unit { type Output = void; fn convert(self) { noop() } }
+fn convert_one[T: Convert](x: T) -> T.Output { return x.convert() }
+fn run(fail_it: bool) { if fail_it { forward.[never](diverge) }; forward.[void](noop); convert_one(Unit {}) }
+fn main() { run(false) }"#,
+        ),
+        Case::Output(b"unit\nunit\n"),
+    );
+}
+
+#[test]
 fn hello() {
     let ir = qualify(stage1::hello(), Case::Hello);
     assert!(!ir.contains("@__vero_env_init"));

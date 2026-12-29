@@ -96,36 +96,28 @@ impl Instance<'_, '_> {
             }
             AccessorYield(id) => {
                 let mut p = s.yields[*id].clone();
+                // Resolve the provider continuation in this iteration, not in
+                // the shared caller's frame. A diverging caller may have no resume.
+                let target = s
+                    .resumes
+                    .iter()
+                    .find(|r| r.activation == p.activation)
+                    .and_then(|r| r.targets.iter().find(|t| t.site_index == p.site_index))
+                    .map(|t| self.schedule(t.edge.target));
                 p.activation = self.activation(p.activation);
-                let site = (p.activation, p.site_index);
-                self.frame.yielded.insert(site);
-                if let Some(target) = self.frame.waiting.remove(&site) {
-                    self.schedule(target);
-                }
+                let sites = self.sites.entry(p.activation).or_default();
+                p.site_index = sites.len() as u32;
+                sites.push((self.block, target));
                 p.address = self.val(p.address);
-                self.edge(&mut p.caller_body);
+                p.caller_body = Edge::with_args(self.schedule(p.caller_body.target), [p.address]);
                 *id = self.out.semantics.yields.push(p)
             }
             Resume(id) => {
                 let mut p = s.resumes[*id].clone();
                 p.activation = self.activation(p.activation);
                 p.pending = p.pending.map(|v| self.val(v));
-                p.site_tag = p.site_tag.map(|v| self.val(v));
-                for target in &mut p.targets {
-                    // A shared resume can only enter a continuation after that
-                    // provider site yielded, not merely because another site did.
-                    let site = (p.activation, target.site_index);
-                    if self.frame.yielded.contains(&site) {
-                        self.edge(&mut target.edge);
-                    } else {
-                        let e = &mut target.edge;
-                        self.frame.waiting.insert(site, e.target);
-                        e.target = self.reserve(e.target);
-                        for a in &mut e.arguments {
-                            *a = self.val(*a);
-                        }
-                    }
-                }
+                p.site_tag = None;
+                p.targets = Box::new([]);
                 *id = self.out.semantics.resumes.push(p)
             }
             DispatchPending(id) => {
@@ -142,6 +134,73 @@ impl Instance<'_, '_> {
             ComptimeBranch(_) => unreachable!(),
         }
         Ok(t)
+    }
+    pub(super) fn finish_sites(&mut self) {
+        let mut tags = BTreeMap::new();
+        for (id, open) in self.out.semantics.opens.iter_mut().enumerate() {
+            open.yield_site_count = self
+                .sites
+                .get(&OpenId::new(id))
+                .map_or(0, |v| v.len() as u32);
+        }
+        for (activation, sites) in &self.sites {
+            if sites.len() < 2 {
+                continue;
+            }
+            for (index, &(block, _)) in sites.iter().enumerate() {
+                let Terminator::AccessorYield(id) = self.out.blocks[block].terminator else {
+                    unreachable!()
+                };
+                let inst = self.out.next_inst_id();
+                let y = &mut self.out.semantics.yields[id];
+                let caller = y.caller_body.target;
+                let origin = self.out.values[y.address].origin;
+                let ty = MirTy::SiteTag(*activation);
+                if index == 0 {
+                    let params = &mut self.out.blocks[caller].params;
+                    let tag = self.out.values.push(ValueDef {
+                        origin,
+                        ty: ty.clone(),
+                        kind: ValueKind::BlockParam {
+                            block: caller,
+                            index: params.len() as u32,
+                        },
+                    });
+                    params.push(tag);
+                    tags.insert(*activation, tag);
+                }
+                let tag = self.out.values.push(ValueDef {
+                    origin,
+                    ty,
+                    kind: ValueKind::Inst { block, inst },
+                });
+                let c = self.out.semantics.constants.push(MirConstant {
+                    ty: Type::Int,
+                    value: MirConstantValue::Int(index as i128),
+                });
+                self.out.blocks[block].instructions.push(Inst {
+                    id: inst,
+                    kind: InstKind::Constant(c),
+                    result: Some(tag),
+                    origin,
+                });
+                y.caller_body = Edge::with_args(caller, [y.address, tag]);
+            }
+        }
+        for r in self.out.semantics.resumes.iter_mut() {
+            r.site_tag = tags.get(&r.activation).copied();
+            r.targets = self.sites[&r.activation]
+                .iter()
+                .enumerate()
+                .map(|(i, &(_, target))| ResumeTarget {
+                    site_index: i as u32,
+                    edge: Edge::with_args(
+                        target.unwrap(),
+                        r.pending.into_iter().collect::<Vec<_>>(),
+                    ),
+                })
+                .collect();
+        }
     }
     pub(super) fn effect(&mut self, op: &mut ObligationOp) {
         use ObligationOp::*;

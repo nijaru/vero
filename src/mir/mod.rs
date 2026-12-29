@@ -807,6 +807,10 @@ pub enum Structure {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RegionTree {
     pub markers: BTreeMap<BlockId, Region>,
+    /// Blocks allocated while lowering a comptime body, excluding its entry.
+    pub iteration_blocks: BTreeMap<ComptimeLoopId, std::ops::Range<usize>>,
+    /// Unrolled regions retain their lexical exit boundaries, but no back edge.
+    pub expanded: BTreeMap<BlockId, (BlockId, BlockId)>,
     /// Shared exit continuations are outside the selection arms that enter them.
     pub cleanup_entries: BTreeSet<BlockId>,
 }
@@ -1139,6 +1143,17 @@ pub enum MirConstantValue {
 }
 
 impl MirConstantValue {
+    pub fn from_checked_typed(c: &Constant, ty: &Type) -> Self {
+        if let Constant::Float(f) = c
+            && *ty == Type::F32
+        {
+            return Self::FloatBits {
+                bits: (*f as f32).to_bits().into(),
+                is_f32: true,
+            };
+        }
+        Self::from_checked(c)
+    }
     pub fn from_checked(c: &Constant) -> Self {
         match c {
             Constant::Integer(n) => Self::Int(*n),

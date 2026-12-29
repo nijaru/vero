@@ -107,11 +107,11 @@ fn arithmetic(b: &Body<Type, Specialized>) -> bool {
             _ => false,
         })
 }
-fn reachable(graph: &[Set], roots: Set) -> Set {
+fn reachable(graph: &[Set], roots: Set, excluded: &Set) -> Set {
     let mut found = Set::new();
     let mut work: Vec<_> = roots.into_iter().collect();
     while let Some(id) = work.pop() {
-        if found.insert(id) {
+        if !excluded.contains(&id) && found.insert(id) {
             work.extend(&graph[id.0])
         }
     }
@@ -161,11 +161,11 @@ pub(super) fn classify(
             strict.insert(id);
         }
     }
-    m.device_functions = reachable(&graph, device);
-    m.host_functions = reachable(&graph, host);
-    m.host_functions
-        .retain(|id| m.functions.contains_key(id) && !p.gpu.device_functions.contains(id));
-    p.gpu.strict_functions = reachable(&callers, strict);
+    m.device_functions = reachable(&graph, device, &Set::new());
+    host.retain(|id| !p.gpu.device_functions.contains(id));
+    m.host_functions = reachable(&graph, host, &p.gpu.device_functions);
+    m.host_functions.retain(|id| m.functions.contains_key(id));
+    p.gpu.strict_functions = reachable(&callers, strict, &Set::new());
     for (id, k) in &mut p.gpu.kernels {
         k.strict_f32 = p.gpu.strict_functions.contains(id);
     }

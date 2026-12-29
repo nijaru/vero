@@ -163,7 +163,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         }
 
         // 1. Validate semantic table references and CFG edges before dominance.
-        if let Err((kind, msg)) = refs::validate(self.body) {
+        if let Err((kind, msg)) = refs::validate(self.body, self.env) {
             self.err(kind, None, msg);
             return;
         }
@@ -1183,6 +1183,10 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         if self.require_structured {
             let kind = VerifyErrorKind::StructuredRegionViolation;
             let mut boundaries = BTreeMap::<BlockId, Vec<BlockId>>::new();
+            for (&h, &(next, merge)) in &tree.expanded {
+                boundaries.entry(next).or_default().push(h);
+                boundaries.entry(merge).or_default().push(h);
+            }
             for (&h, r) in &tree.markers {
                 let merge = match *r {
                     Region::Selection { merge } => merge,
@@ -2184,6 +2188,21 @@ mod tests {
         );
         rejects(&b, VerifyErrorKind::PendingExitViolation, "inactive route");
     }
+    #[test]
+    fn rejects_unresolved_device_callback() {
+        use crate::checked::{BuiltinOp, gpu::GpuOp};
+        use crate::mir::{CallPlan, MirBuiltinOp, MirCallTarget};
+        let mut b = blocks(1);
+        b.semantics.calls.push(CallPlan {
+            args: Box::new([]),
+            return_ty: Type::Void,
+            target: MirCallTarget::Builtin(MirBuiltinOp::Checked(BuiltinOp::Gpu(GpuOp::Tabulate(
+                None,
+            )))),
+        });
+        rejects(&b, VerifyErrorKind::TypeMismatch, "specialized MIR");
+    }
+
     #[test]
     fn rejects_orphan_resume_and_invalid_arena_references() {
         use crate::mir::*;

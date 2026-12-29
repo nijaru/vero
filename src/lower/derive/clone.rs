@@ -47,6 +47,11 @@ impl Specializer<'_> {
             Type::Enum(..) | Type::Option(_) | Type::Result { .. } => {
                 let value = b.param(0);
                 let mut variants = self.variants(t).into_iter().peekable();
+                if variants.peek().is_none() {
+                    b.body.blocks[b.block].terminator = m::Terminator::Unreachable;
+                    self.insert_helper(b);
+                    return id;
+                }
                 loop {
                     let (variant, fields) = variants.next().unwrap();
                     let next = variants.peek().map(|_| {

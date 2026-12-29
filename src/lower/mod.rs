@@ -337,6 +337,25 @@ impl Specializer<'_> {
         ty.normalize(self.src, &empty)
     }
 
+    fn repeat_length(&mut self, concrete: &Type, span: Span) -> Result<u64> {
+        // Array validation may already have diagnosed the selected expression.
+        let error = self.const_error.get_mut();
+        if let Some(e) = error {
+            return Err(e.clone());
+        }
+        concrete
+            .as_const_integer()
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or_else(|| {
+                error
+                    .insert(
+                        Diagnostic::invalid("V1010", "invalid specialized array repeat length")
+                            .at(span),
+                    )
+                    .clone()
+            })
+    }
+
     fn reveal(&self, ty: &Type) -> Type {
         if let Type::Opaque(id, args) = ty {
             let hidden = self.src.opaques[id.0]

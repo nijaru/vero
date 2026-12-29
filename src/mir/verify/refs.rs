@@ -14,7 +14,51 @@ fn check<I: Idx, T>(arena: &IndexVec<I, T>, id: I) -> Result<(), Failure> {
     }
 }
 
-pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure> {
+fn unresolved(t: &Type) -> bool {
+    match t {
+        Type::Param(_)
+        | Type::AssocProj { .. }
+        | Type::Opaque(..)
+        | Type::Const(_)
+        | Type::Closure(_)
+        | Type::Callable(_) => true,
+        Type::Box(t) if matches!(**t, Type::Callable(_)) => t.any_child(unresolved),
+        Type::Index(n) | Type::Mask(n) => n.as_const_integer().is_none(),
+        Type::Array { elem, len } | Type::Simd(elem, len) => {
+            unresolved(elem) || len.as_const_integer().is_none()
+        }
+        _ => t.any_child(unresolved),
+    }
+}
+
+fn unresolved_builtin(op: &MirBuiltinOp) -> bool {
+    use crate::checked::{BuiltinOp as B, ReorderOp, gpu::GpuOp};
+    match op {
+        MirBuiltinOp::GpuSubmit { types, .. } => !types.is_empty(),
+        MirBuiltinOp::MapEntryFactory { dispatch, .. } => dispatch.is_none(),
+        MirBuiltinOp::Checked(B::Print { sink, write, .. }) => {
+            write.is_none() || sink.as_ref().is_none_or(unresolved)
+        }
+        MirBuiltinOp::Checked(
+            B::GpuSubmit(..)
+            | B::DisplayScalar(None)
+            | B::WriteSink(None)
+            | B::Traverse { visit: None, .. }
+            | B::HashTableEqual(None)
+            | B::Set(_, None)
+            | B::Map(_, None)
+            | B::SequenceReorder(ReorderOp::Sort(_, None))
+            | B::SimdPreferredWidth(None)
+            | B::Gpu(GpuOp::Tabulate(None)),
+        ) => true,
+        _ => false,
+    }
+}
+
+pub(super) fn validate<T: Clone, P: Phase>(
+    b: &Body<T, P>,
+    env: &impl MirTypeEnv<Ty = T>,
+) -> Result<(), Failure> {
     let s = &b.semantics;
     let origin = |id| check(&b.source.spans, id);
     let value = |id| check(&b.values, id);
@@ -38,6 +82,44 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
         )
     };
     if P::IS_SPECIALIZED {
+        let generic = |t: &T| unresolved(env.checked_type(t));
+        let symbolic =
+            |t: &MirTy<T>| matches!(t, MirTy::Value(t) | MirTy::PlaceRef(t) if generic(t));
+        if generic(&b.return_ty)
+            || b.locals.iter().any(|l| generic(&l.ty))
+            || b.values.iter().any(|v| symbolic(&v.ty))
+            || b.places.iter().any(|p| {
+                generic(&p.ty)
+                    || p.projections
+                        .iter()
+                        .any(|proj| matches!(proj, PlaceProjection::Column(_, t) if generic(t)))
+            })
+            || s.constants.iter().any(|c| generic(&c.ty))
+            || s.environments.iter().any(|e| generic(&e.env_ty))
+            || s.pending_specs
+                .iter()
+                .flat_map(|s| &s.routes)
+                .any(|r| r.payload_ty.as_ref().is_some_and(symbolic))
+        {
+            return Err(unspecialized("unresolved type"));
+        }
+        if s.constants.iter().any(|c| matches!(&c.value, MirConstantValue::FunctionAddress { type_args, .. } if !type_args.is_empty())) {
+            return Err(unspecialized("generic function address"));
+        }
+        if s.calls.iter().any(|c| {
+            generic(&c.return_ty)
+                || match &c.target {
+                    MirCallTarget::TraitMethod { .. } => true,
+                    MirCallTarget::Function { type_args, .. } => !type_args.is_empty(),
+                    MirCallTarget::Builtin(op) => unresolved_builtin(op),
+                    MirCallTarget::DynMethod { params, .. } => {
+                        params.iter().any(|(_, t)| generic(t))
+                    }
+                    _ => false,
+                }
+        }) {
+            return Err(unspecialized("unresolved call"));
+        }
         if !s.comptime_branches.is_empty() || !s.comptime_loops.is_empty() {
             return Err(unspecialized("comptime plan"));
         }
@@ -130,6 +212,20 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
         }
     }
     if let Structure::Structured(tree) = &b.structure {
+        for (&id, range) in &tree.iteration_blocks {
+            check(&s.comptime_loops, id)?;
+            if range.start > range.end || range.end > b.blocks.len() {
+                return Err((
+                    VerifyErrorKind::StructuredRegionViolation,
+                    "invalid iteration block range".into(),
+                ));
+            }
+        }
+        for (&h, &(next, merge)) in &tree.expanded {
+            block(h)?;
+            block(next)?;
+            block(merge)?;
+        }
         for &id in &tree.cleanup_entries {
             block(id)?;
         }
@@ -147,6 +243,12 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
                             return Err(unspecialized("comptime loop"));
                         }
                         check(&s.comptime_loops, id)?;
+                        if !tree.iteration_blocks.contains_key(&id) {
+                            return Err((
+                                VerifyErrorKind::StructuredRegionViolation,
+                                "missing iteration block range".into(),
+                            ));
+                        }
                         let (ComptimeLoopPlan::Range {
                             body_entry,
                             continuing: c,

@@ -375,6 +375,21 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         }
                         match (actual, expected) {
                             (Type::MutSpan(a), Type::Span(b)) => a == b,
+                            (Type::Closure(shape), Type::Callable(sig)) if !P::IS_SPECIALIZED => {
+                                let actual = &shape.signature;
+                                let compatible = |a: &Type, b: &Type| {
+                                    a == b || self.symbolic(a) || self.symbolic(b)
+                                };
+                                actual.mode <= sig.mode
+                                    && actual.abi == sig.abi
+                                    && actual.params.len() == sig.params.len()
+                                    && actual
+                                        .params
+                                        .iter()
+                                        .zip(&sig.params)
+                                        .all(|((i, a), (j, b))| i == j && compatible(a, b))
+                                    && compatible(&actual.result, &sig.result)
+                            }
                             (Type::FnPointer(a), Type::FnPointer(b))
                                 if a.abi == crate::checked::CallableAbi::Native
                                     && b.abi == crate::checked::CallableAbi::Unsafe =>
@@ -459,7 +474,14 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         .iter()
                         .map(|t| self.env.checked_type(t).clone())
                         .collect();
-                    let instantiate = |ty: &Type| ty.substitute(&substitutions);
+                    let instantiate = |ty: &Type| {
+                        let t = ty.substitute(&substitutions);
+                        if substitutions.is_empty() {
+                            t
+                        } else {
+                            t.normalize(self.env.program(), &Default::default())
+                        }
+                    };
                     let params: Vec<_> = callee
                         .params
                         .iter()

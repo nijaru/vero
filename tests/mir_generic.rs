@@ -401,9 +401,179 @@ fn ordinary_checked_callers() {
 }
 
 #[test]
+fn scoped_closure_argument() {
+    module(
+        "fn apply(f: (int) -> int) -> int { return f(1) }\nfn main() { assert(apply(|x| x + 1) == 2) }",
+    );
+}
+
+#[test]
+fn symbolic_repeat_error_only_on_selected_path() {
+    let src = "fn size[const N: int]() -> int { let items = [0; N - 2]; return items.len() }\nfn main() { let _ = size.[1]() }";
+    let p = stage1::check(src).0;
+    let err = vero::lower::specialize(&p).err().unwrap();
+    assert_eq!(err.code, "V1010");
+    assert!(
+        err.primary.is_some() && err.message.contains("array length"),
+        "{err:?}"
+    );
+    let p = stage1::check(&src.replace(
+        "let items = [0; N - 2]; return items.len()",
+        "comptime if false { let _ = [0; N - 2] }; return 1",
+    ))
+    .0;
+    vero::lower::specialize(&p).unwrap();
+}
+
+#[test]
+fn generic_fingerprint_ignores_comptime_locations() {
+    let hash = |src: &str| {
+        let p = stage1::check(src).0;
+        let m = verify(&p);
+        fmt::fingerprint(body(&m, "run"), &GenericTypeEnv::new(&p))
+    };
+    let src = "fn run[const N: int]() { comptime for i in 0..N { comptime if i + 1 == N { continue } } }\nfn main() {}";
+    assert_eq!(
+        hash(src),
+        hash(&src.replace("comptime", "\n # shifted\n  comptime"))
+    );
+    assert_ne!(hash(src), hash(&src.replace("+ 1", "+ 2")));
+}
+
+#[test]
+fn library_kernel_does_not_root_host_helpers() {
+    let p = stage1::check(
+        r#"import std.gpu
+import std.compute.DeviceMutSpan
+portable fn helper(x: i32) -> i32 { return x }
+pub kernel[gpu] fn bump(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[i32]) {
+    for mut x in grid.partition(mut xs) { x = helper(x) }
+}"#,
+    )
+    .0;
+    let n = vero::lower::specialize_from_generic(&p, &verify(&p), true).unwrap();
+    for name in ["helper", "bump"] {
+        let id = n
+            .mir
+            .functions
+            .keys()
+            .find(|id| n.checked.functions[id.0].name == name)
+            .unwrap();
+        assert!(n.mir.device_functions.contains(id) && !n.mir.host_functions.contains(id));
+    }
+}
+
+#[test]
+fn specialized_f32_defaults_preserve_bits() {
+    let p = stage1::check(r#"fn value[const N: int](x: f32 = if N == 1 { -0.0f32 } else { 1.5f32 }) -> f32 { return x }
+fn run[const N: int]() -> f32 { return value.[N]() }
+fn main() { let _ = run.[1](); let _ = run.[2]() }"#).0;
+    let m = verify(&p);
+    assert!(
+        body(&m, "run")
+            .semantics
+            .constants
+            .iter()
+            .any(|c| matches!(c.value, MirConstantValue::ConstExpr(_)))
+    );
+    let n = vero::lower::specialize_from_generic(&p, &m, false).unwrap();
+    for x in [-0.0f32, 1.5] {
+        assert!(
+            n.mir
+                .functions
+                .values()
+                .flat_map(|b| b.0.semantics.constants.iter())
+                .any(|c| c.ty == Type::F32
+                    && c.value
+                        == MirConstantValue::FloatBits {
+                            bits: x.to_bits().into(),
+                            is_f32: true
+                        })
+        );
+    }
+}
+
+#[test]
+fn scalar_and_vector_lane_updates_in_both_domains() {
+    let p = stage1::check(r#"import std.simd.Simd
+import std.gpu
+import std.compute.DeviceMutSpan
+portable fn replace_lane[const N: int](mut x: Simd[i32, N], i: Index[N], value: i32) -> Simd[i32, N] {
+    x = x.replace(i, value)
+    return x
+}
+# GPU helpers cannot take mutable scalar arguments. Exercise the same
+# fusion on a local in shared code, and on mutable parameters on host.
+portable fn local_lane[const N: int](v: Simd[i32, N], i: Index[N], value: i32) -> Simd[i32, N] {
+    var x = v
+    x = x.replace(i, value)
+    return x
+}
+portable fn both(v: i32, i: Index[1], j: Index[4]) -> i32 {
+    let a = local_lane.[1](v, i, 7)
+    let b = local_lane.[4](Simd.[i32, 4].splat(v), j, 9)
+    return if a == 7 { b.extract(j) } else { 0 }
+}
+pub kernel[gpu] fn bump(grid: gpu.Grid[1, 4]) {
+    let block = grid.block()
+    let (j, i) = block.lane()
+    let _ = both(0, i, j)
+}
+fn main() {
+    let i = Index.[1].new(0).or_trap()
+    let j = Index.[4].new(2).or_trap()
+    assert(both(0, i, j) == 9)
+    var scalar = 0i32
+    var wide = Simd.[i32, 4].splat(0)
+    assert(replace_lane.[1](mut scalar, i, 7) == 7)
+    assert(replace_lane.[4](mut wide, j, 9).extract(j) == 9)
+}"#).0;
+    let n = vero::lower::specialize_from_generic(&p, &verify(&p), true).unwrap();
+    let mut widths = vec![];
+    for (id, b) in &n.mir.functions {
+        let name = n.checked.functions[id.0].name.as_str();
+        if !matches!(name, "replace_lane" | "local_lane") {
+            continue;
+        }
+        assert!(n.mir.host_functions.contains(id));
+        assert_eq!(n.mir.device_functions.contains(id), name == "local_lane");
+        b.verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &n.checked,
+        )))
+        .unwrap();
+        let wide = matches!(b.0.return_ty, Type::Simd(..));
+        widths.push((name, wide));
+        assert_eq!(
+            wide,
+            b.0.blocks
+                .iter()
+                .flat_map(|b| &b.instructions)
+                .any(|i| matches!(i.kind, InstKind::StoreIndex { .. }))
+        );
+        assert_eq!(
+            !wide,
+            b.0.semantics
+                .stores
+                .iter()
+                .any(|p| matches!(p.target, StoreTarget::Address(_)))
+        );
+    }
+    widths.sort();
+    assert_eq!(
+        widths,
+        [
+            ("local_lane", false),
+            ("local_lane", true),
+            ("replace_lane", false),
+            ("replace_lane", true)
+        ]
+    );
+}
+
+#[test]
 fn reject_unspecialized_plans() {
     let (p, _) = stage1::check("fn main() { let a = [2; 3]; assert(a[0]==2) }");
-    let env = GenericTypeEnv::new(&p);
+    let env = ConcreteTypeEnv::new(&p);
     let ctx = VerifyContext::structured(&env);
     let good: StructuredBody<Type, Specialized> = lower::build_function(&p, &env, p.entry.unwrap());
     good.verify(&ctx).unwrap();
@@ -437,6 +607,141 @@ fn reject_unspecialized_plans() {
     let mut bad = good.clone();
     bad.0.semantics.calls[CallId(0)].args[0].is_pack_spread = true;
     reject(bad);
+    use checked::{BuiltinOp as B, FnId, ParamIntent, ReorderOp, SortKind};
+    let target = |target| {
+        let mut bad = good.clone();
+        bad.0.semantics.calls[CallId(0)].target = target;
+        reject(bad);
+    };
+    target(MirCallTarget::TraitMethod {
+        trait_id: checked::TraitId(0),
+        method_index: 0,
+        receiver_ty: Type::Int,
+        trait_args: Box::new([]),
+        fn_args: Box::new([]),
+    });
+    target(MirCallTarget::Function {
+        id: FnId(0),
+        type_args: Box::new([Type::Int]),
+    });
+    target(MirCallTarget::Builtin(MirBuiltinOp::GpuSubmit {
+        registrar: LocalId(0),
+        kernel: FnId(0),
+        types: vec![Type::Int],
+    }));
+    target(MirCallTarget::Builtin(MirBuiltinOp::MapEntryFactory {
+        dispatch: None,
+        direct: None,
+    }));
+    for op in [
+        B::DisplayScalar(None),
+        B::WriteSink(None),
+        B::Print {
+            sink: None,
+            write: Some(FnId(0)),
+            renders: vec![],
+        },
+        B::Print {
+            sink: Some(Type::Int),
+            write: None,
+            renders: vec![],
+        },
+        B::Traverse {
+            intent: ParamIntent::Read,
+            visit: None,
+        },
+        B::HashTableEqual(None),
+        B::Set(checked::SetOp::Contains, None),
+        B::Map(checked::MapOp::Contains, None),
+        B::SequenceReorder(ReorderOp::Sort(SortKind::Stable, None)),
+        B::SimdPreferredWidth(None),
+    ] {
+        target(MirCallTarget::Builtin(MirBuiltinOp::Checked(op)));
+    }
+    let mut bad = good.clone();
+    bad.0.semantics.constants[ConstantId(0)].value = MirConstantValue::FunctionAddress {
+        id: FnId(0),
+        type_args: Box::new([Type::Int]),
+    };
+    reject(bad);
+    let sig = checked::CallableSignature {
+        abi: Default::default(),
+        effects: Default::default(),
+        owned: false,
+        send: false,
+        share: false,
+        mode: checked::CallableMode::Serial,
+        params: vec![],
+        result: Type::Void,
+    };
+    let callable = Type::Callable(Box::new(sig.clone()));
+    for ty in [
+        Type::Param(0),
+        Type::Opaque(checked::OpaqueId(0), vec![]),
+        Type::const_integer(1),
+        callable.clone(),
+        Type::Closure(Box::new(checked::ClosureShape {
+            function: FnId(0),
+            named_captures: false,
+            type_args: vec![],
+            signature: sig.clone(),
+            fields: vec![],
+        })),
+        Type::AssocProj {
+            base: Box::new(Type::Int),
+            trait_ref: checked::TraitRef {
+                trait_id: checked::TraitId(0),
+                args: vec![],
+            },
+            assoc: "Output".into(),
+        },
+    ] {
+        let mut bad = good.clone();
+        bad.0.return_ty = Type::Option(Box::new(ty));
+        reject(bad);
+    }
+    for mutate in [
+        (|b: &mut Body<Type, Specialized>| b.locals[LocalId(0)].ty = Type::Param(0))
+            as fn(&mut Body<Type, Specialized>),
+        |b| b.values[ValueId(0)].ty = MirTy::PlaceRef(Type::Param(0)),
+        |b| b.places[PlaceId(0)].ty = Type::Param(0),
+        |b| {
+            b.places[PlaceId(0)].projections =
+                Box::new([PlaceProjection::Column(0, Type::Param(0))])
+        },
+        |b| b.semantics.constants[ConstantId(0)].ty = Type::Param(0),
+        |b| b.semantics.calls[CallId(0)].return_ty = Type::Param(0),
+        |b| {
+            b.semantics.environments.push(EnvironmentPlan {
+                env_ty: Type::Param(0),
+                captures: Box::new([]),
+            });
+        },
+        |b| {
+            b.semantics.pending_specs.push(PendingExitSpec {
+                routes: Box::new([PendingRouteSpec {
+                    route: PendingRoute::Normal,
+                    payload_ty: Some(MirTy::Value(Type::Param(0))),
+                }]),
+                allowed_gpu_slots: Default::default(),
+            });
+        },
+    ] {
+        let mut bad = good.clone();
+        mutate(&mut bad.0);
+        reject(bad);
+    }
+    for ty in [
+        Type::Box(Box::new(callable)),
+        Type::FnPointer(Box::new(sig)),
+    ] {
+        let mut valid = good.clone();
+        valid.0.semantics.environments.push(EnvironmentPlan {
+            env_ty: ty,
+            captures: Box::new([]),
+        });
+        valid.verify(&ctx).unwrap();
+    }
     let mut bad = good;
     bad.0.semantics.calls[CallId(0)].target =
         MirCallTarget::Erase(ErasureKind::Concrete(Box::new(checked::DynTrait {

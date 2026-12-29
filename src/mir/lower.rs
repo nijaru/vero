@@ -473,16 +473,6 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
     }
 
     fn emit_const(&mut self, value: MirConstantValue, ty: E::Ty, span: Span) -> ValueId {
-        let value = match value {
-            MirConstantValue::FloatBits {
-                bits,
-                is_f32: false,
-            } if ty == self.env.resolve_type(&Type::F32) => MirConstantValue::FloatBits {
-                bits: u64::from((f64::from_bits(bits) as f32).to_bits()),
-                is_f32: true,
-            },
-            other => other,
-        };
         let cid = self.body.semantics.constants.push(MirConstant {
             value,
             ty: ty.clone(),
@@ -1017,15 +1007,21 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
     fn lower_expr_inner(&mut self, expr: &CheckedExpr) -> Option<ValueId> {
         let ty = self.resolve_ty(&expr.ty);
         match &expr.kind {
-            Expr::Literal(c) => {
-                Some(self.emit_const(MirConstantValue::from_checked(c), ty, expr.span))
-            }
+            Expr::Literal(c) => Some(self.emit_const(
+                MirConstantValue::from_checked_typed(c, self.env.checked_type(&ty)),
+                ty,
+                expr.span,
+            )),
             Expr::Const(id) => {
                 let c = &self.program.consts[id.0];
-                Some(self.emit_const(MirConstantValue::from_checked(&c.value), ty, expr.span))
+                Some(self.emit_const(
+                    MirConstantValue::from_checked_typed(&c.value, self.env.checked_type(&ty)),
+                    ty,
+                    expr.span,
+                ))
             }
             Expr::ConstParam(i) => Some(self.emit_const(
-                Self::const_operand(self.subst_ty(&Type::Param(*i))),
+                Self::const_operand(self.subst_ty(&Type::Param(*i)), self.env.checked_type(&ty)),
                 ty,
                 expr.span,
             )),
@@ -1859,6 +1855,40 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         }
     }
 
+    fn prepare_argument(
+        &mut self,
+        arg: &CheckedArgument,
+        ty: &Type,
+        indirect: bool,
+    ) -> Option<ValueId> {
+        if matches!(arg.acquisition, Acquisition::Span | Acquisition::MutSpan)
+            && let Type::Array { elem, .. } | Type::List(elem) = ty
+        {
+            let place = self.materialize(&arg.value)?;
+            let mutable = arg.acquisition == Acquisition::MutSpan;
+            let ty = if mutable {
+                Type::MutSpan(elem.clone())
+            } else {
+                Type::Span(elem.clone())
+            };
+            Some(self.emit_val(
+                InstKind::MakeSpan { place, mutable },
+                MirTy::Value(self.env.resolve_type(&ty)),
+                arg.value.span,
+            ))
+        } else if indirect {
+            let place = self.materialize(&arg.value)?;
+            let ty = self.body.places[place].ty.clone();
+            Some(self.emit_val(
+                InstKind::AddressOf(place),
+                MirTy::PlaceRef(ty),
+                arg.value.span,
+            ))
+        } else {
+            self.lower_expr(&arg.value)
+        }
+    }
+
     fn lower_call(
         &mut self,
         target: &CallTarget,
@@ -2019,43 +2049,13 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     });
                     self.lower_expr(callee)?
                 }
-                (
-                    Type::Array { elem, .. } | Type::List(elem),
-                    Acquisition::Span | Acquisition::MutSpan,
-                ) => {
-                    let mp = self.materialize(&arg.value)?;
-                    let span_ty = if arg.acquisition == Acquisition::MutSpan {
-                        self.env.resolve_type(&Type::MutSpan(elem.clone()))
-                    } else {
-                        self.env.resolve_type(&Type::Span(elem.clone()))
-                    };
-                    self.emit_val(
-                        InstKind::MakeSpan {
-                            place: mp,
-                            mutable: arg.acquisition == Acquisition::MutSpan,
-                        },
-                        MirTy::Value(span_ty),
-                        arg.value.span,
-                    )
-                }
-                (ty, acquisition)
-                    if acquisition == Acquisition::Mut
+                (ty, acquisition) => {
+                    let indirect = acquisition == Acquisition::Mut
                         || (borrow_inputs
-                            && matches!(
-                                acquisition,
-                                Acquisition::Read | Acquisition::MatchRead
-                            )
-                            && self.indirect(ParamIntent::Read, ty)) =>
-                {
-                    let mp = self.materialize(&arg.value)?;
-                    let pty = self.body.places[mp].ty.clone();
-                    self.emit_val(
-                        InstKind::AddressOf(mp),
-                        MirTy::PlaceRef(pty),
-                        arg.value.span,
-                    )
+                            && matches!(acquisition, Acquisition::Read | Acquisition::MatchRead)
+                            && self.indirect(ParamIntent::Read, ty));
+                    self.prepare_argument(arg, ty, indirect)?
                 }
-                _ => self.lower_expr(&arg.value)?,
             };
             self.retain_read_argument(arg);
             call_args.push(CallArg {
@@ -2457,7 +2457,11 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             Pattern::Literal(c) => {
                 self.mark_selection(no);
                 let ty = self.resolve_ty(&pattern.ty);
-                let lit = self.emit_const(MirConstantValue::from_checked(c), ty, span);
+                let lit = self.emit_const(
+                    MirConstantValue::from_checked_typed(c, self.env.checked_type(&ty)),
+                    ty,
+                    span,
+                );
                 let eq = self.emit_val(
                     InstKind::Binary(BinaryOp::Eq, value, lit),
                     MirTy::Value(self.env.bool_ty()),
@@ -2837,6 +2841,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             CheckedLoopHead::Expanded(_) => unreachable!(),
         }
 
+        let first_inner = self.body.blocks.len();
         self.switch_to(body_bb);
         if self.lower_block(body).is_some() && !self.terminated {
             // A partition still needs the current binding for its final store.
@@ -2848,6 +2853,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
         }
 
+        if let LoopBound::Comptime(id) = bound
+            && let Structure::Structured(tree) = &mut self.body.structure
+        {
+            tree.iteration_blocks
+                .insert(id, first_inner..self.body.blocks.len());
+        }
         self.switch_to(continuing);
         if let Some(indexed) = indexed {
             self.advance_indexed(indexed, span);
@@ -2979,16 +2990,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let mut extra_arg_vals = Vec::with_capacity(args.len().saturating_sub(1));
         for arg in &args[1..] {
             let p = &func.params[arg.parameter];
-            let v = if self.indirect(p.intent, &p.ty.substitute(&provider_types)) {
-                let mp = self.materialize(&arg.value)?;
-                self.emit_val(
-                    InstKind::AddressOf(mp),
-                    MirTy::PlaceRef(self.body.places[mp].ty.clone()),
-                    arg.value.span,
-                )
-            } else {
-                self.lower_expr(&arg.value)?
-            };
+            let indirect = self.indirect(p.intent, &p.ty.substitute(&provider_types));
+            let v = self.prepare_argument(arg, &self.subst_ty(&arg.value.ty), indirect)?;
             self.retain_read_argument(arg);
             extra_arg_vals.push((arg.parameter, v));
         }
@@ -3190,10 +3193,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 },
                 checked_local: Some(cid),
                 mutable: local.mutable,
-                borrowed: local.borrowed
-                    || func.params.iter().enumerate().any(|(i, p)| {
-                        p.local == cid && (i == 0 || self.indirect(p.intent, &self.subst_ty(&p.ty)))
-                    }),
+                borrowed: local.borrowed || func.params[0].local == cid,
                 origin,
             });
             self.local_map.insert(cid, mir_local);
@@ -3214,6 +3214,10 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         self.emit_void(InstKind::Store(recv_store), span);
         for (param_idx, val) in extra_arg_vals {
             let plocal = self.local_map[&func.params[param_idx].local];
+            // A mutable span argument carries the descriptor by value, not
+            // a pointer to the array/list or to a descriptor slot.
+            self.body.locals[plocal].borrowed =
+                matches!(self.body.values[val].ty, MirTy::PlaceRef(_));
             let pplace = self.body.places.push(Place {
                 root: plocal,
                 projections: Box::new([]),

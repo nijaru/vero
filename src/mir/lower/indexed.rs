@@ -20,7 +20,7 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
         let (view, start, len, partition, name) = if let Some(length) = length {
             let view = self.materialize(src)?;
             let zero = self.emit_const(MirConstantValue::Int(0), int.clone(), span);
-            let len = self.emit_const(Self::const_operand(length), int.clone(), span);
+            let len = self.emit_const(Self::const_operand(length, &Type::Int), int.clone(), span);
             (view, zero, len, None, "__index_cursor")
         } else {
             let value = self.lower_expr(src)?;

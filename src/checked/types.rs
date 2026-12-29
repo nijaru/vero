@@ -844,7 +844,7 @@ impl Type {
         )
     }
 
-    fn any_child(&self, mut predicate: impl FnMut(&Type) -> bool) -> bool {
+    pub(crate) fn any_child(&self, mut predicate: impl FnMut(&Type) -> bool) -> bool {
         let mut found = false;
         self.map_children(|t| {
             found |= predicate(t);

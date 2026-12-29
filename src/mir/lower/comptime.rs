@@ -1,11 +1,11 @@
 use super::*;
 
 impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
-    pub(super) fn const_operand(t: Type) -> MirConstantValue {
+    pub(super) fn const_operand(t: Type, ty: &Type) -> MirConstantValue {
         match t {
             Type::Param(i) => MirConstantValue::ConstParam(i),
             Type::Const(e) => match e.literal() {
-                Some(c) => MirConstantValue::from_checked(&c),
+                Some(c) => MirConstantValue::from_checked_typed(&c, ty),
                 None => MirConstantValue::ConstExpr(e),
             },
             _ => unreachable!("checked constant argument"),

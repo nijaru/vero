@@ -7,7 +7,7 @@ use super::{
 use crate::checked::{LocalId as CheckedLocal, ParameterBinder, VariantId};
 use crate::mir::*;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Frame {
     subst: Vec<Type>,
     induction: BTreeMap<CheckedLocal, Constant>,
@@ -15,15 +15,24 @@ struct Frame {
     values: BTreeMap<ValueId, ValueId>,
     blocks: BTreeMap<BlockId, BlockId>,
     scheduled: BTreeSet<BlockId>,
-    boundaries: BTreeSet<BlockId>,
+    expansion: Option<Expansion>,
     work: Vec<BlockId>,
     opens: BTreeMap<OpenId, OpenId>,
-    yielded: BTreeSet<(OpenId, u32)>,
-    waiting: BTreeMap<(OpenId, u32), BlockId>,
+
     pending: BTreeMap<PendingExitId, PendingExitId>,
 }
 
+struct Expansion {
+    parent: Box<Frame>,
+    entry: BlockId,
+    inner: std::ops::Range<usize>,
+    continuing: BlockId,
+    merge: BlockId,
+}
+
 struct Instance<'s, 'p> {
+    emitted: BTreeSet<BlockId>,
+    sites: BTreeMap<OpenId, Vec<(BlockId, Option<BlockId>)>>,
     spec: &'s mut Specializer<'p>,
     input: &'p Body<Type, Generic>,
     out: Body<Type, Specialized>,
@@ -56,6 +65,8 @@ impl<'p> Specializer<'p> {
         out.semantics.exit_sites = input.semantics.exit_sites.clone();
         out.semantics.traps = input.semantics.traps.clone();
         let mut i = Instance {
+            emitted: BTreeSet::new(),
+            sites: BTreeMap::new(),
             spec: self,
             input,
             out,
@@ -117,6 +128,7 @@ impl<'p> Specializer<'p> {
         }
         i.out.entry = i.schedule(input.entry);
         i.run()?;
+        i.finish_sites();
         Ok(StructuredBody(i.out))
     }
 }
@@ -199,6 +211,25 @@ impl Instance<'_, '_> {
         {
             let mut ty = &self.out.locals[p.root].ty;
             for proj in &mut p.projections[..=last] {
+                // Preserve explicit box steps; field/index/payload access also
+                // permits implicit dereferencing of a loan or owning wrapper.
+                while let Type::ArenaVal(t)
+                | Type::Pool(crate::checked::PoolKind::PoolView, t)
+                | Type::Box(t)
+                | Type::Mut(t) = ty
+                {
+                    if matches!(ty, Type::Box(_))
+                        && !matches!(
+                            proj,
+                            PlaceProjection::Field(_)
+                                | PlaceProjection::Index { .. }
+                                | PlaceProjection::VariantPayload { .. }
+                        )
+                    {
+                        break;
+                    }
+                    ty = t;
+                }
                 ty = match proj {
                     PlaceProjection::VariantPayload { variant, field } => {
                         Self::variant(variant, ty);
@@ -213,7 +244,14 @@ impl Instance<'_, '_> {
                         let Type::Box(elem) = ty else { unreachable!() };
                         elem
                     }
-                    PlaceProjection::Index { .. } => ty.element().expect("indexed sum"),
+                    PlaceProjection::Index { .. } => match ty {
+                        Type::Mask(_) => &Type::Bool,
+                        Type::Simd(t, _) | Type::Deque(t) => t,
+                        _ => ty
+                            .element()
+                            .or_else(|| self.spec.out.gpu.descriptor(ty)?.1.first())
+                            .expect("indexed sum"),
+                    },
                     PlaceProjection::Column(_, t) => t,
                     PlaceProjection::Region(_) | PlaceProjection::DerefPlaceRef => ty,
                 };
@@ -282,23 +320,38 @@ impl Instance<'_, '_> {
         })
     }
     fn reserve(&mut self, b: BlockId) -> BlockId {
-        if let Some(&n) = self.frame.blocks.get(&b) {
-            return n;
-        }
-        let n = self.fresh();
-        self.frame.blocks.insert(b, n);
-        n
+        self.map_block(b, false)
     }
     fn schedule(&mut self, b: BlockId) -> BlockId {
-        if self.frame.boundaries.contains(&b) {
-            let mapped = self.frame.blocks[&b];
-            self.exits.insert(mapped);
-            return mapped;
+        self.map_block(b, true)
+    }
+    // Reservations and actual transfers must resolve through the same owner.
+    // In particular, a labeled transfer may skip several expansion frames.
+    fn map_block(&mut self, b: BlockId, schedule: bool) -> BlockId {
+        let mut frame = &mut self.frame;
+        while let Some(e) = &mut frame.expansion {
+            if b == e.continuing || b == e.merge {
+                let mapped = frame.blocks[&b];
+                if schedule {
+                    self.exits.insert(mapped);
+                }
+                return mapped;
+            }
+            if b == e.entry || e.inner.contains(&b.index()) {
+                break;
+            }
+            frame = &mut e.parent;
         }
-        if self.frame.scheduled.insert(b) {
-            self.frame.work.push(b)
+        if schedule && frame.scheduled.insert(b) {
+            frame.work.push(b);
         }
-        self.reserve(b)
+        *frame.blocks.entry(b).or_insert_with(|| {
+            self.out.blocks.push(Block {
+                params: vec![],
+                instructions: vec![],
+                terminator: Terminator::Unreachable,
+            })
+        })
     }
     fn edge(&mut self, e: &mut Edge) {
         e.target = self.schedule(e.target);
@@ -317,8 +370,9 @@ impl Instance<'_, '_> {
         let Structure::Structured(tree) = &input.structure else {
             unreachable!()
         };
-        while let Some(old) = self.frame.work.pop() {
+        'blocks: while let Some(old) = self.frame.work.pop() {
             let b = self.frame.blocks[&old];
+            assert!(self.emitted.insert(b), "duplicate MIR block {b:?}");
             self.block = b;
             let block = &input.blocks[old];
             if tree.cleanup_entries.contains(&old) {
@@ -326,6 +380,9 @@ impl Instance<'_, '_> {
             }
             for &v in &block.params {
                 let def = &input.values[v];
+                if matches!(def.ty, MirTy::SiteTag(_)) {
+                    continue;
+                }
                 let (ty, src) = self.ty(&def.ty, None);
                 let kind = ValueKind::BlockParam {
                     block: b,
@@ -344,7 +401,15 @@ impl Instance<'_, '_> {
             }
             for inst in &block.instructions {
                 self.origin = inst.origin;
-                self.instruction(inst)?;
+                if inst
+                    .result
+                    .is_some_and(|v| matches!(input.values[v].ty, MirTy::SiteTag(_)))
+                {
+                    continue;
+                }
+                if self.instruction(inst)?.is_break() {
+                    continue 'blocks;
+                }
             }
             if let Some(region) = tree.markers.get(&old) {
                 let marker = match *region {
@@ -352,7 +417,10 @@ impl Instance<'_, '_> {
                         bound: LoopBound::Comptime(id),
                         ..
                     } => {
-                        self.expand(&input.semantics.comptime_loops[id])?;
+                        self.expand(
+                            &input.semantics.comptime_loops[id],
+                            tree.iteration_blocks[&id].clone(),
+                        )?;
                         continue;
                     }
                     Region::Loop {
@@ -387,7 +455,7 @@ impl Instance<'_, '_> {
             .src
             .eval_scalar_with_locals(&e.0, &self.frame.subst, &self.frame.induction)
     }
-    fn expand(&mut self, plan: &ComptimeLoopPlan) -> Result<()> {
+    fn expand(&mut self, plan: &ComptimeLoopPlan, inner: std::ops::Range<usize>) -> Result<()> {
         let (entry, continuing, merge, start, count) = match plan {
             ComptimeLoopPlan::Range {
                 start,
@@ -431,14 +499,30 @@ impl Instance<'_, '_> {
         // Only actual edges to a boundary advance an iteration or reach the
         // merge. Reserving a block for a region marker is not an edge.
         for index in 0..count {
-            let outer = self.frame.clone();
-            self.frame.work.clear();
-            self.frame.boundaries.extend([continuing, merge]);
+            let parent = Box::new(std::mem::take(&mut self.frame));
+            self.frame = Frame {
+                subst: parent.subst.clone(),
+                induction: parent.induction.clone(),
+                locals: parent.locals.clone(),
+                values: parent.values.clone(),
+                opens: parent.opens.clone(),
+                pending: parent.pending.clone(),
+                expansion: Some(Expansion {
+                    parent,
+                    entry,
+                    inner: inner.clone(),
+                    continuing,
+                    merge,
+                }),
+                ..Frame::default()
+            };
+            self.frame.blocks.insert(merge, after);
             let next = if index + 1 == count {
                 after
             } else {
                 self.fresh()
             };
+            self.tree().expanded.insert(current, (next, after));
             self.frame.blocks.insert(continuing, next);
             self.block = current;
             match plan {
@@ -482,7 +566,7 @@ impl Instance<'_, '_> {
             let first = self.schedule(entry);
             self.out.blocks[current].terminator = Terminator::Goto(Edge::goto(first));
             self.run()?;
-            self.frame = outer;
+            self.frame = *self.frame.expansion.take().unwrap().parent;
             if next == after || !self.exits.remove(&next) {
                 break;
             }

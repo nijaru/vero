@@ -145,6 +145,23 @@ pub fn dump_body<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> Str
 pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> String {
     // Replace program ordinals with indices into a body-local semantic table.
     let mut body = body.clone();
+    for p in body.semantics.comptime_branches.iter_mut() {
+        if let super::MirComptimePredicate::Scalar(e) = &mut p.predicate {
+            clear_scalar_spans(&mut e.0);
+        }
+    }
+    for p in body.semantics.comptime_loops.iter_mut() {
+        match p {
+            super::ComptimeLoopPlan::Range {
+                start, end, span, ..
+            } => {
+                *span = NO_SPAN;
+                clear_scalar_spans(&mut start.0);
+                clear_scalar_spans(&mut end.0);
+            }
+            super::ComptimeLoopPlan::Pack { span, .. } => *span = NO_SPAN,
+        }
+    }
     let mut targets = Vec::new();
     let mut canonical = |id: &mut crate::checked::FnId| {
         let key = super::lower::function_key(env, *id);
@@ -194,6 +211,55 @@ pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> S
         )
     );
     sha256_hex(text.as_bytes())
+}
+
+const NO_SPAN: crate::diag::Span = crate::diag::Span {
+    file: crate::diag::FileId(0),
+    start: 0,
+    end: 0,
+};
+
+// The checked scalar subset retained by MIR (see lower::comptime).
+fn clear_scalar_spans(e: &mut crate::checked::CheckedExpr) {
+    use crate::checked::{CheckedCondition, CheckedExprKind as Expr};
+    e.span = NO_SPAN;
+    match &mut e.kind {
+        Expr::Place(p) => p.span = NO_SPAN,
+        Expr::Unary(_, x) => clear_scalar_spans(x),
+        Expr::Binary(_, a, b) => {
+            clear_scalar_spans(a);
+            clear_scalar_spans(b);
+        }
+        Expr::Block(b) => {
+            b.span = NO_SPAN;
+            if let Some(x) = &mut b.tail {
+                clear_scalar_spans(x);
+            }
+        }
+        Expr::If(c, y, n, _) => {
+            if let CheckedCondition::Value(x) = c.as_mut() {
+                clear_scalar_spans(x);
+            }
+            y.span = NO_SPAN;
+            if let Some(x) = &mut y.tail {
+                clear_scalar_spans(x);
+            }
+            if let Some(x) = n {
+                clear_scalar_spans(x);
+            }
+        }
+        Expr::Catch(v, arm) => {
+            clear_scalar_spans(v);
+            arm.pattern.span = NO_SPAN;
+            clear_scalar_spans(&mut arm.body);
+        }
+        Expr::Call(_, args) => {
+            for a in args {
+                clear_scalar_spans(&mut a.value);
+            }
+        }
+        _ => (),
+    }
 }
 
 fn format_mir_ty<E: MirTypeEnv>(ty: &MirTy<E::Ty>, env: &E) -> String {
