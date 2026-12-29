@@ -33,6 +33,97 @@ fn body<'a>(m: &'a MirModule<Type, Generic>, name: &str) -> &'a Body<Type, Gener
 }
 
 #[test]
+fn specialization_uses_supplied_mir_and_replicates_accessor_plans() {
+    let (mut program, _) = stage1::check(
+        r#"
+struct Cell { n: int }
+impl Cell { accessor value(mut self) -> mut int { yield mut self.n } }
+fn bump[const N: int](mut c: Cell) {
+    comptime for i in 0..N {
+        comptime for j in i..N {
+            comptime if i == j { continue }
+            if let mut v = c.value() { v += j }
+        }
+    }
+}
+fn main() { var c = Cell { n: 0 }; bump.[3](mut c); assert(c.n == 5) }
+"#,
+    );
+    let generic = verify(&program);
+    for f in &mut program.functions {
+        f.locals.clear();
+        f.body.statements.clear();
+        f.body.tail = None;
+        f.body.exit = None;
+    }
+    let native = vero::lower::specialize_from_generic(&program, &generic, false).unwrap();
+    let b = &native
+        .mir
+        .functions
+        .values()
+        .find(|b| b.0.stable_key.owner_name == "bump")
+        .unwrap()
+        .0;
+    assert_eq!(b.semantics.opens.len(), 3);
+    assert_eq!(b.semantics.resumes.len(), 3);
+    assert!(b.semantics.comptime_loops.is_empty() && b.semantics.comptime_branches.is_empty());
+    for open in b.semantics.opens.iter() {
+        assert_eq!(native.checked.functions[open.accessor.0].name, "value");
+    }
+    assert!(
+        native
+            .checked
+            .functions
+            .iter()
+            .all(|f| f.locals.is_empty() && f.body.statements.is_empty() && f.body.tail.is_none())
+    );
+}
+
+#[test]
+fn portable_instance_has_two_execution_domains_and_one_body() {
+    let (program, _) = stage1::check(
+        r#"import std.gpu
+import std.compute.{DeviceMutSpan}
+portable fn adjust(x: f32) -> f32 { return x * x }
+portable fn only_device(x: f32) -> f32 { return adjust(x) }
+kernel[gpu] fn apply(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
+    for mut x in grid.partition(mut xs) { x = only_device(x) }
+}
+fn main() -> ! gpu.Error {
+    assert(adjust(3.0) == 9.0)
+    let d = gpu.open()?
+    var data = d.upload.[f32]([3.0])?
+    var xs = mut data.span()
+    d.submit(apply, gpu.linear(1), mut xs)?.wait()?
+}"#,
+    );
+    let native = vero::lower::specialize(&program).unwrap();
+    let m = &native.mir;
+    let find = |name: &str| {
+        let mut ids = m
+            .functions
+            .keys()
+            .filter(|id| native.checked.functions[id.0].name == name);
+        let id = *ids.next().unwrap();
+        assert!(ids.next().is_none());
+        id
+    };
+    let shared = find("adjust");
+    let kernel = find("apply");
+    assert!(m.host_functions.contains(&shared) && m.device_functions.contains(&shared));
+    for id in [kernel, find("only_device")] {
+        assert!(m.device_functions.contains(&id) && !m.host_functions.contains(&id));
+    }
+    assert!(
+        m.host_functions.contains(&find("main")) && !m.device_functions.contains(&find("main"))
+    );
+    let body = &m.functions[&shared];
+    let _host = host_legalize(body.clone());
+    device::legalize_device_body(&native.checked, body).unwrap();
+    assert!(matches!(body.0.structure, Structure::Structured(_)));
+}
+
+#[test]
 fn symbolic_control_and_packs() {
     let m = module(
         r#"

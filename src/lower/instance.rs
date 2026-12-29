@@ -1,0 +1,502 @@
+//! Reachable CFG instantiation. An expansion frame owns the names introduced by
+//! one iteration. Edges leaving the frame retain the enclosing continuation IDs.
+use super::{
+    Acquisition, BTreeMap, BTreeSet, Constant, FnId, GenericParams, ParamIntent, Result,
+    Specializer, Type,
+};
+use crate::checked::{LocalId as CheckedLocal, ParameterBinder, VariantId};
+use crate::mir::*;
+
+#[derive(Clone, Default)]
+struct Frame {
+    subst: Vec<Type>,
+    induction: BTreeMap<CheckedLocal, Constant>,
+    locals: BTreeMap<LocalId, LocalId>,
+    values: BTreeMap<ValueId, ValueId>,
+    blocks: BTreeMap<BlockId, BlockId>,
+    scheduled: BTreeSet<BlockId>,
+    boundaries: BTreeSet<BlockId>,
+    work: Vec<BlockId>,
+    opens: BTreeMap<OpenId, OpenId>,
+    yielded: BTreeSet<(OpenId, u32)>,
+    waiting: BTreeMap<(OpenId, u32), BlockId>,
+    pending: BTreeMap<PendingExitId, PendingExitId>,
+}
+
+struct Instance<'s, 'p> {
+    spec: &'s mut Specializer<'p>,
+    input: &'p Body<Type, Generic>,
+    out: Body<Type, Specialized>,
+    frame: Frame,
+    pack: Vec<LocalId>,
+    src_local_ty: BTreeMap<LocalId, Type>,
+    src_val_ty: BTreeMap<ValueId, Type>,
+    functions: BTreeMap<ValueId, FnId>,
+    addresses: BTreeMap<ValueId, PlaceId>,
+    zeros: BTreeSet<ValueId>,
+    // Block IDs here are in the output namespace, unique across expansions.
+    exits: BTreeSet<BlockId>,
+    spread: BTreeSet<ValueId>,
+    block: BlockId,
+    origin: OriginId,
+}
+impl<'p> Specializer<'p> {
+    pub(super) fn instantiate(
+        &mut self,
+        input: &'p Body<Type, Generic>,
+        owner: BodyOwner,
+        subst: Vec<Type>,
+        shapes: &BTreeMap<CheckedLocal, Type>,
+    ) -> Result<StructuredBody<Type, Specialized>> {
+        let ret = self.mono_type(&self.concrete(&input.return_ty, &subst));
+        let mut out = Body::new(owner, ret, 0);
+        out.source = input.source.clone();
+        out.stable_key = input.stable_key.clone();
+        out.scopes = input.scopes.clone();
+        out.semantics.exit_sites = input.semantics.exit_sites.clone();
+        out.semantics.traps = input.semantics.traps.clone();
+        let mut i = Instance {
+            spec: self,
+            input,
+            out,
+            frame: Frame {
+                subst,
+                ..Default::default()
+            },
+            pack: vec![],
+            src_local_ty: BTreeMap::new(),
+            src_val_ty: BTreeMap::new(),
+            functions: BTreeMap::new(),
+            addresses: BTreeMap::new(),
+            zeros: BTreeSet::new(),
+            exits: BTreeSet::new(),
+            spread: input
+                .semantics
+                .calls
+                .iter()
+                .flat_map(|c| c.args.iter())
+                .filter(|a| a.is_pack_spread)
+                .map(|a| a.value)
+                .collect(),
+            block: BlockId(0),
+            origin: OriginId(0),
+        };
+        let mut params: Vec<_> = input
+            .locals
+            .iter_enumerated()
+            .filter_map(|(id, l)| match l.kind {
+                LocalKind::Param { index, intent } => Some((index, id, l, intent)),
+                _ => None,
+            })
+            .collect();
+        params.sort_by_key(|p| p.0);
+        for (index, id, l, intent) in params {
+            if let BodyOwner::Function { id: fid, .. } = input.owner
+                && let Some(ParameterBinder::Pack { slot, .. }) = i
+                    .spec
+                    .src
+                    .parameter_binder(i.spec.src.functions[fid.0].params[index].span)
+            {
+                let Type::Tuple(elements) = i.frame.subst[slot].clone() else {
+                    unreachable!()
+                };
+                for (offset, ty) in elements.into_iter().enumerate() {
+                    let n = i.param(l, intent, ty);
+                    i.out.locals[n].checked_local = Some(CheckedLocal(input.locals.len() + offset));
+                    i.pack.push(n);
+                }
+            } else {
+                let ty = l
+                    .checked_local
+                    .and_then(|k| shapes.get(&k))
+                    .cloned()
+                    .unwrap_or_else(|| i.concrete(&l.ty));
+                let n = i.param(l, intent, ty);
+                i.frame.locals.insert(id, n);
+            }
+        }
+        i.out.entry = i.schedule(input.entry);
+        i.run()?;
+        Ok(StructuredBody(i.out))
+    }
+}
+impl Instance<'_, '_> {
+    fn concrete(&self, t: &Type) -> Type {
+        self.spec.concrete(t, &self.frame.subst)
+    }
+    fn mono(&mut self, t: &Type) -> Type {
+        self.spec.mono_type(&self.concrete(t))
+    }
+    fn param(&mut self, l: &Local<Type>, intent: ParamIntent, ty: Type) -> LocalId {
+        let index = self.out.param_count;
+        self.out.param_count += 1;
+        let n = self.out.locals.push(Local {
+            ty: self.spec.mono_type(&ty),
+            kind: LocalKind::Param { index, intent },
+            ..l.clone()
+        });
+        self.src_local_ty.insert(n, ty);
+        n
+    }
+    fn local(&mut self, id: LocalId) -> LocalId {
+        self.refined_local(id, None)
+    }
+    fn refined_local(&mut self, id: LocalId, refined: Option<Type>) -> LocalId {
+        if let Some(&n) = self.frame.locals.get(&id) {
+            return n;
+        }
+        let mut l = self.input.locals[id].clone();
+        let ty = refined.unwrap_or_else(|| self.concrete(&l.ty));
+        l.ty = self.spec.mono_type(&ty);
+        // The provider may prepare storage before its activation is opened.
+        if matches!(l.kind, LocalKind::ProjectionBinding { .. }) {
+            l.kind = LocalKind::User;
+        }
+        let n = self.out.locals.push(l);
+        self.src_local_ty.insert(n, ty);
+        self.frame.locals.insert(id, n);
+        for o in self.input.obligations.iter() {
+            let kind = match o.kind {
+                ObligationKind::DropLocal(x) if x == id => ObligationKind::DropLocal(n),
+                ObligationKind::TaskScope(x) if x == id => ObligationKind::TaskScope(n),
+                ObligationKind::GpuScope(x) if x == id => ObligationKind::GpuScope(n),
+                ObligationKind::CancelContext(x) if x == id => ObligationKind::CancelContext(n),
+                _ => continue,
+            };
+            self.out.obligations.push(Obligation {
+                kind,
+                scope: o.scope,
+            });
+        }
+        n
+    }
+    fn variant(v: &mut VariantId, ty: &Type) {
+        if let (VariantId::Enum(id, _), Type::Enum(n, _)) = (v, ty) {
+            *id = *n
+        }
+    }
+    fn place(&mut self, id: PlaceId) -> PlaceId {
+        let mut p = self.input.places[id].clone();
+        p.root = self.local(p.root);
+        p.ty = if p.projections.is_empty() {
+            self.out.locals[p.root].ty.clone()
+        } else {
+            self.mono(&p.ty)
+        };
+        for proj in &mut p.projections {
+            match proj {
+                PlaceProjection::Index { index, .. } => *index = self.val(*index),
+                PlaceProjection::Column(_, ty) => *ty = self.mono(ty),
+                _ => (),
+            }
+        }
+        // Each nested payload belongs to the projected sum, not necessarily
+        // the root (e.g. a generic enum inside an Option or a record).
+        if let Some(last) = p
+            .projections
+            .iter()
+            .rposition(|proj| matches!(proj, PlaceProjection::VariantPayload { .. }))
+        {
+            let mut ty = &self.out.locals[p.root].ty;
+            for proj in &mut p.projections[..=last] {
+                ty = match proj {
+                    PlaceProjection::VariantPayload { variant, field } => {
+                        Self::variant(variant, ty);
+                        super::variant_fields(&self.spec.out, ty, *variant)[*field]
+                    }
+                    PlaceProjection::Field(i) => match ty {
+                        Type::Struct(id, _) => &self.spec.out.structs[id.0].fields[*i].ty,
+                        Type::Tuple(ts) => &ts[*i],
+                        _ => unreachable!("checked field projection"),
+                    },
+                    PlaceProjection::DerefBox => {
+                        let Type::Box(elem) = ty else { unreachable!() };
+                        elem
+                    }
+                    PlaceProjection::Index { .. } => ty.element().expect("indexed sum"),
+                    PlaceProjection::Column(_, t) => t,
+                    PlaceProjection::Region(_) | PlaceProjection::DerefPlaceRef => ty,
+                };
+            }
+        }
+        self.out.places.push(p)
+    }
+    fn place_src(&self, id: PlaceId) -> Type {
+        let p = &self.input.places[id];
+        if p.projections.is_empty()
+            && let Some(root) = self.frame.locals.get(&p.root)
+        {
+            return self.src_local_ty[root].clone();
+        }
+        self.concrete(&p.ty)
+    }
+    fn pending(&mut self, id: PendingExitId) -> PendingExitId {
+        if let Some(&n) = self.frame.pending.get(&id) {
+            return n;
+        }
+        let mut spec = self.input.semantics.pending_specs[id].clone();
+        for r in &mut spec.routes {
+            if let Some(t) = &r.payload_ty {
+                r.payload_ty = Some(self.ty(t, None).0)
+            }
+        }
+        spec.allowed_gpu_slots = spec
+            .allowed_gpu_slots
+            .iter()
+            .map(|l| self.local(*l))
+            .collect();
+        let n = self.out.semantics.pending_specs.push(spec);
+        self.frame.pending.insert(id, n);
+        n
+    }
+    fn ty(&mut self, t: &MirTy<Type>, refined: Option<Type>) -> (MirTy<Type>, Option<Type>) {
+        match t {
+            MirTy::PlaceRef(raw) | MirTy::Value(raw) => {
+                let src = refined.unwrap_or_else(|| self.concrete(raw));
+                let mono = self.spec.mono_type(&src);
+                (
+                    if matches!(t, MirTy::PlaceRef(_)) {
+                        MirTy::PlaceRef(mono)
+                    } else {
+                        MirTy::Value(mono)
+                    },
+                    Some(src),
+                )
+            }
+            MirTy::PendingExit(id) => (MirTy::PendingExit(self.pending(*id)), None),
+            MirTy::SiteTag(id) => (MirTy::SiteTag(self.activation(*id)), None),
+            MirTy::GpuScopeSlot => (MirTy::GpuScopeSlot, None),
+        }
+    }
+    fn val(&self, id: ValueId) -> ValueId {
+        self.frame.values[&id]
+    }
+    pub(super) fn src(&self, id: ValueId) -> Type {
+        self.src_val_ty[&id].clone()
+    }
+    fn fresh(&mut self) -> BlockId {
+        self.out.blocks.push(Block {
+            params: vec![],
+            instructions: vec![],
+            terminator: Terminator::Unreachable,
+        })
+    }
+    fn reserve(&mut self, b: BlockId) -> BlockId {
+        if let Some(&n) = self.frame.blocks.get(&b) {
+            return n;
+        }
+        let n = self.fresh();
+        self.frame.blocks.insert(b, n);
+        n
+    }
+    fn schedule(&mut self, b: BlockId) -> BlockId {
+        if self.frame.boundaries.contains(&b) {
+            let mapped = self.frame.blocks[&b];
+            self.exits.insert(mapped);
+            return mapped;
+        }
+        if self.frame.scheduled.insert(b) {
+            self.frame.work.push(b)
+        }
+        self.reserve(b)
+    }
+    fn edge(&mut self, e: &mut Edge) {
+        e.target = self.schedule(e.target);
+        for a in &mut e.arguments {
+            *a = self.val(*a)
+        }
+    }
+    fn tree(&mut self) -> &mut RegionTree {
+        let Structure::Structured(t) = &mut self.out.structure else {
+            unreachable!()
+        };
+        t
+    }
+    fn run(&mut self) -> Result<()> {
+        let input = self.input;
+        let Structure::Structured(tree) = &input.structure else {
+            unreachable!()
+        };
+        while let Some(old) = self.frame.work.pop() {
+            let b = self.frame.blocks[&old];
+            self.block = b;
+            let block = &input.blocks[old];
+            if tree.cleanup_entries.contains(&old) {
+                self.tree().cleanup_entries.insert(b);
+            }
+            for &v in &block.params {
+                let def = &input.values[v];
+                let (ty, src) = self.ty(&def.ty, None);
+                let kind = ValueKind::BlockParam {
+                    block: b,
+                    index: self.out.blocks[b].params.len() as u32,
+                };
+                let n = self.out.values.push(ValueDef {
+                    ty,
+                    kind,
+                    origin: def.origin,
+                });
+                self.out.blocks[b].params.push(n);
+                self.frame.values.insert(v, n);
+                if let Some(t) = src {
+                    self.src_val_ty.insert(n, t);
+                }
+            }
+            for inst in &block.instructions {
+                self.origin = inst.origin;
+                self.instruction(inst)?;
+            }
+            if let Some(region) = tree.markers.get(&old) {
+                let marker = match *region {
+                    Region::Loop {
+                        bound: LoopBound::Comptime(id),
+                        ..
+                    } => {
+                        self.expand(&input.semantics.comptime_loops[id])?;
+                        continue;
+                    }
+                    Region::Loop {
+                        continuing,
+                        merge,
+                        bound,
+                    } => Some(Region::Loop {
+                        continuing: self.reserve(continuing),
+                        merge: self.reserve(merge),
+                        bound,
+                    }),
+                    Region::Selection { .. }
+                        if matches!(block.terminator, Terminator::ComptimeBranch(_)) =>
+                    {
+                        None
+                    }
+                    Region::Selection { merge } => Some(Region::Selection {
+                        merge: self.reserve(merge),
+                    }),
+                };
+                if let Some(m) = marker {
+                    self.tree().markers.insert(b, m);
+                }
+            }
+            let term = self.terminator(block.terminator.clone())?;
+            self.out.blocks[b].terminator = term;
+        }
+        Ok(())
+    }
+    fn scalar(&self, e: &MirComptimeExpr) -> Result<Constant> {
+        self.spec
+            .src
+            .eval_scalar_with_locals(&e.0, &self.frame.subst, &self.frame.induction)
+    }
+    fn expand(&mut self, plan: &ComptimeLoopPlan) -> Result<()> {
+        let (entry, continuing, merge, start, count) = match plan {
+            ComptimeLoopPlan::Range {
+                start,
+                end,
+                body_entry,
+                continuing,
+                merge,
+                span,
+                ..
+            } => {
+                let (Constant::Integer(a), Constant::Integer(b)) =
+                    (self.scalar(start)?, self.scalar(end)?)
+                else {
+                    unreachable!()
+                };
+                (
+                    *body_entry,
+                    *continuing,
+                    *merge,
+                    a,
+                    self.spec
+                        .reserve_iterations(usize::try_from((b - a).max(0)).ok(), *span)?,
+                )
+            }
+            ComptimeLoopPlan::Pack {
+                body_entry,
+                continuing,
+                merge,
+                span,
+                ..
+            } => (
+                *body_entry,
+                *continuing,
+                *merge,
+                0,
+                self.spec.reserve_iterations(Some(self.pack.len()), *span)?,
+            ),
+        };
+        let after = self.reserve(merge);
+        let mut current = self.block;
+        // Only actual edges to a boundary advance an iteration or reach the
+        // merge. Reserving a block for a region marker is not an edge.
+        for index in 0..count {
+            let outer = self.frame.clone();
+            self.frame.work.clear();
+            self.frame.boundaries.extend([continuing, merge]);
+            let next = if index + 1 == count {
+                after
+            } else {
+                self.fresh()
+            };
+            self.frame.blocks.insert(continuing, next);
+            self.block = current;
+            match plan {
+                ComptimeLoopPlan::Range {
+                    checked_induction,
+                    mir_induction,
+                    ..
+                } => {
+                    let value = start + index as i128;
+                    if let Some(id) = checked_induction {
+                        self.frame.induction.insert(*id, Constant::Integer(value));
+                    }
+                    if let Some(id) = mir_induction {
+                        let root = self.local(*id);
+                        let p = self.root(root);
+                        let c = self.out.semantics.constants.push(MirConstant {
+                            value: MirConstantValue::Int(value),
+                            ty: Type::Int,
+                        });
+                        let v =
+                            self.emit(InstKind::Constant(c), MirTy::Value(Type::Int), Type::Int);
+                        self.store(p, v);
+                    }
+                }
+                ComptimeLoopPlan::Pack {
+                    witness_slot,
+                    binding,
+                    inner_locals,
+                    ..
+                } => {
+                    let local = self.pack[index];
+                    self.frame.subst[*witness_slot] = self.src_local_ty[&local].clone();
+                    if let Some(id) = binding {
+                        self.frame.locals.insert(*id, local);
+                    }
+                    for id in inner_locals {
+                        self.frame.locals.remove(id);
+                    }
+                }
+            }
+            let first = self.schedule(entry);
+            self.out.blocks[current].terminator = Terminator::Goto(Edge::goto(first));
+            self.run()?;
+            self.frame = outer;
+            if next == after || !self.exits.remove(&next) {
+                break;
+            }
+            current = next;
+        }
+        if count == 0 {
+            self.out.blocks[current].terminator = Terminator::Goto(Edge::goto(after));
+        }
+        if count == 0 || self.exits.remove(&after) {
+            self.schedule(merge);
+        }
+        Ok(())
+    }
+}
+mod calls;
+mod control;
+mod instructions;

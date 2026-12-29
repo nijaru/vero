@@ -5,11 +5,11 @@ use vero::backend::llvm;
 use vero::checked::{self, CheckedProgram};
 use vero::lower;
 use vero::mir::fmt::{dump_body, fingerprint};
-use vero::mir::lower::{build_function, build_specialized_module};
+use vero::mir::lower::build_function;
 use vero::mir::verify::{Verify, VerifyContext};
 use vero::mir::{ConcreteTypeEnv, Generic, MirModule, Specialized, host_legalize};
 
-fn emit((checked, sources): stage1::Program) -> (CheckedProgram, CheckedProgram, String) {
+fn emit((checked, sources): stage1::Program) -> (CheckedProgram, lower::NativeProgram, String) {
     let native = lower::specialize(&checked).unwrap();
     let entry = llvm::emit::Entry::Executable(native.checked.entry.unwrap());
     let ir = llvm::lower_native_to_llvm_ir(&native, &sources, entry, "", "").unwrap();
@@ -18,12 +18,19 @@ fn emit((checked, sources): stage1::Program) -> (CheckedProgram, CheckedProgram,
         "LLVM IR dialect type in direct IR: {ir}"
     );
     assert!(ir.contains("define i32 @main("));
-    (checked, native.checked, ir)
+    (checked, native, ir)
 }
 
-fn verify_module(program: &CheckedProgram) -> MirModule<checked::Type, Specialized> {
+fn verify_module(native: &lower::NativeProgram) -> MirModule<checked::Type, Specialized> {
+    let program = &native.checked;
+    assert!(
+        program
+            .functions
+            .iter()
+            .all(|f| f.locals.is_empty() && f.body.statements.is_empty() && f.body.tail.is_none())
+    );
     let env = ConcreteTypeEnv::new(program);
-    let module = build_specialized_module(program);
+    let module = native.mir.clone();
     let ctx = VerifyContext::structured(&env);
     for (id, body) in &module.functions {
         if let Err(errs) = body.verify(&ctx) {
@@ -62,7 +69,7 @@ fn fixture_1_hello_example_lowers_and_verifies() {
 fn fixture_2_checked_loop_safe_and_trapping_indices() {
     let (_, spec, _) = emit(stage1::check(stage1::LOOP));
     let module = verify_module(&spec);
-    let env = ConcreteTypeEnv::new(&spec);
+    let env = ConcreteTypeEnv::new(&spec.checked);
     let sum_fn = module
         .functions
         .values()
@@ -89,7 +96,7 @@ fn fixture_3_result_through_late_use_defer() {
 fn fixture_4a_singleton_accessor_has_zero_continuation_tags() {
     let (_, spec, ir) = emit(stage1::check(stage1::SINGLETON));
     let module = verify_module(&spec);
-    let env = ConcreteTypeEnv::new(&spec);
+    let env = ConcreteTypeEnv::new(&spec.checked);
     let bump_fn = module
         .functions
         .values()
@@ -128,7 +135,7 @@ fn fixture_4b_nested_five_exit_accessor_and_gpu_readback() {
     assert!(ir.contains("call ptr @__vero_gpu_download("));
     assert!(ir.contains("call void @__vero_gpu_drain("));
     let module = verify_module(&spec);
-    let env = ConcreteTypeEnv::new(&spec);
+    let env = ConcreteTypeEnv::new(&spec.checked);
     let ex_fn = module
         .functions
         .values()
@@ -297,7 +304,7 @@ fn fixture_7_and_8_portable_helper_and_gpu_barrier_preserve_structure() {
     );
 
     let module = verify_module(&spec);
-    let env = ConcreteTypeEnv::new(&spec);
+    let env = ConcreteTypeEnv::new(&spec.checked);
     let scaled_fn = module
         .functions
         .values()
@@ -310,8 +317,8 @@ fn fixture_7_and_8_portable_helper_and_gpu_barrier_preserve_structure() {
     );
 }
 
-fn check_and_specialize(source: &str) -> CheckedProgram {
-    lower::specialize(&stage1::check(source).0).unwrap().checked
+fn check_and_specialize(source: &str) -> lower::NativeProgram {
+    lower::specialize(&stage1::check(source).0).unwrap()
 }
 
 #[test]
@@ -353,7 +360,7 @@ fn rejects_wrong_capture_address_type() {
             *callee = closure;
         }
     }
-    let types = ConcreteTypeEnv::new(&p);
+    let types = ConcreteTypeEnv::new(&p.checked);
     let ctx = VerifyContext::structured(&types);
     b.verify(&ctx).unwrap();
     let flag =
@@ -376,7 +383,7 @@ fn span_and_call_abi() {
     use vero::mir::{InstKind, MirCallTarget};
     let p = check_and_specialize(stage1::SPAN);
     let m = verify_module(&p);
-    let env = ConcreteTypeEnv::new(&p);
+    let env = ConcreteTypeEnv::new(&p.checked);
     let b = &m.functions[&m.entry.unwrap()];
     assert!(
         b.0.blocks
@@ -408,7 +415,7 @@ fn fresh_mutable_argument() {
     let p = check_and_specialize(stage1::FRESH_MUT);
     let m = verify_module(&p);
     let b = &m.functions[&m.entry.unwrap()].0;
-    let arg = b.semantics.calls.iter().find(|c| matches!(c.target, MirCallTarget::Function { id, .. } if p.functions[id.0].name == "replace")).unwrap().args[0].value;
+    let arg = b.semantics.calls.iter().find(|c| matches!(c.target, MirCallTarget::Function { id, .. } if p.checked.functions[id.0].name == "replace")).unwrap().args[0].value;
     assert!(matches!(b.values[arg].ty, MirTy::PlaceRef(_)));
     let mut insts = b.blocks.iter().flat_map(|bb| &bb.instructions);
     let InstKind::AddressOf(place) = insts.find(|i| i.result == Some(arg)).unwrap().kind else {
@@ -441,7 +448,9 @@ fn callable_parameter_out_of_bounds() {
             .unwrap();
     call.args[0].parameter = 1; // The capture is not an explicit argument.
     let errors = b
-        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
+        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &p.checked,
+        )))
         .unwrap_err();
     assert!(
         errors
@@ -460,8 +469,10 @@ fn duplicate_call_slot() {
     let b = m.functions.get_mut(&m.entry.unwrap()).unwrap();
     let plan = b.0.semantics.calls.iter_mut().next().unwrap();
     plan.args[1].parameter = plan.args[0].parameter;
-    b.verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
-        .unwrap_err();
+    b.verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+        &p.checked,
+    )))
+    .unwrap_err();
 }
 
 #[test]
@@ -509,7 +520,9 @@ fn main() {
         }
     }
     let errors = b
-        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
+        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &p.checked,
+        )))
         .unwrap_err();
     assert!(
         errors
@@ -557,7 +570,9 @@ fn main() {
         assert_eq!(drains.len(), count);
         assert!(drains.iter().all(|slot| *slot == drains[0]));
         let errs = b
-            .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
+            .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+                &p.checked,
+            )))
             .unwrap_err();
         assert!(
             errs.iter().any(|e| e.message.contains("outstanding GPU")),
@@ -590,7 +605,9 @@ fn main() {
             .retain(|i| !matches!(i.kind, InstKind::Effect(ObligationOp::DrainGpu { .. })));
     }
     let errs = b
-        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
+        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &p.checked,
+        )))
         .unwrap_err();
     assert!(
         errs.iter().any(|e| e.message.contains("outstanding GPU")),
@@ -643,7 +660,9 @@ fn selector_matches_yield_site() {
     };
     b.0.semantics.constants[c].value = MirConstantValue::Int(0);
     let errs = b
-        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
+        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &p.checked,
+        )))
         .unwrap_err();
     assert!(errs.iter().any(|e| e.message.contains("selector")));
 }
@@ -764,8 +783,10 @@ fn duplicate_pending_extraction(alias: PendingAlias) {
             spec,
             route_index: 0,
         };
-        b.verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
-            .unwrap();
+        b.verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &p.checked,
+        )))
+        .unwrap();
     }
     i.id = b.0.next_inst_id();
     let mut def = b.0.values[i.result.unwrap()].clone();
@@ -773,7 +794,9 @@ fn duplicate_pending_extraction(alias: PendingAlias) {
     i.result = Some(b.0.values.push(def));
     b.0.blocks[block].instructions.push(i);
     let errs = b
-        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(&p)))
+        .verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+            &p.checked,
+        )))
         .unwrap_err();
     assert!(
         errs.iter().any(|e| e.message.contains("already consumed")),
@@ -927,7 +950,7 @@ fn loop_carried_wrapper_preserves_consumed_inner_exit() {
         no: Edge::goto(exit),
     };
     b.0.blocks[continuing].terminator = Terminator::Goto(Edge::with_args(header, [next, no]));
-    let env = ConcreteTypeEnv::new(&p);
+    let env = ConcreteTypeEnv::new(&p.checked);
     let ctx = VerifyContext::structured(&env);
     b.verify(&ctx).unwrap();
 
@@ -983,7 +1006,7 @@ fn semantic_fingerprints() {
             .map(|b| {
                 (
                     b.0.stable_key.owner_name.clone(),
-                    fingerprint(&b.0, &ConcreteTypeEnv::new(&p)),
+                    fingerprint(&b.0, &ConcreteTypeEnv::new(&p.checked)),
                 )
             })
             .collect::<std::collections::BTreeMap<_, _>>()
@@ -1008,13 +1031,16 @@ fn independent_builds_and_equal_length_bytes() {
             assert(x.len() == 3) }}"#
         ));
         let m = verify_module(&p);
-        fingerprint(&m.functions[&m.entry.unwrap()].0, &ConcreteTypeEnv::new(&p))
+        fingerprint(
+            &m.functions[&m.entry.unwrap()].0,
+            &ConcreteTypeEnv::new(&p.checked),
+        )
     };
     assert_eq!(build("abc"), build("abc"));
     assert_ne!(build("abc"), build("abd"));
 }
 
-fn nested_callers(n: usize) -> CheckedProgram {
+fn nested_callers(n: usize) -> lower::NativeProgram {
     let mut source = stage1::SINGLETON
         .split("fn bump")
         .next()
@@ -1140,7 +1166,7 @@ fn main() {
         match i.kind {
             InstKind::Call(c) => {
                 if let MirCallTarget::Function { id, .. } = b.semantics.calls[c].target {
-                    trace.push(program.functions[id.0].name.as_str())
+                    trace.push(program.checked.functions[id.0].name.as_str())
                 }
             }
             InstKind::AddressOf(_) => trace.push("address"),

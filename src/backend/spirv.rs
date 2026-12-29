@@ -2156,16 +2156,16 @@ mod tests {
     #[test]
     fn square_and_transpose() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let p = checked(&root.join("tests/specimens/gpu-transpose/main.vro"));
-        let p = &p.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let native = checked(&root.join("tests/specimens/gpu-transpose/main.vro"));
+        let p = &native.checked;
+        let mir = &native.mir;
         assert_eq!(p.gpu.kernels.len(), 2);
         for (&id, k) in &p.gpu.kernels {
             let shape = k
                 .shape
                 .each_ref()
                 .map(|dim| dim.as_const_integer().unwrap() as u32);
-            let words = kernel(p, &mir, id).unwrap();
+            let words = kernel(p, mir, id).unwrap();
             if shape == [1, 1] {
                 let ins = inspect("square", &words, shape);
                 assert!(ins.iter().any(|(op, _)| *op == 133)); // FMul
@@ -2204,9 +2204,9 @@ fn main() -> ! gpu.Error {
         .unwrap();
         let native = checked(&path);
         let p = &native.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let mir = &native.mir;
         let id = *p.gpu.kernels.keys().next().unwrap();
-        let words = kernel(p, &mir, id).unwrap();
+        let words = kernel(p, mir, id).unwrap();
         let ins = inspect("tile-loop", &words, [2, 2]);
         assert_eq!(
             ins.iter()
@@ -2221,12 +2221,12 @@ fn main() -> ! gpu.Error {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/simd_masks.vro");
         let native = checked(&path);
         let p = &native.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let mir = &native.mir;
         let map = FnId(p.functions.iter().position(|f| f.name == "probe").unwrap());
         let f = &p.functions[map.0];
         let words = compute(
             p,
-            &mir,
+            mir,
             ComputeOp::MapToHost { map: Some(map) },
             &f.params[0].ty,
             &f.return_ty,
@@ -2254,7 +2254,7 @@ fn main() -> ! gpu.Error {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/integer_bits.vro");
         let native = checked(&path);
         let p = &native.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let mir = &native.mir;
         for (name, counts) in [
             ("narrow", 3),
             ("wide", 2),
@@ -2265,7 +2265,7 @@ fn main() -> ! gpu.Error {
             let f = &p.functions[map.0];
             let words = compute(
                 p,
-                &mir,
+                mir,
                 ComputeOp::MapToHost { map: Some(map) },
                 &f.params[0].ty,
                 &f.return_ty,
@@ -2287,9 +2287,9 @@ fn main() -> ! gpu.Error {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vulkan_checked.vro");
         let native = checked(&path);
         let p = &native.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let mir = &native.mir;
         let (&id, _) = p.gpu.kernels.iter().next().unwrap();
-        let words = kernel(p, &mir, id).unwrap();
+        let words = kernel(p, mir, id).unwrap();
         let ins = inspect("record-fill", &words, [1, 1]);
         assert!(ins.iter().any(|(op, _)| *op == Op::AtomicAnd as u32));
         assert!(ins.iter().any(|(op, _)| *op == Op::AtomicOr as u32));
@@ -2298,7 +2298,7 @@ fn main() -> ! gpu.Error {
         let f = &p.functions[map.0];
         let words = compute(
             p,
-            &mir,
+            mir,
             ComputeOp::MapToHost { map: Some(map) },
             &f.params[0].ty,
             &f.return_ty,
@@ -2328,7 +2328,7 @@ fn main() -> ! gpu.Error {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/physics-table/main.vro");
         let native = checked(&path);
         let p = &native.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let mir = &native.mir;
         let map = mir
             .functions
             .values()
@@ -2342,7 +2342,7 @@ fn main() -> ! gpu.Error {
             .unwrap();
         let words = compute(
             p,
-            &mir,
+            mir,
             ComputeOp::MapToHost { map: Some(map) },
             &Type::F32,
             &Type::F32,
@@ -2361,8 +2361,9 @@ import std.compute
 import std.compute.DeviceMutSpan
 import std.gpu
 portable fn plus(a: f32, b: f32) -> f32 { return a + b }
+portable fn double(a: f32) -> f32 { return a * 2.0 }
 portable fn map(a: f32) -> f32 {
-    return comptime if true { return a * 2.0 } else { a }
+    return comptime if true { return double(a) } else { a }
 }
 pub kernel[gpu] fn fill[T: Transfer + Copy, const N: int](grid: gpu.Grid[1, N], mut xs: DeviceMutSpan[T], value: T)
     requires N > 0
@@ -2383,19 +2384,24 @@ fn main() -> ! gpu.Error {
     }
 }
 "#).unwrap();
-        let p = checked(&path);
-        let p = &p.checked;
-        let mir = crate::mir::lower::build_specialized_module(p);
+        let native = checked(&path);
+        let p = &native.checked;
+        let mir = &native.mir;
         assert_eq!(p.gpu.kernels.len(), 2);
         for (&id, k) in &p.gpu.kernels {
             let cols = k.shape[1].as_const_integer().unwrap() as u32;
-            let words = kernel(p, &mir, id).unwrap();
+            let words = kernel(p, mir, id).unwrap();
             let ins = inspect(&format!("fill-{cols}"), &words, [cols, 1]);
             assert!(ins.iter().any(|(op, a)| *op == 71 && a[1..] == [33, 1]));
         }
         let find = |name: &str| FnId(p.functions.iter().position(|f| f.name == name).unwrap());
         let map = find("map");
         let plus = find("plus");
+        for id in [map, plus] {
+            assert!(mir.device_functions.contains(&id) && mir.host_functions.contains(&id));
+            assert!(p.gpu.strict_functions.contains(&id));
+        }
+        assert!(p.gpu.kernels.values().all(|k| !k.strict_f32));
         let span = p.functions[map.0].span;
         for (name, op, tin, tout, required) in [
             (
@@ -2423,7 +2429,7 @@ fn main() -> ! gpu.Error {
                 234,
             ),
         ] {
-            let words = compute(p, &mir, op, &tin, &tout, span).unwrap();
+            let words = compute(p, mir, op, &tin, &tout, span).unwrap();
             let ins = inspect(name, &words, [COMPUTE_WIDTH, 1]);
             assert!(ins.iter().any(|(op, _)| *op == required));
             if name == "histogram_u8" {

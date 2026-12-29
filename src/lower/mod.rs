@@ -1,21 +1,35 @@
-//! Monomorphization / specialization of a check-once `CheckedProgram` into a
-//! fully concrete `CheckedProgram` for LLVM IR lowering.
-//!
-//! Invariant: consumes ONLY `&CheckedProgram` and performs pure type substitution
-//! and trait dispatch resolution — never rescans source or rechecks generic bodies.
-
+//! Instantiate reachable Generic MIR and concrete native metadata.
 use crate::checked::types::{MAX_SUBSTITUTION_NODES, find_matching_impl, substitution_fits};
 use crate::checked::{
-    Acquisition, BinaryOp, BuiltinOp, Builtins, CallTarget, Capture, CheckedArgument, CheckedArm,
-    CheckedBlock, CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind,
-    CheckedField, CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
-    CheckedPatternKind, CheckedPlace, CheckedProgram, CheckedStmt, CheckedStruct, CheckedTest,
-    CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, FunctionBoundary, GenericParams,
-    LoanProjection, LocalId, LoopId, OriginSet, ParamIntent, PoolKind, Projection, StructId,
-    TraitId, Type, VariantId, VariantPayload,
+    Acquisition, BinaryOp, BuiltinOp, Builtins, CheckedBlock, CheckedConst, CheckedEnum,
+    CheckedField, CheckedFunction, CheckedParam, CheckedProgram, CheckedStruct, CheckedTest,
+    CheckedVariant, Constant, EnumId, FnId, FunctionBoundary, GenericParams, LocalId, ParamIntent,
+    PoolKind, StructId, TraitId, Type, VariantId, VariantPayload,
 };
 use crate::diag::{DiagClass, Diagnostic, Result, Span};
+use crate::mir::{Generic, MirModule, Specialized, verify::Verify};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Fields of a concrete sum, in payload order.
+pub fn variant_fields<'p>(
+    program: &'p CheckedProgram,
+    ty: &'p Type,
+    variant: VariantId,
+) -> Vec<&'p Type> {
+    match (ty, variant) {
+        (Type::Option(inner), VariantId::Some) => vec![inner],
+        (Type::Result { ok, .. }, VariantId::Ok) => vec![ok],
+        (Type::Result { err, .. }, VariantId::Err) => vec![err],
+        (Type::Enum(id, _), VariantId::Enum(_, index)) => {
+            match &program.enums[id.0].variants[index].payload {
+                VariantPayload::Unit => Vec::new(),
+                VariantPayload::Tuple(types) => types.iter().collect(),
+                VariantPayload::Record(fields) => fields.iter().map(|f| &f.ty).collect(),
+            }
+        }
+        _ => Vec::new(),
+    }
+}
 
 fn specialize_admission(expr: &mut crate::checked::gpu::Admission, args: &[Type]) {
     use crate::checked::gpu::Admission::*;
@@ -47,10 +61,12 @@ struct FnJob {
     depth: usize,
     requested_at: Option<Span>,
 }
-mod comptime;
+mod calls;
 mod derive;
 mod erasure;
-mod expr;
+mod graph;
+mod instance;
+
 mod hash;
 pub(crate) use erasure::{Vtable, VtableEntry};
 
@@ -59,6 +75,7 @@ pub(crate) use erasure::{Vtable, VtableEntry};
 pub(crate) type DebugHooks = BTreeMap<Option<FnId>, BTreeMap<Type, FnId>>;
 
 pub struct NativeProgram {
+    pub mir: MirModule<Type, Specialized>,
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
     pub(crate) debug_hooks: DebugHooks,
@@ -74,7 +91,19 @@ pub(crate) fn specialize_for_artifact(
     program: &CheckedProgram,
     library: bool,
 ) -> Result<NativeProgram> {
+    let generic = crate::mir::lower::build_generic_module(program);
+    specialize_from_generic(program, &generic, library)
+}
+
+/// Instantiate the supplied module without revisiting checked function bodies.
+pub fn specialize_from_generic(
+    program: &CheckedProgram,
+    generic: &MirModule<Type, Generic>,
+    library: bool,
+) -> Result<NativeProgram> {
     let mut spec = Specializer {
+        generic,
+        mir: MirModule::default(),
         src: program,
         out: CheckedProgram {
             provider_invariants: vec![],
@@ -105,8 +134,8 @@ pub(crate) fn specialize_for_artifact(
             body_sensitive_checks: false,
             zeroable_structs: Default::default(),
             zeroable_enums: Default::default(),
-            partial_initializations: program.partial_initializations.clone(),
-            proven_indexes: program.proven_indexes.clone(),
+            partial_initializations: Default::default(),
+            proven_indexes: Default::default(),
             builtins: Builtins::default(),
             gpu: Default::default(),
             impls_by_trait: Vec::new(),
@@ -128,20 +157,11 @@ pub(crate) fn specialize_for_artifact(
         derive_clone_map: BTreeMap::new(),
         functions: Vec::new(),
         worklist: Vec::new(),
-        active_shapes: BTreeMap::new(),
-        pack_elements: Vec::new(),
-        local_map: BTreeMap::new(),
-        source_locals: &[],
-        extra_locals: Vec::new(),
         active_compute_callbacks: BTreeMap::new(),
         depth: 0,
         call_site: None,
         const_error: Default::default(),
-        next_expr: 1_000_000,
-        expansion_left: comptime::MAX_EXPANDED_ITERATIONS,
-        induction_values: BTreeMap::new(),
-        comptime_error: None,
-        used_locals: BTreeSet::new(),
+        expansion_left: MAX_EXPANDED_ITERATIONS,
     };
 
     // Monomorphize constants (always concrete, 1-to-1 ConstId preservation).
@@ -178,24 +198,20 @@ pub(crate) fn specialize_for_artifact(
         }
     }
 
-    for test in &program.tests {
+    for (index, test) in program.tests.iter().enumerate() {
         let err_ty = test.err_ty.as_ref().map(|t| {
             spec.register_debug(t, &Type::TextBuilder, None);
             spec.mono_type(t)
         });
-        spec.used_locals.clear();
-        spec.active_shapes.clear();
-        let body = spec.lower_block(&test.body, &[]);
-        if let Some(error) = spec.comptime_error.take() {
-            return Err(error);
-        }
-        let locals = spec.lower_locals(&test.locals, &[]);
+        let body = &generic.tests[&index].0;
+        let instance = spec.instantiate(body, body.owner.clone(), vec![], &BTreeMap::new())?;
+        spec.mir.tests.insert(index, instance);
         spec.out.tests.push(CheckedTest {
             name: test.name.clone(),
             id_json: test.id_json.clone(),
             err_ty,
-            locals,
-            body,
+            locals: vec![],
+            body: empty_block(test.span),
             span: test.span,
         });
     }
@@ -217,8 +233,30 @@ pub(crate) fn specialize_for_artifact(
         .into_iter()
         .map(|f| f.expect("every reserved function slot was filled"))
         .collect();
-    spec.out.specialize_gpu_requirements();
+    spec.mir.entry = spec.out.entry;
+    graph::classify(
+        &mut spec.mir,
+        &mut spec.out,
+        &library_exports,
+        &spec.drop_hooks,
+        &spec.debug_hooks,
+        &spec.vtables,
+    );
+    let env = crate::mir::ConcreteTypeEnv::new(&spec.out);
+    for (&id, body) in &mut spec.mir.functions {
+        body.0.stable_key = crate::mir::lower::function_key(&env, id);
+    }
+    let ctx = crate::mir::verify::VerifyContext::structured(&env);
+    for body in spec.mir.functions.values().chain(spec.mir.tests.values()) {
+        body.verify(&ctx).map_err(|errs| {
+            Diagnostic::invalid(
+                "V0901",
+                format!("invalid specialized MIR for {:?}: {errs:?}", body.0.owner),
+            )
+        })?;
+    }
     Ok(NativeProgram {
+        mir: spec.mir,
         checked: spec.out,
         drop_hooks: spec.drop_hooks,
         debug_hooks: spec.debug_hooks,
@@ -236,6 +274,8 @@ struct FunctionInstance {
 }
 
 struct Specializer<'a> {
+    generic: &'a MirModule<Type, Generic>,
+    mir: MirModule<Type, Specialized>,
     src: &'a CheckedProgram,
     out: CheckedProgram,
     drop_hooks: BTreeMap<Type, FnId>,
@@ -255,71 +295,36 @@ struct Specializer<'a> {
     // Requests reserve stable IDs before their signatures or bodies are lowered.
     functions: Vec<Option<CheckedFunction>>,
     worklist: Vec<FnJob>,
-    active_shapes: BTreeMap<LocalId, Type>,
-    // A pack is a sequence of ordinary read parameters. Visits map their
-    // symbolic binding directly to a parameter, never to a copied value.
-    pack_elements: Vec<(LocalId, Type)>,
-    local_map: BTreeMap<LocalId, LocalId>,
-    source_locals: &'a [CheckedLocal],
-    extra_locals: Vec<CheckedLocal>,
     active_compute_callbacks: BTreeMap<LocalId, FnId>,
     depth: usize,
     // The checked call currently being resolved, also used by its derived helpers.
     call_site: Option<Span>,
     const_error: std::cell::RefCell<Option<Diagnostic>>,
-    next_expr: usize,
     expansion_left: usize,
-    induction_values: BTreeMap<LocalId, Constant>,
-    comptime_error: Option<Diagnostic>,
-    used_locals: BTreeSet<LocalId>,
+}
+const MAX_EXPANDED_ITERATIONS: usize = 16384;
+fn empty_block(span: Span) -> CheckedBlock {
+    CheckedBlock {
+        span,
+        statements: Vec::new(),
+        tail: None,
+        ty: Type::Void,
+        cleanup: Vec::new(),
+        exit: None,
+    }
 }
 
 impl Specializer<'_> {
-    fn local(&self, id: LocalId) -> LocalId {
-        self.local_map.get(&id).copied().unwrap_or(id)
+    fn reserve_iterations(&mut self, count: Option<usize>, span: Span) -> Result<usize> {
+        let count = count.filter(|count| *count <= self.expansion_left)
+            .ok_or_else(|| Diagnostic::new(
+                "V0610",
+                DiagClass::ImplementationLimit,
+                format!("comptime for exceeds the program's {MAX_EXPANDED_ITERATIONS}-iteration expansion limit"),
+            ).at(span))?;
+        self.expansion_left -= count;
+        Ok(count)
     }
-
-    /// Keep LocalIds stable for cleanup plans, but don't instantiate types
-    /// used only in a discarded compile-time branch.
-    fn lower_locals(&mut self, locals: &[CheckedLocal], subst: &[Type]) -> Vec<CheckedLocal> {
-        self.lower_local_range(locals, 0, subst)
-    }
-
-    fn lower_local_range(
-        &mut self,
-        locals: &[CheckedLocal],
-        start: usize,
-        subst: &[Type],
-    ) -> Vec<CheckedLocal> {
-        locals
-            .iter()
-            .enumerate()
-            .map(|(index, local)| {
-                let id = LocalId(start + index);
-                let ty = if self.used_locals.contains(&self.local(id)) {
-                    let concrete = self
-                        .active_shapes
-                        .get(&id)
-                        .cloned()
-                        .unwrap_or_else(|| self.concrete(&local.ty, subst));
-                    self.mono_type(&concrete)
-                } else {
-                    Type::Void
-                };
-                CheckedLocal {
-                    ty,
-                    ..local.clone()
-                }
-            })
-            .collect()
-    }
-
-    fn fresh_expr_id(&mut self) -> ExprId {
-        let id = ExprId(self.next_expr);
-        self.next_expr += 1;
-        id
-    }
-
     fn concrete(&self, ty: &Type, src_subst: &[Type]) -> Type {
         let empty = GenericParams::default();
         let ty = self.reveal(&ty.substitute(src_subst));
@@ -755,9 +760,9 @@ impl Specializer<'_> {
             }
             self.out.gpu.kernels.insert(mono_id, kernel);
         }
-        self.source_locals = &f.locals;
-        self.pack_elements.clear();
         let mut params = Vec::new();
+        // Header local IDs key once-capture cleanup and need not equal ABI
+        // positions. Only the expanded pack needs fresh identities.
         let mut from_sources = f.from_sources.clone();
         let mut pack = None;
         for (index, p) in f.params.iter().enumerate() {
@@ -767,15 +772,11 @@ impl Specializer<'_> {
                 let Type::Tuple(elements) = &src_subst[slot] else {
                     unreachable!("checked pack instance")
                 };
-                pack = Some((index, witness_end));
-                for element in elements {
-                    let local = LocalId(f.locals.len() + self.extra_locals.len());
+                pack = Some((index, witness_end, elements.len()));
+                let first = self.generic.functions[&orig].0.locals.len();
+                for (offset, element) in elements.iter().enumerate() {
+                    let local = LocalId(first + offset);
                     let ty = self.mono_type(element);
-                    self.pack_elements.push((local, element.clone()));
-                    self.extra_locals.push(CheckedLocal {
-                        ty: ty.clone(),
-                        ..f.locals[p.local.0].clone()
-                    });
                     params.push(CheckedParam {
                         local,
                         ty,
@@ -810,14 +811,10 @@ impl Specializer<'_> {
                 intent: a.intent,
             });
         let is_pub = f.is_pub && src_subst.is_empty() && key.shapes.is_empty();
-        self.active_shapes = key.shapes;
         self.active_compute_callbacks = key.compute_callbacks;
-        self.used_locals.clear();
-        self.used_locals
-            .extend(params.iter().map(|param| param.local));
         // Body-only witnesses have no caller-supplied representation. Each
-        // visit fills its own slot while lowering its checked block.
-        if let Some((index, witness_end)) = pack {
+        // visit fills its own slot while instantiating the loop region.
+        if let Some((index, witness_end, count)) = pack {
             type_args.resize(type_args.len().max(witness_end), Type::Void);
             // Dependencies on named tail parameters follow the same ABI
             // shift as arguments. The pack itself cannot be a source.
@@ -826,26 +823,21 @@ impl Specializer<'_> {
                 .chain(params.iter_mut().flat_map(|p| &mut p.writeback_from))
             {
                 if source.param > index {
-                    source.param = source.param - 1 + self.pack_elements.len();
+                    source.param = source.param - 1 + count;
                 }
             }
         }
-        debug_assert!(
-            f.boundary == FunctionBoundary::CImport
-                || f.is_builtin
-                || f.params.is_empty()
-                || !f.locals.is_empty(),
-            "unchecked function reached lowering: {} ({:?})",
-            f.name,
-            f.span
-        );
-        let src_subst = &type_args;
-        let body = self.lower_block(&f.body, src_subst);
-        if let Some(error) = self.comptime_error.take() {
-            return Err(error);
+        if f.boundary != FunctionBoundary::CImport && f.accessor.is_none() {
+            let body = self.generic.functions.get(&orig).ok_or_else(|| {
+                Diagnostic::invalid("V0901", format!("missing Generic MIR for {}", f.name))
+            })?;
+            let owner = crate::mir::BodyOwner::Function {
+                id: mono_id,
+                name: body.0.stable_key.owner_name.clone(),
+            };
+            let instance = self.instantiate(&body.0, owner, type_args, &key.shapes)?;
+            self.mir.functions.insert(mono_id, instance);
         }
-        let mut locals = self.lower_locals(&f.locals, src_subst);
-        locals.append(&mut self.extra_locals);
         self.functions[mono_id.0] = Some(CheckedFunction {
             lending: f.lending.clone(),
             accessor,
@@ -860,8 +852,8 @@ impl Specializer<'_> {
             return_ty,
             result_header_err,
             from_sources,
-            locals,
-            body,
+            locals: vec![],
+            body: empty_block(f.span),
             boundary: f.boundary,
             may_suspend: f.may_suspend,
             once_captures: f.once_captures.clone(),

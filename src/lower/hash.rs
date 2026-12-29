@@ -133,71 +133,11 @@ impl Specializer<'_> {
         &mut self,
         id: FnId,
         name: &str,
-        signature: [(&str, ParamIntent, Type); 2],
+        signature: [(&'static str, ParamIntent, Type); 2],
         op: BuiltinOp,
     ) {
-        let span = Self::synth_span();
-        let mut args = vec![];
-        let mut locals = vec![];
-        let mut params = vec![];
-        for (i, (name, intent, ty)) in signature.into_iter().enumerate() {
-            args.push(CheckedArgument {
-                parameter: i,
-                acquisition: if intent.access() == ParamIntent::Mut {
-                    Acquisition::Mut
-                } else {
-                    Acquisition::Read
-                },
-                value: self.synth_local_place(LocalId(i), ty.clone()),
-            });
-            locals.push(CheckedLocal {
-                name: name.into(),
-                ty: ty.clone(),
-                mutable: intent.access() == ParamIntent::Mut,
-                borrowed: false,
-                span,
-            });
-            params.push(CheckedParam {
-                local: LocalId(i),
-                name: name.into(),
-                intent,
-                regions: Vec::new(),
-                writeback_from: Vec::new(),
-                ty,
-                span,
-            });
-        }
-        let tail = self.synth_node(
-            Type::Void,
-            CheckedExprKind::Call(CallTarget::Builtin(op), args),
-        );
-        self.functions[id.0] = Some(CheckedFunction {
-            lending: Default::default(),
-            name: name.into(),
-            inherent_on: None,
-            impl_trait: None,
-            impl_generic_count: 0,
-            is_pub: false,
-            is_builtin: true,
-            generics: GenericParams::default(),
-            params,
-            accessor: None,
-            return_ty: Type::Void,
-            result_header_err: None,
-            from_sources: vec![],
-            locals,
-            body: CheckedBlock {
-                span,
-                statements: vec![],
-                tail: Some(Box::new(tail)),
-                ty: Type::Void,
-                cleanup: vec![],
-                exit: Some(Exit::Return),
-            },
-            boundary: FunctionBoundary::Safe,
-            may_suspend: false,
-            once_captures: vec![],
-            span,
-        });
+        let mut b = self.helper(id, name.into(), signature, Type::Void);
+        b.intrinsic(op);
+        self.insert_helper(b);
     }
 }

@@ -245,6 +245,12 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
         }
     }
     for p in s.opens.iter() {
+        if P::IS_SPECIALIZED && (!p.type_args.is_empty() || !p.callable_args.is_empty()) {
+            return Err(unspecialized("accessor witnesses"));
+        }
+        for &(_, v) in &p.callable_args {
+            value(v)?;
+        }
         local(p.binding)?;
         check(&s.pending_specs, p.pending_spec)?;
         edge(&p.provider_entry)?

@@ -144,7 +144,11 @@ def check_grammar(temp):
         original = grammar / file.relative_to(copy)
         if file.is_file() and file.read_bytes() != original.read_bytes():
             sys.exit(f"Stale generated grammar: {original.relative_to(ROOT)}")
-    run("tree-sitter", "test", cwd=copy)
+    # Run the corpus against the checked-in parser after verifying its bytes.
+    # A new directory on every run defeats Tree-sitter's parser cache and
+    # charges cold initialization to the first timed case. Exercise the fresh
+    # copy separately with the query and whole-file checks below.
+    run("tree-sitter", "test", cwd=grammar)
     run("node", "test/queries.js", cwd=copy)
     files = sources()
     paths = temp / "paths"

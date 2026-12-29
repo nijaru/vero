@@ -1044,6 +1044,9 @@ pub enum CheckedOpKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenPlan {
     pub accessor: FnId,
+    /// Instance witnesses for the inlined provider, consumed at specialization.
+    pub type_args: Box<[Type]>,
+    pub callable_args: Box<[(usize, ValueId)]>,
     pub binding: LocalId,
     pub always: bool,
     pub fallible: bool,

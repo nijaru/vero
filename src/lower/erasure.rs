@@ -1,7 +1,8 @@
 //! Resolve monomorphic vtables and Box helpers from checked types and impls.
 
 use super::*;
-use crate::checked::{DynTrait, Erasure};
+use crate::checked::DynTrait;
+use crate::mir::{ErasureKind as Erasure, MirCallTarget as CallTarget};
 
 pub struct Vtable {
     pub payload: Type,
@@ -19,15 +20,16 @@ pub enum VtableEntry {
 impl Specializer<'_> {
     pub(super) fn lower_erasure(
         &mut self,
-        target: &CallTarget,
-        args: &[CheckedArgument],
+        target: &CallTarget<Type>,
+        source: Type,
+        acquisition: Acquisition,
         subst: &[Type],
-    ) -> CallTarget {
+    ) -> CallTarget<Type> {
         match target {
             CallTarget::Erase(Erasure::Concrete(interface)) => {
                 let interface = interface.map_types(|ty| self.concrete(ty, subst));
-                let source = self.concrete(&args[0].value.ty, subst);
-                let payload = if args[0].acquisition == Acquisition::Move {
+
+                let payload = if acquisition == Acquisition::Move {
                     let Type::Box(payload) = source else {
                         unreachable!("checked owner erasure")
                     };
@@ -38,7 +40,7 @@ impl Specializer<'_> {
                 CallTarget::Erase(Erasure::Native(self.vtable(payload, interface)))
             }
             CallTarget::Erase(Erasure::Callable(signature)) => {
-                let Type::Box(payload) = self.concrete(&args[0].value.ty, subst) else {
+                let Type::Box(payload) = source else {
                     unreachable!("checked callable owner")
                 };
                 let key = (*payload, signature.mode);
@@ -68,23 +70,15 @@ impl Specializer<'_> {
             }
             CallTarget::Erase(Erasure::Reborrow) => target.clone(),
             CallTarget::DynMethod {
-                trait_id,
-                method_index,
                 slot,
                 params,
                 strip_never_error,
             } => {
                 let params = params
                     .iter()
-                    .map(|param| {
-                        let mut param = param.clone();
-                        param.ty = self.mono_type(&self.concrete(&param.ty, subst));
-                        param
-                    })
+                    .map(|(intent, ty)| (*intent, self.mono_type(&self.concrete(ty, subst))))
                     .collect();
                 CallTarget::DynMethod {
-                    trait_id: *trait_id,
-                    method_index: *method_index,
                     slot: *slot,
                     params,
                     strip_never_error: *strip_never_error,
@@ -135,28 +129,5 @@ impl Specializer<'_> {
         self.vtables.push(Vtable { payload, methods });
         self.vtable_ids.insert(key, index);
         index
-    }
-
-    pub(super) fn synth_box_payload(&mut self, root: LocalId, elem: &Type) -> CheckedExpr {
-        self.synth_node(
-            elem.clone(),
-            CheckedExprKind::Place(CheckedPlace {
-                root,
-                ty: elem.clone(),
-                span: Self::synth_span(),
-                projections: vec![Projection::BoxPayload],
-            }),
-        )
-    }
-
-    pub(super) fn synth_box_compare(&mut self, elem: &Type, order: bool) -> CheckedExpr {
-        let mono_elem = self.mono_type(elem);
-        let lhs = self.synth_box_payload(LocalId(0), &mono_elem);
-        let rhs = self.synth_box_payload(LocalId(1), &mono_elem);
-        if order {
-            self.emit_cmp_expr(elem, lhs, rhs)
-        } else {
-            self.emit_eq_expr(elem, lhs, rhs)
-        }
     }
 }

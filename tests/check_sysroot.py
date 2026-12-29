@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from graphlib import TopologicalSorter
 from pathlib import Path
@@ -110,6 +111,9 @@ def smoke(path, archives, libs):
             "gimli|addr2line|backtrace|miniz_oxide|std::panicking", text
         ), binary
 
+    # The macOS C driver already supplies libSystem on the link line.
+    if sys.platform == "darwin":
+        libs = [arg for arg in libs if arg != "-lSystem"]
     core = path.parent / "core.a"
     check_symbols(core)
     with tempfile.TemporaryDirectory() as tmp:

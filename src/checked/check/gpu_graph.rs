@@ -11,39 +11,6 @@ struct Uses {
     strict_f32: bool,
 }
 
-impl CheckedProgram {
-    /// Specialization replaces trait dispatch by the selected checked function.
-    /// Propagate requirements along those exact edges, including compute callbacks.
-    pub(crate) fn specialize_gpu_requirements(&mut self) {
-        if self.gpu.kernels.is_empty() && !self.gpu.compute_runtime {
-            return;
-        }
-        let mut callers = vec![Vec::new(); self.functions.len()];
-        let mut work = Vec::new();
-        for (i, f) in self.functions.iter().enumerate() {
-            if f.is_builtin {
-                continue;
-            }
-            let mut uses = Uses::default();
-            uses.block(self, &f.locals, &f.body);
-            if uses.strict_f32 {
-                work.push(FnId(i));
-            }
-            for (callee, _) in uses.edges {
-                callers[callee.0].push(FnId(i));
-            }
-        }
-        while let Some(id) = work.pop() {
-            if self.gpu.strict_functions.insert(id) {
-                work.extend_from_slice(&callers[id.0]);
-            }
-        }
-        for (id, kernel) in &mut self.gpu.kernels {
-            kernel.strict_f32 = self.gpu.strict_functions.contains(id);
-        }
-    }
-}
-
 pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
     let uses: Vec<_> = program
         .functions

@@ -406,7 +406,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
     }
 
     let mir = super::super::verified(native)?;
-    let edges = call_graph(&mir, program.functions.len());
+    let edges = call_graph(mir, program.functions.len());
     let cyclic = cyclic_functions(&edges);
     let owners = recursive_unit_owners(program, &edges, &cyclic);
     // Default to the defining file except where a recursive caller needs
@@ -423,7 +423,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
     }
     if groups.len() <= 1 {
         let (module, c_source) =
-            super::emit_module(native, &mir, sources, entry, triple, data_layout)?;
+            super::emit_module(native, mir, sources, entry, triple, data_layout)?;
         return Ok((vec![("program".into(), module.render())], c_source));
     }
 
@@ -431,7 +431,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
     let new_unit = || {
         ModuleEmitter::new(
             native,
-            &mir,
+            mir,
             sources,
             matches!(entry, Entry::Tests(_)),
             triple,
@@ -468,7 +468,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
                 if !mir.host_functions.contains(id) {
                     return false;
                 }
-                mask_operator(program, &mir, *id)
+                mask_operator(program, mir, *id)
                     || ((inline_leaves || unit.callbacks.contains(id))
                         && scalar_leaf(&mir.functions[id].0))
             })

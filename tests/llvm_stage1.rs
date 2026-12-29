@@ -275,7 +275,7 @@ fn main() {
 }"#;
     let program = stage1::check(&source);
     let native = vero::lower::specialize(&program.0).unwrap();
-    let mir = vero::mir::lower::build_specialized_module(&native.checked);
+    let mir = &native.mir;
     assert!(mir.functions.values().any(|b| b.0.blocks.iter().flat_map(|b| &b.instructions).any(|inst|matches!(&inst.kind,vero::mir::InstKind::ForwardPending{route_map,..} if route_map.iter().any(|(src,dst)| src!=dst)))));
     let ir = qualify(program, Case::Success);
     assert!(ir.contains("forward_join"));

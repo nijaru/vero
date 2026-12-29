@@ -13,7 +13,6 @@ use crate::checked::CheckedProgram;
 use crate::diag::{Diagnostic, Result as DiagnosticResult, SourceMap};
 use crate::lower::{self, NativeProgram};
 use crate::mir::ConcreteTypeEnv;
-use crate::mir::lower::build_specialized_module;
 use crate::mir::verify::{Verify, VerifyContext};
 pub(super) use emit::lower_cgus_with_ffi;
 use std::path::{Path, PathBuf};
@@ -67,14 +66,14 @@ pub fn lower_native_to_llvm_ir_with_ffi(
     data_layout: &str,
 ) -> DiagnosticResult<(String, String)> {
     let mir = verified(native)?;
-    let (module, adapters) = emit::emit_module(native, &mir, sources, entry, triple, data_layout)?;
+    let (module, adapters) = emit::emit_module(native, mir, sources, entry, triple, data_layout)?;
     Ok((module.render(), adapters))
 }
 fn verified(
     native: &NativeProgram,
-) -> DiagnosticResult<crate::mir::MirModule<crate::checked::Type, crate::mir::Specialized>> {
+) -> DiagnosticResult<&crate::mir::MirModule<crate::checked::Type, crate::mir::Specialized>> {
     let env = ConcreteTypeEnv::new(&native.checked);
-    let mir = build_specialized_module(&native.checked);
+    let mir = &native.mir;
     let ctx = VerifyContext::structured(&env);
     for body in mir.functions.values().chain(mir.tests.values()) {
         body.verify(&ctx).map_err(|errs| {

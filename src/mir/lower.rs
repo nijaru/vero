@@ -8,14 +8,14 @@ mod indexed;
 
 use super::{
     AccessPlan, AggregateKind, Block, BlockId, Body, BodyOwner, CallArg, CallPlan, CaptureOperand,
-    ComptimeBranchPlan, ComptimeLoopPlan, ConcreteTypeEnv, DeviceInst, DispatchArm, DispatchPlan,
-    Edge, EnvironmentPlan, ExitSite, Generic, GenericTypeEnv, Inst, InstKind, Local, LocalId,
-    LocalKind, LoopBound, MirBuiltinOp, MirCallTarget, MirComptimeExpr, MirComptimePredicate,
-    MirConstant, MirConstantValue, MirModule, MirTy, MirTypeEnv, Obligation, ObligationKind,
-    ObligationOp, OpenId, OpenPlan, OriginId, PendingExitId, PendingExitSpec, PendingRoute,
-    PendingRouteSpec, Phase, Place, PlaceId, PlaceProjection, Region, RepeatLen, ResumePlan,
-    ResumeTarget, Scope, ScopeId, Specialized, StableBodyKey, StorePlan, StoreTarget, Structure,
-    StructuredBody, Terminator, TrapPlan, ValueDef, ValueId, ValueKind, ValueProjection, YieldPlan,
+    ComptimeBranchPlan, ComptimeLoopPlan, DeviceInst, DispatchArm, DispatchPlan, Edge,
+    EnvironmentPlan, ExitSite, Generic, GenericTypeEnv, Inst, InstKind, Local, LocalId, LocalKind,
+    LoopBound, MirBuiltinOp, MirCallTarget, MirComptimeExpr, MirComptimePredicate, MirConstant,
+    MirConstantValue, MirModule, MirTy, MirTypeEnv, Obligation, ObligationKind, ObligationOp,
+    OpenId, OpenPlan, OriginId, PendingExitId, PendingExitSpec, PendingRoute, PendingRouteSpec,
+    Phase, Place, PlaceId, PlaceProjection, Region, RepeatLen, ResumePlan, ResumeTarget, Scope,
+    ScopeId, StableBodyKey, StorePlan, StoreTarget, Structure, StructuredBody, Terminator,
+    TrapPlan, ValueDef, ValueId, ValueKind, ValueProjection, YieldPlan,
 };
 use crate::checked::gpu::{GpuOp, GpuType};
 use crate::checked::{
@@ -27,11 +27,6 @@ use crate::checked::{
 };
 use crate::diag::Span;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Lower a complete specialized `CheckedProgram` into concrete `StructuredBody` MIR.
-pub fn build_specialized_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
-    build_module(program, &ConcreteTypeEnv::new(program))
-}
 
 /// Retain every checked function and test before target or type specialization.
 pub fn build_generic_module(program: &CheckedProgram) -> MirModule<Type, Generic> {
@@ -119,7 +114,7 @@ fn module_identity(program: &CheckedProgram, span: Span) -> (String, usize) {
     (module_path, file)
 }
 
-pub(super) fn function_key<E: MirTypeEnv>(env: &E, id: FnId) -> StableBodyKey {
+pub(crate) fn function_key<E: MirTypeEnv>(env: &E, id: FnId) -> StableBodyKey {
     let program = env.program();
     let func = &program.functions[id.0];
     let (module_path, file) = module_identity(program, func.span);
@@ -1272,17 +1267,27 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             Expr::Closure(captures) => {
                 let mut cap_ops = Vec::with_capacity(captures.len());
                 for cap in captures {
-                    let val = if matches!(cap.intent, ParamIntent::Mut) {
-                        if let Expr::Place(p) = &cap.value.kind {
-                            let mp = self.lower_place(p)?;
-                            let pty = self.body.places[mp].ty.clone();
+                    // Formation transfers ownership independently of how the closure
+                    // later accesses the captured field (e.g. a mutable moved owner).
+                    let val = if let Expr::Place(p) = &cap.value.kind {
+                        let place = self.lower_place(p)?;
+                        let ty = self.body.places[place].ty.clone();
+                        if matches!(cap.formation, Acquisition::Read | Acquisition::Mut) {
                             self.emit_val(
-                                InstKind::AddressOf(mp),
-                                MirTy::PlaceRef(pty),
+                                InstKind::AddressOf(place),
+                                MirTy::PlaceRef(ty),
                                 cap.value.span,
                             )
                         } else {
-                            self.lower_expr(&cap.value)?
+                            let access = self.body.semantics.accesses.push(AccessPlan {
+                                place,
+                                acquisition: cap.formation,
+                            });
+                            self.emit_val(
+                                InstKind::Acquire(access),
+                                MirTy::Value(ty),
+                                cap.value.span,
+                            )
                         }
                     } else {
                         self.lower_expr(&cap.value)?
@@ -3099,6 +3104,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
         let open_id = self.body.semantics.opens.push(OpenPlan {
             accessor,
+            type_args: provider_types.clone().into(),
+            callable_args: extra_arg_vals
+                .iter()
+                .copied()
+                .filter(|(i, _)| matches!(func.params[*i].ty, Type::Callable(_)))
+                .collect(),
             binding: binding_local,
             always: acc_info.always,
             fallible: func.result_header_err.is_some(),

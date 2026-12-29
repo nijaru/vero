@@ -1888,6 +1888,8 @@ mod tests {
 
         let open_id = body.semantics.opens.push(OpenPlan {
             accessor: FnId(1),
+            type_args: Box::new([]),
+            callable_args: Box::new([]),
             binding,
             always: true,
             fallible: false,
@@ -2273,6 +2275,8 @@ mod tests {
         });
         let activation = b.semantics.opens.push(OpenPlan {
             accessor: FnId(1),
+            type_args: Box::new([]),
+            callable_args: Box::new([]),
             binding: slot,
             always: true,
             fallible: false,

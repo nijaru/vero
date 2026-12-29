@@ -495,9 +495,9 @@ fn main() -> ! gpu.Error {
 
 #[test]
 fn direct_kernel_proves_each_portable_comptime_iteration() {
-    let helper = r#"pub portable fn adjust(x: f32) -> f32 {
+    let helper = r#"pub portable fn adjust[const N: int](x: f32) -> f32 {
     var y = x
-    comptime for i in 1..4 {
+    comptime for i in 1..N {
         if i == 2 { y *= 2.0 } else { y += 1.0 }
     }
     comptime for _ in 0..0 { y = 0.0 }
@@ -510,7 +510,7 @@ import std.compute.DeviceMutSpan
 import .kernels.adjust
 
 kernel[gpu] fn apply(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
-    for mut x in grid.partition(mut xs) { x = adjust(x) }
+    for mut x in grid.partition(mut xs) { x = adjust.[4](x) }
 }
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
@@ -519,14 +519,25 @@ fn main() -> ! gpu.Error {
     d.submit(apply, gpu.linear(1), mut xs)?.wait()?
     var host = [0.0f32]
     d.download_async(data.span(), mut host)?.wait()?
-    assert(host[0] == 9.0)
+    assert(host[0] == adjust.[4](3.0))
+    print(host[0]) catch _ => trap()
 }
 "#,
         helper,
     );
     ok(f.cli(&["check"]));
     if gpu_required() {
-        ok(f.cli(&["run"]));
+        let run = || {
+            let output = f.cli(&["run"]);
+            let value = String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .parse::<f32>();
+            ok(output);
+            value.unwrap()
+        };
+        assert_eq!(run(), 9.0);
+        f.write("kernels/lib.vro", &helper.replace("y *= 2.0", "y *= 3.0"));
+        assert_eq!(run(), 13.0);
     }
     f.write(
         "kernels/lib.vro",

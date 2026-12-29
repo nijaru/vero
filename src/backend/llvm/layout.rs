@@ -5,7 +5,7 @@
 use super::ir::LlvmType;
 use crate::checked::representation::{self, Bytes};
 use crate::checked::{
-    CheckedParam, CheckedProgram, PoolKind, SyncKind, TableKind, Type, VariantId, VariantPayload,
+    CheckedParam, CheckedProgram, PoolKind, SyncKind, TableKind, Type, VariantId,
 };
 use crate::mir::{MirTy, PendingExitSpec, SemanticTables};
 
@@ -283,26 +283,7 @@ pub fn variants(program: &CheckedProgram, ty: &Type) -> Vec<VariantId> {
     }
 }
 
-pub fn variant_fields<'p>(
-    program: &'p CheckedProgram,
-    ty: &'p Type,
-    variant: VariantId,
-) -> Vec<&'p Type> {
-    match (ty, variant) {
-        (Type::Option(inner), VariantId::Some) => vec![inner],
-        (Type::Result { ok, .. }, VariantId::Ok) => vec![ok],
-        (Type::Result { err, .. }, VariantId::Err) => vec![err],
-        (Type::Option(_), VariantId::None) => Vec::new(),
-        (Type::Enum(id, _), VariantId::Enum(_, index)) => {
-            match &program.enums[id.0].variants[index].payload {
-                VariantPayload::Unit => Vec::new(),
-                VariantPayload::Tuple(types) => types.iter().collect(),
-                VariantPayload::Record(fields) => fields.iter().map(|f| &f.ty).collect(),
-            }
-        }
-        _ => Vec::new(),
-    }
-}
+pub use crate::lower::variant_fields;
 
 pub fn indirect(param: &CheckedParam) -> bool {
     indirect_input(param.intent, &param.ty)
