@@ -89,12 +89,12 @@ There is no preset line limit. For untrusted input, set a byte budget
 such as `stdin().lines(limit: 65536)`. It counts bytes before LF or
 through EOF for an unterminated record. The budget counts the CR even
 when `crlf: true` removes it from the result. Exactly the limit is allowed;
-`limit: 0` permits only empty lines. If a line exceeds the limit, the cursor reads at most one byte
-beyond it and reports `IoError.TooLarge` on this and later traversals
-without reading further. It does not scan for the next line.
+`limit: 0` permits only empty lines. If a line exceeds the limit, the cursor
+reads at most one byte beyond it and reports `IoError.TooLarge` without
+scanning for the next line. Read failure or allocation refusal during refill
+returns `IoError.Read`. The cursor reports either error once, then returns
+`None` on every subsequent call to `next()`.
 
-Read failure or allocation refusal during refill returns `IoError.Read`.
-Later attempts return the same error without reading.
 A malformed line within the byte limit returns `IoError.InvalidUtf8` and
 consumes that line without visiting it. Effects from earlier visits remain.
 A later traversal of the same cursor resumes with the next line, or reaches

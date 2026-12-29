@@ -355,10 +355,10 @@ At a borrowed range parameter, `f(array)` and `f(list)` can supply `[T]`;
 
 - Traits and ordering: `Real`, `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`,
   `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`, `Order`,
-  `Ordering`, `Hash`, `Debug`, `Display`, `TextSink`.
+  `Ordering`, `Hash`, `Debug`, `Display`, `Diagnostic`, `TextSink`.
 - Traversal: `Cursor`, `Control`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
-  `Array`, `Box`, `List`, `Range`, `Index`, `Map`, `Set`,
+  `Array`, `Box`, `List`, `Range`, `Index`, `Mut`, `Map`, `Set`,
   `Arena`, `ArenaVal`, `Pool`, `PoolView`, `Id`, `Table`, `TableSpan`,
   `MutTableSpan`.
 - Sharing and tasks: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`, `Scope`,

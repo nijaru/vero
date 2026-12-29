@@ -15,7 +15,8 @@ need to start a separate server. Highlighting works without the compiler.
 
 Run shell commands from the repository root unless noted. To check navigation,
 open [Ledger](../examples/ledger/README.md) and go to the definition of
-`post` in [main.vro](../examples/ledger/src/main/main.vro). It should open
+`post_batch` in `book.post_batch(...)` in
+[main.vro](../examples/ledger/src/main/main.vro). It should open
 [the store module](../examples/ledger/src/store/lib.vro).
 
 ## Zed

@@ -58,9 +58,9 @@ fn decode_string(self) -> Text? ! AllocationError
 fn items(self) -> Items? from value self
 fn members(self) -> Members? from value self
 
-# Items, Members
-fn Items.next(mut self) -> Value? from value self
-fn Members.next(mut self) -> (Value, Value)? from value self
+# Cursor implementations
+fn Items.next(mut self) -> Value? from self
+fn Members.next(mut self) -> (Value, Value)? from self
 ```
 
 `offset` is the start of the value in UTF-8 bytes. `raw` is its original
@@ -81,11 +81,9 @@ item that was visited.
 Cursors advance in source order in constant time per item or member, skipping
 each indexed subtree without rescanning it. Member visits return the string
 key and value; repeated names remain visible. Once exhausted, a cursor stays
-at EOF. Advancing changes only the position. For `Items`, `Members` and `Fields`, the inherent `next` takes precedence
-and returns `from value self`, so results can coexist across steps.
-Generic `Cursor` callers see the trait's `from self` instead.
-Keep the document and source live as you read their dependent views; copy or
-decode the pieces that must outlive them.
+at EOF. `Items`, `Members` and `Fields` all implement `Cursor.next` with
+`from self`. Finish using each borrowed value and its views before advancing
+the cursor. Copy or decode anything you need to keep.
 
 ### Reading a closed set of object fields
 
@@ -105,7 +103,7 @@ explicit `null` without allocating a table of object members:
 ```vero
 var fields = object.fields([("title", Key.Title), ("labels", Key.Labels)])?
 for pair in mut fields {
-    let (key, value) = pair?
+    let (key, value) = (take pair)?
     match key {
         .Title => { title = if value.kind() == .Null { .Clear } else { .Replace(read_text(value)?) } },
         .Labels => { labels = if value.kind() == .Null { .Clear } else { .Replace(read_labels(value)?) } },
@@ -130,12 +128,12 @@ constructor inspects the object's members.
 
 Traversal follows source order. An unlisted name returns `Unknown(offset)`;
 revisiting a name returns `Duplicate(offset)`. Both offsets point to the
-opening quote in the input. The cursor does not advance on either error or
-on a key decoding failure. It advances before visiting an accepted field,
-so a caller can break and resume without seeing that field again. A break
-does **not** certify the rest of the object. A caller's value-conversion
-error therefore need not lose to a later duplicate; JSON *syntax* errors
-are still reported earlier by `parse`.
+opening quote in the input. The cursor consumes each member before checking
+its key. After either error or a key decoding failure, `next()` proceeds to
+the following member. Breaking leaves the cursor past the visited field
+without checking the rest of the object. A caller can therefore report a
+value-conversion error before a later duplicate. `parse` has already checked
+the entire input for syntax errors.
 
 Indexing uses O(`N`) inline space, no heap allocation and one hash per
 name. With well-distributed hashes, construction takes linear time in the

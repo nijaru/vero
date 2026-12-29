@@ -32,8 +32,9 @@ a caller what must stay alive; the caller needn't inspect a private body.
    cannot publish loans. Traps abort without unwinding.
 7. **Execution preserves access.** Hosted lightweight tasks use ordinary
    functions. Freestanding code supplies its own execution facilities.
-   CPU, GPU, and TPU placement checks ownership, thread safety, memory
-   spaces, and target capabilities against the same program. Storage stays
+   CPU and GPU placement check ownership, thread safety, memory spaces
+   and target capabilities against the same program. Tensor targets
+   [are reserved](08-concurrency-and-compute.md). Storage stays
    protected until all agents that can access it have stopped.
 8. **The trust boundary is explicit.** `unsafe` covers low-level
    obligations outside the checker. `extern "C"` marks the C ABI boundary.

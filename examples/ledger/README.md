@@ -30,6 +30,23 @@ Try `vero run -- deposit:1250 lunch:4.75`. The amount must be an integer.
 The command writes `Posting(Amount(InvalidDigit))` to stderr and exits with
 status 1. It writes nothing to stdout, not even the valid deposit.
 
+## Inspect a build
+
+Run these from the package directory:
+
+```sh
+vero inspect src/model --layout --decl Entry
+vero inspect --mir --decl main
+vero inspect --mir --decl main --opt 2
+vero inspect --llvm --decl main --opt 0
+vero build --opt 0 --timings
+```
+
+The first command shows how an entry stores its label and amount. Compare
+the structured control flow of `main` with the specialized host body, then
+look at the LLVM input for a fast edit build. Repeat the last command
+without editing a file and check `native_cache_hit` on stderr.
+
 ## Retry a batch
 
 `Ledger.post_batch` accepts a sequence of posting strings. It parses and

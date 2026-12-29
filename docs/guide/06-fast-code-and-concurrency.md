@@ -92,6 +92,47 @@ fn main() {
 Without `& active`, the comparison would count two zeros: the reading and
 one fill lane.
 
+## Guard a caller-selected width
+
+`simd_chunks` needs a width in `1..=64`. A `comptime if` proves that bound
+inside the vector branch. Here a caller can pass `0` to request a scalar scan.
+
+```vero
+fn zeros[const W: int](xs: [i32]) -> int {
+    var count = 0
+    comptime if W >= 1 and W <= 64 {
+        let (chunks, tail) = xs.simd_chunks.[W]()
+        for v in chunks {
+            count += (v == 0).count()
+        }
+        for x in tail {
+            if x == 0 {
+                count += 1
+            }
+        }
+    } else {
+        for x in xs {
+            if x == 0 {
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
+fn main() {
+    let xs: Array[i32, 3] = [0, 1, 0]
+    print(zeros.[2](xs), zeros.[0](xs))?
+}
+```
+
+```text
+2 2
+```
+
+Width two counts one zero in a full group and one in the tail. Width zero
+uses only the scalar loop.
+
 ## Choose a storage lifetime
 
 Use an `Arena` for data that expires together, such as a parsed batch.

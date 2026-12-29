@@ -65,7 +65,8 @@ binding, as in `let count = values.len()`. The compiler infers both types.
 
 Read `int? ! ParseIntError` from the outside in. The outer type is
 `Result[Option[int], ParseIntError]`. Writing `!` lets `reading` return
-a success value directly. Its last expression supplies that value.
+a success value directly: `return None` and `return Some(int.parse(field)?)`
+both supply the `Option[int]` without an explicit `Ok`.
 
 | Field | Inside `reading` | Inside `collect` |
 | --- | --- | --- |

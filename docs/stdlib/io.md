@@ -211,7 +211,8 @@ and pass `mut input`. On this cursor, `Read(.InvalidUtf8)` consumes one
 malformed record. Calling `max_by` again ranks only the remaining input.
 To skip bad records **without losing the earlier winner**, keep the
 winner outside the call to `next()` and continue only on `.InvalidUtf8`.
-Stop on `.TooLarge` or `.Read`: either would repeat indefinitely.
+`.TooLarge` and `.Read` end the stream: the cursor reports the error once,
+then returns `None`.
 A generic `Cursor[Result[Str, IoError]]` need not advance on any error, even `.InvalidUtf8`.
 
 The predicate runs once per line, then the key once per match. The

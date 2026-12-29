@@ -38,7 +38,7 @@ from public signatures alone.
   depends on the operation and [target](#platform-support); strict placement
   never silently substitutes a CPU implementation.
 - **One checked program for people and tools.** Generics check once against
-  their declared bounds. `vero check`, `vero fmt`, `vero test`,
+  their declared bounds. `vero check`, `vero test`,
   `vero inspect --api`, and `vero lsp` all report the same checked semantics.
 
 ## At a glance
@@ -89,10 +89,11 @@ cargo install --locked --path . --root "$prefix"
 python3 scripts/build_sysroot.py --out "$prefix/lib/vero"
 ```
 
-The installed compiler never runs Rust tools. Checking, formatting,
-inspection and LSP need only `vero`. Native builds use LLVM and the prebuilt
-runtime in `lib/vero` next to `bin`. Set `VERO_SYSROOT` to use a different
-runtime directory.
+The installed compiler never runs Rust tools. Put `$prefix/bin` on `PATH`.
+Checking, formatting, LSP and most inspection need only `vero`.
+Native builds and `inspect --llvm` use the prebuilt runtime in `lib/vero`
+next to `bin`. Native builds also need LLVM. Set `VERO_SYSROOT` to use a
+different runtime directory.
 
 Create and run a new package:
 
@@ -105,10 +106,12 @@ vero test
 
 Common commands:
 
-- `vero check [path]` — type- and borrow-check a file or package (`--all` includes unimported modules).
-- `vero build [--opt 0|2]` — build a native binary (default `--opt 2`).
+- `vero check [path]` — check a file or module directory. Run `vero check --all` inside a package to include unimported modules.
+- `vero build [--opt 0|1|2|3]` — build a native binary (default `--opt 2`).
 - `vero fmt [--check]` — format Vero source files.
-- `vero inspect --public` / `--api` — print a package's public interface as text or JSON.
+- `vero inspect --public` / `--api` — print the selected module's public interface as text or JSON.
+- [`vero inspect --mir`, `--llvm` or `--layout`](docs/spec/09-representation-and-tooling.md#inspecting-generated-code-and-layout) — examine generated code or data layout.
+- `vero build --timings` — see [compiler time and cache reuse](docs/spec/09-representation-and-tooling.md#compiler-timings) on stderr.
 - `vero lsp` — run the language server over stdio ([editor setup](editors/README.md)).
 
 ## Platform support
@@ -117,8 +120,8 @@ Common commands:
 | --- | --- |
 | Native CPU (macOS arm64, Linux x86-64) | Qualified with LLVM 23 |
 | Metal (Apple Silicon) | Tested on hardware |
-| Vulkan (Linux) | Tested on Mesa Lavapipe (software) |
-| CUDA and hardware Vulkan | Experimental; not hardware-qualified |
+| Vulkan (Linux) | Tested on Mesa Lavapipe (software) and NVIDIA RTX 4090 |
+| CUDA (Linux) | Tested on NVIDIA RTX 4090 |
 
 ## Documentation
 

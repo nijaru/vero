@@ -93,9 +93,29 @@ the total in decimal and hexadecimal:
 42 2a
 ```
 
-**Try a module edit.** Remove just `pub` from the import. The executable
-can still call `total`, but the test file can no longer see it. Restore
-`pub` and run the tests again.
+## Change a public signature
+
+Run `vero check --timings` twice without editing. Look for
+`check_cache_hit=true` on the warm run. Now let callers supply a starting
+balance. In `src/stats/lib.vro`, change the parameter list to
+`(samples: [int], initial: int)` and start with `var sum = initial`.
+
+Run `vero check --message-format json`. On stderr, `V1010` reports
+`missing required argument initial`. Follow `primary` to the call in
+`src/main.vro` and `related` to the new parameter in `src/stats/lib.vro`.
+
+Change `total(samples)` to `total(samples, 0)` in both `src/main.vro` and
+`src/main_test.vro`. Ordinary checks skip test files, so run both commands:
+
+```sh
+vero check --timings
+vero test
+```
+
+Compare the edited check's `check_cache_hit=false` and `wall` time with
+the warm run. Both tests should still pass. To exercise the new argument,
+change the first assertion to `assert(total(samples, 8) == Ok(50))` and
+rerun `vero test`.
 
 For editor diagnostics, configure your language client to start `vero lsp`
 over standard input and output. See [editor setup](../../editors/README.md)

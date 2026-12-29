@@ -9,13 +9,18 @@ disjointness, result dependencies, task and launch obligations, and
 target capabilities. Separate compilation exports the public facts
 callers can use without exposing private bodies.
 
-CPU, GPU and tensor lowering consume this checked program. Native CPU
-code goes through LLVM. Device backends emit target-specific
-shader source or SPIR-V.
-Generic instantiation substitutes types and constants and applies
-already-checked refinements. Lowering never rescans source to recover
-meaning or rechecks a specialized body. It preserves evaluation order,
-moves, typed failures, cleanup, and declared numerical policy.
+Each checked body produces generic mid-level IR (MIR). Ownership, capture
+and suspension analyses use its control flow, including cleanup paths.
+Specialization substitutes types and constants and applies already-checked
+refinements. Lowering never rescans source to recover meaning or rechecks
+a specialized body. It preserves evaluation order, moves, typed failures,
+cleanup and declared numerical policy.
+
+The host and device paths share MIR verification. Host lowering can use
+general control flow and emits LLVM 23 IR directly. Device lowering keeps
+structured selections and loops for Metal and CUDA source or Vulkan SPIR-V.
+The current compiler targets the host CPU and supported GPUs. Tensor
+placement is reserved.
 
 At joins preserve possible backing dependencies separately from access
 authority, stored cell contents and the dependencies of earlier loads.
@@ -37,8 +42,8 @@ Mutable value semantics permit copy elision and scalar replacement
 when they preserve observable identity and destruction. Checked
 disjointness can justify structure-of-arrays layout for unexposed
 storage, SIMD vectorization, or parallel partitioning. Direct traversal
-preserves source order and early exits. GPU and tensor lowering
-honor explicit in-place APIs without hidden bufferization copies.
+preserves source order and early exits. GPU lowering honors explicit
+in-place APIs without hidden buffer copies.
 This guarantee covers storage passed for in-place update. Separate
 scratch and data transfers must follow the operation's declared
 storage and placement contract.
@@ -189,6 +194,9 @@ for test IDs and `vero inspect --api`. The module is executable if it
 defines `main`. Directory and bare invocations require a manifest.
 See [explicit formatter paths](#formatter-vero-fmt) for per-path discovery.
 
+The CLI builds for the host. Manifest OS and architecture selectors choose
+files for that target; they do not request cross-compilation.
+
 `TARGET` selects a participating module directory or a `.vro` file in one
 (selecting the whole module). It must belong to the selected package.
 An explicitly targeted file excluded from the current build, such as a
@@ -213,6 +221,9 @@ all modules in the package.
 | `vero lsp` | Serves the Language Server Protocol over standard input and output. |
 | `vero inspect [TARGET] [--decl NAME] [--json \| --api \| --public]` | Inspects the checked module or a named declaration. `--api` selects the public interface. |
 | `vero inspect FILE --at LINE:COL [--json]` | Inspects the operation at a one-based line and Unicode-scalar column. |
+| `vero inspect [TARGET] --mir [--opt LEVEL] [--decl NAME] [--json]` | Shows checked definitions, or reachable host instances with `--opt`. |
+| `vero inspect [TARGET] --llvm [--opt LEVEL] [--decl NAME] [--json]` | Shows the IR supplied to LLVM, grouped by codegen unit. |
+| `vero inspect [TARGET] --layout [--decl NAME] [--json]` | Shows concrete host layouts for structs and enums. |
 
 `vero init` defaults to the current directory and uses the directory name
 as the [package name](01-syntax-and-modules.md#packages-and-source-files)
@@ -260,7 +271,9 @@ and reuse the caller’s successful check if the import routes and checked
 facts still agree. Identical written signatures alone are insufficient:
 a body edit can change `may_suspend`. `inspect` reuses a rendered answer
 only for the same query and matching sources, since even a private edit
-can shift locations. Neither cache supplies checked bodies for lowering.
+can shift locations. `inspect --llvm` always regenerates the IR because it
+also depends on the sysroot and partitioning policy. Neither cache supplies
+checked bodies for lowering.
 
 Native builds resolve imports before looking up an artifact. The key
 includes every source file in each loaded module, including private
@@ -269,6 +282,9 @@ does not require a rebuild. After a change to a loaded file, the compiler
 checks and lowers the selected program again. If the generated LLVM IR, C
 adapters, runtime and link inputs still match a cached build under the
 same toolchain and options, it can reuse that binary.
+
+Levels 0 and 1 split eligible executables and test harnesses into codegen
+units for faster edits. Levels 2 and 3 default to whole-program compilation.
 
 When partitioning an executable or test harness, the compiler groups
 specialized functions into stable, weighted codegen units, with a separate
@@ -292,6 +308,23 @@ Native cache keys include manifest link lists, **not the contents of
 external native libraries**. If you replace one in place, use `--no-cache`
 for each affected build, run or test, or remove the package’s `.vero-cache`
 before resuming cached builds. A bypass does not refresh an old artifact.
+
+### Compiler timings
+
+Add `--timings` to `check`, `build`, `run`, `test`, `fmt` or `inspect` to
+report elapsed time, worker CPU time, phases and cache reuse on stderr.
+`VERO_TIMINGS=1` enables the same report. For `run` and `test`, the report
+precedes execution and excludes the program or tests. Phases can overlap;
+do not add them to estimate elapsed time.
+
+With `--message-format json`, distinguish the report from diagnostics by
+`"event":"timing"`. The version 1 record includes `wall_ms`, `worker_cpu_ms`,
+`phases` (milliseconds), `check_cache_hit`, `native_cache_hit`, `changed_cgus`,
+`total_cgus` and `emitted_bytes`. `db_hits` and `db_misses` count database
+reuse separately from `cgu_cache_hits` and `cgu_cache_misses`. The report
+also lists `sysroot_components`. A native cache hit can skip emission
+entirely. Bypassing a cache is not a lookup miss. Use `--json` separately
+to request structured inspection on stdout.
 
 ## Diagnostics
 
@@ -387,6 +420,33 @@ Inferred capture and access details appear there only where they
 are part of the public contract. Private field layouts, bodies,
 and hidden concrete types stay private. A failed check does not
 produce a partial successful artifact.
+
+### Inspecting generated code and layout
+
+Use one representation view at a time. These views can show implementation
+details, including private fields. They cannot be combined with `--public`,
+`--api` or `--at`. Select the module defining the item, not a facade that
+re-exports it. Use `--decl` to narrow the view; if several methods share
+a name, choose a qualified name from the diagnostic.
+
+- `--mir` verifies and prints the selected module’s generic bodies. With
+  `--opt 0` through `--opt 3`, it shows reachable specialized host bodies
+  instead. The profiles share this lowering, so the MIR may be identical.
+  A definition with no reachable host instance contributes no body.
+- `--llvm` uses the host sysroot and the requested build profile (default
+  `2`; JSON records `opt: null` when omitted). It shows the compiler’s
+  input to LLVM, **before** LLVM optimization, not final machine code.
+  With `--decl`, only matching concrete definitions
+  are shown. Use the unfiltered view to compare whole codegen units.
+- `--layout` shows byte sizes, alignments, field offsets, enum tags and
+  payloads, and how arguments are passed. A generic declaration needs a
+  concrete instance. This describes the current target, not a stable ABI.
+
+With `--json`, each view reports `schema_version` (currently `1`),
+`compiler_revision`, `mode` and one collection: `bodies` for MIR, `modules`
+for LLVM or `types` for layouts. LLVM modules include the unit `stem`, IR
+text, byte count and SHA-256 hash. Unlike the public interface artifact,
+these views can change with compiler internals.
 
 ## Test runner (`vero test`)
 

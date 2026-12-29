@@ -78,13 +78,14 @@ line without a terminator.
   consumes both inputs and `(take summary).report()?` consumes the summary
   even on failure. On success the report owns a sorted `List[ServiceRow]`
   with the original service names.
-- [output](src/output/lib.vro) borrows a `view [ServiceRow]` for either format.
+- [output](src/output/lib.vro) borrows `report: [ServiceRow]` for either format.
   Pass the whole list or a slice for a preview. The table folds over just
   those rows to size the service column, then streams aligned cells
   to a buffered writer without building a string per row. `write_json`
   borrows a JSON writer and emits one array, even inside a larger document.
-  The caller finishes the document and flushes the sink. After a sink
-  error it can recover the sink with `into_inner`, not replay the report.
+  `json.Writer` borrows its sink. The caller finishes the document, then
+  flushes the sink. `into_inner` belongs to `buffer.Writer`, which owns
+  its underlying writer.
 
 [vero.toml](vero.toml) selects `src/main` as the entry point. Inspect `src`
 to see the reusable API exported by [the package facade](src/lib.vro):

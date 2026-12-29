@@ -21,7 +21,8 @@ For integer addition, subtraction and multiplication, `try_add`, `try_sub`
 and `try_mul` return `T ! NumericError` instead of trapping on overflow.
 The `wrapping_` variants reduce the result modulo `2^width`, where `width`
 is the type width in bits. The `saturating_` variants clamp to the nearest
-endpoint. shift counts and population counts. See [numeric methods](../stdlib/core.md#numeric-methods).
+endpoint. See [numeric methods](../stdlib/core.md#numeric-methods) for
+wrapping shift counts and `count_ones`.
 
 `Index.[N].new(i: int) -> Index[N] ! NumericError` requires `0 <= i < N`
 for success and returns `NumericError` otherwise. A nonpositive bound admits

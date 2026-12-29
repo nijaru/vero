@@ -4,8 +4,8 @@ Try a language feature in a [single file](#single-file-programs), or follow
 one of these packages from input to output:
 
 - [Frequency](frequency/README.md) counts words from `stdin` in order of
-  first appearance, borrowing complete words from a fixed buffer and
-  allocating only for new keys.
+  first appearance. It borrows complete words from a fixed input buffer,
+  grows a pending buffer for split words and stores each new key once.
 - [Interpreter](interpreter/README.md) evaluates expressions, saves names
   across lines and captures values in nested functions. Run a file or
   recover from a bad definition in the interactive session.

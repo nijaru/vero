@@ -36,7 +36,7 @@ Put `vero` on the editor's `PATH` or set the executable in **User Settings**:
 Do not include `lsp` in the path. Reload the window after changing either
 setting. To use just the syntax features, turn off `vero.server.enable`.
 To check the server, open `examples/ledger/src/main/main.vro` and try
-**Go to Definition** on `post` in `book.post(...)`. Check **Output → Vero**
+**Go to Definition** on `post_batch` in `book.post_batch(...)`. Check **Output → Vero**
 and `vero lsp --help` in the integrated terminal if the server won't start.
 
 ## Package only the grammar
