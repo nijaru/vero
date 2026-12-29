@@ -59,11 +59,7 @@ use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
 use ast::{Condition, ExprKind as E, ForHead, PatternKind as P, StmtKind};
 
-#[derive(Clone, Copy)]
-pub(super) enum Owner {
-    Function(FnId),
-    Test(usize),
-}
+pub(super) use crate::checked::DefinitionOwner as Owner;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
@@ -87,6 +83,7 @@ pub(super) fn check(
         .is_some_and(|id| checker.checked.functions[id.0].boundary == FunctionBoundary::Unsafe);
     let reporting = function.is_some() && function == checker.reporting_entry;
     let mut body = Body {
+        owner: Some(owner),
         reporting,
         scopes: Scopes::new(checker.import_site),
         checker,
@@ -207,12 +204,16 @@ pub(super) fn declaration_expression(
     env: TypeEnv,
     source: &ast::Expr,
     hint: Option<&Type>,
+    owner: Option<FnId>,
 ) -> Result<CheckedExpr> {
-    expression_body(checker, env).expr(source, hint)
+    let mut body = expression_body(checker, env);
+    body.owner = owner.map(Owner::Function);
+    body.expr(source, hint)
 }
 
 fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'a, 'h> {
     Body {
+        owner: None,
         reporting: false,
         scopes: Scopes::new(checker.import_site),
         checker,
@@ -365,6 +366,7 @@ impl<'h> Scopes<'h> {
 }
 
 struct Body<'a, 'h> {
+    owner: Option<Owner>,
     checker: &'a mut Checker<'h>,
     env: TypeEnv,
     ret: Type,

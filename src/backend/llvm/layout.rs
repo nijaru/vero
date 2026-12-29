@@ -69,6 +69,12 @@ pub fn layout_of(program: &CheckedProgram, ty: &Type) -> LlvmLayout {
 }
 
 impl TargetLayout {
+    pub fn for_host() -> Self {
+        Self {
+            ptr_bytes: std::mem::size_of::<usize>() as u64,
+        }
+    }
+
     fn pointer(self) -> LlvmLayout {
         LlvmLayout::new(LlvmType::Ptr, self.ptr_bytes, self.ptr_bytes)
     }

@@ -10,6 +10,8 @@ use crate::mir::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod cluster;
+
 type Module = MirModule<Type, Specialized>;
 
 // A specialized traversal can live in a different unit from its mapper
@@ -91,45 +93,23 @@ pub(super) fn mask_operator(program: &CheckedProgram, mir: &Module, id: FnId) ->
         })
 }
 
-fn stable_fn_symbols(program: &CheckedProgram, sources: &SourceMap) -> Vec<String> {
-    let mut symbols = vec![String::new(); program.functions.len()];
-    let mut groups: BTreeMap<String, Vec<(u32, u32, usize)>> = BTreeMap::new();
-    for (index, function) in program.functions.iter().enumerate() {
-        let file = if function.span.file.0 == u32::MAX {
-            "builtin".to_owned()
-        } else {
-            sources.get(function.span.file).path.display().to_string()
-        };
-        let params: Vec<String> = function
-            .params
-            .iter()
-            .map(|p| param_abi_ty(program, p).to_string())
-            .collect();
-        let ret = layout_of(program, &function.call_type()).ty;
-        // Closure display names contain a diagnostic byte offset. Group by
-        // file and ABI instead; the ordinal below uses lexical order, never
-        // the offset itself. The native index breaks ties between instances
-        // of one literal whose distinct type arguments erase to the same ABI.
-        let name = if function.name.starts_with("closure@") {
-            "closure@"
-        } else {
-            &function.name
-        };
-        let base_key = format!("{file}::{name}({})::{ret}", params.join(","));
-        let hash = crate::util::sha256_hex16(base_key.as_bytes());
-        groups
-            .entry(hash)
-            .or_default()
-            .push((function.span.start, function.span.end, index));
+fn stable_fn_symbols(mir: &Module, count: usize) -> Vec<String> {
+    let mut symbols = vec![String::new(); count];
+    let mut groups = BTreeMap::new();
+    for &id in &mir.host_functions {
+        let key = &mir.functions[&id].0.stable_key;
+        let hash = key.symbol_hash();
+        groups.entry(hash).or_insert_with(Vec::new).push((key, id));
     }
     for (hash, mut entries) in groups {
-        entries.sort_unstable();
-        if entries.len() == 1 {
-            symbols[entries[0].2] = format!("vero_f_{hash}");
-        } else {
-            for (ordinal, (_, _, index)) in entries.into_iter().enumerate() {
-                symbols[index] = format!("vero_f_{hash}_{ordinal}");
-            }
+        entries.sort_by_key(|&(key, _)| key);
+        let collision = entries.len() > 1;
+        for (ordinal, (_, id)) in entries.into_iter().enumerate() {
+            symbols[id.0] = if collision {
+                format!("__vero_f_{hash}_{ordinal:016x}")
+            } else {
+                format!("__vero_f_{hash}")
+            };
         }
     }
     symbols
@@ -209,8 +189,15 @@ fn recursive_unit_owners(
     program: &CheckedProgram,
     edges: &[BTreeSet<usize>],
     cyclic: &[bool],
+    components: &[usize],
 ) -> Vec<usize> {
     let mut neighbors = vec![Vec::new(); edges.len()];
+    for (node, &root) in components.iter().enumerate() {
+        if node != root {
+            neighbors[node].push(root);
+            neighbors[root].push(node);
+        }
+    }
     let roots = (0..edges.len()).filter(|&i| cyclic[i]);
     let mut pending: Vec<_> = roots.clone().collect();
     let mut seen = cyclic.to_vec();
@@ -246,6 +233,10 @@ fn recursive_unit_owners(
 /// still loop-transforms in `opt`. Call semantics do not change; whether a
 /// frame is reused remains LLVM's decision.
 pub(super) fn cyclic_functions(edges: &[BTreeSet<usize>]) -> Vec<bool> {
+    call_components(edges).0
+}
+
+fn call_components(edges: &[BTreeSet<usize>]) -> (Vec<bool>, Vec<usize>) {
     // Iterative Tarjan: a long call chain must not consume the compiler's
     // stack. Each frame retains its next unvisited edge.
     let n = edges.len();
@@ -253,6 +244,7 @@ pub(super) fn cyclic_functions(edges: &[BTreeSet<usize>]) -> Vec<bool> {
     let mut low = vec![0; n];
     let mut active = vec![false; n];
     let mut cyclic = vec![false; n];
+    let mut components = vec![0; n];
     let mut stack = Vec::new();
     let mut frames = Vec::new();
     let mut next = 0;
@@ -288,6 +280,7 @@ pub(super) fn cyclic_functions(edges: &[BTreeSet<usize>]) -> Vec<bool> {
                 loop {
                     let w = stack.pop().unwrap();
                     active[w] = false;
+                    components[w] = v;
                     cyclic[w] |= multiple;
                     if w == v {
                         break;
@@ -296,7 +289,7 @@ pub(super) fn cyclic_functions(edges: &[BTreeSet<usize>]) -> Vec<bool> {
             }
         }
     }
-    cyclic
+    (cyclic, components)
 }
 
 #[test]
@@ -406,56 +399,156 @@ fn any_type(
     false
 }
 
+// LLVM hashes the entire supplying bitcode module for each import. Keep a
+// cross-unit entry point separate from unrelated private siblings, without
+// breaking mandatory recursive/stack-helper groups.
+fn thin_partitions(
+    groups: Vec<(String, Vec<usize>)>,
+    edges: &[BTreeSet<usize>],
+    owners: &[usize],
+    symbols: &[String],
+) -> Vec<(String, Vec<usize>)> {
+    let mut home = vec![usize::MAX; edges.len()];
+    for (unit, (_, ids)) in groups.iter().enumerate() {
+        for &id in ids {
+            home[id] = unit;
+        }
+    }
+    let mut exposed = BTreeSet::new();
+    for (id, calls) in edges.iter().enumerate() {
+        for &callee in calls {
+            if home[id] != home[callee] {
+                exposed.insert(owners[callee]);
+            }
+        }
+    }
+    // Extracting an owner exposes its outgoing edges too. Each mandatory
+    // group enters the worklist at most once, including through cycles.
+    let mut outgoing = vec![Vec::new(); edges.len()];
+    for (id, calls) in edges.iter().enumerate() {
+        outgoing[owners[id]].extend(calls.iter().map(|&j| owners[j]));
+    }
+    let mut pending: Vec<_> = exposed.iter().copied().collect();
+    while let Some(owner) = pending.pop() {
+        for &callee in &outgoing[owner] {
+            if exposed.insert(callee) {
+                pending.push(callee);
+            }
+        }
+    }
+    let mut refined = Vec::new();
+    for (_, ids) in groups {
+        let mut parts = BTreeMap::new();
+        for id in ids {
+            let export = exposed.get(&owners[id]).copied();
+            parts.entry(export).or_insert_with(Vec::new).push(id);
+        }
+        for (export, members) in parts {
+            let name = if export.is_some() {
+                format!("import_{}", symbols[members[0]])
+            } else {
+                cluster::stem(&members, symbols)
+            };
+            refined.push((name, members));
+        }
+    }
+    refined.sort_by(|a, b| a.0.cmp(&b.0));
+    refined
+}
+
+#[test]
+fn thin_refinement_separates_newly_exposed_helpers() {
+    let symbols = ["caller", "entry", "helper", "sibling"].map(String::from);
+    let groups = vec![("old".into(), vec![1, 2, 3]), ("caller".into(), vec![0])];
+    let edges = [
+        BTreeSet::from([1]),
+        BTreeSet::from([2]),
+        BTreeSet::new(),
+        BTreeSet::new(),
+    ];
+    let units = thin_partitions(groups, &edges, &[0, 1, 2, 3], &symbols);
+    assert!(units.windows(2).all(|p| p[0].0 < p[1].0));
+    assert!(units.contains(&(cluster::stem(&[3], &symbols), vec![3])));
+    assert!(units.contains(&("import_helper".into(), vec![2])));
+}
+
 pub(in crate::backend) fn lower_cgus_with_ffi(
     native: &NativeProgram,
     sources: &SourceMap,
     entry: Entry<'_>,
     triple: &str,
     data_layout: &str,
-    inline_leaves: bool,
+    compiler: &crate::backend::NativeOptions,
+    declaration: Option<FnId>,
 ) -> Result<(Vec<(String, String)>, String)> {
+    use crate::backend::O2Mode;
     use crate::checked::FunctionBoundary;
+    let opt = compiler.program_opt;
+    let thinlto = compiler.o2_mode == O2Mode::ThinLto;
+    let selected =
+        |id: &FnId| declaration.is_none_or(|def| native.definitions.get(id) == Some(&def));
+    let mir = super::super::verified(native)?;
+    if !mir.host_functions.iter().any(selected) && declaration.is_some() {
+        return Ok((vec![], String::new()));
+    }
+    let whole = |entry| {
+        let (mut module, adapters) =
+            super::emit_module(native, mir, sources, entry, triple, data_layout)?;
+        if declaration.is_some() {
+            let names = mir
+                .host_functions
+                .iter()
+                .filter(|id| selected(id))
+                .map(|id| format!("vero_fn_{}", id.0))
+                .collect();
+            module.select_definitions(&names);
+        }
+        Ok((vec![("program".into(), module.render())], adapters))
+    };
     let program = &native.checked;
     let has_c_ffi = program.functions.iter().any(|f| {
         matches!(
             f.boundary,
             FunctionBoundary::CImport | FunctionBoundary::CExport
         )
-    });
-    if matches!(entry, Entry::Library) || has_c_ffi {
-        let (text, c_source) = super::super::lower_native_to_llvm_ir_with_ffi(
-            native,
-            sources,
-            entry,
-            triple,
-            data_layout,
-        )?;
-        return Ok((vec![("program".into(), text)], c_source));
+    }) || mir
+        .functions
+        .values()
+        .chain(mir.tests.values())
+        .any(|body| {
+            body.0.semantics.calls.iter().any(|call| {
+                matches!(call.target, MirCallTarget::Callable { callee, direct: None }
+                if body.0.values[callee].ty.as_value().is_some_and(|ty|
+                    ty.indirect_signature().abi == crate::checked::CallableAbi::C))
+            })
+        });
+    if compiler.o2_mode == O2Mode::Whole || matches!(entry, Entry::Library) || has_c_ffi {
+        return whole(entry);
     }
 
-    let mir = super::super::verified(native)?;
     let edges = call_graph(mir, program.functions.len());
-    let cyclic = cyclic_functions(&edges);
-    let owners = recursive_unit_owners(program, &edges, &cyclic);
-    // Default to the defining file except where a recursive caller needs
-    // visibility into helpers borrowing its stack slots.
-    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for &FnId(index) in &mir.host_functions {
-        let file = program.functions[owners[index]].span.file;
-        let key = if file.0 == u32::MAX {
-            "builtin".to_owned()
-        } else {
-            sources.get(file).path.display().to_string()
-        };
-        groups.entry(key).or_default().push(index);
-    }
+    let (cyclic, components) = call_components(&edges);
+    let owners = recursive_unit_owners(program, &edges, &cyclic, &components);
+    let symbols = stable_fn_symbols(mir, edges.len());
+    let groups = cluster::partition(
+        mir,
+        &symbols,
+        &edges,
+        &owners,
+        &cyclic,
+        &native.closure_sites,
+        opt,
+    );
     if groups.len() <= 1 {
-        let (module, c_source) =
-            super::emit_module(native, mir, sources, entry, triple, data_layout)?;
-        return Ok((vec![("program".into(), module.render())], c_source));
+        return whole(entry);
     }
 
-    let symbols = stable_fn_symbols(program, sources);
+    let groups = if thinlto {
+        thin_partitions(groups, &edges, &owners, &symbols)
+    } else {
+        groups
+    };
+    let inline_leaves = opt > 0;
     let new_unit = || {
         ModuleEmitter::new(
             native,
@@ -470,7 +563,10 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
     };
     let mut glue = Box::new(new_unit());
     let mut units = Vec::new();
-    for (i, (file, ids)) in groups.into_iter().enumerate() {
+    for (stem, ids) in groups {
+        if !ids.iter().any(|&i| selected(&FnId(i))) {
+            continue;
+        }
         let mut unit = new_unit();
         unit.glue_unit = Some(glue);
         let mut defined = BTreeSet::new();
@@ -488,12 +584,13 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
         // unit's content key, so editing an imported leaf invalidates its
         // optimized callers. At -O0 only expose primitive mask operators and
         // static callbacks so ordinary edits keep maximum object reuse.
-        let imports: Vec<_> = unit
+        // ThinLTO instead imports from the combined index, never copied IR.
+        let mut imports: Vec<_> = unit
             .referenced
             .difference(&defined)
             .copied()
             .filter(|id| {
-                if !mir.host_functions.contains(id) {
+                if thinlto || !mir.host_functions.contains(id) {
                     return false;
                 }
                 mask_operator(program, mir, *id)
@@ -501,6 +598,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
                         && scalar_leaf(&mir.functions[id].0))
             })
             .collect();
+        imports.sort_by_key(|id| &symbols[id.0]);
         for id in imports {
             defined.insert(id);
             unit.emit_function(
@@ -513,8 +611,18 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
         glue = unit.glue_unit.take().unwrap();
         glue.needs_args |= unit.llvm.consumes_argv();
         glue.reports |= unit.llvm.uses("__vero_report_");
-        let stem = format!("cgu_{i}_{}", crate::util::sha256_hex16(file.as_bytes()));
+        if declaration.is_some() {
+            let names = defined
+                .iter()
+                .filter(|id| selected(id))
+                .map(|id| symbols[id.0].clone())
+                .collect();
+            unit.llvm.select_definitions(&names);
+        }
         units.push((stem, unit.finish_unit(&defined)));
+    }
+    if declaration.is_some() {
+        return Ok((units, String::new()));
     }
     glue.llvm.export_tables = true;
     glue.emit_vtables()?;

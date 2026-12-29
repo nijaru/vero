@@ -42,9 +42,9 @@ impl Server<'_> {
             edits.push(json!({"range":span_range(source,span), "newText":replacement}));
         }
         text.push_str(&source.text[last..]);
-        let mut overlay = self.overlays.clone();
+        let mut overlay = self.db.overlays().clone();
         overlay.insert(source.path.clone(), text);
-        let verified = Analysis::run(&self.checks, load(&source.path, &overlay), &overlay);
+        let verified = self.db.check_speculative(&source.path, &overlay);
         let program = verified.checked.ok()?;
         let file = verified.sources.find(&source.path)?;
         let actual: BTreeSet<_> = program
@@ -77,7 +77,10 @@ impl Server<'_> {
         let program = analysis.checked.as_ref().ok()?;
         let target = target?;
         let key = target_identity(&analysis.sources, program, target)?;
-        let mut graph = load(path, &self.overlays).ok()?;
+        let mut graph = self
+            .db
+            .load(path, self.db.overlays(), &mut SourceMap::default(), None)
+            .ok()?;
         let (_, decl) = target.site(program)?;
         let module = program
             .modules
@@ -129,11 +132,11 @@ impl Server<'_> {
         // downstream package with broken imports or silently rebound uses.
         let mut dependents = BTreeSet::new();
         for path in self.documents.keys() {
-            let Some(other @ AnalysisKey::Module { package, module }) = self.targets.get(path)
+            let Some(SelectionKey::Module { package, module }) = self.db.snapshot().key(path)
             else {
                 continue;
             };
-            let consumer = &self.analyses[other];
+            let consumer = self.analysis(path);
             if *package != graph.root
                 && consumer.inputs.manifests.contains(&graph.root)
                 && dependents.insert(module)
@@ -145,7 +148,7 @@ impl Server<'_> {
         // The defining module alone cannot see reverse dependencies. Use the
         // package's test selection, including unopened callers and overlays.
         graph.selected = graph.root_package().modules.keys().cloned().collect();
-        let (sources, sites) = occurrences(&self.checks, &graph, &self.overlays, &key)?;
+        let (sources, sites) = occurrences(&self.db, &graph, self.db.overlays(), &key)?;
         let selection = sites
             .get(path)?
             .values()
@@ -153,7 +156,7 @@ impl Server<'_> {
         let Some(new) = replacement else {
             return Some(span_range(sources.get(selection.file), *selection));
         };
-        let mut overlays = self.overlays.clone();
+        let mut overlays = self.db.overlays().clone();
         let mut changes = BTreeMap::new();
         let mut expected = BTreeMap::new();
         let mut renamed = TargetKey {
@@ -188,7 +191,7 @@ impl Server<'_> {
         }
         // A successful type check alone wouldn't catch capture by a different
         // declaration of the same type, or a wildcard import gaining new uses.
-        let (_, verified) = occurrences(&self.checks, &graph, &overlays, &renamed)?;
+        let (_, verified) = occurrences(&self.db, &graph, &overlays, &renamed)?;
         if verified.len() != expected.len()
             || verified.iter().any(|(file, spans)| {
                 expected
@@ -201,7 +204,7 @@ impl Server<'_> {
         // A previously unused export can also introduce a collision or
         // capture an existing name through a consumer's wildcard import.
         for module in dependents {
-            let consumer = Analysis::run(&self.checks, load(module, &overlays), &overlays);
+            let consumer = self.db.check_speculative(module, &overlays);
             if has_external_use(&consumer, &renamed, &graph.root_package().root)? {
                 return None;
             }
@@ -222,14 +225,15 @@ fn has_external_use(analysis: &Analysis, key: &TargetKey, root: &Path) -> Option
 }
 
 fn occurrences(
-    checks: &CheckSession<'_>,
+    db: &CompilerDb<'_>,
     graph: &PackageGraph,
     overlays: &Overlay,
     key: &TargetKey,
 ) -> Option<(SourceMap, Sites)> {
-    let mut sources = SourceMap::default();
-    let hir = hir::build_with_overlay(graph, &mut sources, overlays).ok()?;
-    let program = checks.check(&hir, graph).ok()?;
+    let verified = db.check_graph(graph, overlays);
+    let sources = verified.sources;
+    let hir = verified.hir?;
+    let program = verified.checked.ok()?;
     let file = sources.find(&key.path)?;
     let declaration = Span {
         file,

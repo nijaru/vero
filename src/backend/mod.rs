@@ -32,6 +32,7 @@ use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::{Instant, SystemTime};
 
 mod sysroot;
+mod thinlto;
 pub use sysroot::NativeOptions;
 use sysroot::Runtime;
 #[cfg(test)]
@@ -123,8 +124,14 @@ fn compile_with_ffi(
     let translated = directory.join("program.ll");
     let executable = directory.join("program");
     let mut native = clang();
-    let translated =
-        runtime.prepare_ir(&translated, source_ir, program_opt, address, &mut native)?;
+    let translated = runtime.prepare_ir(
+        &translated,
+        source_ir,
+        program_opt,
+        address,
+        &mut native,
+        None,
+    )?;
     let adapters = if foreign_adapters.is_empty() {
         None
     } else {
@@ -190,13 +197,17 @@ impl Runtime<'_> {
         opt: u8,
         address: bool,
         clang: &mut Command,
+        thin_stem: Option<&str>,
     ) -> Result<PathBuf, String> {
         if address && opt > 0 {
             clang.args(["-mllvm", "-force-attribute=sanitize_address"]);
         }
         // Seed the destination before llvm-link: Min flags otherwise merge
         // against an implicit zero. This also covers O0 and cold units.
-        let mut ir = source.to_owned();
+        let mut ir = match thin_stem {
+            Some(stem) => format!("source_filename = \"{stem}\"\n{source}"),
+            None => source.to_owned(),
+        };
         append_flags(&mut ir, self.flags);
         if opt == 0 && address {
             let mut marked = String::new();
@@ -231,6 +242,39 @@ impl Runtime<'_> {
             link.args(["--only-needed", "--internalize"])
                 .arg(path)
                 .arg(hot);
+            if thin_stem.is_some() || opt == 2 {
+                // Internalized imports must get local GUIDs from the destination
+                // filename, not the producer index or llvm-link's default name.
+                let stem = thin_stem.unwrap_or_else(|| path.file_stem().unwrap().to_str().unwrap());
+                let output = execute(
+                    link.arg("--summary-index").arg(hot).args(["-S", "-o", "-"]),
+                    "hot runtime linker",
+                )?;
+                let text = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+                let input = path.with_extension("linked.ll");
+                write(
+                    &input,
+                    &without_import_guids(&text).replacen(
+                        "source_filename = \"llvm-link\"",
+                        &format!("source_filename = \"{stem}\""),
+                        1,
+                    ),
+                )?;
+                if thin_stem.is_some() {
+                    return Ok(input);
+                }
+                let linked = path.with_extension("bc");
+                execute(
+                    self.tools
+                        .command("opt")
+                        .arg("--module-summary")
+                        .arg(input)
+                        .arg("-o")
+                        .arg(&linked),
+                    "hot runtime summary",
+                )?;
+                return Ok(linked);
+            }
             if opt == 1 {
                 // Only ABI roots have archive fallbacks. Keep private helpers
                 // internal so inlined calls can still reach their definitions.
@@ -255,32 +299,29 @@ impl Runtime<'_> {
                 return Ok(input);
             }
             let linked = path.with_extension("bc");
-            if opt == 2 {
-                // The producer index covers all roots. Rebuild the summary
-                // for the actual destination, including the caller.
-                let selected = path.with_extension("selected.bc");
-                execute(
-                    link.arg("--summary-index")
-                        .arg(hot)
-                        .arg("-o")
-                        .arg(&selected),
-                    "hot runtime linker",
-                )?;
-                execute(
-                    self.tools
-                        .command("opt")
-                        .arg("--module-summary")
-                        .arg(selected)
-                        .arg("-o")
-                        .arg(&linked),
-                    "hot runtime summary",
-                )?;
-            } else {
-                execute(link.arg("-o").arg(&linked), "hot runtime linker")?;
-            }
+            execute(link.arg("-o").arg(&linked), "hot runtime linker")?;
             Ok(linked)
         })
     }
+}
+
+fn without_import_guids(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        if (line.starts_with("define internal ") || line.starts_with('@'))
+            && let Some((head, tail)) = line.rsplit_once(" !guid !")
+            // LLVM escapes embedded quotes as hex. Never rewrite a literal.
+            && head.matches('"').count().is_multiple_of(2)
+            && tail.starts_with(|c: char| c.is_ascii_digit())
+        {
+            out.push_str(head.strip_suffix(',').unwrap_or(head));
+            out.push_str(tail.trim_start_matches(|c: char| c.is_ascii_digit()));
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
 }
 
 fn append_flags(ir: &mut String, flags: &[String]) {
@@ -338,19 +379,42 @@ fn append_flags(ir: &mut String, flags: &[String]) {
     ir.push_str(&format!("{prefix}{}}}\n", ids.join(", ")));
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+enum O2Mode {
+    Whole,
+    Split,
+    ThinLto,
+}
+
+impl O2Mode {
+    fn requested(opt: u8) -> Self {
+        if opt < 2 {
+            return Self::Split;
+        }
+        if opt != 2 || std::env::var_os("VERO_SANITIZE").is_some_and(|s| !s.is_empty()) {
+            return Self::Whole;
+        }
+        match std::env::var("VERO_O2_MODE").as_deref() {
+            Ok("split") => Self::Split,
+            Ok("thinlto") => Self::ThinLto,
+            _ => Self::Whole,
+        }
+    }
+}
+
 fn compile_cgu_object(
     runtime: &Runtime,
     stem: &str,
     ir: &str,
     directory: &Path,
     program_opt: u8,
+    thinlto: bool,
 ) -> Result<PathBuf, String> {
     let opt = format!("-O{program_opt}");
     let tools = &runtime.tools;
     let sanitize = runtime.sanitize;
     let address = sanitize.split(',').any(|name| name == "address");
     let translated = directory.join(format!("{stem}.ll"));
-    let object = directory.join(format!("{stem}.o"));
     let mut native = tools.command("clang");
     native.arg(&opt).arg("-target").arg(runtime.triple);
     if !sanitize.is_empty() {
@@ -358,10 +422,23 @@ fn compile_cgu_object(
             .arg(format!("-fsanitize={sanitize}"))
             .arg("-fno-omit-frame-pointer");
     }
-    let translated = runtime.prepare_ir(&translated, ir, program_opt, address, &mut native)?;
+    let translated = runtime.prepare_ir(
+        &translated,
+        ir,
+        program_opt,
+        address,
+        &mut native,
+        thinlto.then_some(stem),
+    )?;
+    let object = if thinlto {
+        native.arg("-flto=thin");
+        directory.join(format!("{stem}.thin.bc"))
+    } else {
+        directory.join(format!("{stem}.o"))
+    };
     execute(
         native.arg("-c").arg(&translated).arg("-o").arg(&object),
-        "native object compiler",
+        "CGU compiler",
     )?;
     Ok(object)
 }
@@ -374,6 +451,7 @@ fn compile_cgus_with_ffi(
     libraries: &[String],
     directory: &Path,
     program_opt: u8,
+    thinlto: bool,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> Result<PathBuf, String> {
     let tools = &runtime.tools;
@@ -384,9 +462,10 @@ fn compile_cgus_with_ffi(
     let mut misses: Vec<(usize, &str, &str, Option<String>)> = Vec::new();
     let mut hits = 0usize;
     for (i, (stem, ir, ir_hash)) in units.iter().enumerate() {
-        let dest = directory.join(format!("{stem}.o"));
+        let ext = if thinlto { "thin.bc" } else { "o" };
+        let dest = directory.join(format!("{stem}.{ext}"));
         if let Some(cache) = cache {
-            let key = cache.cgu_key(ir_hash);
+            let key = cache.cgu_key(stem, ir_hash, runtime.imports_hot(ir));
             if cache.cgu_lookup(&key, &dest) {
                 objects[i] = dest;
                 hits += 1;
@@ -398,52 +477,62 @@ fn compile_cgus_with_ffi(
         }
     }
 
-    if crate::util::timings_enabled() {
-        eprintln!(
-            "[vero-timing] {:<28} {} hits, {} misses (total {} CGUs)",
-            "backend::cgu_cache",
-            hits,
-            misses.len(),
-            units.len()
-        );
-    }
+    crate::util::timing(|t| {
+        t.cgu_cache_hits += hits;
+        if cache.is_some() {
+            t.cgu_cache_misses += misses.len();
+        }
+        t.changed_cgus += misses.len();
+    });
 
-    let compiled: Vec<(usize, Result<PathBuf, String>, Option<String>)> =
-        crate::util::time_phase("backend::cgu_compile", || {
-            if misses.len() <= 1 {
-                misses
-                    .into_iter()
-                    .map(|(i, stem, ir, key)| {
-                        let res = compile_cgu_object(runtime, stem, ir, directory, program_opt);
-                        (i, res, key)
-                    })
-                    .collect()
-            } else {
-                std::thread::scope(|scope| {
-                    let handles: Vec<_> = misses
-                        .into_iter()
-                        .map(|(i, stem, ir, key)| {
-                            scope.spawn(move || {
-                                let res =
-                                    compile_cgu_object(runtime, stem, ir, directory, program_opt);
-                                (i, res, key)
-                            })
-                        })
-                        .collect();
-                    handles
-                        .into_iter()
-                        .map(|h| h.join().expect("CGU compiler thread panicked"))
-                        .collect()
-                })
-            }
-        });
-
+    // A large ThinLTO build can have many more modules than host cores.
+    // Limit concurrent clang processes, retaining input order for the index.
+    let count = misses.len();
+    let queue = std::sync::Mutex::new(misses.into_iter());
+    let worker = || {
+        let mut results = Vec::new();
+        loop {
+            let next = queue.lock().unwrap().next();
+            let Some((i, stem, ir, key)) = next else {
+                break;
+            };
+            let result = compile_cgu_object(runtime, stem, ir, directory, program_opt, thinlto);
+            results.push((i, result, key));
+        }
+        results
+    };
+    let compiled = crate::util::time_phase("backend::cgu_compile", || {
+        if count <= 1 {
+            return worker();
+        }
+        let jobs = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(count);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..jobs).map(|_| scope.spawn(worker)).collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("CGU compiler thread panicked"))
+                .collect()
+        })
+    });
     for (i, res, key) in compiled {
         let obj = res?;
         if let (Some(cache), Some(key)) = (cache, key) {
             cache.cgu_store(&key, &obj);
         }
         objects[i] = obj;
+    }
+    if count > 0
+        && let Some(cache) = cache
+    {
+        cache.prune_cgus(false);
+    }
+
+    if thinlto {
+        objects = crate::util::time_phase("backend::thinlto", || {
+            thinlto::compile(runtime, directory, &objects, cache)
+        })?;
     }
 
     let adapters = if foreign_adapters.is_empty() {
@@ -795,7 +884,8 @@ fn split_units(root: &Path, input: &Path, runtime: Option<&Sysroot>) -> Vec<(Str
         entry,
         runtime.map_or("", Sysroot::triple),
         runtime.map_or("", Sysroot::data_layout),
-        runtime.is_some(),
+        &NativeOptions::new(u8::from(runtime.is_some())),
+        None,
     )
     .unwrap()
     .0
@@ -834,14 +924,15 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let native = crate::lower::specialize(&checked).unwrap();
     let entry_id = native.checked.entry.unwrap();
-    let has_import = |inline_leaves| {
+    let has_import = |opt| {
         llvm::lower_cgus_with_ffi(
             &native,
             &sources,
             Entry::Executable(entry_id),
             "",
             "",
-            inline_leaves,
+            &NativeOptions::new(opt),
+            None,
         )
         .unwrap()
         .0
@@ -854,8 +945,8 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
             })
         })
     };
-    assert!(!has_import(false));
-    assert!(has_import(true));
+    assert!(!has_import(0));
+    assert!(has_import(1));
 }
 
 #[test]
@@ -1137,7 +1228,11 @@ pub(crate) fn native_cache_inputs(
         .into_iter()
         .map(|directory| {
             let tools = Tools { directory };
-            LLVM_TOOLS.map(|name| resolve(&tools.program(name)).and_then(stamp))
+            LLVM_TOOLS
+                .into_iter()
+                .chain((compiler.o2_mode == O2Mode::ThinLto).then_some("llvm-lto2"))
+                .map(|name| resolve(&tools.program(name)).and_then(stamp))
+                .collect::<Vec<_>>()
         })
         .collect();
     let env = [
@@ -1151,7 +1246,7 @@ pub(crate) fn native_cache_inputs(
         "C_INCLUDE_PATH",
     ]
     .map(|name| std::env::var_os(name).map(|value| value.as_encoded_bytes().to_vec()));
-    Some((manifest, tools, env, compiler.program_opt))
+    Some((manifest, tools, env, compiler.program_opt, compiler.o2_mode))
 }
 
 fn native_error(message: impl Into<String>) -> Diagnostic {
@@ -1189,27 +1284,18 @@ fn native(
         Entry::Tests(tests) => Entry::Tests(tests),
     };
     let (units, foreign_adapters) = crate::util::time_phase("backend::llvm_emit", || {
-        if compiler.program_opt >= 2 {
-            let (text, c_source) = llvm::lower_native_to_llvm_ir_with_ffi(
-                &mono,
-                sources,
-                mono_entry,
-                runtime.triple(),
-                runtime.data_layout(),
-            )?;
-            Ok((vec![("program".into(), text)], c_source))
-        } else {
-            llvm::lower_cgus_with_ffi(
-                &mono,
-                sources,
-                mono_entry,
-                runtime.triple(),
-                runtime.data_layout(),
-                compiler.program_opt > 0,
-            )
-        }
+        llvm::lower_cgus_with_ffi(
+            &mono,
+            sources,
+            mono_entry,
+            runtime.triple(),
+            runtime.data_layout(),
+            compiler,
+            None,
+        )
     })?;
-    let runtime = crate::util::time_phase("backend::sysroot", || {
+    record_emission(&units);
+    let mut runtime = crate::util::time_phase("backend::sysroot", || {
         runtime.select(
             units.iter().map(|(_, ir)| ir.as_str()),
             compiler.program_opt,
@@ -1217,6 +1303,13 @@ fn native(
         )
     })
     .map_err(native_error)?;
+    let thinlto = compiler.o2_mode == O2Mode::ThinLto && units.len() > 1;
+    if thinlto {
+        runtime.tools = runtime
+            .tools
+            .validated(&["llvm-lto2"])
+            .map_err(native_error)?;
+    }
     let units_with_hashes: Vec<(String, String, String)> = units
         .into_iter()
         .map(|(stem, text)| {
@@ -1226,6 +1319,10 @@ fn native(
         .collect();
     let compile = || {
         if units_with_hashes.len() == 1 {
+            crate::util::timing(|t| {
+                t.changed_cgus += 1;
+                t.cgu_cache_misses += usize::from(cache.is_some());
+            });
             compile_with_ffi(
                 &runtime,
                 &units_with_hashes[0].1,
@@ -1244,6 +1341,7 @@ fn native(
                 libraries,
                 directory,
                 compiler.program_opt,
+                thinlto,
                 cache,
             )
             .map_err(native_error)
@@ -1269,7 +1367,101 @@ fn native(
         .chain(&runtime.hot)
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
-    cache.reuse_or_compile(!library, &inputs, artifacts, staged, compile)
+    cache.reuse_or_compile(
+        !library,
+        &inputs,
+        units_with_hashes.len(),
+        artifacts,
+        staged,
+        compile,
+    )
+}
+
+fn record_emission(units: &[(String, String)]) {
+    crate::util::timing(|t| {
+        t.total_cgus += units.len();
+        t.emitted_bytes += units.iter().map(|(_, ir)| ir.len()).sum::<usize>();
+    });
+}
+
+pub(crate) fn inspect_llvm(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    declaration: Option<crate::checked::FnId>,
+    opt: Option<u8>,
+    json: bool,
+) -> DiagnosticResult<String> {
+    use std::fmt::Write;
+    let compiler = NativeOptions::new(opt.unwrap_or(2));
+    let mono = crate::util::time_phase("lower::specialize", || crate::lower::specialize(program))?;
+    let entry = mono.checked.entry.map_or(Entry::Library, Entry::Executable);
+    let runtime = crate::util::time_phase("backend::sysroot", || {
+        compiler.target(program.entry.is_none())
+    })
+    .map_err(native_error)?;
+    let triple = runtime.triple();
+    let data_layout = runtime.data_layout();
+    let (units, _) = crate::util::time_phase("backend::llvm_emit", || {
+        llvm::lower_cgus_with_ffi(
+            &mono,
+            sources,
+            entry,
+            triple,
+            data_layout,
+            &compiler,
+            declaration,
+        )
+    })?;
+    record_emission(&units);
+    #[derive(Serialize)]
+    struct Module {
+        stem: String,
+        hash: String,
+        bytes: usize,
+        ir: String,
+    }
+    let modules = units.into_iter().map(|(stem, ir)| Module {
+        stem,
+        hash: sha256_hex(ir.as_bytes()),
+        bytes: ir.len(),
+        ir,
+    });
+    if json {
+        // Serialize directly: do not copy every IR string into a JSON value tree.
+        #[derive(Serialize)]
+        struct Envelope {
+            schema_version: u8,
+            compiler_revision: &'static str,
+            mode: &'static str,
+            opt: Option<u8>,
+            target: serde_json::Value,
+            modules: Vec<Module>,
+        }
+        return Ok(serde_json::to_string(&Envelope {
+            schema_version: 1,
+            compiler_revision: env!("VERO_COMPILER_FINGERPRINT"),
+            mode: "llvm",
+            opt,
+            target: serde_json::json!({"triple":triple,"data_layout":data_layout}),
+            modules: modules.collect(),
+        })
+        .expect("serializable LLVM inspection"));
+    }
+    let mut text = String::new();
+    for Module {
+        stem,
+        hash,
+        bytes,
+        ir,
+    } in modules
+    {
+        writeln!(text, "; cgu: {stem} ({hash}, {bytes} bytes)\n{ir}").unwrap();
+    }
+    if text.is_empty() {
+        return Ok("; 0 concrete instances".into());
+    }
+    text.truncate(text.trim_end().len());
+    Ok(text)
 }
 
 pub fn emit_llvm_ir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {
@@ -1370,6 +1562,7 @@ pub fn run_with_artifact(
 }
 
 pub fn run_artifact(executable: &Path, arguments: &[OsString]) -> DiagnosticResult<u8> {
+    crate::util::before_execution();
     let status = Command::new(executable)
         .args(arguments)
         .status()
@@ -1499,6 +1692,7 @@ pub fn test(
             artifact.as_ref(),
         )?
     };
+    crate::util::before_execution();
     let started = Instant::now();
     let (mut passed, mut failed, mut trapped) = (0, 0, 0);
     for (index, test) in tests.into_iter().enumerate() {

@@ -169,6 +169,29 @@ pub struct PackageGraph {
 }
 
 impl PackageGraph {
+    // Breadth first, with aliases in BTreeMap order. The first route to a
+    // canonical manifest is the lexicographically first shortest one.
+    pub(crate) fn stable_routes(&self) -> BTreeMap<&Path, String> {
+        let root = self.root_package();
+        let name = root
+            .name
+            .clone()
+            .unwrap_or_else(|| root.id.file_name().unwrap().to_string_lossy().into_owned());
+        let mut routes = BTreeMap::from([(root.id.as_path(), name)]);
+        let mut pending = std::collections::VecDeque::from([root]);
+        while let Some(package) = pending.pop_front() {
+            for (alias, id) in &package.dependencies {
+                if !routes.contains_key(id.as_path()) {
+                    let route = format!("{}/{alias}", routes[package.id.as_path()]);
+                    routes.insert(id.as_path(), route);
+                    pending.push_back(self.package(id));
+                }
+            }
+        }
+        routes.insert(standard_library().id.as_path(), "<std>".into());
+        routes
+    }
+
     pub fn root_package(&self) -> &Package {
         &self.packages[&self.root]
     }
@@ -239,7 +262,10 @@ pub fn load_with_sources(
         target,
         mode,
         &crate::hir::Overlay::new(),
-        Some(sources),
+        GraphReport {
+            sources: Some(sources),
+            ..Default::default()
+        },
     )
 }
 
@@ -251,17 +277,31 @@ pub(crate) fn load_with_overlay(
     mode: Mode,
     overlay: &crate::hir::Overlay,
 ) -> Result<PackageGraph> {
-    load_graph(cwd, target_path, manifest, target, mode, overlay, None)
+    load_graph(
+        cwd,
+        target_path,
+        manifest,
+        target,
+        mode,
+        overlay,
+        GraphReport::default(),
+    )
 }
 
-fn load_graph(
+#[derive(Default)]
+pub(crate) struct GraphReport<'a> {
+    pub sources: Option<&'a mut SourceMap>,
+    pub build_files: Option<&'a mut BTreeSet<PathBuf>>,
+}
+
+pub(crate) fn load_graph(
     cwd: &Path,
     target_path: Option<&Path>,
     manifest: Option<&Path>,
     target: Target<'_>,
     mode: Mode,
     overlay: &crate::hir::Overlay,
-    mut sources: Option<&mut SourceMap>,
+    mut report: GraphReport<'_>,
 ) -> Result<PackageGraph> {
     let is_file = |path: &Path| overlay.contains_key(path) || path.is_file();
     let target_path = target_path
@@ -318,7 +358,7 @@ fn load_graph(
             continue;
         }
         let package_mode = if id == root { mode } else { Mode::Compile };
-        let package = read_manifest(&id, target, package_mode, overlay, sources.as_deref_mut())?;
+        let package = read_manifest(&id, target, package_mode, overlay, &mut report)?;
         for prior in packages.values() {
             if prior.root.starts_with(&package.root) || package.root.starts_with(&prior.root) {
                 return Err(error(format!(
@@ -433,11 +473,12 @@ fn read_manifest(
     target: Target<'_>,
     mode: Mode,
     overlay: &crate::hir::Overlay,
-    sources: Option<&mut SourceMap>,
+    report: &mut GraphReport<'_>,
 ) -> Result<Package> {
+    let sources = report.sources.as_deref_mut();
     let dir = id.parent().unwrap();
     let source = fs::read_to_string(id).map_err(|e| error(format!("{}: {e}", id.display())))?;
-    let parse = || -> ManifestResult<Package> {
+    let mut parse = || -> ManifestResult<Package> {
         let doc = Document::parse(source.as_str()).map_err(|e| {
             let message = if sources.is_some() {
                 e.message().to_owned()
@@ -558,7 +599,14 @@ fn read_manifest(
             }
             for (item, active) in lists {
                 for (spelling, value) in strings(item, "build files")? {
+                    // Preserve the normalized probe even if canonicalization or later validation fails.
+                    if let Some(files) = &mut report.build_files {
+                        files.insert(normalize_probe(dir, spelling));
+                    }
                     let path = relative(dir, spelling).map_err(|e| at_range(e, value.span()))?;
+                    if let Some(files) = &mut report.build_files {
+                        files.insert(path.clone());
+                    }
                     if !path.starts_with(&root) || !path.is_file() || !is_source(&path) {
                         return Err(at_range(
                             error(format!(
@@ -723,6 +771,35 @@ fn path_string(path: &Path) -> String {
     } else {
         value.into_owned()
     }
+}
+
+fn normalize_probe(dir: &Path, spelling: &str) -> PathBuf {
+    let mut cur = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    for component in Path::new(spelling).components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if let Ok(real) = cur.canonicalize() {
+                    cur = real;
+                }
+                if !matches!(
+                    cur.components().next_back(),
+                    None | Some(std::path::Component::RootDir | std::path::Component::Prefix(_))
+                ) {
+                    cur.pop();
+                }
+            }
+            std::path::Component::Prefix(p) => cur = PathBuf::from(p.as_os_str()),
+            std::path::Component::RootDir => cur.push(component.as_os_str()),
+            std::path::Component::Normal(seg) => {
+                cur.push(seg);
+                if let Ok(real) = cur.canonicalize() {
+                    cur = real;
+                }
+            }
+        }
+    }
+    cur
 }
 
 fn canonical(path: &Path) -> Result<PathBuf> {

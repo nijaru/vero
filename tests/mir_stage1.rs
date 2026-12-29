@@ -1019,7 +1019,7 @@ fn semantic_fingerprints() {
     );
     let source = "fn main() { let add = |i: int| i + 1; assert(add(1) == 2) }";
     let a = hashes(source);
-    assert!(a.keys().any(|k| k.starts_with("closure@")));
+    assert!(a.keys().any(|k| k == "main::closure@0"));
     assert_eq!(a, hashes(&format!("   # comment\n  {source}")));
 }
 

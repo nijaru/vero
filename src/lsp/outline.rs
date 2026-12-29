@@ -72,7 +72,8 @@ fn items(tree: &syntax::recovery::Recovery) -> Vec<Item> {
 impl Server<'_> {
     pub(super) fn source(&self, path: &Path) -> Option<SourceMap> {
         let text = self
-            .overlays
+            .db
+            .overlays()
             .get(path)
             .cloned()
             .or_else(|| fs::read_to_string(path).ok())?;
@@ -93,7 +94,7 @@ impl Server<'_> {
         let mut symbols = items(tree);
         // Keep rendered trait implementations when checking succeeded. Parentage
         // and method selections always come from the current syntax.
-        if let Ok(program) = &analysis.checked {
+        if let Some(program) = analysis.navigation() {
             let implementations: BTreeMap<_, _> = inspect::symbols(program, id)
                 .into_iter()
                 .filter(|s| s.kind == 3)
@@ -121,7 +122,7 @@ impl Server<'_> {
         let mut manifests = BTreeSet::new();
         // Discover once per package, not once per file or per keystroke in a
         // document. A workspace search doesn't add new diagnostic producers.
-        for path in self.targets.keys().chain(&self.roots) {
+        for path in self.db.snapshot().paths().chain(&self.roots) {
             if let Some(manifest) = pkg::enclosing_manifest(path) {
                 manifests.insert(manifest);
             } else if path.extension().is_some_and(|ext| ext == "vro") {
@@ -155,7 +156,7 @@ impl Server<'_> {
                 Some(&manifest),
                 Target::host(),
                 Mode::Test,
-                &self.overlays,
+                self.db.overlays(),
             ) {
                 for package in graph.packages.values() {
                     files.extend(package.modules.values().flatten().cloned());

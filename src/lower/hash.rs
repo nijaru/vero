@@ -93,11 +93,13 @@ impl Specializer<'_> {
             scalar if scalar.integer_bounds().is_some() => HashPlan::Leaf(writer(self)),
             _ => unreachable!("non-Hash type in derive_hash: {ty:?}"),
         };
+        let operands = [ty, hasher];
         let ty = self.mono_type(ty);
         let hasher = self.mono_type(hasher);
         self.synth_hash_intrinsic(
             id,
             "hash",
+            &operands,
             [
                 ("self", ParamIntent::Read, ty),
                 ("hasher", ParamIntent::Mut, hasher),
@@ -116,6 +118,7 @@ impl Specializer<'_> {
         self.synth_hash_intrinsic(
             id,
             "write",
+            &[&Type::NativeHasher],
             [
                 ("self", ParamIntent::Mut, Type::NativeHasher),
                 (
@@ -133,10 +136,11 @@ impl Specializer<'_> {
         &mut self,
         id: FnId,
         name: &str,
+        operands: &[&Type],
         signature: [(&'static str, ParamIntent, Type); 2],
         op: BuiltinOp,
     ) {
-        let mut b = self.helper(id, name.into(), signature, Type::Void);
+        let mut b = self.helper(id, name.into(), operands, signature, Type::Void);
         b.intrinsic(op);
         self.insert_helper(b);
     }

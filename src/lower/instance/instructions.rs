@@ -272,6 +272,12 @@ impl Instance<'_, '_> {
                         matches!(cap.acquisition, Acquisition::Read | Acquisition::Mut),
                     );
                 }
+                // Record affinity before erasing the environment to a tuple.
+                // Constructing a closure must not instantiate an unused body.
+                if let BodyOwner::Function { id: creator, .. } = self.out.owner {
+                    let key = self.spec.closure_instance((**shape).clone());
+                    self.spec.closure_sites.push((creator, key));
+                }
                 p.env_ty = self.spec.mono_type(&t);
                 refined = Some(t);
                 *id = self.out.semantics.environments.push(p)

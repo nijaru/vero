@@ -79,6 +79,8 @@ pub struct NativeProgram {
     pub mir: MirModule<Type, Specialized>,
     /// Concrete instance to its checked definition (excludes synthesized helpers).
     pub(crate) definitions: BTreeMap<FnId, FnId>,
+    /// Environment creator and concrete callback. Not a call or reachability edge.
+    pub(crate) closure_sites: Vec<(FnId, FnId)>,
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
     pub(crate) debug_hooks: DebugHooks,
@@ -102,6 +104,33 @@ pub fn specialize_from_generic(
     program: &CheckedProgram,
     generic: &MirModule<Type, Generic>,
     library: bool,
+) -> Result<NativeProgram> {
+    specialize_with_layouts(program, generic, library, &[], None)
+}
+
+/// Add concrete declaration roots even when dead in the artifact. Generic
+/// definitions enter the layout set only through real substitutions.
+pub(crate) fn layout_instances(
+    program: &CheckedProgram,
+    roots: &[Type],
+) -> Result<(CheckedProgram, BTreeMap<Type, Type>)> {
+    let mut instances = BTreeMap::new();
+    let native = specialize_with_layouts(
+        program,
+        &program.mir,
+        program.entry.is_none(),
+        roots,
+        Some(&mut instances),
+    )?;
+    Ok((native.checked, instances))
+}
+
+fn specialize_with_layouts(
+    program: &CheckedProgram,
+    generic: &MirModule<Type, Generic>,
+    library: bool,
+    roots: &[Type],
+    layouts: Option<&mut BTreeMap<Type, Type>>,
 ) -> Result<NativeProgram> {
     let mut spec = Specializer {
         generic,
@@ -153,6 +182,7 @@ pub fn specialize_from_generic(
         struct_map: BTreeMap::new(),
         enum_map: BTreeMap::new(),
         fn_map: BTreeMap::new(),
+        closure_sites: Vec::new(),
         derive_eq_map: BTreeMap::new(),
         derive_hash_map: BTreeMap::new(),
         native_hasher_write: None,
@@ -169,6 +199,9 @@ pub fn specialize_from_generic(
     };
 
     // Monomorphize constants (always concrete, 1-to-1 ConstId preservation).
+    for ty in roots {
+        spec.mono_type(ty);
+    }
     for c in &program.consts {
         let ty = spec.mono_type(&c.ty);
         spec.out.consts.push(CheckedConst {
@@ -247,15 +280,13 @@ pub fn specialize_from_generic(
         &spec.vtables,
     );
     let env = crate::mir::ConcreteTypeEnv::new(&spec.out);
-    for (&id, body) in &mut spec.mir.functions {
-        body.0.stable_key = crate::mir::lower::function_key(&env, id);
-    }
     // Concrete signatures erase unused type/const arguments and callable shapes.
     // Keep the request identity before discarding the specialization map.
     let mut identities = BTreeMap::new();
     for (key, &id) in &spec.fn_map {
         identities.insert(id, key.identity(spec.src));
     }
+    // Synthesized helpers already carry their source-space operand keys.
     for (key, id) in &spec.fn_map {
         if let Some(body) = spec.mir.functions.get_mut(id) {
             let callbacks = key
@@ -263,8 +294,7 @@ pub fn specialize_from_generic(
                 .iter()
                 .map(|(slot, target)| (slot, &identities[target]))
                 .collect::<Vec<_>>();
-            body.0.stable_key.signature_hash =
-                crate::util::sha256_hex(format!("{}:{callbacks:?}", identities[id]).as_bytes());
+            body.0.stable_key.signature_hash = crate::cache::digest(&(&identities[id], callbacks));
         }
     }
     let ctx = crate::mir::verify::VerifyContext::structured(&env);
@@ -276,8 +306,21 @@ pub fn specialize_from_generic(
             )
         })?;
     }
+    if let Some(layouts) = layouts {
+        for ((id, args), concrete) in spec.struct_map {
+            layouts.insert(Type::Struct(id, args), Type::Struct(concrete, vec![]));
+        }
+        for ((id, args), concrete) in spec.enum_map {
+            layouts.insert(Type::Enum(id, args), Type::Enum(concrete, vec![]));
+        }
+    }
     Ok(NativeProgram {
         mir: spec.mir,
+        closure_sites: spec
+            .closure_sites
+            .into_iter()
+            .filter_map(|(creator, key)| spec.fn_map.get(&key).map(|&callback| (creator, callback)))
+            .collect(),
         definitions: spec
             .fn_map
             .into_iter()
@@ -306,14 +349,21 @@ impl FunctionInstance {
             .iter()
             .map(|t| crate::cache::instance_type(p, t))
             .collect::<Vec<_>>();
+        let params = &p.functions[self.function.0].params;
         let shapes = self
             .shapes
             .iter()
-            .map(|(slot, t)| (slot, crate::cache::instance_type(p, t)))
+            .map(|(slot, t)| {
+                let index = params
+                    .iter()
+                    .position(|param| param.local == *slot)
+                    .expect("callable shape slot must match a parameter");
+                (index, crate::cache::instance_type(p, t))
+            })
             .collect::<Vec<_>>();
         let definition =
             crate::mir::lower::function_key(&crate::mir::GenericTypeEnv::new(p), self.function);
-        format!("{definition:?}:{args:?}:{shapes:?}")
+        crate::cache::digest(&(definition, args, shapes))
     }
 }
 
@@ -327,6 +377,7 @@ struct Specializer<'a> {
     struct_map: BTreeMap<(StructId, Vec<Type>), StructId>,
     enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
     fn_map: BTreeMap<FunctionInstance, FnId>,
+    closure_sites: Vec<(FnId, FunctionInstance)>,
     vtables: Vec<Vtable>,
     vtable_ids: BTreeMap<(Type, crate::checked::DynTrait), usize>,
     callable_tables: BTreeMap<(Type, crate::checked::CallableMode), usize>,
@@ -745,12 +796,15 @@ impl Specializer<'_> {
         shapes: BTreeMap<LocalId, Type>,
         compute_callbacks: BTreeMap<LocalId, FnId>,
     ) -> FnId {
-        let key = FunctionInstance {
+        self.request_instance(FunctionInstance {
             function: orig,
             type_args: src_subst,
             shapes,
             compute_callbacks,
-        };
+        })
+    }
+
+    fn request_instance(&mut self, key: FunctionInstance) -> FnId {
         if let Some(&existing) = self.fn_map.get(&key) {
             return existing;
         }
@@ -889,10 +943,14 @@ impl Specializer<'_> {
                 }
             }
         }
+        let mut specialized_name = f.name.clone();
         if f.boundary != FunctionBoundary::CImport && f.accessor.is_none() {
             let body = self.generic.functions.get(&orig).ok_or_else(|| {
                 Diagnostic::invalid("V0901", format!("missing Generic MIR for {}", f.name))
             })?;
+            if f.closure.is_some() {
+                specialized_name = body.0.stable_key.owner_name.clone();
+            }
             let owner = crate::mir::BodyOwner::Function {
                 id: mono_id,
                 name: body.0.stable_key.owner_name.clone(),
@@ -903,7 +961,7 @@ impl Specializer<'_> {
         self.functions[mono_id.0] = Some(CheckedFunction {
             lending: f.lending.clone(),
             accessor,
-            name: f.name.clone(),
+            name: specialized_name,
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,

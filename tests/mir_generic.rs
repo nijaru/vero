@@ -305,8 +305,11 @@ fn main() { consume(words("r", "k")) }
             .functions
             .values()
             .find(|b| {
-                matches!(&b.0.owner,BodyOwner::Function{name,..} if name.starts_with("closure@"))
-                    && !b.0.semantics.provenance.defers.is_empty()
+                matches!(
+                    &b.0.owner,
+                    BodyOwner::Function { name, .. }
+                        if name.starts_with("closure@") || name.contains("::closure@")
+                ) && !b.0.semantics.provenance.defers.is_empty()
             })
             .unwrap();
         let f = closure.0.semantics.ownership.as_ref().unwrap();

@@ -191,57 +191,40 @@ pub(crate) fn function_body<E: MirTypeEnv, P: Phase>(
     builder.finish()
 }
 
-fn module_identity(program: &CheckedProgram, span: Span) -> (String, usize) {
+fn module_identity(program: &CheckedProgram, span: Span) -> String {
     let module = program
         .modules
         .iter()
         .find(|m| m.files.contains(&span.file));
-    let module_path = module
-        .map(|m| {
-            let path = std::path::Path::new(&m.module_id);
-            if path.is_absolute() {
-                path.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned()
-            } else {
-                m.module_id.clone()
-            }
-        })
-        .unwrap_or_default();
-    let file = module
-        .and_then(|m| m.files.iter().position(|f| *f == span.file))
-        .unwrap_or_default();
-    (module_path, file)
+    module.map(|m| m.stable_path.clone()).unwrap_or_default()
 }
 
 pub(crate) fn function_key<E: MirTypeEnv>(env: &E, id: FnId) -> StableBodyKey {
     let program = env.program();
     let func = &program.functions[id.0];
-    let (module_path, file) = module_identity(program, func.span);
-    let owner_name = if func.name.starts_with("closure@") {
+    use crate::checked::DefinitionOwner;
+    let module_path = module_identity(program, func.span);
+    let mut signature_hash = crate::cache::signature_key(program, id);
+    let owner_name = if let Some(context) = &func.closure {
         let ordinal = program.functions[..id.0]
             .iter()
-            .filter(|f| f.name.starts_with("closure@") && f.span.file == func.span.file)
+            .filter(|f| f.closure.as_ref().is_some_and(|c| c.owner == context.owner))
             .count();
-        format!("closure@{file}:{ordinal}")
+        let owner = match context.owner {
+            Some(DefinitionOwner::Function(parent)) => {
+                signature_hash = crate::cache::digest(&(
+                    crate::cache::function_owner_key(program, parent),
+                    signature_hash,
+                ));
+                program.functions[parent.0].name.clone()
+            }
+            Some(DefinitionOwner::Test(index)) => format!("test:{}", program.tests[index].name),
+            None => "initializer".into(),
+        };
+        format!("{owner}::closure@{ordinal}")
     } else {
         func.name.clone()
     };
-    let params: Vec<_> = func
-        .params
-        .iter()
-        .map(|p| (p.intent, env.format_ty(&env.resolve_type(&p.ty))))
-        .collect();
-    let signature_hash = crate::util::sha256_hex(
-        format!(
-            "fn:{:?}:{:?}:{params:?}:{}",
-            crate::cache::function_owner_key(program, id),
-            func.generics,
-            env.format_ty(&env.resolve_type(&func.call_type()))
-        )
-        .as_bytes(),
-    );
     StableBodyKey {
         module_path,
         owner_name,
@@ -276,6 +259,13 @@ pub(crate) fn test_body<E: MirTypeEnv, P: Phase>(
         name: test.name.clone(),
     };
     let mut builder = Builder::new(program, env, owner, ret_ty, 0, test.span);
+    builder.body.stable_key.module_path = module_identity(program, test.span);
+    builder.body.stable_key.signature_hash = crate::cache::digest(&(
+        "test",
+        test.err_ty
+            .as_ref()
+            .map(|t| crate::cache::instance_type(program, t)),
+    ));
     builder.bind_function_locals(locals, &[], test.span);
     builder.locals = locals;
     builder.lower_root_block(block, test.span);
@@ -413,12 +403,6 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let mut body = Body::new(owner, return_ty, param_count);
         if !P::IS_SPECIALIZED {
             body.semantics.ownership = Some(Box::default());
-        }
-        if matches!(body.owner, BodyOwner::Test { .. }) {
-            body.stable_key.module_path = module_identity(program, span).0;
-            body.stable_key.signature_hash = crate::util::sha256_hex(
-                format!("test:{}", env.format_ty(&body.return_ty)).as_bytes(),
-            );
         }
         let root_origin = body.source.push(span);
         let root_scope = body.scopes.push(Scope {

@@ -1,7 +1,7 @@
 //! Successful checks and native outputs. Neither cache supplies semantics to
 //! lowering: on a native miss the complete current CheckedProgram is required.
-use crate::checked::CheckedProgram;
 use crate::checked::inspect::{self, Format, Selection};
+use crate::checked::{CheckSession, CheckedProgram};
 use crate::diag::SourceMap;
 use crate::hir::{self, Overlay};
 use crate::pkg::{Package, PackageGraph, Target, standard_library};
@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 mod summary;
-pub(crate) use summary::{function_owner_key, instance_type};
+pub(crate) use summary::{function_owner_key, instance_type, signature_key};
 
 // Bump when checked facts, cache keys, or native output semantics change.
 const COMPILER_SCHEMA_VERSION: u32 = 6;
@@ -82,6 +82,7 @@ struct Build {
     key: String,
     source: String,
     output_hash: String,
+    total_cgus: usize,
     artifacts: Vec<String>,
 }
 
@@ -95,7 +96,7 @@ pub fn enabled() -> bool {
         && std::env::var_os("VERO_NO_CACHE").as_deref() != Some(std::ffi::OsStr::new("1"))
 }
 
-fn digest(value: &impl Serialize) -> String {
+pub(crate) fn digest(value: &impl Serialize) -> String {
     sha256_hex(&serde_json::to_vec(value).expect("cache input is serializable"))
 }
 
@@ -264,6 +265,10 @@ impl<'a> Cache<'a> {
     }
 
     pub fn inspect(&self, selection: Selection<'_>, format: Format) -> Option<String> {
+        // LLVM also depends on the active sysroot and partitioning policy.
+        if matches!(format, Format::Llvm { .. }) {
+            return None;
+        }
         let record = self.matching_check()?;
         // A dependency body edit can shift inspected locations even when the
         // public summary still permits reusing a successful check.
@@ -274,7 +279,7 @@ impl<'a> Cache<'a> {
         (answer.query == query(selection, format)).then_some(answer.output)
     }
 
-    pub fn checked(&self) -> bool {
+    pub(crate) fn checked(&self, checks: &CheckSession<'_>) -> bool {
         let Some(record) = self.matching_check() else {
             return false;
         };
@@ -290,7 +295,7 @@ impl<'a> Cache<'a> {
         let deps = match deps {
             Some(deps) => deps,
             None if *dep_sources != record.dependency_sources => {
-                let Some(deps) = self.check_dependencies(&record) else {
+                let Some(deps) = self.check_dependencies(&record, checks) else {
                     return false;
                 };
                 self.write("dependencies.json", &deps);
@@ -301,7 +306,11 @@ impl<'a> Cache<'a> {
         record.gpu_helpers == deps.gpu_helpers && record.key == self.check_key(&deps)
     }
 
-    fn check_dependencies(&self, record: &Check) -> Option<Dependencies> {
+    fn check_dependencies(
+        &self,
+        record: &Check,
+        checks: &CheckSession<'_>,
+    ) -> Option<Dependencies> {
         let selection = &record.dependency_modules;
         // A removed module (or a newly introduced cycle back into the root)
         // needs the full route so normal compiler diagnostics are preserved.
@@ -319,7 +328,7 @@ impl<'a> Cache<'a> {
         if hir.modules.values().any(|m| m.package == self.graph.root) {
             return None;
         }
-        let checked = crate::checked::check_package(&hir, self.graph).ok()?;
+        let checked = checks.check(&hir, self.graph).ok()?;
         Some(Dependencies {
             sources: self.dependency_sources.clone(),
             selection: selection.to_vec(),
@@ -359,6 +368,7 @@ impl<'a> Cache<'a> {
             .map(|(path, module)| (path.clone(), self.module_files(module, sources)))
             .collect();
         let inspection = match rendered {
+            Some((_, Format::Llvm { .. }, _)) => None,
             Some((selection, format, output)) => Some(Inspection {
                 query: query(selection, format),
                 output: output.to_owned(),
@@ -528,6 +538,7 @@ impl Native<'_> {
         &self,
         executable: bool,
         inputs: &impl Serialize,
+        total_cgus: usize,
         artifacts: Vec<String>,
         staged: PathBuf,
         compile: impl FnOnce() -> Result<PathBuf, E>,
@@ -540,7 +551,7 @@ impl Native<'_> {
             return Ok(staged);
         }
         let output = compile()?;
-        let _ = self.publish(executable, &output, key, artifacts);
+        let _ = self.publish(executable, &output, key, total_cgus, artifacts);
         Ok(output)
     }
 
@@ -551,12 +562,21 @@ impl Native<'_> {
             .join("cgu")
     }
 
-    pub(crate) fn cgu_key(&self, ir_hash: &str) -> String {
-        digest(&("cgu", &self.context, ir_hash))
+    pub(crate) fn thinlto_dir(&self) -> PathBuf {
+        self.cgu_dir().join("thinlto")
+    }
+
+    // Context includes the sysroot manifest (ABI, flags, hot bitcode checksum,
+    // sanitizer and target), optimizer mode and LLVM installation identities.
+    pub(crate) fn cgu_key(&self, stem: &str, ir_hash: &str, hot: bool) -> String {
+        digest(&("cgu", &self.context, stem, ir_hash, hot))
     }
 
     pub(crate) fn cgu_lookup(&self, key: &str, dest: &Path) -> bool {
-        let path = self.cgu_dir().join(format!("{key}.o"));
+        let path = self
+            .cgu_dir()
+            .join(key)
+            .with_extension(dest.extension().unwrap());
         let Ok(meta) = fs::metadata(&path) else {
             return false;
         };
@@ -577,42 +597,49 @@ impl Native<'_> {
         if fs::create_dir_all(&dir).is_err() {
             return;
         }
-        let dest = dir.join(format!("{key}.o"));
-        let tmp = dir.join(format!(
-            ".tmp-{}-{}.o",
-            std::process::id(),
-            crate::util::sha256_hex16(key.as_bytes())
-        ));
-        if fs::copy(object, &tmp).is_err() {
-            let _ = fs::remove_file(&tmp);
+        let dest = dir.join(key).with_extension(object.extension().unwrap());
+        let Ok(stage) = TempDir::new(&dir) else {
             return;
+        };
+        let tmp = stage.path().join("artifact");
+        if fs::copy(object, &tmp).is_ok() {
+            let _ = fs::rename(tmp, dest);
         }
-        if fs::rename(&tmp, &dest).is_err() {
-            let _ = fs::remove_file(&tmp);
-            return;
-        }
-        let _ = fs::File::open(&dest).and_then(|f| f.set_modified(SystemTime::now()));
-        let Ok(entries) = fs::read_dir(&dir) else {
+    }
+
+    // Prune once per batch, not once per generated module. LLVM touches
+    // access times on hits; Vero touches modification times on CGU lookup.
+    pub(crate) fn prune_cgus(&self, backend: bool) {
+        let dir = if backend {
+            self.thinlto_dir()
+        } else {
+            self.cgu_dir()
+        };
+        let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
         let mut candidates = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("o")
-                || path
+            let eligible = if backend {
+                entry
                     .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with('.'))
+                    .to_string_lossy()
+                    .starts_with("llvmcache-")
+            } else {
+                matches!(path.extension().and_then(|e| e.to_str()), Some("o" | "bc"))
+            };
+            if eligible
+                && let Ok(last_use) = entry
+                    .metadata()
+                    .and_then(|m| if backend { m.accessed() } else { m.modified() })
             {
-                continue;
-            }
-            if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
-                candidates.push((path == dest, modified, path));
+                candidates.push((last_use, path));
             }
         }
         if candidates.len() > CGU_OBJECT_LIMIT {
             candidates.sort_unstable_by(|a, b| b.cmp(a));
-            for (_, _, path) in candidates.into_iter().skip(CGU_OBJECT_LIMIT) {
+            for (_, path) in candidates.into_iter().skip(CGU_OBJECT_LIMIT) {
                 let _ = fs::remove_file(path);
             }
         }
@@ -701,6 +728,11 @@ impl Native<'_> {
             return Ok(false);
         }
         install(output, &bytes, Some(permissions))?;
+        crate::util::timing(|t| {
+            t.native_cache_hit = true;
+            t.total_cgus = record.total_cgus;
+            t.sysroot_components.clone_from(&record.artifacts);
+        });
         if record.source != source {
             // Remember just the latest matching edit. Older edits can still
             // hit after lowering, without duplicating a binary or growing aliases.
@@ -716,6 +748,7 @@ impl Native<'_> {
         executable: bool,
         output: &Path,
         key: String,
+        total_cgus: usize,
         artifacts: Vec<String>,
     ) -> io::Result<()> {
         let artifact = if executable {
@@ -744,6 +777,7 @@ impl Native<'_> {
                 key: key.clone(),
                 source: self.source_key(executable),
                 output_hash: sha256_hex(&bytes),
+                total_cgus,
                 artifacts,
             },
         )?;

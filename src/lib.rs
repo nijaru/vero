@@ -1,6 +1,7 @@
 pub mod backend;
 pub mod cache;
 pub mod checked;
+pub mod db;
 pub mod diag;
 pub mod hir;
 pub mod lower;

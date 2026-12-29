@@ -1,10 +1,11 @@
 //! Incremental Language Server Protocol over stdio. An editor revision is checked
 //! through the same package, HIR, and checking path as a compiler invocation.
-use crate::checked::{
-    BuiltinContext, CheckSession, CheckedProgram, Declaration, FnId, TraitId, inspect,
+use crate::checked::{CheckedProgram, Declaration, FnId, TraitId, inspect};
+use crate::db::{
+    CompilerDb, CompilerHost, SelectionKey, SelectionMode, VerifiedSelection as Analysis,
 };
-use crate::diag::{Diagnostic, FileId, Result, Source, SourceMap, Span};
-use crate::hir::{self, Overlay};
+use crate::diag::{Diagnostic, FileId, Source, SourceMap, Span};
+use crate::hir::Overlay;
 use crate::pkg::{self, Mode, PackageGraph, Target};
 use crate::syntax::{
     self,
@@ -25,16 +26,14 @@ const FRAME_LIMIT: usize = 32 * 1024 * 1024;
 const HEADER_LIMIT: u64 = 8192;
 
 pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> {
-    let builtins = BuiltinContext::default();
+    let host = CompilerHost::default();
     let mut server = Server {
-        checks: builtins.session(),
+        db: host.database(SelectionMode::Test),
         state: State::Starting,
         roots: BTreeSet::new(),
         watch: false,
         documents: BTreeMap::new(),
-        overlays: Overlay::default(),
-        analyses: BTreeMap::new(),
-        targets: BTreeMap::new(),
+        previous: BTreeMap::new(),
         published: BTreeMap::new(),
     };
     while let Some(bytes) = read_frame(&mut input)? {
@@ -169,214 +168,21 @@ enum State {
     Shutdown,
 }
 
-struct Document {
-    uri: String,
-    version: Option<i64>,
-    /// Last-known editor text, updated by open/change/save so range edits
-    /// can be applied without rereading the file from disk.
-    text: String,
-}
-
-struct Analysis {
-    recovery: BTreeMap<FileId, syntax::recovery::Recovery>,
-    #[cfg(candidate_facts)]
-    snapshots: BTreeMap<FileId, (String, Option<i64>, Vec<[u32; 2]>)>,
-    sources: SourceMap,
-    checked: Result<CheckedProgram>,
-    syntax_errors: Vec<Diagnostic>,
-    inputs: Inputs,
-    scope: completion::Scope,
-    record_names: BTreeSet<(FileId, u32)>,
-    // Never consulted for diagnostics, navigation, or edits.
-    previous: Option<completion::Snapshot>,
-}
-
-impl Analysis {
-    fn run(checks: &CheckSession<'_>, graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
-        Self::analyze_documents(checks, graph, overlays, &BTreeMap::new())
-    }
-    fn analyze_documents(
-        checks: &CheckSession<'_>,
-        graph: Result<PackageGraph>,
-        overlays: &Overlay,
-        _documents: &BTreeMap<PathBuf, Document>,
-    ) -> Self {
-        let mut recovery = BTreeMap::new();
-        #[cfg(candidate_facts)]
-        let mut snapshots = BTreeMap::new();
-        let mut sources = SourceMap::default();
-        let mut inputs = Inputs::default();
-        let mut scope = completion::Scope::default();
-        let mut record_names = BTreeSet::new();
-        let mut syntax_errors = Vec::new();
-        let checked = graph.and_then(|graph| {
-            // Package loading validates every manifest in the dependency
-            // graph, even though HIR only loads the modules reached by imports.
-            inputs.manifests.extend(
-                graph
-                    .packages
-                    .keys()
-                    .filter(|p| p.ends_with("vero.toml"))
-                    .cloned(),
-            );
-            // Keep the actual probes, including block imports and paths with
-            // no source yet, even when HIR construction stops at an error.
-            let hir = hir::build_tracking(
-                &graph,
-                &graph.selected,
-                &mut sources,
-                overlays,
-                &mut |path| {
-                    if path.is_absolute() {
-                        inputs.modules.insert(path.to_owned());
-                    }
-                },
-                Some(&mut syntax_errors),
-            )
-            .inspect_err(|_| {
-                // A missing prefix can become a participating module when
-                // the first source is created in a descendant directory.
-                inputs.missing.extend(
-                    inputs
-                        .modules
-                        .iter()
-                        .filter(|path| {
-                            !graph
-                                .packages
-                                .values()
-                                .any(|p| p.modules.contains_key(*path))
-                        })
-                        .cloned(),
-                );
-            })?;
-            for (&id, file) in &hir.files {
-                recovery.insert(id, file.recovery.clone());
-                #[cfg(candidate_facts)]
-                if let Some(doc) = _documents.get(&sources.get(id).path) {
-                    snapshots.insert(
-                        id,
-                        (
-                            doc.uri.clone(),
-                            doc.version,
-                            file.declarations
-                                .iter()
-                                .map(|d| [d.span.start, d.span.end])
-                                .collect(),
-                        ),
-                    );
-                }
-            }
-            scope = completion::Scope::new(&hir, &graph.selected);
-            let checked = checks.check(&hir, &graph)?;
-            record_names = hir.record_names;
-            Ok(checked)
-        });
-        Self {
-            recovery,
-            #[cfg(candidate_facts)]
-            snapshots,
-            sources,
-            checked,
-            syntax_errors,
-            inputs,
-            scope,
-            record_names,
-            previous: None,
-        }
-    }
-}
-
-#[derive(Default)]
-struct Inputs {
-    modules: BTreeSet<PathBuf>,
-    missing: BTreeSet<PathBuf>,
-    manifests: BTreeSet<PathBuf>,
-}
-
-impl Inputs {
-    fn affected(&self, key: &AnalysisKey, path: &Path) -> bool {
-        let Some(parent) = path.parent() else {
-            return false;
-        };
-        let manifest = path.ends_with("vero.toml");
-        if let AnalysisKey::InvalidTarget(target) = key {
-            // No graph exists to tell us which malformed dependency failed.
-            return manifest || target == path || target.parent() == Some(parent);
-        }
-        if manifest {
-            self.manifests.contains(path)
-                || self.modules.iter().any(|module| module.starts_with(parent))
-        } else {
-            // A standalone module is identified by the file itself.
-            self.modules.contains(parent)
-                || self.modules.contains(path)
-                || self.missing.iter().any(|prefix| parent.starts_with(prefix))
-        }
-    }
-}
-
-fn load(path: &Path, overlays: &Overlay) -> Result<PackageGraph> {
-    pkg::load_with_overlay(
-        path.parent().unwrap_or(path),
-        Some(path),
-        None,
-        Target::host(),
-        Mode::Test,
-        overlays,
-    )
-}
-
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-enum AnalysisKey {
-    Module { package: PathBuf, module: PathBuf },
-    InvalidTarget(PathBuf),
-}
-
 struct Server<'a> {
-    checks: CheckSession<'a>,
+    db: CompilerDb<'a>,
     state: State,
     roots: BTreeSet<PathBuf>,
     watch: bool,
-    documents: BTreeMap<PathBuf, Document>,
-    overlays: Overlay,
-    analyses: BTreeMap<AnalysisKey, Analysis>,
-    targets: BTreeMap<PathBuf, AnalysisKey>,
+    documents: BTreeMap<PathBuf, String>,
+    // Never consulted for diagnostics, navigation or edits.
+    previous: BTreeMap<SelectionKey, completion::Snapshot>,
     // Diagnostics can target an unopened dependency, shared by multiple roots.
     published: BTreeMap<String, Vec<Value>>,
 }
 
 impl Server<'_> {
-    fn analyze(&mut self, path: &Path) {
-        if self.targets.contains_key(path) {
-            return;
-        }
-        let graph = load(path, &self.overlays);
-        let key = match &graph {
-            Ok(graph) => {
-                let module = &graph.selected[0];
-                let key = AnalysisKey::Module {
-                    package: graph.root.clone(),
-                    module: module.clone(),
-                };
-                // Package discovery walks the whole tree. Share it as well as
-                // the check across all open files in this module.
-                for sibling in &graph.root_package().modules[module] {
-                    if self.documents.contains_key(sibling) {
-                        self.targets.insert(sibling.clone(), key.clone());
-                    }
-                }
-                key
-            }
-            Err(_) => AnalysisKey::InvalidTarget(path.to_owned()),
-        };
-        self.targets.insert(path.to_owned(), key.clone());
-        self.analyses.entry(key).or_insert_with(|| {
-            Analysis::analyze_documents(&self.checks, graph, &self.overlays, &self.documents)
-        });
-    }
-
     fn analysis(&self, path: &Path) -> &Analysis {
-        &self.analyses[&self.targets[path]]
+        self.db.snapshot().get(path).expect("analyzed target")
     }
 
     fn notify(&mut self, method: &str, params: &Value, output: &mut impl Write) -> io::Result<()> {
@@ -399,7 +205,8 @@ impl Server<'_> {
                     path.ends_with("vero.toml") || path.extension().is_some_and(|ext| ext == "vro")
                 })
                 .collect();
-            return self.refresh(&changes, output);
+            let stale = self.db.notify_fs_change(&changes);
+            return self.refresh(&changes, stale, output);
         }
         if !matches!(
             method,
@@ -417,27 +224,23 @@ impl Server<'_> {
             return Ok(());
         };
         let version = params["textDocument"]["version"].as_i64();
-        match method {
+        let stale = match method {
             "textDocument/didOpen" => {
                 let Some(text) = params["textDocument"]["text"].as_str() else {
                     return Ok(());
                 };
-                self.documents.insert(
-                    path.clone(),
-                    Document {
-                        uri: uri.into(),
-                        version,
-                        text: text.to_owned(),
-                    },
-                );
-                self.overlays.insert(path.clone(), text.into());
+                self.documents.insert(path.clone(), uri.into());
+                self.db.set_overlay(path.clone(), text.into(), version)
             }
             "textDocument/didChange" => {
-                let Some(mut text) = self.documents.get(&path).map(|d| d.text.clone()) else {
+                let Some(mut text) = self.db.overlays().get(&path).cloned() else {
                     return Ok(());
                 };
-                if self.documents[&path]
-                    .version
+                if self
+                    .db
+                    .snapshot()
+                    .source
+                    .version(&path)
                     .zip(version)
                     .is_some_and(|(old, new)| new <= old)
                 {
@@ -487,74 +290,66 @@ impl Server<'_> {
                         }
                     }
                 }
-                self.overlays.insert(path.clone(), text.clone());
-                let document = self.documents.get_mut(&path).unwrap();
-                document.version = version;
-                document.text = text;
+                self.db.set_overlay(path.clone(), text, version)
             }
             "textDocument/didSave" => {
-                if let Some(text) = params["text"].as_str() {
-                    let Some(document) = self.documents.get_mut(&path) else {
-                        return Ok(());
-                    };
-                    self.overlays.insert(path.clone(), text.into());
-                    document.text = text.to_owned();
-                } else if !self.documents.contains_key(&path) {
+                if !self.documents.contains_key(&path) {
                     return Ok(());
+                }
+                if let Some(text) = params["text"].as_str() {
+                    let version = self.db.snapshot().source.version(&path);
+                    self.db.set_overlay(path.clone(), text.into(), version)
+                } else {
+                    self.db.notify_fs_change(std::slice::from_ref(&path))
                 }
             }
             "textDocument/didClose" => {
-                if let Some(doc) = self.documents.remove(&path) {
-                    self.overlays.remove(&path);
-                    self.published.remove(&doc.uri);
-                    send(output, diagnostics(&doc.uri, None, &[]))?;
-                }
+                let Some(uri) = self.documents.remove(&path) else {
+                    return Ok(());
+                };
+                self.published.remove(&uri);
+                send(output, diagnostics(&uri, None, &[]))?;
+                self.db.remove_overlay(&path)
             }
             _ => unreachable!(),
-        }
-        self.refresh(&[path], output)
+        };
+        self.refresh(&[path], stale, output)
     }
 
-    fn refresh(&mut self, changed: &[PathBuf], output: &mut impl Write) -> io::Result<()> {
-        let mut stale: BTreeMap<_, _> = self
-            .analyses
-            .extract_if(.., |key, analysis| {
-                changed
-                    .iter()
-                    .any(|path| analysis.inputs.affected(key, path))
-            })
-            .collect();
-        self.targets.retain(|_, key| !stale.contains_key(key));
+    fn refresh(
+        &mut self,
+        changed: &[PathBuf],
+        mut stale: BTreeMap<SelectionKey, Analysis>,
+        output: &mut impl Write,
+    ) -> io::Result<()> {
         let paths: Vec<_> = self.documents.keys().cloned().collect();
         let recomputed: Vec<_> = paths
             .iter()
-            .filter(|path| !self.targets.contains_key(*path))
+            .filter(|path| self.db.snapshot().get(path).is_none())
             .collect();
         for &path in &recomputed {
-            self.analyze(path);
-            let key = &self.targets[path];
-            if let Some(old) = stale.remove(key)
-                && self.analyses[key].checked.is_err()
-            {
-                self.analyses.get_mut(key).unwrap().previous = completion::Snapshot::last(old);
+            let failed = self.db.verified_selection(path).checked.is_err();
+            let key = self.db.snapshot().key(path).unwrap();
+            if !failed {
+                self.previous.remove(key);
+            } else if let Some(old) = stale.remove(key).and_then(completion::Snapshot::last) {
+                self.previous.insert(key.clone(), old);
             }
         }
+        for key in stale.keys() {
+            self.previous.remove(key);
+        }
+        let snapshot = self.db.snapshot();
         let mut reports = BTreeMap::<_, Vec<Value>>::new();
         // Reuse all still-live analyses when grouping reports. A stale
         // producer must not leave a diagnostic behind, or clear another
         // producer's error on the same file.
         for path in &paths {
             let doc = &self.documents[path];
-            reports.entry(doc.uri.clone()).or_default();
-            let analysis = self.analysis(path);
-            // A missing declaration can cause spurious resolution errors.
-            let semantic = analysis
-                .checked
-                .as_ref()
-                .err()
-                .filter(|_| analysis.syntax_errors.is_empty());
-            for error in analysis.syntax_errors.iter().chain(semantic) {
-                let (uri, diagnostic) = self.diagnostic(error, &analysis.sources, &doc.uri);
+            reports.entry(doc.clone()).or_default();
+            let analysis = snapshot.get(path).unwrap();
+            for error in analysis.diagnostics() {
+                let (uri, diagnostic) = self.diagnostic(error, &analysis.sources, doc);
                 let entries = reports.entry(uri).or_default();
                 if !entries.contains(&diagnostic) {
                     entries.push(diagnostic);
@@ -567,19 +362,20 @@ impl Server<'_> {
             .chain(self.published.keys())
             .filter(|uri| previous.get(*uri) != self.published.get(*uri))
             .collect();
-        pending.extend(recomputed.into_iter().map(|path| &self.documents[path].uri));
-        if let Some(doc) = changed.first().and_then(|path| self.documents.get(path))
-            && pending.remove(&doc.uri)
+        pending.extend(recomputed.into_iter().map(|path| &self.documents[path]));
+        if let Some(path) = changed.first()
+            && let Some(uri) = self.documents.get(path)
+            && pending.remove(uri)
         {
             send(
                 output,
-                diagnostics(&doc.uri, doc.version, &self.published[&doc.uri]),
+                diagnostics(uri, snapshot.source.version(path), &self.published[uri]),
             )?;
         }
         let versions: BTreeMap<_, _> = self
             .documents
-            .values()
-            .map(|d| (&d.uri, d.version))
+            .iter()
+            .map(|(path, uri)| (uri, snapshot.source.version(path)))
             .collect();
         for uri in pending {
             let report = self
@@ -601,7 +397,8 @@ impl Server<'_> {
         }
         self.documents
             .get(&source.path)
-            .map_or_else(|| path_to_uri(&source.path), |doc| doc.uri.clone())
+            .cloned()
+            .unwrap_or_else(|| path_to_uri(&source.path))
     }
 
     fn diagnostic(
@@ -614,6 +411,11 @@ impl Server<'_> {
             .primary
             .and_then(|span| {
                 let source = sources.try_get(span.file)?;
+                // Manifest failures block every open target. Keep the report
+                // on that document rather than publishing only to a TOML URI.
+                if source.path.ends_with("vero.toml") {
+                    return None;
+                }
                 Some((self.uri(source), span_range(source, span)))
             })
             .unwrap_or_else(|| {
@@ -645,13 +447,12 @@ impl Server<'_> {
                 .as_str()
                 .and_then(uri_to_path)
                 .ok_or(absent)?;
-            let analysis = self
-                .targets
-                .get(&path)
-                .and_then(|key| self.analyses.get(key))
-                .ok_or(absent)?;
+            let snapshot = self.db.snapshot();
+            let analysis = snapshot.get(&path).ok_or(absent)?;
             let file = analysis.sources.find(&path).ok_or(absent)?;
-            let (uri, version, decls) = analysis.snapshots.get(&file).ok_or(absent)?;
+            let uri = self.documents.get(&path).ok_or(absent)?;
+            let version = snapshot.source.version(&path);
+            let decls = analysis.declarations.get(&file).ok_or(absent)?;
             let syntax=analysis.syntax_errors.iter().filter_map(|e| {
                 let s=e.primary?;
                 (s.file==file).then(||json!({"primary":[s.start,s.end],"message":e.message,"code":e.code,"related":e.related.iter().map(|(s,_)|[s.start,s.end]).collect::<Vec<_>>()}))
@@ -686,7 +487,8 @@ impl Server<'_> {
             .ok_or(bad_params)?;
         if method == "textDocument/formatting" {
             let text = self
-                .overlays
+                .db
+                .overlays()
                 .get(&path)
                 .cloned()
                 .or_else(|| fs::read_to_string(&path).ok());
@@ -706,7 +508,7 @@ impl Server<'_> {
             };
             Some((coordinate("line")?, coordinate("character")?))
         };
-        self.analyze(&path);
+        self.db.verified_selection(&path);
         let analysis = self.analysis(&path);
         if method == "textDocument/completion" {
             return Ok(self.complete(&path, analysis, cursor.unwrap()));
@@ -714,7 +516,8 @@ impl Server<'_> {
         let Some((line, character)) = cursor else {
             return Ok(self.outline(&path));
         };
-        let (Ok(program), Some(file)) = (&analysis.checked, analysis.sources.find(&path)) else {
+        let (Some(program), Some(file)) = (analysis.navigation(), analysis.sources.find(&path))
+        else {
             return Ok(if method == "textDocument/references" {
                 json!([])
             } else {
@@ -811,7 +614,7 @@ impl Server<'_> {
             });
         };
         if include_declaration {
-            for analysis in self.analyses.values() {
+            for analysis in self.db.snapshot().selections() {
                 if let Some(file) = analysis.sources.find(&key.path) {
                     let source = analysis.sources.get(file);
                     if source.bundled {
@@ -833,8 +636,8 @@ impl Server<'_> {
                 }
             }
         }
-        for analysis in self.analyses.values() {
-            let Ok(program) = &analysis.checked else {
+        for analysis in self.db.snapshot().selections() {
+            let Some(program) = analysis.navigation() else {
                 continue;
             };
             let mut lexed: BTreeMap<FileId, Vec<Token>> = BTreeMap::new();

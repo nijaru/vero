@@ -50,13 +50,18 @@ fn configured_entry_requires_main_but_libraries_do_not() {
         &["build", "src/bin"],
         &["build", "src/bin/foo.vro", "-o", "app"],
         &["run"],
+        &["inspect", "--llvm"],
     ] {
         let error = diagnostic(root, args);
+        assert_eq!(error["code"], "V0602");
         assert!(
             error["message"].as_str().unwrap().contains("no main"),
             "{error}"
         );
         assert!(error["hint"].as_str().unwrap().contains("fn main()"));
+    }
+    for mode in ["--json", "--mir", "--layout"] {
+        expect(&mut vero(root, &["inspect", mode]), 0);
     }
     assert!(!root.join("app").exists() && !root.join("build").exists());
     expect(&mut vero(root, &["build", "src", "-o", "first.a"]), 0);
@@ -187,6 +192,8 @@ fn inspect_mir_requires_qualified_ambiguous_method_names() {
         "struct Item {}\nstruct Other {}\nimpl Drop for Item { fn drop(mut self) {} }\nimpl Drop for Other { fn drop(mut self) {} }\nfn main() {}\n",
     );
     let d = diagnostic(root, &["inspect", "--mir", "--decl", "drop"]);
+    let llvm = diagnostic(root, &["inspect", "--llvm", "--decl", "drop"]);
+    assert_eq!(llvm["message"], d["message"]);
     for name in ["Drop for Item.drop", "Drop for Other.drop"] {
         assert!(d["message"].as_str().unwrap().contains(name));
         let view: Value = serde_json::from_slice(
@@ -336,6 +343,486 @@ fn main() {
 }
 
 #[test]
+fn inspect_llvm_preserves_native_partitions_and_filters_concrete_instances() {
+    let dir = temp();
+    let root = dir.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'sample'\nentry = 'src'\n",
+    );
+    put(
+        root,
+        "src/helper/lib.vro",
+        "pub fn value() -> int { return 2 }\n",
+    );
+    put(
+        root,
+        "src/main.vro",
+        r#"import .helper.value
+fn keep[T](take x: T) -> T { return x }
+fn unused[T](take x: T) -> T { return x }
+fn main() { assert(keep(keep(value()) == 2)) }
+"#,
+    );
+    let query = |flags: &[&str]| {
+        let mut cmd = vero(root, &["inspect", "--llvm", "--json"]);
+        cmd.args(flags).env_remove("VERO_O2_MODE");
+        let bytes = expect(&mut cmd, 0).stdout;
+        assert_eq!(bytes, expect(&mut cmd, 0).stdout);
+        let view: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(view["mode"], "llvm");
+        assert_eq!(view["schema_version"], 1);
+        assert!(!view["compiler_revision"].as_str().unwrap().is_empty());
+        for module in view["modules"].as_array().unwrap() {
+            let ir = module["ir"].as_str().unwrap();
+            assert_eq!(module["bytes"], ir.len());
+            assert_eq!(module["hash"], vero::util::sha256_hex(ir.as_bytes()));
+            for key in ["triple", "data_layout"] {
+                let target = view["target"][key].as_str().unwrap();
+                assert!(!target.is_empty() && ir.contains(target));
+            }
+            assert_eq!(ir.matches("; Vero Direct LLVM").count(), 1);
+        }
+        view
+    };
+    let default = query(&[]);
+    assert!(default["opt"].is_null());
+    let human = expect(
+        vero(root, &["inspect", "--llvm"]).env_remove("VERO_O2_MODE"),
+        0,
+    );
+    assert!(human.stdout.starts_with(b"; cgu: program ("));
+    for level in ["0", "1", "2", "3"] {
+        let view = query(&["--opt", level]);
+        assert_eq!(view["opt"], level.parse::<u8>().unwrap());
+        let modules = view["modules"].as_array().unwrap();
+        if level < "2" {
+            assert!(modules.len() > 1);
+        } else {
+            assert_eq!(view["modules"], default["modules"]);
+        }
+        let filtered = query(&["--opt", level, "--decl", "keep"]);
+        let count: usize = filtered["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                m["ir"]
+                    .as_str()
+                    .unwrap()
+                    .lines()
+                    .filter(|l| l.starts_with("define "))
+                    .count()
+            })
+            .sum();
+        assert_eq!(count, 2);
+    }
+    assert_eq!(query(&["--decl", "unused"])["modules"], json!([]));
+    let split: Value = serde_json::from_slice(
+        &expect(
+            vero(root, &["inspect", "--llvm", "--json"]).env("VERO_O2_MODE", "split"),
+            0,
+        )
+        .stdout,
+    )
+    .unwrap();
+    assert!(split["modules"].as_array().unwrap().len() > 1);
+    assert_eq!(query(&[]), default);
+    assert_eq!(
+        diagnostic(root, &["inspect", "--llvm", "--decl", "absent"])["code"],
+        "V1020"
+    );
+}
+
+#[test]
+fn inspect_layout_uses_concrete_field_and_payload_geometry() {
+    let dir = temp();
+    let root = dir.path();
+    put(
+        root,
+        "main.vro",
+        r#"
+struct Zst {}
+struct Record { a: u8, b: int, c: u16 }
+enum Choice { Empty, Pair(u8, int) }
+struct GenericBox[T] { value: T }
+struct Inner[T] { n: T }
+struct Outer { nested: Inner[int] }
+fn main() {}
+"#,
+    );
+    let human = expect(
+        &mut vero(
+            root,
+            &["inspect", "main.vro", "--layout", "--decl", "Record"],
+        ),
+        0,
+    );
+    assert!(
+        String::from_utf8(human.stdout)
+            .unwrap()
+            .contains("b: int offset=8")
+    );
+    let bytes = expect(
+        vero(root, &["inspect", "main.vro", "--layout", "--json"])
+            .env("VERO_SYSROOT", "absent")
+            .env("LLVM_BIN_DIR", "absent"),
+        0,
+    )
+    .stdout;
+    let view: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(view["schema_version"], 1);
+    assert_eq!(view["mode"], "layout");
+    assert_eq!(view["target"]["pointer_width"], usize::BITS);
+    let types = view["types"].as_array().unwrap();
+    assert_eq!(types.len(), 5, "{view}");
+    let find = |name: &str| types.iter().find(|t| t["name"] == name).unwrap();
+    assert_eq!(find("Zst")["size"], 0);
+    assert_eq!(find("Zst")["abi"]["take"], "omitted");
+    assert_eq!(find("Zst")["abi"]["read"], "indirect");
+    let record = find("Record");
+    assert_eq!(record["size"], 24);
+    assert_eq!(record["align"], 8);
+    assert_eq!(record["abi"]["read"], "indirect");
+    for (i, (offset, size)) in [(0, 1), (8, 8), (16, 2)].into_iter().enumerate() {
+        let field = &record["fields"][i];
+        assert_eq!(field["offset"], offset);
+        assert_eq!(field["size"], size);
+        assert_eq!(field["align"], size);
+    }
+    let choice = find("Choice");
+    assert_eq!(choice["size"], 24);
+    assert_eq!(choice["tag_offset"], 0);
+    assert_eq!(choice["tag_size"], 4);
+    assert_eq!(choice["payload_offset"], 8);
+    assert_eq!(choice["variants"][0]["discriminant"], 0);
+    assert_eq!(choice["variants"][1]["discriminant"], 1);
+    assert_eq!(choice["variants"][1]["fields"][1]["offset"], 16);
+    assert_eq!(find("Inner[int]")["fields"][0]["type"], "int");
+    let error = diagnostic(
+        root,
+        &["inspect", "main.vro", "--layout", "--decl", "GenericBox"],
+    );
+    assert_eq!(error["code"], "V1020");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("uninstantiated")
+    );
+}
+
+#[test]
+fn inspect_distinguishes_nominal_impl_targets_and_layout_arguments() {
+    let dir = temp();
+    let root = dir.path();
+    put(root, "vero.toml", "[package]\nname = 'demo'\n");
+    for side in ["left", "right"] {
+        put(
+            root,
+            &format!("src/{side}/item.vro"),
+            "pub struct Item { n: int }\n",
+        );
+    }
+    put(
+        root,
+        "src/main.vro",
+        r#"import left
+import right
+trait Show { fn show(self) }
+impl Show for left.Item { fn show(self) {} }
+impl Show for right.Item { fn show(self) {} }
+struct Wrap[T] { value: T }
+struct Both { a: Wrap[left.Item], b: Wrap[right.Item] }
+"#,
+    );
+    let err = diagnostic(root, &["inspect", "--mir", "--decl", "Show for Item.show"]);
+    let out = expect(&mut vero(root, &["inspect", "--layout", "--json"]), 0);
+    let layout: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let types = layout["types"].as_array().unwrap();
+    for side in ["left", "right"] {
+        let selector = format!("Show for {side}.Item.show");
+        assert!(
+            err["message"].as_str().unwrap().contains(&selector),
+            "{err}"
+        );
+        let out = expect(
+            &mut vero(root, &["inspect", "--mir", "--json", "--decl", &selector]),
+            0,
+        );
+        let mir: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(mir["bodies"][0]["owner"], selector);
+        let wrapped = types
+            .iter()
+            .find(|t| t["name"] == format!("Wrap[{side}.Item]"))
+            .unwrap();
+        assert_eq!(wrapped["fields"][0]["type"], format!("{side}.Item"));
+    }
+}
+
+#[test]
+fn inspect_position_usage_is_distinct_from_no_expression() {
+    let dir = temp();
+    let root = dir.path();
+    put(root, "hello.vro", "fn main() {}\n");
+    fs::create_dir(root.join("dir")).unwrap();
+    expect(&mut vero(root, &["inspect", "--at", "1:1"]), 2);
+    expect(&mut vero(root, &["inspect", "dir", "--at", "1:1"]), 2);
+    for at in ["0:2", "1:0", "1", "1:2:3", "+1:1"] {
+        expect(&mut vero(root, &["inspect", "hello.vro", "--at", at]), 2);
+    }
+    diagnostic(root, &["inspect", "hello.vro", "--at", "1:1"]);
+}
+
+#[test]
+fn fmt_timings_preserve_stdout() {
+    let dir = temp();
+    let root = dir.path();
+    put(root, "main.vro", "fn main() {}\n");
+    for mode in ["human", "json"] {
+        let args = ["fmt", "main.vro", "--message-format", mode];
+        let plain = expect(&mut vero(root, &args), 0);
+        let timed = expect(vero(root, &args).arg("--timings"), 0);
+        assert_eq!(plain.stdout, timed.stdout);
+        if mode == "json" {
+            let t: Value = serde_json::from_slice(&timed.stderr).unwrap();
+            assert!(t["phases"]["fmt"].is_number());
+        } else {
+            assert!(String::from_utf8_lossy(&timed.stderr).contains("[vero-timing] wall"));
+        }
+    }
+}
+
+#[test]
+fn compiler_timing_precedes_unterminated_child_stderr_and_excludes_sleep() {
+    let dir = temp();
+    let root = dir.path();
+    put(
+        root,
+        "main.vro",
+        r#"import std.io.stderr
+import std.time.{Duration, sleep}
+fn main() {
+    var err = stderr()
+    print("child", end: "", to: mut err) catch _ => assert(false)
+    sleep(Duration.ms(400)) catch _ => assert(false)
+}
+"#,
+    );
+    let start = std::time::Instant::now();
+    let out = expect(
+        &mut vero(
+            root,
+            &["run", "main.vro", "--timings", "--message-format", "json"],
+        ),
+        0,
+    );
+    let elapsed = start.elapsed().as_secs_f64() * 1000.;
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let record = stderr.strip_suffix("\nchild").expect(&stderr);
+    let t: Value = serde_json::from_str(record).unwrap();
+    assert_eq!(t["event"], "timing");
+    assert!(
+        elapsed - t["wall_ms"].as_f64().unwrap() >= 350.,
+        "{elapsed}: {t}"
+    );
+}
+
+#[test]
+fn compiler_wall_excludes_test_harness_execution() {
+    let dir = temp();
+    let root = dir.path();
+    put(
+        root,
+        "main.vro",
+        r#"import std.time.{Duration, sleep}
+test "wait" { sleep(Duration.ms(400)) catch _ => assert(false) }
+"#,
+    );
+    let start = std::time::Instant::now();
+    let out = expect(
+        &mut vero(
+            root,
+            &["test", "main.vro", "--timings", "--message-format", "json"],
+        ),
+        0,
+    );
+    let elapsed = start.elapsed().as_secs_f64() * 1000.;
+    let t: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert!(
+        elapsed - t["wall_ms"].as_f64().unwrap() >= 350.,
+        "{elapsed}: {t}"
+    );
+}
+
+#[test]
+fn cache_bypasses_are_not_misses() {
+    let dir = temp();
+    let root = dir.path();
+    expect(&mut vero(root, &["init", "--name", "demo"]), 0);
+    for args in [
+        ["check", "--no-cache"],
+        ["inspect", "--no-cache"],
+        ["inspect", "--llvm"],
+        ["build", "--no-cache"],
+    ] {
+        let out = expect(
+            vero(root, &args).args(["--timings", "--message-format", "json"]),
+            0,
+        );
+        let t: Value = serde_json::from_slice(&out.stderr).unwrap();
+        for field in ["db_hits", "db_misses", "cgu_cache_hits", "cgu_cache_misses"] {
+            assert_eq!(t[field], 0, "{args:?}: {t}");
+        }
+    }
+}
+
+#[test]
+fn timings_are_stderr_only_and_report_cache_reuse() {
+    let dir = temp();
+    let root = dir.path();
+    expect(&mut vero(root, &["init", "--name", "demo"]), 0);
+    for cmd in ["check", "inspect", "build", "run", "test"] {
+        let mut args = vec![cmd, "--timings"];
+        if cmd == "inspect" {
+            args.push("--json");
+        }
+        let human = expect(
+            vero(root, &args).args(["--no-cache", "--message-format", "human"]),
+            0,
+        );
+        assert!(String::from_utf8_lossy(&human.stderr).contains("[vero-timing] wall"));
+        let mut command = vero(root, &args);
+        command.args(["--message-format", "json"]);
+        let result = expect(&mut command, 0);
+        let timing = |bytes: &[u8]| {
+            let t: Value = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(t["event"], "timing");
+            assert_eq!(t["schema_version"], 1);
+            for key in [
+                "wall_ms",
+                "worker_cpu_ms",
+                "total_cgus",
+                "changed_cgus",
+                "emitted_bytes",
+                "cgu_cache_hits",
+                "cgu_cache_misses",
+                "db_hits",
+                "db_misses",
+            ] {
+                assert!(t[key].is_number(), "{t}");
+            }
+            assert!(t["phases"]["pkg::load"].is_number());
+            assert!(t["sysroot_components"].is_array());
+            t
+        };
+        let t = timing(&result.stderr);
+        if cmd != "test" {
+            assert_eq!(human.stdout, result.stdout);
+        }
+        match cmd {
+            "check" | "build" => assert!(result.stdout.is_empty()),
+            "run" => assert_eq!(result.stdout, b"Hello, Vero!\n"),
+            "inspect" => assert!(serde_json::from_slice::<Value>(&result.stdout).is_ok()),
+            _ => assert!(!String::from_utf8_lossy(&result.stdout).contains("timing")),
+        }
+        if cmd == "build" {
+            assert_eq!(t["total_cgus"], 1);
+            assert_eq!(t["changed_cgus"], 1);
+            assert_eq!(t["cgu_cache_misses"], 1);
+            assert!(t["emitted_bytes"].as_u64().unwrap() > 0);
+            assert!(
+                t["sysroot_components"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("core.a"))
+            );
+        }
+        let warm = timing(&expect(&mut command, 0).stderr);
+        if matches!(cmd, "check" | "inspect") {
+            assert_eq!(t["db_misses"], 1);
+            assert_eq!(t["db_hits"], 0);
+            assert_eq!(warm["db_hits"], 1);
+            assert_eq!(warm["db_misses"], 0);
+        }
+        if cmd == "build" {
+            assert_eq!(warm["total_cgus"], t["total_cgus"]);
+            assert_eq!(warm["changed_cgus"], 0);
+            assert_eq!(warm["sysroot_components"], t["sysroot_components"]);
+        }
+        assert_eq!(
+            warm[if matches!(cmd, "check" | "inspect") {
+                "check_cache_hit"
+            } else {
+                "native_cache_hit"
+            }],
+            true,
+            "{cmd}: {warm}"
+        );
+    }
+}
+
+#[test]
+fn timings_count_only_recompiled_units_after_a_module_edit() {
+    let dir = temp();
+    let root = dir.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'sample'\nentry = 'src'\n",
+    );
+    put(
+        root,
+        "src/main.vro",
+        "import .helper.value\nfn main() { print(value())? }\n",
+    );
+    let build = |n| {
+        put(
+            root,
+            "src/helper/lib.vro",
+            &format!("pub fn value() -> int {{ return {n} }}\n"),
+        );
+        let output = expect(
+            vero(root, &["run", "--opt", "0", "--message-format", "json"]).env("VERO_TIMINGS", "1"),
+            0,
+        );
+        assert_eq!(output.stdout, format!("{n}\n").as_bytes());
+        let timing: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert!(timing["phases"]["backend::cgu_compile"].is_number());
+        assert_eq!(timing["changed_cgus"], timing["cgu_cache_misses"]);
+        timing
+    };
+    let cold = build(10);
+    assert_eq!(cold["changed_cgus"], cold["total_cgus"]);
+    let edit = build(20);
+    assert_eq!(edit["changed_cgus"], 1);
+    assert_eq!(
+        edit["cgu_cache_hits"].as_u64().unwrap() + 1,
+        edit["total_cgus"]
+    );
+    let bypass = expect(
+        &mut vero(
+            root,
+            &[
+                "run",
+                "--opt",
+                "0",
+                "--no-cache",
+                "--timings",
+                "--message-format",
+                "json",
+            ],
+        ),
+        0,
+    );
+    let t: Value = serde_json::from_slice(&bypass.stderr).unwrap();
+    assert_eq!(t["changed_cgus"], cold["total_cgus"]);
+    assert_eq!(t["cgu_cache_hits"], 0);
+    assert_eq!(t["cgu_cache_misses"], 0);
+}
+
+#[test]
 fn inspect_mir_rejects_invalid_views_before_loading_a_target() {
     let dir = temp();
     for args in [
@@ -347,6 +834,17 @@ fn inspect_mir_rejects_invalid_views_before_loading_a_target() {
         &["--public", "--opt", "2"],
         &["--at", "1:1", "--opt", "2"],
         &["--mir", "--opt", "4"],
+        &["--llvm", "--mir"],
+        &["--layout", "--mir"],
+        &["--layout", "--opt", "2"],
+        &["--llvm", "--api"],
+        &["--layout", "--at", "1:1"],
+        &["--llvm", "--layout"],
+        &["--llvm", "--at", "1:1"],
+        &["--public", "--llvm"],
+        &["--public", "--layout"],
+        &["--api", "--layout"],
+        &["--llvm", "--opt", "4"],
     ] {
         expect(vero(dir.path(), &["inspect"]).args(args), 2);
     }

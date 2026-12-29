@@ -832,8 +832,11 @@ impl Builder<'_> {
                     Binding::Standard(Vec::new())
                 } else if let Some(dependency) = current.dependencies.get(name) {
                     Binding::Module(self.graph.package(dependency).root.clone())
-                } else if current.name.is_some() && current.modules.contains_key(&module.join(name))
-                {
+                } else if current.name.is_some() && {
+                    let candidate = module.join(name);
+                    (self.observe)(&candidate);
+                    current.modules.contains_key(&candidate)
+                } {
                     let real = self
                         .import_route(module.join(name))
                         .map_err(|_| ImportFailure::Root(name.clone()))?;

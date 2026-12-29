@@ -6,6 +6,7 @@ use crate::diag::{Diagnostic, Result, SourceMap};
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod layout;
 mod representation;
 mod source;
 pub(crate) use source::*;
@@ -24,6 +25,8 @@ pub enum Selection<'a> {
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub enum Format {
     Mir { json: bool, opt: Option<u8> },
+    Llvm { json: bool, opt: Option<u8> },
+    Layout { json: bool },
     Human,
     Json,
     Api,
@@ -42,8 +45,21 @@ pub fn render(
         .iter()
         .find(|m| m.path == module)
         .ok_or_else(|| Diagnostic::invalid("V1020", "checked module is absent"))?;
-    if let Format::Mir { json, opt } = format {
-        return representation::render(program, module, selection, json, opt);
+    match format {
+        Format::Mir { json, opt } => {
+            return representation::render(program, module, selection, json, opt);
+        }
+        Format::Llvm { json, opt } => {
+            let id = match selection {
+                Selection::Module => None,
+                _ => representation::functions(program, module, selection)?
+                    .into_keys()
+                    .next(),
+            };
+            return crate::backend::inspect_llvm(program, sources, id, opt, json);
+        }
+        Format::Layout { json } => return layout::render(program, module, selection, json),
+        _ => {}
     }
     if let Selection::Position { file, line, col } = selection {
         if matches!(format, Format::Api) {
@@ -246,8 +262,16 @@ fn render_impl(
     let names = Names { program, api };
     let gen_str = format_generics(&names, &imp.generics, 0);
     let tr = names.bound(&imp.generics, &imp.trait_ref);
-    let target =
-        exported_name.map_or_else(|| names.ty(&imp.generics, &imp.target_ty), str::to_owned);
+    let target = exported_name.map_or_else(
+        || {
+            if api.is_some() {
+                names.ty(&imp.generics, &imp.target_ty)
+            } else {
+                nominal_display(program, &imp.generics, &imp.target_ty)
+            }
+        },
+        str::to_owned,
+    );
     let assocs: Vec<_> = imp
         .assoc_bindings
         .iter()
@@ -362,12 +386,12 @@ fn declarations(program: &CheckedProgram, module: &CheckedModule) -> Vec<(String
     for (i, item) in program.consts.iter().enumerate() {
         add(item.span, &item.name, Declaration::Const(ConstId(i)));
     }
-    for (i, item) in program.functions.iter().enumerate() {
-        if item.is_builtin {
-            continue;
-        }
-        let name = function_name(program, FnId(i));
-        add(item.span, &name, Declaration::Function(FnId(i)));
+    for (id, name) in module_function_names(program, module) {
+        add(
+            program.functions[id.0].span,
+            &name,
+            Declaration::Function(id),
+        );
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     entries
@@ -420,10 +444,75 @@ pub(crate) fn module_function_names(
     result
 }
 
+// Use the shortest checked identity that distinguishes homonyms, including
+// equal module paths in different packages. Recurse through generic arguments.
+fn nominal_display(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> String {
+    ty.display_with_generics(
+        program,
+        generics,
+        false,
+        &|ty| {
+            let (name, span, args) = match ty {
+                Type::Struct(id, args) => {
+                    let item = &program.structs[id.0];
+                    (&item.name, item.span, args)
+                }
+                Type::Enum(id, args) => {
+                    let item = &program.enums[id.0];
+                    (&item.name, item.span, args)
+                }
+                _ => return None,
+            };
+            let owner = module_for_file(program, span.file)?;
+            let mut others = program
+                .structs
+                .iter()
+                .map(|s| (&s.name, s.span))
+                .chain(program.enums.iter().map(|e| (&e.name, e.span)))
+                .filter(|(n, s)| *n == name && s.file != span.file)
+                .filter_map(|(_, s)| module_for_file(program, s.file))
+                .peekable();
+            others.peek()?;
+            let mut label = if others.any(|m| m.module_id == owner.module_id) {
+                format!("{}::{}.{name}", owner.package_id.display(), owner.module_id)
+            } else {
+                format!("{}.{name}", owner.module_id)
+            };
+            if !args.is_empty() {
+                let args = args
+                    .iter()
+                    .map(|a| nominal_display(program, generics, a))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                label.push_str(&format!("[{args}]"));
+            }
+            Some(label)
+        },
+        &|id| program.traits[id.0].name.clone(),
+    )
+}
+
 fn function_name_with(program: &CheckedProgram, id: FnId, qualify_trait: u8) -> String {
     let item = &program.functions[id.0];
+    let display = |ty: &Type| {
+        if qualify_trait == 0 {
+            ty.display_in(program, &item.generics)
+        } else {
+            nominal_display(program, &item.generics, ty)
+        }
+    };
     let trait_label = |tr: &CheckedTrait, args: &[Type]| -> String {
-        let base = match qualify_trait {
+        let level = if qualify_trait != 0
+            && program
+                .traits
+                .iter()
+                .any(|other| other.name == tr.name && other.span.file != tr.span.file)
+        {
+            qualify_trait
+        } else {
+            0
+        };
+        let base = match level {
             0 => tr.name.clone(),
             1 => module_for_file(program, tr.span.file).map_or_else(
                 || tr.name.clone(),
@@ -444,11 +533,7 @@ fn function_name_with(program: &CheckedProgram, id: FnId, qualify_trait: u8) -> 
         if args.is_empty() {
             base
         } else {
-            let rendered = args
-                .iter()
-                .map(|a| a.display_in(program, &item.generics))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let rendered = args.iter().map(display).collect::<Vec<_>>().join(", ");
             format!("{base}[{rendered}]")
         }
     };
@@ -460,7 +545,7 @@ fn function_name_with(program: &CheckedProgram, id: FnId, qualify_trait: u8) -> 
             format!(
                 "{} for {}",
                 trait_label(tr, &imp.trait_ref.args),
-                imp.target_ty.display_in(program, &item.generics)
+                display(&imp.target_ty)
             )
         }
         FunctionOwner::Inherent(ty) => match ty {

@@ -2,9 +2,8 @@
 //! check. Neither is installed into the live diagnostic/navigation analysis.
 use super::*;
 use crate::checked::{EnumId, GenericParams, TraitRef, Type, types};
-use hir::Binding;
+use crate::db::scope::{ItemKind, Name, Names, Scope};
 use outline::word;
-use syntax::ast::DeclKind;
 
 const METHOD: u8 = 2;
 const FUNCTION: u8 = 3;
@@ -65,142 +64,22 @@ impl Snapshot {
                 program,
                 scope: analysis.scope,
             }),
-            _ => analysis.previous,
+            _ => None,
         }
-    }
-}
-
-#[derive(Clone)]
-enum Name {
-    Module(PathBuf),
-    Standard(Vec<String>),
-    Item(Span, u8),
-}
-
-type Names = BTreeMap<String, Name>;
-
-#[derive(Default)]
-pub(super) struct Scope {
-    module: Names,
-    imports: BTreeMap<FileId, Names>,
-    blocks: BTreeMap<FileId, Vec<(std::ops::Range<u32>, Names)>>,
-    exports: BTreeMap<PathBuf, Names>,
-}
-
-impl Scope {
-    // Keep name resolution, not a second copy of all parsed function bodies.
-    pub fn new(hir: &hir::Program, selected: &[PathBuf]) -> Self {
-        let mut scope = Self::default();
-        let binding = |b: &Binding| match b {
-            Binding::Module(path) => Name::Module(path.clone()),
-            Binding::Standard(parts) => Name::Standard(parts.clone()),
-            Binding::Declaration(id) => {
-                let d = hir.declaration(*id);
-                Name::Item(
-                    d.span,
-                    match d.kind {
-                        DeclKind::Function(_) => FUNCTION,
-                        DeclKind::Struct { .. } => STRUCT,
-                        DeclKind::Enum { .. } => ENUM,
-                        DeclKind::Const { .. } => CONSTANT,
-                        DeclKind::Trait { .. } => INTERFACE,
-                        _ => TYPE,
-                    },
-                )
-            }
-        };
-        let exports = || {
-            hir.modules
-                .values()
-                .flat_map(|m| m.exports.keys())
-                .collect::<BTreeSet<_>>()
-        };
-        let wildcard_names = std::cell::LazyCell::new(exports);
-        for (path, module) in &hir.modules {
-            let mut public: Names = module
-                .exports
-                .iter()
-                .map(|(name, b)| (name.clone(), binding(b)))
-                .collect();
-            let site = Span {
-                file: module.files.first().copied().unwrap_or(FileId(0)),
-                start: 0,
-                end: 0,
-            };
-            if !module.wildcards.is_empty() {
-                for &name in wildcard_names.iter() {
-                    if let Ok(Some(b)) = hir.public_member(path, name, site) {
-                        public.insert(name.clone(), binding(&b));
-                    }
-                }
-            }
-            if selected.contains(path) {
-                scope.module.clone_from(&public);
-                for (name, id) in &module.declarations {
-                    scope
-                        .module
-                        .insert(name.clone(), binding(&Binding::Declaration(*id)));
-                }
-                for &file in &module.files {
-                    let source = &hir.files[&file];
-                    let mut imports: Names = source
-                        .imports
-                        .iter()
-                        .map(|(n, b)| (n.clone(), binding(b)))
-                        .collect();
-                    if !source.wildcards.is_empty() {
-                        for &name in wildcard_names.iter() {
-                            if let Ok(Some(b)) = hir.lookup(file, name, site) {
-                                imports.insert(name.clone(), binding(&b));
-                            }
-                        }
-                    }
-                    scope.imports.insert(file, imports);
-                    for (range, local) in source.block_imports() {
-                        let mut names: Names = local
-                            .bindings
-                            .iter()
-                            .map(|(n, b)| (n.clone(), binding(b)))
-                            .collect();
-                        if local.wildcard.is_some() {
-                            let at = Span {
-                                file,
-                                start: range.start,
-                                end: range.start,
-                            };
-                            for &name in wildcard_names.iter() {
-                                if let Ok(Some(b)) = hir.lookup(file, name, at) {
-                                    names.insert(name.clone(), binding(&b));
-                                }
-                            }
-                        }
-                        scope.blocks.entry(file).or_default().push((range, names));
-                    }
-                }
-            }
-            scope.exports.insert(path.clone(), public);
-        }
-        scope
-    }
-
-    fn names(&self, file: FileId, offset: u32) -> Names {
-        let mut names = self.module.clone();
-        if let Some(imports) = self.imports.get(&file) {
-            names.extend(imports.clone());
-        }
-        for (range, bindings) in self.blocks.get(&file).into_iter().flatten() {
-            if range.contains(&offset) {
-                names.extend(bindings.clone());
-            }
-        }
-        names
     }
 }
 
 fn kind(name: &Name) -> u8 {
     match name {
         Name::Module(_) => MODULE,
-        Name::Item(_, kind) => *kind,
+        Name::Item(_, kind) => match kind {
+            ItemKind::Function => FUNCTION,
+            ItemKind::Struct => STRUCT,
+            ItemKind::Enum => ENUM,
+            ItemKind::Const => CONSTANT,
+            ItemKind::Interface => INTERFACE,
+            ItemKind::Type => TYPE,
+        },
         Name::Standard(parts) => match parts.as_slice() {
             [] => MODULE,
             [name] if standard_library().contains_key(name.as_str()) => MODULE,
@@ -401,9 +280,9 @@ impl Server<'_> {
         {
             (program, &analysis.scope, file)
         } else {
-            let mut overlays = self.overlays.clone();
+            let mut overlays = self.db.overlays().clone();
             overlays.insert(path.to_owned(), cursor.repair(text));
-            repaired = Analysis::run(&self.checks, load(path, &overlays), &overlays);
+            repaired = self.db.repair(path, &overlays);
             // A module isn't a value and cannot type-check as a receiver.
             // Its exports are already resolved by this revision's HIR.
             if repaired.checked.is_err()
@@ -415,10 +294,16 @@ impl Server<'_> {
             {
                 return items;
             }
-            if let (Ok(program), Some(file)) = (&repaired.checked, repaired.sources.find(path)) {
+            if let (Some(program), Some(file)) =
+                (repaired.navigation(), repaired.sources.find(path))
+            {
                 shift = PROBE.len() as u32;
                 (program, &repaired.scope, file)
-            } else if let Some(previous) = &analysis.previous
+            } else if let Some(previous) = self
+                .db
+                .snapshot()
+                .key(path)
+                .and_then(|key| self.previous.get(key))
                 && let Some(file) = previous.sources.find(path)
             {
                 (&previous.program, &previous.scope, file)
@@ -698,7 +583,7 @@ fn members(
             let id = TraitId(i);
             let implicit = !prelude.contains(&id)
                 && !names.values().any(|n| match n {
-                    Name::Item(span, INTERFACE) => *span == tr.span,
+                    Name::Item(span, ItemKind::Interface) => *span == tr.span,
                     Name::Standard(parts) => tr.is_builtin && parts.last() == Some(&tr.name),
                     _ => false,
                 });

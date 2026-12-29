@@ -186,6 +186,7 @@ impl Specializer<'_> {
         &mut self,
         id: FnId,
         name: String,
+        operands: &[&Type],
         signature: impl IntoIterator<Item = (&'static str, ParamIntent, Type)>,
         return_ty: Type,
     ) -> Builder {
@@ -202,6 +203,11 @@ impl Specializer<'_> {
             return_ty.clone(),
             0,
         );
+        let types = operands
+            .iter()
+            .map(|t| crate::cache::instance_type(self.src, t))
+            .collect::<Vec<_>>();
+        body.stable_key.signature_hash = crate::cache::digest(&(&name, types));
         let origin = body.source.push(span);
         let params: Vec<_> = signature
             .into_iter()
@@ -335,7 +341,13 @@ impl Specializer<'_> {
                     mono.clone(),
                 )
             });
-        let mut b = self.helper(n, format!("__operator_{}", n.0), params, ret.clone());
+        let mut b = self.helper(
+            n,
+            format!("__operator_{}", self.src.traits[id.0].name),
+            &[ty],
+            params,
+            ret.clone(),
+        );
         let v = if partial {
             b.partial(self, ty)
         } else {

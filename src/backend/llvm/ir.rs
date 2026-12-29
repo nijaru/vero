@@ -603,6 +603,23 @@ impl LlvmModule {
         );
     }
 
+    /// A declaration view keeps the artifact's globals, types and symbol names.
+    /// Replace other bodies with prototypes so references remain valid LLVM.
+    pub(super) fn select_definitions(&mut self, names: &std::collections::BTreeSet<String>) {
+        for f in std::mem::take(&mut self.functions) {
+            if names.contains(&f.name) && f.linkage != "available_externally " {
+                self.functions.push(f);
+            } else {
+                self.declare(
+                    f.name,
+                    f.ret,
+                    f.params.into_iter().map(|p| p.ty).collect(),
+                    "",
+                );
+            }
+        }
+    }
+
     pub fn push_function(&mut self, func: LlvmFunction) {
         self.functions.push(func);
     }

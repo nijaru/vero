@@ -1146,6 +1146,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     }
 
     let selected: BTreeSet<_> = graph.selected.iter().collect();
+    let routes = graph.stable_routes();
     for (path, module) in &hir.modules {
         let package = graph.package(&module.package);
         let mut exports = Vec::new();
@@ -1167,10 +1168,18 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                 },
             }
         }
+        let module_id = package.module_identity(path);
+        let route = &routes[package.id.as_path()];
+        let stable_path = if package.name.is_some() {
+            format!("{route}::{module_id}")
+        } else {
+            route.clone()
+        };
         checker.checked.modules.push(CheckedModule {
             path: path.clone(),
             package_id: package.id.clone(),
-            module_id: package.module_identity(path),
+            module_id,
+            stable_path,
             files: module.files.clone(),
             exports,
             module_exports,
@@ -1223,13 +1232,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
 
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
     checker.checked.rebuild_inherent_index();
-    if crate::util::timings_enabled() {
-        eprintln!(
-            "[vero-timing] {:<28} {:7.2} ms",
+    crate::util::timing(|t| {
+        t.phase(
             "check::passes_1_5",
-            t_headers.elapsed().as_secs_f64() * 1000.0
-        );
-    }
+            t_headers.elapsed().as_secs_f64() * 1000.0,
+        )
+    });
     let t_pass6 = std::time::Instant::now();
     lending::validate(&mut checker)?;
     checker.lending_resolved = true;
@@ -1416,17 +1424,16 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
 
     check_accessor_cycles(&checker.accessor_calls)?;
     checker.check_opaque_cycles()?;
-    if crate::util::timings_enabled() {
-        eprintln!(
-            "[vero-timing] {:<28} {:7.2} ms (stdlib: {:.2} ms / {} fns, user: {:.2} ms / {} fns)",
+    crate::util::timing(|t| {
+        t.phase(
             "check::pass6_bodies",
             t_pass6.elapsed().as_secs_f64() * 1000.0,
-            stdlib_body_ns as f64 / 1e6,
-            stdlib_fns,
-            user_body_ns as f64 / 1e6,
-            user_fns
         );
-    }
+        t.phase("check::stdlib", stdlib_body_ns as f64 / 1e6);
+        t.phase("check::user", user_body_ns as f64 / 1e6);
+        t.stdlib_fns = stdlib_fns;
+        t.user_fns = user_fns;
+    });
     std::mem::take(&mut checker.provider_checks).validate(&mut checker.checked)?;
     crate::mir::lower::finish_module(&mut checker.checked);
     let t_post = std::time::Instant::now();
@@ -1444,13 +1451,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     checker.checked.source_index.declarations = checker.declarations.values().copied().collect();
     checker.checked.source_index.references = checker.references.into_inner();
     checker.checked.library_roots = library_roots;
-    if crate::util::timings_enabled() {
-        eprintln!(
-            "[vero-timing] {:<28} {:7.2} ms",
+    crate::util::timing(|t| {
+        t.phase(
             "check::post_passes",
-            t_post.elapsed().as_secs_f64() * 1000.0
-        );
-    }
+            t_post.elapsed().as_secs_f64() * 1000.0,
+        )
+    });
     Ok(checker.checked)
 }
 

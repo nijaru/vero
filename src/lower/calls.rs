@@ -3,6 +3,11 @@ use crate::mir::CallArg;
 
 impl Specializer<'_> {
     pub(super) fn request_closure(&mut self, shape: crate::checked::ClosureShape) -> FnId {
+        let key = self.closure_instance(shape);
+        self.request_instance(key)
+    }
+
+    pub(super) fn closure_instance(&self, shape: crate::checked::ClosureShape) -> FunctionInstance {
         let f = &self.src.functions[shape.function.0];
         let shapes = shape
             .fields
@@ -11,7 +16,12 @@ impl Specializer<'_> {
             .filter(|(_, param)| matches!(param.ty, Type::Callable(_) | Type::Closure(_)))
             .map(|((_, ty), param)| (param.local, ty.clone()))
             .collect();
-        self.request_shaped_fn(shape.function, shape.type_args, shapes, BTreeMap::new())
+        FunctionInstance {
+            function: shape.function,
+            type_args: shape.type_args,
+            shapes,
+            compute_callbacks: BTreeMap::new(),
+        }
     }
 
     fn render_pack<'a>(&mut self, args: impl Iterator<Item = &'a Type>, sink: &Type) -> Vec<FnId> {

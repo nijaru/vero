@@ -576,6 +576,7 @@ impl Body<'_, '_> {
             VariantPayload::Tuple(types) => types,
         };
         let mut child = expression_body(self.checker, self.env.clone());
+        child.owner = self.owner;
         child.outer_count = Some(0);
         child.scopes.push(BTreeMap::new());
         let mut params = Vec::new();

@@ -596,6 +596,7 @@ pub(super) struct CaptureBindings {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ClosureContext {
+    pub owner: Option<super::DefinitionOwner>,
     pub task: Option<TaskInputs>,
     pub exit_slots: BTreeSet<LocalId>,
     pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
@@ -617,6 +618,7 @@ impl CaptureBindings {
         &mut self,
         block: &mut CheckedBlock,
         task: Option<TaskInputs>,
+        owner: Option<super::DefinitionOwner>,
     ) -> ClosureContext {
         walk::walk_block(block, self);
         for (mut slot, (exit, mut owner)) in std::mem::take(&mut self.exit_moves) {
@@ -630,6 +632,7 @@ impl CaptureBindings {
             self.exit_moves.insert(slot, (exit, owner));
         }
         ClosureContext {
+            owner,
             task,
             exit_slots: self.exit_slots.clone(),
             exit_moves: self.exit_moves.clone(),

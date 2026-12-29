@@ -12,17 +12,15 @@ struct Entry {
     mir: String,
 }
 
-pub(super) fn render(
+pub(super) fn functions(
     program: &CheckedProgram,
     module: &CheckedModule,
     selection: Selection<'_>,
-    json: bool,
-    opt: Option<u8>,
-) -> Result<String> {
+) -> Result<BTreeMap<FnId, String>> {
     if matches!(selection, Selection::Position { .. }) {
         return Err(Diagnostic::invalid(
             "V1020",
-            "--mir cannot select a position",
+            "--mir and --llvm cannot select a position",
         ));
     }
     let names = module_function_names(program, module);
@@ -68,6 +66,17 @@ pub(super) fn render(
             ),
         ));
     }
+    Ok(selected)
+}
+
+pub(super) fn render(
+    program: &CheckedProgram,
+    module: &CheckedModule,
+    selection: Selection<'_>,
+    json: bool,
+    opt: Option<u8>,
+) -> Result<String> {
+    let selected = functions(program, module, selection)?;
     let mut bodies = Vec::new();
     let phase = if opt.is_some() {
         "specialized"
@@ -86,7 +95,8 @@ pub(super) fn render(
     if opt.is_some() {
         // All host profiles share specialization and legalization. The profile
         // starts affecting code generation after this representation.
-        let mut native = crate::lower::specialize(program)?;
+        let mut native =
+            crate::util::time_phase("lower::specialize", || crate::lower::specialize(program))?;
         let env = ConcreteTypeEnv::new(&native.checked);
         for instance in native.mir.host_functions {
             if let Some(&id) = native.definitions.get(&instance)

@@ -13,7 +13,8 @@ impl Specializer<'_> {
         let ord = self.ordering();
         let mut b = self.helper(
             id,
-            format!("__derive_cmp_{}", id.0),
+            "__derive_cmp".into(),
+            &[t],
             [
                 ("self", ParamIntent::Read, ty.clone()),
                 ("other", ParamIntent::Read, ty),

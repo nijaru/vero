@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
 use vero::checked::inspect::{self, Format as InspectFormat, Selection};
+use vero::db::{CompilerHost, SelectionMode};
 use vero::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use vero::pkg::{self, Mode, Target};
 use vero::util::TempDir;
-use vero::{backend, cache, checked, hir, lsp, syntax};
+use vero::{backend, cache, hir, lsp, syntax};
 
 /// Vero compiler and toolchain.
 #[derive(Cli)]
@@ -50,6 +51,9 @@ struct Options {
     /// Bypass compiler and native artifact caches.
     #[usage(long)]
     no_cache: bool,
+    /// Report compiler timings and cache reuse on stderr.
+    #[usage(long)]
+    timings: bool,
 }
 
 #[derive(Args)]
@@ -161,13 +165,14 @@ struct Inspect {
     /// Show verified Generic MIR, or reachable host instances with --opt.
     #[usage(long, conflicts("--api", "--public", "--at"))]
     mir: bool,
-    /// Select a native optimization profile for MIR inspection.
-    #[usage(
-        long,
-        value_name = "LEVEL",
-        choices("0", "1", "2", "3"),
-        requires("--mir")
-    )]
+    /// Show the native artifact's LLVM input, one module per codegen unit.
+    #[usage(long, conflicts("--mir", "--api", "--public", "--at"))]
+    llvm: bool,
+    /// Show concrete host struct and enum layouts.
+    #[usage(long, conflicts("--llvm", "--mir", "--api", "--public", "--at"))]
+    layout: bool,
+    /// Select a native optimization profile for --mir or --llvm.
+    #[usage(long, value_name = "LEVEL", choices("0", "1", "2", "3"))]
     opt: Option<u8>,
 }
 
@@ -197,47 +202,59 @@ impl Commands {
         let mut inspection = None;
         let (compile, mode) = match self {
             Self::Init(init) => return init.execute(&cwd),
-            Self::Check(check) => (&check.compile, Mode::Compile),
-            Self::Build(build) => (&build.compile, Mode::Compile),
-            Self::Run(run) => (&run.compile, Mode::Compile),
-            Self::Test(test) => (&test.compile, Mode::Test),
-            Self::Fmt(format) => return format.execute(&cwd, sources),
+            Self::Check(check) => (&check.compile, SelectionMode::Compile),
+            Self::Build(build) => (&build.compile, SelectionMode::Compile),
+            Self::Run(run) => (&run.compile, SelectionMode::Compile),
+            Self::Test(test) => (&test.compile, SelectionMode::Test),
+            Self::Fmt(format) => {
+                vero::util::start_timings(format.options.timings, self.message_format() == "json");
+                return vero::util::time_phase("fmt", || format.execute(&cwd, sources));
+            }
             Self::Inspect(inspect) => {
-                position = inspect.position(&cwd)?;
+                position = if let Some(at) = &inspect.at {
+                    let Some((file, line, col)) = inspect.position(at) else {
+                        eprintln!(
+                            "vero inspect: --at requires a file target and one-based LINE:COL"
+                        );
+                        return Ok(2);
+                    };
+                    Some((
+                        file.canonicalize().map_err(|e| input_error(file, e))?,
+                        line,
+                        col,
+                    ))
+                } else {
+                    None
+                };
                 inspection = Some(inspect.query(position.as_ref()));
-                (&inspect.compile, Mode::Compile)
+                (&inspect.compile, SelectionMode::Compile)
             }
             Self::Lsp => unreachable!("language server owns its stdio protocol"),
         };
+        vero::util::start_timings(compile.options.timings, self.message_format() == "json");
         let target = Target::host();
         if compile.options.no_cache {
             cache::disable_for_process();
         }
-        let mut graph = vero::util::time_phase("pkg::load", || {
-            pkg::load_with_sources(
-                &cwd,
-                compile.target.as_deref(),
-                compile.options.manifest.as_deref(),
-                target,
-                mode,
-                sources,
-            )
-        })?;
-        if matches!(self, Self::Check(check) if check.all) {
-            graph.selected = graph.root_package().modules.keys().cloned().collect();
-        }
+        let host = CompilerHost::default();
+        let db = host.database(mode);
+        let input = db.load_disk(
+            &cwd,
+            compile.target.as_deref(),
+            compile.options.manifest.as_deref(),
+            matches!(self, Self::Check(check) if check.all),
+            sources,
+        )?;
+        let graph = input.graph();
         let package = graph.root_package();
         let selected = &graph.selected;
-        let cache = vero::util::time_phase("cache::open", || cache::Cache::open(&graph, target));
-        if matches!(self, Self::Check(_))
-            && vero::util::time_phase("cache::checked", || {
-                cache.as_ref().is_some_and(cache::Cache::checked)
-            })
-        {
+        let disk = input.query();
+        let cache = &disk.cache;
+        if matches!(self, Self::Check(_)) && disk.cached_check() {
             return Ok(0);
         }
         if let Some((selection, format)) = inspection
-            && let Some(output) = cache.as_ref().and_then(|c| c.inspect(selection, format))
+            && let Some(output) = disk.cached_inspection(selection, format)
         {
             println!("{output}");
             return Ok(0);
@@ -245,10 +262,8 @@ impl Commands {
         let lookup = cache
             .as_ref()
             .filter(|_| matches!(self, Self::Build(_) | Self::Run(_)));
-        let program = vero::util::time_phase("hir::build", || match &cache {
-            Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay()),
-            None => hir::build(&graph, sources),
-        })?;
+        let parsed = disk.prepare(sources)?;
+        let program = parsed.program();
         let compiler = std::cell::LazyCell::new(|| {
             let opt = match self {
                 Self::Build(build) => build.native.opt,
@@ -262,10 +277,9 @@ impl Commands {
             .entry
             .as_ref()
             .is_some_and(|entry| selected.contains(entry));
-        let native = lookup.and_then(|cache| cache.native(&compiler, false, &program, sources));
-        let library = std::cell::LazyCell::new(|| {
-            lookup.and_then(|cache| cache.native(&compiler, true, &program, sources))
-        });
+        let native =
+            lookup.and_then(|cache| cache.native(&compiler, false, program, parsed.sources()));
+        let mut library = None;
         let build_output = |build: &Build, executable| {
             build
                 .output
@@ -277,12 +291,18 @@ impl Commands {
                 if native
                     .as_ref()
                     .is_some_and(|n| n.restore(true, &build_output(build, true)))
-                    || (!configured_entry
-                        && library
-                            .as_ref()
-                            .is_some_and(|n| n.restore(false, &build_output(build, false))))
                 {
                     return Ok(0);
+                }
+                if !configured_entry {
+                    library = lookup
+                        .and_then(|cache| cache.native(&compiler, true, program, parsed.sources()));
+                    if library
+                        .as_ref()
+                        .is_some_and(|n| n.restore(false, &build_output(build, false)))
+                    {
+                        return Ok(0);
+                    }
                 }
             }
             Self::Run(run) => {
@@ -300,7 +320,7 @@ impl Commands {
             _ => (),
         }
         let test_ids = if let Self::Test(test) = self {
-            let ids = test.select(&graph, &program)?;
+            let ids = test.select(graph, program)?;
             if test.list {
                 for id in ids {
                     if self.message_format() == "json" {
@@ -318,36 +338,30 @@ impl Commands {
         } else {
             BTreeSet::new()
         };
-        let checked =
-            vero::util::time_phase("check_package", || checked::check_package(&program, &graph))?;
+        let verified = parsed.verify();
+        *sources = verified.sources;
+        let checked = verified.checked?;
+        let program = verified.hir.expect("strict disk selection");
         if configured_entry
             && checked.entry.is_none()
-            && matches!(self, Self::Build(_) | Self::Run(_))
+            && (matches!(self, Self::Build(_) | Self::Run(_))
+                || matches!(inspection, Some((_, InspectFormat::Llvm { .. }))))
         {
             return Err(Diagnostic::invalid("V0602", format!("configured package.entry {} has no main function", selected[0].display()))
                 .hint("Define `fn main() { ... }` in the entry module, change package.entry, or remove it for a library-only package."));
         }
         if let Some((selection, format)) = inspection {
             let output = inspect::render(&checked, &selected[0], sources, selection, format)?;
-            if let Some(cache) = &cache {
-                cache.store_check(
-                    &program,
-                    &checked,
-                    sources,
-                    Some((selection, format, &output)),
-                );
-            }
+            disk.store_check(
+                &program,
+                &checked,
+                sources,
+                Some((selection, format, &output)),
+            );
             println!("{output}");
             return Ok(0);
         }
-        // A test graph includes test-only sources and is not a compile-mode check.
-        if let Some(cache) = &cache
-            && mode == Mode::Compile
-        {
-            vero::util::time_phase("cache::store_check", || {
-                cache.store_check(&program, &checked, sources, None);
-            });
-        }
+        disk.store_check(&program, &checked, sources, None);
         let libraries = std::iter::once(package)
             .chain(graph.packages.values().filter(|dependency| {
                 dependency.id != package.id
@@ -504,40 +518,34 @@ impl Init {
 }
 
 impl Inspect {
-    fn position(&self, cwd: &Path) -> Result<Option<(PathBuf, usize, usize)>> {
-        let Some(at) = &self.at else { return Ok(None) };
-        let invalid = || {
-            Diagnostic::invalid(
-                "V0603",
-                "--at requires a file target and one-based LINE:COL",
-            )
-        };
-        let (line, col) = at.split_once(':').ok_or_else(invalid)?;
-        let positive = |s: &str| {
-            s.parse::<usize>()
-                .ok()
-                .filter(|&n| n > 0)
-                .ok_or_else(invalid)
-        };
-        let (line, col) = (positive(line)?, positive(col)?);
+    fn position(&self, at: &str) -> Option<(&Path, usize, usize)> {
         let file = self
             .compile
             .target
-            .as_ref()
-            .filter(|p| cwd.join(p).is_file())
-            .ok_or_else(invalid)?;
-        let path = cwd
-            .join(file)
-            .canonicalize()
-            .map_err(|e| input_error(file, e))?;
-        Ok(Some((path, line, col)))
+            .as_deref()
+            .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("vro"))?;
+        let (line, col) = at.split_once(':')?;
+        let positive = |s: &str| {
+            if !s.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            s.parse::<usize>().ok().filter(|&n| n > 0)
+        };
+        Some((file, positive(line)?, positive(col)?))
     }
 
     fn query<'a>(
         &'a self,
         position: Option<&'a (PathBuf, usize, usize)>,
     ) -> (Selection<'a>, InspectFormat) {
-        let format = if self.mir {
+        let format = if self.llvm {
+            InspectFormat::Llvm {
+                json: self.json,
+                opt: self.opt,
+            }
+        } else if self.layout {
+            InspectFormat::Layout { json: self.json }
+        } else if self.mir {
             InspectFormat::Mir {
                 json: self.json,
                 opt: self.opt,
@@ -763,8 +771,18 @@ fn main() -> ExitCode {
             }
         };
     }
+    if let Commands::Inspect(view) = &cli.command
+        && view.opt.is_some()
+        && !view.mir
+        && !view.llvm
+    {
+        eprintln!("vero inspect: --opt requires --mir or --llvm");
+        return ExitCode::from(2);
+    }
     let mut sources = SourceMap::default();
-    match cli.command.execute(&mut sources) {
+    let result = cli.command.execute(&mut sources);
+    vero::util::report_timings();
+    match result {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             emit(&error, &sources, cli.command.message_format());

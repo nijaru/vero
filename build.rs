@@ -1,8 +1,7 @@
 // In development a compiler can change without a Cargo version or schema bump.
 // Invalidate semantic and native results from older compiler revisions.
-#[allow(dead_code)]
-#[path = "src/util.rs"]
-mod util;
+#[path = "src/util/hash.rs"]
+mod hash;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,13 +44,13 @@ fn main() {
         writeln!(
             manifest,
             "{} {:?}",
-            util::sha256_hex(&fs::read(&path).unwrap()),
+            hash::sha256_hex(&fs::read(&path).unwrap()),
             path
         )
         .unwrap();
     }
     println!(
         "cargo:rustc-env=VERO_COMPILER_FINGERPRINT={}",
-        util::sha256_hex(manifest.as_bytes())
+        hash::sha256_hex(manifest.as_bytes())
     );
 }

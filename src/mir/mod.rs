@@ -1466,6 +1466,12 @@ pub struct StableBodyKey {
     pub signature_hash: String,
 }
 
+impl StableBodyKey {
+    pub(crate) fn symbol_hash(&self) -> String {
+        crate::util::sha256_hex16(&serde_json::to_vec(self).expect("serializable stable body key"))
+    }
+}
+
 /// Core MIR function or test body.
 #[derive(Clone, Debug)]
 pub struct Body<Ty, P: Phase> {

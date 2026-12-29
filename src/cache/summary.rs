@@ -30,6 +30,54 @@ pub(crate) fn function_owner_key(p: &CheckedProgram, id: FnId) -> String {
     }
 }
 
+pub(crate) fn signature_key(p: &CheckedProgram, id: FnId) -> String {
+    let facts = Facts(p);
+    let f = &p.functions[id.0];
+    let env = &f.generics;
+    let ty = |t: &Type| facts.ty(t, env);
+    let bounds = |refs: &[TraitRef]| {
+        refs.iter()
+            .map(|r| facts.trait_ref(r, env))
+            .collect::<Vec<_>>()
+    };
+    let generics = env
+        .params
+        .iter()
+        .map(|param| {
+            (
+                param.implicit,
+                bounds(&param.bounds),
+                param.const_ty.as_ref().map(ty),
+                param.default.as_ref().map(ty),
+                param
+                    .callable
+                    .as_ref()
+                    .map(|(_, sig)| facts.callable(sig, env)),
+            )
+        })
+        .collect::<Vec<_>>();
+    let predicates = env
+        .predicates
+        .iter()
+        .map(|(t, refs)| (ty(t), bounds(refs)))
+        .collect::<Vec<_>>();
+    let params = f
+        .params
+        .iter()
+        .map(|a| (a.intent, ty(&a.ty), facts.sources(&a.writeback_from)))
+        .collect::<Vec<_>>();
+    digest(&(
+        function_owner_key(p, id),
+        generics,
+        predicates,
+        params,
+        facts.ty(&f.call_type(), env),
+        facts.lending(&f.lending),
+        facts.sources(&f.from_sources),
+        format!("{:?}", f.boundary),
+    ))
+}
+
 struct Facts<'a>(&'a CheckedProgram);
 
 impl Facts<'_> {
@@ -90,7 +138,17 @@ impl Facts<'_> {
 
     fn declaration(&self, span: Span, name: &str) -> String {
         let module = self.0.modules.iter().find(|m| m.files.contains(&span.file));
-        digest(&(module.map(|m| (&m.package_id, &m.module_id)), name))
+        digest(&(module.map(|m| &m.stable_path), name))
+    }
+
+    fn trait_ref(&self, reference: &TraitRef, env: &GenericParams) -> String {
+        let tr = &self.0.traits[reference.trait_id.0];
+        let args = reference
+            .args
+            .iter()
+            .map(|t| self.ty(t, env))
+            .collect::<Vec<_>>();
+        digest(&(self.declaration(tr.span, &tr.name), args))
     }
 
     fn operation(&self, op: LendingOperation) -> String {
@@ -98,7 +156,10 @@ impl Facts<'_> {
             LendingOperation::Invocation => "invocation".into(),
             LendingOperation::Function(id) => {
                 let f = &self.0.functions[id.0];
-                self.declaration(f.span, &inspect::function_name(self.0, id))
+                digest(&(
+                    self.declaration(f.span, &f.name),
+                    function_owner_key(self.0, id),
+                ))
             }
             LendingOperation::Method(id, slot) => {
                 let t = &self.0.traits[id.0];
@@ -149,6 +210,58 @@ impl Facts<'_> {
             .collect()
     }
 
+    fn lending(&self, contract: &LendingContract) -> String {
+        digest(
+            &contract
+                .0
+                .iter()
+                .map(|(slot, bounds)| {
+                    (
+                        slot,
+                        bounds
+                            .iter()
+                            .map(|b| {
+                                (
+                                    b.operation.map(|op| self.operation(op)),
+                                    &b.path,
+                                    b.growth,
+                                    self.sources(&b.sources),
+                                )
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn callable(&self, sig: &CallableSignature, env: &GenericParams) -> String {
+        let effects = &sig.effects;
+        let params = sig
+            .params
+            .iter()
+            .map(|(intent, t)| (intent, self.ty(t, env)))
+            .collect::<Vec<_>>();
+        let writes = effects
+            .writes
+            .iter()
+            .map(|(slot, terms)| (slot, self.sources(terms)))
+            .collect::<Vec<_>>();
+        digest(&(
+            format!("{:?}", sig.abi),
+            format!("{:?}", sig.mode),
+            sig.owned,
+            sig.send,
+            sig.share,
+            params,
+            self.ty(&sig.result, env),
+            effects.pure,
+            self.lending(&effects.lending),
+            self.sources(&effects.from),
+            writes,
+        ))
+    }
+
     // In particular, an opaque result can switch between identically named
     // private types without changing its rendered public bounds.
     fn ty(&self, t: &Type, env: &GenericParams) -> String {
@@ -159,6 +272,20 @@ impl Facts<'_> {
             false,
             &|t| match t {
                 Type::Param(index) => Some(digest(&("param", index))),
+                Type::AssocProj {
+                    base,
+                    trait_ref,
+                    assoc,
+                } => Some(digest(&(
+                    "assoc",
+                    self.ty(base, env),
+                    self.trait_ref(trait_ref, env),
+                    assoc,
+                ))),
+                Type::Callable(sig) | Type::FnPointer(sig) => Some(digest(&(
+                    matches!(t, Type::FnPointer(_)),
+                    self.callable(sig, env),
+                ))),
                 Type::Struct(id, a) => {
                     let s = &self.0.structs[id.0];
                     Some(digest(&(
@@ -187,7 +314,7 @@ impl Facts<'_> {
                         shape.named_captures,
                         args(&shape.type_args),
                         fields,
-                        t.display_in(self.0, env),
+                        self.callable(&shape.signature, env),
                     )))
                 }
                 Type::Const(e) => Some(self.expression(e, env)),
@@ -270,27 +397,7 @@ impl Facts<'_> {
                 })
                 .collect::<Vec<_>>()
         });
-        let lending = f
-            .lending
-            .0
-            .iter()
-            .map(|(slot, bounds)| {
-                (
-                    slot,
-                    bounds
-                        .iter()
-                        .map(|b| {
-                            (
-                                b.operation.map(|op| self.operation(op)),
-                                &b.path,
-                                b.growth,
-                                self.sources(&b.sources),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect::<Vec<_>>();
+        let lending = self.lending(&f.lending);
         let accessor = f
             .accessor
             .as_ref()
@@ -542,7 +649,7 @@ pub(super) fn gpu_helpers(
         if f.is_builtin {
             continue;
         }
-        let key = digest(&(&module.package_id, &module.module_id, &body.0.stable_key));
+        let key = digest(&(&module.stable_path, &body.0.stable_key));
         if required.is_none_or(|r| r.contains_key(&key)) {
             helpers.insert(key, mir::fmt::fingerprint(&body.0, &GenericTypeEnv::new(p)));
         }

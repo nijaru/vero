@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub struct NativeOptions {
     pub program_opt: u8,
+    pub(super) o2_mode: super::O2Mode,
     sysroot: std::sync::OnceLock<Result<Sysroot, String>>,
     ordinary: std::sync::OnceLock<Result<Sysroot, String>>,
 }
@@ -17,6 +18,7 @@ impl NativeOptions {
     pub fn new(program_opt: u8) -> Self {
         Self {
             program_opt,
+            o2_mode: super::O2Mode::requested(program_opt),
             sysroot: Default::default(),
             ordinary: Default::default(),
         }
@@ -111,7 +113,10 @@ pub(super) fn references(ir: &str) -> impl Iterator<Item = &str> {
         .map(str::trim_start)
         .filter(|line| !line.starts_with("declare "))
         .flat_map(|line| line.split('"').next().unwrap().split('@').skip(1))
-        .filter(|s| s.starts_with("__vero_") && !s.starts_with("__vero_c_"))
+        // C adapters and cross-unit Vero functions are program symbols.
+        .filter(|s| {
+            s.starts_with("__vero_") && !s.starts_with("__vero_c_") && !s.starts_with("__vero_f_")
+        })
         .map(|s| {
             s.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                 .next()
@@ -383,17 +388,13 @@ impl Sysroot {
                 .any(|s| symbols.contains(s.as_str())))
         .then(|| self.verify(&m.hot.file, "hot.bc"))
         .transpose()?;
-        if crate::util::timings_enabled() {
-            eprintln!(
-                "[vero-sysroot] {}",
-                archives
-                    .iter()
-                    .chain(&hot)
-                    .map(|path| path.file_name().unwrap().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            );
-        }
+        crate::util::timing(|t| {
+            t.sysroot_components = archives
+                .iter()
+                .chain(&hot)
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+        });
         let tools = Tools::for_build(library, hot.as_ref().map(|_| opt))?;
         Ok(Runtime {
             tools,

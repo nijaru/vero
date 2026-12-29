@@ -327,6 +327,8 @@ pub struct CheckedModule {
     pub path: PathBuf,
     pub package_id: PathBuf,
     pub module_id: String,
+    /// Logical package and module, without the manifest's checkout path.
+    pub(crate) stable_path: String,
     pub files: Vec<FileId>,
     pub exports: Vec<(String, Declaration)>,
     pub(crate) module_exports: Vec<(String, Option<PathBuf>, String)>,
@@ -932,6 +934,12 @@ pub struct CheckedAccessor {
 pub enum ProjectionIntent {
     Read,
     Mut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DefinitionOwner {
+    Function(FnId),
+    Test(usize),
 }
 
 impl CheckedFunction {

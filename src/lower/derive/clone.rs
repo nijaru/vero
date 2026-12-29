@@ -9,7 +9,8 @@ impl Specializer<'_> {
         let ty = self.mono_type(t);
         let mut b = self.helper(
             id,
-            format!("__derive_clone_{}", id.0),
+            "__derive_clone".into(),
+            &[t],
             [("self", ParamIntent::Read, ty.clone())],
             ty.clone(),
         );

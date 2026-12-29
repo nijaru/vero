@@ -2,14 +2,15 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-pub fn timings_enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("VERO_TIMINGS").as_deref() == Some("1".as_ref()))
-}
+mod hash;
+use hash::hex;
+pub use hash::sha256_hex;
+mod timings;
+pub(crate) use timings::{before_execution, timing, timings_enabled};
+pub use timings::{report_timings, start_timings};
 
 pub fn time_phase<T>(name: &str, f: impl FnOnce() -> T) -> T {
     if !timings_enabled() {
@@ -17,20 +18,12 @@ pub fn time_phase<T>(name: &str, f: impl FnOnce() -> T) -> T {
     }
     let start = Instant::now();
     let result = f();
-    eprintln!(
-        "[vero-timing] {:<28} {:7.2} ms",
-        name,
-        start.elapsed().as_secs_f64() * 1000.0
-    );
+    timing(|t| t.phase(name, start.elapsed().as_secs_f64() * 1000.0));
     result
 }
 
 pub fn sha256_hex16(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes)[..8])
-}
-
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    hex(&Sha256::digest(bytes))
 }
 
 pub(crate) fn sha256_reader(mut reader: impl io::BufRead) -> io::Result<(u64, String)> {
@@ -46,15 +39,6 @@ pub(crate) fn sha256_reader(mut reader: impl io::BufRead) -> io::Result<(u64, St
         size += len as u64;
         reader.consume(len);
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut output = String::with_capacity(2 * bytes.len());
-    for byte in bytes {
-        write!(&mut output, "{byte:02x}").unwrap();
-    }
-    output
 }
 
 pub fn base64_encode(bytes: &[u8]) -> String {

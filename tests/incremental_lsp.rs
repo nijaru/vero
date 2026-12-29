@@ -1067,6 +1067,178 @@ fn main() {{
 }
 
 #[test]
+fn bare_import_tracks_missing_and_empty_parent_membership() {
+    use vero::db::{CompilerHost, SelectionMode};
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, "vero.toml", "[package]\nname = 'demo'\n");
+    let caller = write(&root, "src/main.vro", "import child\nfn main() {}\n");
+    let host = CompilerHost::default();
+    let mut db = host.database(SelectionMode::Compile);
+    assert!(db.verified_selection(&caller).checked.is_err());
+    let leaf = write(&root, "src/child/nested/file.vro", "fn f() {}\n");
+    db.notify_fs_change(std::slice::from_ref(&leaf));
+    assert!(db.verified_selection(&caller).checked.is_ok());
+    fs::remove_file(&leaf).unwrap();
+    db.notify_fs_change(&[leaf]);
+    assert!(db.verified_selection(&caller).checked.is_err());
+}
+
+#[test]
+fn listed_build_file_invalidates_valid_and_failed_graphs() {
+    use vero::db::{CompilerHost, SelectionKey, SelectionMode};
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(
+        &root,
+        "vero.toml",
+        "[package]\nname = 'demo'\n[build]\nfiles = ['src/other/code.generated.vro']\n",
+    );
+    let caller = write(&root, "src/app/main.vro", "fn main() {}\n");
+    let listed = write(&root, "src/other/code.generated.vro", "fn f() {}\n");
+    let host = CompilerHost::default();
+    let mut db = host.database(SelectionMode::Compile);
+    assert!(db.verified_selection(&caller).checked.is_ok());
+    fs::remove_file(&listed).unwrap();
+    db.notify_fs_change(std::slice::from_ref(&listed));
+    assert!(db.verified_selection(&caller).checked.is_err());
+    assert!(matches!(
+        db.snapshot().key(&caller),
+        Some(SelectionKey::InvalidTarget(_))
+    ));
+    fs::write(&listed, "fn f() {}\n").unwrap();
+    db.notify_fs_change(&[listed]);
+    assert!(db.verified_selection(&caller).checked.is_ok());
+}
+
+#[test]
+fn strict_speculation_cannot_replace_live_proofs_or_publish_recovery() {
+    use vero::db::{CompilerHost, SelectionMode};
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let caller = "import lib.answer\nfn main() { assert(answer() == 7) }\n";
+    let (lib, app) = pair(temp.path(), "pub fn answer() -> int { return 7 }\n", caller);
+    let main = app.join("src/main.vro").canonicalize().unwrap();
+    let lib = lib.canonicalize().unwrap();
+    let host = CompilerHost::default();
+    let mut db = host.database(SelectionMode::Test);
+    db.set_overlay(main.clone(), caller.into(), Some(4));
+    let revision = db.verified_selection(&main).revision;
+    let mut speculative = db.overlays().clone();
+    let broken = "import lib.answer\nfn main() { answer( }\n";
+    speculative.insert(main.clone(), broken.into());
+    let rejected = db.check_speculative(&main, &speculative);
+    assert!(rejected.checked.is_err());
+    assert!(rejected.recovery.is_empty());
+    let snapshot = db.snapshot();
+    assert_eq!(snapshot.source.revision, revision);
+    assert_eq!(snapshot.source.version(&main), Some(4));
+    assert_eq!(snapshot.source.overlays()[&main], caller);
+    assert!(snapshot.get(&main).unwrap().checked.is_ok());
+
+    db.set_overlay(main.clone(), broken.into(), Some(5));
+    let recovering = db.verified_selection(&main);
+    assert!(recovering.checked.is_err());
+    assert!(!recovering.syntax_errors.is_empty());
+    assert!(!recovering.recovery.is_empty());
+    db.remove_overlay(&main);
+    assert!(db.verified_selection(&main).checked.is_ok());
+    fs::write(&lib, "pub fn answer() -> bool { return true }\n").unwrap();
+    db.notify_fs_change(&[lib]);
+    assert!(db.snapshot().get(&main).is_none());
+    assert!(db.verified_selection(&main).checked.is_err());
+}
+
+#[test]
+fn provider_edits_agree_across_disk_cache_and_versioned_overlays() {
+    use vero::db::{CompilerHost, SelectionMode};
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let provider = r#"pub trait Feed { fn next(mut self) -> Option[Result[Str, Str]] from self }
+pub view struct Words { slot: Text, pub route: Str, pub key: Str }
+impl Feed for Words {
+    fn next(mut self) -> Option[Result[Str, Str]] from self {
+        if self.key == "" { return Some(Ok(self.slot.str())) }
+        return Some(Err(self.route))
+    }
+}
+pub fn words(route: Str, key: Str) -> Words from (value route, value key)
+    lends(next.Some.Err from value route) {
+    return Words { slot: text("inline") catch _ => trap(), route, key }
+}
+"#;
+    let safe = provider.replace("route, key }", "route, key: route }");
+    let caller = "import lib.Words\nfn corrupt(mut q: Words) { q.route = q.key }\nfn main() {}\n";
+    let (lib, app) = pair(temp.path(), &safe, caller);
+    let lib = lib.canonicalize().unwrap();
+    let main = app.join("src/main.vro").canonicalize().unwrap();
+    let other = write(temp.path(), "other.vro", "fn main() {}\n")
+        .canonicalize()
+        .unwrap();
+    let host = CompilerHost::default();
+    let mut db = host.database(SelectionMode::Test);
+    db.set_overlay(main.clone(), caller.into(), Some(1));
+    assert!(db.verified_selection(&other).checked.is_ok());
+    let mut client = Client::launch(&app);
+    client.open(&uri(&main), caller);
+    assert_eq!(client.diagnostics(&uri(&main))["diagnostics"], json!([]));
+    for (version, text, valid) in [
+        (1, safe.as_str(), true),
+        (2, provider, false),
+        (3, safe.as_str(), true),
+    ] {
+        let before = db.snapshot().source.revision;
+        db.set_overlay(lib.clone(), text.into(), Some(version));
+        assert!(db.snapshot().source.revision > before);
+        assert_eq!(
+            db.snapshot().get(&other).unwrap().revision,
+            db.snapshot().source.revision
+        );
+        assert!(db.snapshot().get(&main).is_none());
+        if version == 1 {
+            client.open(&uri(&lib), text);
+        } else {
+            client.change(&uri(&lib), version as u64, text);
+        }
+        let published = client.diagnostics(&uri(&main));
+        assert_eq!(published["version"], 1);
+        let selection = db.verified_selection(&main);
+        assert_eq!(selection.checked.is_ok(), valid);
+        let diagnostic = selection
+            .diagnostics()
+            .next()
+            .map(|d| d.render_json_line(&selection.sources))
+            .unwrap_or_default();
+        let stats = db.stats();
+        assert_eq!(db.verified_selection(&main).checked.is_ok(), valid);
+        assert_eq!(db.stats().misses, stats.misses);
+        assert_eq!(db.stats().hits, stats.hits + 1);
+        fs::write(&lib, text).unwrap();
+        for flags in [vec![], vec![], vec!["--no-cache"]] {
+            let mut args = vec!["check", "--message-format", "json"];
+            args.extend(flags);
+            let out = vero(&app, &args);
+            assert_eq!(out.status.success(), valid, "{out:?}");
+            assert_eq!(String::from_utf8(out.stderr).unwrap().trim(), diagnostic);
+        }
+        if valid {
+            assert_eq!(published["diagnostics"], json!([]));
+        } else {
+            let error: Value = serde_json::from_str(&diagnostic).unwrap();
+            assert_eq!(error["code"], "V1005");
+            let report = &published["diagnostics"][0];
+            assert_eq!(report["code"], error["code"]);
+            assert_eq!(report["message"], error["message"]);
+            assert_eq!(
+                report["range"]["start"]["line"].as_u64().unwrap() + 1,
+                error["primary"]["line"]
+            );
+        }
+    }
+    client.finish();
+}
+
+#[test]
 fn lsp_resolves_unsaved_cross_module_and_new_file_overlays() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

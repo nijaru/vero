@@ -208,6 +208,7 @@ impl Body<'_, '_> {
         let effects = hint.as_ref().map(|h| h.effects);
         let outer_count = self.locals.len();
         let mut child = Body {
+            owner: self.owner,
             reporting: false,
             checker: self.checker,
             env: self.env.clone(),
@@ -686,7 +687,7 @@ impl Body<'_, '_> {
             .is_some_and(|(trait_id, _)| *trait_id == child.program().builtins.drop_trait);
         bindings.lending = signature.effects.lending.after_captures(env_len);
         let effects_hint_inferred = effects.is_none();
-        let context = bindings.resolve(&mut body, task_inputs.clone());
+        let context = bindings.resolve(&mut body, task_inputs.clone(), child.owner);
         // Keep resolved LocalIds stable. Outer storage is represented only by
         // the capture parameters, never by an implicit copy of the old locals.
         for (i, local) in child.locals.iter_mut().enumerate() {

@@ -291,6 +291,7 @@ impl Body<'_, '_> {
         let outer_loops = self.loops.len();
         let (mut visitor, pending, inferred) = {
             let mut child = Body {
+                owner: self.owner,
                 reporting: self.reporting,
                 checker: self.checker,
                 env: self.env.clone(),

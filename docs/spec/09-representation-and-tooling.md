@@ -268,19 +268,24 @@ bodies and imports inside functions. Editing an unimported module alone
 does not require a rebuild. After a change to a loaded file, the compiler
 checks and lowers the selected program again. If the generated LLVM IR, C
 adapters, runtime and link inputs still match a cached build under the
-same toolchain and options, it can reuse that binary. Otherwise,
-multi-module executables and test harnesses (without C FFI) partition
-the lowered program by source file by default, with a separate glue unit.
-A recursive caller and helpers reached through calls with indirect
-parameters can share a unit across files so LLVM can analyze stack use.
-A unit can also include definitions of primitive mask operators and
-small statically known scalar callbacks for LLVM to inline. The imported
-bodies contribute to the unit's cache key. An edit can therefore
-invalidate more than the defining file's unit.
-The compiler reuses unchanged `.o` files from `.vero-cache/v1/cgu/` under
-the same toolchain and options, compiles changed units in parallel and
-relinks. Static libraries, C FFI builds and programs with only one group
-compile as one unit.
+same toolchain and options, it can reuse that binary.
+
+When partitioning an executable or test harness, the compiler groups
+specialized functions into stable, weighted codegen units, with a separate
+unit for glue code.
+It estimates compilation cost from MIR operations and control flow, favors
+nearby callers and callbacks, and splits large groups by stable symbol
+identity. A single file can span several units. Recursive callers and
+helpers with indirect parameters can share a unit across modules so LLVM
+can analyze stack use.
+
+In split builds, a unit can include small scalar functions and primitive
+mask operators for inlining. Imported bodies contribute to the unit's cache
+key, so an edit can invalidate callers too. The compiler reuses unchanged
+objects from `.vero-cache/v1/cgu/`, compiles changed units in parallel and
+relinks. ThinLTO instead uses LLVM's combined index and import-aware object
+cache. Whole-program builds, static libraries, builds requiring C ABI
+adapters and programs with only one group compile as one unit.
 
 `--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
 Native cache keys include manifest link lists, **not the contents of
