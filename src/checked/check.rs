@@ -1403,6 +1403,11 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     let library_roots = native_library_roots(&checker.checked, &selected);
     let (deferred_checked_std, deferred_checked_builtins, deferred_ns) = checker
         .check_reachable_deferred(&checked_eager_fns, &library_roots, &mut deferred_stdlib)?;
+    checker.checked.deferred_bodies = deferred_stdlib
+        .keys()
+        .chain(checker.deferred_builtin_bodies.keys())
+        .copied()
+        .collect();
     stdlib_body_ns += deferred_ns;
     stdlib_fns += deferred_checked_std + deferred_checked_builtins;
 

@@ -2,7 +2,14 @@
 use crate::checked::{BuiltinOp, RawOp, SimdOp, Type};
 use crate::mir::MirBuiltinOp;
 
-pub(super) fn valid(op: &MirBuiltinOp, args: &[&Type], ret: &Type) -> bool {
+pub(super) fn symbolic(t: &Type) -> bool {
+    matches!(
+        t,
+        Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) | Type::Const(_)
+    )
+}
+
+pub(super) fn valid(op: &MirBuiltinOp, args: &[&Type], ret: &Type, generic: bool) -> bool {
     match op {
         MirBuiltinOp::MapEntryFactory { .. } => {
             matches!(
@@ -19,12 +26,16 @@ pub(super) fn valid(op: &MirBuiltinOp, args: &[&Type], ret: &Type) -> bool {
             ) && *ret == Type::CaptureAddress
         }
         MirBuiltinOp::Checked(BuiltinOp::Raw(op)) => raw(op, args, ret),
-        MirBuiltinOp::Checked(BuiltinOp::Simd(op)) => simd(*op, args, ret),
+        MirBuiltinOp::Checked(BuiltinOp::Simd(op)) => simd(*op, args, ret, generic),
         MirBuiltinOp::Checked(BuiltinOp::SimdChunks { width, .. }) => {
-            *width > 0 && args.len() == 1 && matches!(ret,Type::Tuple(parts) if parts.len()==2)
+            (*width > 0 || generic && ret.has_generic())
+                && args.len() == 1
+                && matches!(ret,Type::Tuple(parts) if parts.len()==2)
         }
         MirBuiltinOp::Checked(BuiltinOp::SimdChunksVisit { width, .. }) => {
-            *width > 0 && args.len() == 2 && *ret == Type::Void
+            (*width > 0 || generic && args.iter().any(|t| t.has_generic()))
+                && args.len() == 2
+                && *ret == Type::Void
         }
         _ => true,
     }
@@ -66,7 +77,7 @@ fn raw(op: &RawOp, args: &[&Type], ret: &Type) -> bool {
         _ => false,
     }
 }
-fn simd(op: SimdOp, args: &[&Type], ret: &Type) -> bool {
+fn simd(op: SimdOp, args: &[&Type], ret: &Type, generic: bool) -> bool {
     use SimdOp::*;
     let arity = match op {
         MaskFrom | MaskPrefix | MaskCount | MaskFirst | FromArray | ToArray | Widen | Exact
@@ -77,6 +88,9 @@ fn simd(op: SimdOp, args: &[&Type], ret: &Type) -> bool {
     };
     if args.len() != arity {
         return false;
+    }
+    if generic && (symbolic(ret) || args.iter().any(|t| symbolic(t))) {
+        return true;
     }
     match (op, args[0]) {
         (Extract | Replace, Type::Simd(elem, n)) => {

@@ -1,20 +1,23 @@
 //! Type-parametric `CheckedBody -> MIR` builder (`Builder<E: MirTypeEnv>`).
 //!
-//! Works directly against `&CheckedProgram` and an `E: MirTypeEnv`, with zero
-//! dependency on `NativeProgram`-only tables (`DropPaths`, `drop_hooks`,
-//! `CaptureAddress`). Stage 1 instantiates `Builder` with `ConcreteTypeEnv`;
-//! Stage 4 instantiates the same builder with generic types before specialization.
+//! Generic and specialized bodies share a single lowering path. The environment
+//! interprets checked types without consulting native layout or runtime tables.
+
+mod comptime;
+mod indexed;
 
 use super::{
     AccessPlan, AggregateKind, Block, BlockId, Body, BodyOwner, CallArg, CallPlan, CaptureOperand,
-    ConcreteTypeEnv, DeviceInst, DispatchArm, DispatchPlan, Edge, EnvironmentPlan, ExitSite, Inst,
-    InstKind, Local, LocalId, LocalKind, LoopBound, MirBuiltinOp, MirCallTarget, MirConstant,
-    MirConstantValue, MirModule, MirTy, MirTypeEnv, Obligation, ObligationKind, ObligationOp,
-    OpenId, OpenPlan, OriginId, PendingExitId, PendingExitSpec, PendingRoute, PendingRouteSpec,
-    Phase, Place, PlaceId, PlaceProjection, Region, ResumePlan, ResumeTarget, Scope, ScopeId,
-    Specialized, StableBodyKey, StorePlan, StoreTarget, Structure, StructuredBody, Terminator,
-    TrapPlan, ValueDef, ValueId, ValueKind, ValueProjection, YieldPlan,
+    ComptimeBranchPlan, ComptimeLoopPlan, ConcreteTypeEnv, DeviceInst, DispatchArm, DispatchPlan,
+    Edge, EnvironmentPlan, ExitSite, Generic, GenericTypeEnv, Inst, InstKind, Local, LocalId,
+    LocalKind, LoopBound, MirBuiltinOp, MirCallTarget, MirComptimeExpr, MirComptimePredicate,
+    MirConstant, MirConstantValue, MirModule, MirTy, MirTypeEnv, Obligation, ObligationKind,
+    ObligationOp, OpenId, OpenPlan, OriginId, PendingExitId, PendingExitSpec, PendingRoute,
+    PendingRouteSpec, Phase, Place, PlaceId, PlaceProjection, Region, RepeatLen, ResumePlan,
+    ResumeTarget, Scope, ScopeId, Specialized, StableBodyKey, StorePlan, StoreTarget, Structure,
+    StructuredBody, Terminator, TrapPlan, ValueDef, ValueId, ValueKind, ValueProjection, YieldPlan,
 };
+use crate::checked::gpu::{GpuOp, GpuType};
 use crate::checked::{
     Acquisition, BinaryOp, BuiltinOp, CallTarget, CheckedArgument, CheckedBlock, CheckedCondition,
     CheckedExpr, CheckedExprKind as Expr, CheckedLocal, CheckedLoopHead, CheckedParam,
@@ -27,24 +30,31 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Lower a complete specialized `CheckedProgram` into concrete `StructuredBody` MIR.
 pub fn build_specialized_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
-    build_module(program, |_| true)
+    build_module(program, &ConcreteTypeEnv::new(program), |_| true)
+}
+
+/// Retain every checked function and test before target or type specialization.
+pub fn build_generic_module(program: &CheckedProgram) -> MirModule<Type, Generic> {
+    build_module(program, &GenericTypeEnv::new(program), |_| true)
 }
 
 /// Device-only bodies (including partition loops) belong to the shader backends.
 /// Host dispatch retains their checked kernel IDs and admission facts.
 pub(crate) fn build_host_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
-    build_module(program, |id| !program.gpu.device_functions.contains(&id))
+    build_module(program, &ConcreteTypeEnv::new(program), |id| {
+        !program.gpu.device_functions.contains(&id)
+    })
 }
 
-fn build_module(
+fn build_module<P: Phase>(
     program: &CheckedProgram,
+    env: &impl MirTypeEnv<Ty = Type>,
     include: impl Fn(FnId) -> bool,
-) -> MirModule<Type, Specialized> {
-    let env = ConcreteTypeEnv::new(program);
+) -> MirModule<Type, P> {
     let mut module = MirModule {
-        functions: BTreeMap::new(),
-        tests: BTreeMap::new(),
+        device_functions: program.gpu.device_functions.clone(),
         entry: program.entry,
+        ..Default::default()
     };
     for (idx, func) in program.functions.iter().enumerate() {
         if !include(FnId(idx))
@@ -53,11 +63,14 @@ fn build_module(
         {
             continue;
         }
-        let body = build_function(program, &env, FnId(idx));
+        if !module.device_functions.contains(&FnId(idx)) {
+            module.host_functions.insert(FnId(idx));
+        }
+        let body = build_function(program, env, FnId(idx));
         module.functions.insert(FnId(idx), body);
     }
     for (idx, test) in program.tests.iter().enumerate() {
-        let body = build_test(program, &env, idx, test);
+        let body = build_test(program, env, idx, test);
         module.tests.insert(idx, body);
     }
     module
@@ -79,7 +92,18 @@ pub fn build_function<E: MirTypeEnv, P: Phase>(
     let mut builder = Builder::new(program, env, owner, ret_ty, func.params.len(), func.span);
     builder.body.stable_key = key;
     builder.bind_function_locals(&func.locals, &func.params, func.span);
-    builder.lower_root_block(&func.body, func.span);
+    if !P::IS_SPECIALIZED
+        && (func.is_builtin || program.deferred_bodies.contains(&fn_id))
+        && func.body.statements.is_empty()
+        && func.body.tail.is_none()
+        && func.body.exit.is_none()
+    {
+        // Intrinsic and deferred library declarations have no executable body.
+        // Preserve their identity without inventing a unit return.
+        builder.terminate(Terminator::Unreachable);
+    } else {
+        builder.lower_root_block(&func.body, func.span);
+    }
     builder.finish()
 }
 
@@ -222,8 +246,17 @@ enum CleanupAction {
     Defer(DeferId),
 }
 
-fn indirect_accessor_param(p: &CheckedParam) -> bool {
-    indirect_input(p.intent, &p.ty)
+pub(super) fn maybe_indirect_input(intent: ParamIntent, ty: &Type) -> bool {
+    indirect_input(intent, ty)
+        || (intent.access() == ParamIntent::Read
+            && matches!(
+                ty,
+                Type::Param(_)
+                    | Type::AssocProj { .. }
+                    | Type::Opaque(..)
+                    | Type::Callable(_)
+                    | Type::Closure(_)
+            ))
 }
 
 /// Shared by direct calls, inlined accessors and the native parameter ABI.
@@ -266,6 +299,7 @@ type EarlyCleanupGroup = (Vec<CleanupStep>, Vec<(Exit, u32, BlockId)>);
 pub struct Builder<'p, 'e, E: MirTypeEnv, P: Phase> {
     program: &'p CheckedProgram,
     env: &'e E,
+    type_subst: Vec<Type>,
     body: Body<E::Ty, P>,
     current: BlockId,
     terminated: bool,
@@ -323,6 +357,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             program,
             env,
             body,
+            type_subst: Vec::new(),
             current: entry,
             terminated: false,
             current_scope: root_scope,
@@ -341,6 +376,24 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             provider_stack: Vec::new(),
             caller_projections: Vec::new(),
             active_resumed_pending: None,
+        }
+    }
+
+    fn subst_ty(&self, ty: &Type) -> Type {
+        ty.substitute(&self.type_subst)
+    }
+    fn resolve_ty(&self, ty: &Type) -> E::Ty {
+        if self.type_subst.is_empty() {
+            self.env.resolve_type(ty)
+        } else {
+            self.env.resolve_type(&self.subst_ty(ty))
+        }
+    }
+    fn indirect(&self, intent: ParamIntent, ty: &Type) -> bool {
+        if self.env.is_generic() {
+            maybe_indirect_input(intent, ty)
+        } else {
+            indirect_input(intent, ty)
         }
     }
 
@@ -680,6 +733,41 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     );
                     return Some(());
                 }
+                if !partial
+                    && op.is_none()
+                    && let [Projection::Index(idx)] = place.projections.as_slice()
+                    && let root = self.local_map[&place.root]
+                    && self
+                        .program
+                        .gpu
+                        .kind(self.env.checked_type(&self.body.locals[root].ty))
+                        == Some(GpuType::MutSpan)
+                {
+                    // Plain assignment evaluates the RHS before its destination.
+                    let rhs = self.lower_expr(value)?;
+                    let ty = self.body.locals[root].ty.clone();
+                    let receiver = self.body.places.push(Place {
+                        root,
+                        ty: ty.clone(),
+                        projections: Box::new([]),
+                    });
+                    let base = self.emit_val(
+                        InstKind::AddressOf(receiver),
+                        MirTy::PlaceRef(ty),
+                        place.span,
+                    );
+                    let index = self.lower_expr(idx)?;
+                    self.emit_void(
+                        InstKind::StoreIndex {
+                            base,
+                            index,
+                            value: rhs,
+                            proven_in_bounds: self.program.proven_indexes.contains(&idx.id),
+                        },
+                        place.span,
+                    );
+                    return Some(());
+                }
                 let (target, rhs) = if op.is_some() {
                     let p = self.lower_place(place)?;
                     let addr = self.emit_val(
@@ -740,7 +828,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 }
                 let null_ptr = self.emit_const(
                     MirConstantValue::NullPtr,
-                    self.env.resolve_type(&expr.ty),
+                    self.resolve_ty(&expr.ty),
                     expr.span,
                 );
                 let is_hit = self.emit_val(
@@ -771,7 +859,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                             AggregateKind::Variant(VariantId::Enum(*id, 0)),
                             Box::new([]),
                         ),
-                        MirTy::Value(self.env.resolve_type(&error)),
+                        MirTy::Value(self.resolve_ty(&error)),
                         expr.span,
                     );
                     self.emit_final_transfer(Exit::Fail, Some(refused), expr.span);
@@ -872,7 +960,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         Some(match projection {
             Projection::Field(i) => PlaceProjection::Field(*i),
             Projection::BoxPayload => PlaceProjection::DerefBox,
-            Projection::Column(i, t) => PlaceProjection::Column(*i, self.env.resolve_type(t)),
+            Projection::Column(i, t) => PlaceProjection::Column(*i, self.resolve_ty(t)),
             Projection::Index(index) => PlaceProjection::Index {
                 index: self.lower_expr(index)?,
                 proven_in_bounds: self.program.proven_indexes.contains(&index.id),
@@ -886,7 +974,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         for proj in &place.projections {
             projections.push(self.lower_projection(proj)?);
         }
-        let ty = self.env.resolve_type(&place.ty);
+        let ty = self.resolve_ty(&place.ty);
         Some(self.body.places.push(Place {
             root,
             projections: projections.into_boxed_slice(),
@@ -944,7 +1032,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
     }
 
     fn lower_expr_inner(&mut self, expr: &CheckedExpr) -> Option<ValueId> {
-        let ty = self.env.resolve_type(&expr.ty);
+        let ty = self.resolve_ty(&expr.ty);
         match &expr.kind {
             Expr::Literal(c) => {
                 Some(self.emit_const(MirConstantValue::from_checked(c), ty, expr.span))
@@ -953,11 +1041,17 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 let c = &self.program.consts[id.0];
                 Some(self.emit_const(MirConstantValue::from_checked(&c.value), ty, expr.span))
             }
-            Expr::ConstParam(_) | Expr::ConstValue(_) => Some(self.emit_const(
-                MirConstantValue::Symbolic(format!("{:?}", expr.kind)),
+            Expr::ConstParam(i) => Some(self.emit_const(
+                Self::const_operand(self.subst_ty(&Type::Param(*i))),
                 ty,
                 expr.span,
             )),
+            Expr::ConstValue(e) => {
+                let Type::Const(e) = self.subst_ty(&Type::Const(e.clone())) else {
+                    unreachable!()
+                };
+                Some(self.emit_const(MirConstantValue::ConstExpr(e), ty, expr.span))
+            }
             Expr::Place(place) => {
                 // Direct indexed load when the final projection is `Index` to expose
                 // explicit `LoadIndex` instructions for bounds verification & optimization.
@@ -1073,8 +1167,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             Expr::Repeat(item, len_ty) => {
                 let val = self.lower_expr(item)?;
-                let count = len_ty.array_length();
-                if count == 0 {
+                let len = self.subst_ty(len_ty);
+                let count = match len.as_const_integer() {
+                    Some(n) => RepeatLen::Concrete(n.try_into().expect("checked repeat length")),
+                    None => RepeatLen::Symbolic(Box::new(len)),
+                };
+                if count == RepeatLen::Concrete(0) {
                     self.release_temp(item.id, item.span);
                 }
                 Some(self.emit_val(
@@ -1112,7 +1210,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             Expr::Project(base, proj) => {
                 if let Projection::Index(idx_expr) = proj {
                     let base_val = self.lower_expr(base)?;
-                    let base_ty = self.env.resolve_type(&base.ty);
+                    let base_ty = self.resolve_ty(&base.ty);
                     let tmp = self.alloc_temp_local(
                         "__index_base",
                         base_ty.clone(),
@@ -1217,9 +1315,14 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     expr.span,
                 ))
             }
-            Expr::FunctionAddress(fn_id, _) => {
-                Some(self.emit_const(MirConstantValue::FunctionAddress(*fn_id), ty, expr.span))
-            }
+            Expr::FunctionAddress(fn_id, args) => Some(self.emit_const(
+                MirConstantValue::FunctionAddress {
+                    id: *fn_id,
+                    type_args: args.iter().map(|t| self.subst_ty(t)).collect(),
+                },
+                ty,
+                expr.span,
+            )),
             Expr::Unary(op, inner) => {
                 let val = self.lower_expr(inner)?;
                 Some(self.emit_val(InstKind::Unary(*op, val), MirTy::Value(ty), expr.span))
@@ -1327,7 +1430,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
                 self.switch_to(err_bb);
                 let err_payload = if let Some(ety) = err_ty {
-                    let ety_mir = self.env.resolve_type(ety);
+                    let ety_mir = self.resolve_ty(ety);
                     Some(self.emit_val(
                         InstKind::VariantField {
                             value: scrutinee,
@@ -1408,7 +1511,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
                 self.switch_to(err_bb);
                 let err_ty = match &value.ty {
-                    Type::Result { err, .. } => self.env.resolve_type(err),
+                    Type::Result { err, .. } => self.resolve_ty(err),
                     _ => unreachable!("checked catch on Result"),
                 };
                 let err_val = self.emit_val(
@@ -1702,9 +1805,10 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 binding,
                 body,
                 otherwise,
-                ..
+                type_args,
             } => self.lower_with_projection(
                 *accessor,
+                type_args,
                 args,
                 *binding,
                 body,
@@ -1734,7 +1838,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     && cleanup.iter().all(|step| matches!(step,
                         CleanupStep::ProtectOutgoing | CleanupStep::DropInitialized(_)))
                     && matches!(inner.ty, Type::Result { .. })
-                    && self.env.resolve_type(&inner.ty) == self.body.return_ty
+                    && self.resolve_ty(&inner.ty) == self.body.return_ty
                 {
                     let result = self.lower_expr(inner)?;
                     self.lower_exit_transfer(
@@ -1783,11 +1887,11 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             return Some(self.emit_unit(span));
         }
 
-        let mir_ret = self.env.resolve_type(result_ty);
+        let mir_ret = self.resolve_ty(result_ty);
         let mut mir_target = match target {
             CallTarget::Function(id, type_args) => MirCallTarget::Function {
                 id: *id,
-                type_args: type_args.iter().map(|t| self.env.resolve_type(t)).collect(),
+                type_args: type_args.iter().map(|t| self.resolve_ty(t)).collect(),
             },
             CallTarget::TraitMethod {
                 trait_id,
@@ -1798,12 +1902,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             } => MirCallTarget::TraitMethod {
                 trait_id: *trait_id,
                 method_index: *method_index,
-                receiver_ty: self.env.resolve_type(receiver_ty),
-                trait_args: trait_args
-                    .iter()
-                    .map(|t| self.env.resolve_type(t))
-                    .collect(),
-                fn_args: fn_args.iter().map(|t| self.env.resolve_type(t)).collect(),
+                receiver_ty: self.resolve_ty(receiver_ty),
+                trait_args: trait_args.iter().map(|t| self.resolve_ty(t)).collect(),
+                fn_args: fn_args.iter().map(|t| self.resolve_ty(t)).collect(),
             },
             CallTarget::Callable { callee, direct, .. } => {
                 let cv = self.lower_expr(callee)?;
@@ -1821,7 +1922,16 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     direct: *direct,
                 }
             }
-            CallTarget::Builtin(BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Download)) => {
+            // The intrinsic declaration has no lexical registrar. Actual calls
+            // carry the caller's checked drain obligation.
+            CallTarget::Builtin(op @ BuiltinOp::Gpu(GpuOp::Download))
+                if self.env.is_generic()
+                    && matches!(self.body.owner,BodyOwner::Function{id,..} if self.program.functions[id.0].is_builtin)
+                    && self.gpu_scopes.is_empty() =>
+            {
+                MirCallTarget::Builtin(MirBuiltinOp::Checked(op.clone()))
+            }
+            CallTarget::Builtin(BuiltinOp::Gpu(GpuOp::Download)) => {
                 let &(_, registrar) = self.gpu_scopes.last().expect("checked readback scope");
                 MirCallTarget::Builtin(MirBuiltinOp::GpuDownload { registrar })
             }
@@ -1832,12 +1942,22 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     registrar,
                     kernel: *kernel,
                     types: match target {
-                        CallTarget::Builtin(BuiltinOp::GpuSubmit(_, types)) => types.clone(),
+                        CallTarget::Builtin(BuiltinOp::GpuSubmit(_, types)) => {
+                            types.iter().map(|t| self.subst_ty(t)).collect()
+                        }
                         _ => Vec::new(), // Specialized kernel already carries its arguments.
                     },
                 })
             }
-            CallTarget::Builtin(op) => MirCallTarget::Builtin(MirBuiltinOp::Checked(op.clone())),
+            CallTarget::Builtin(op) => {
+                let mut op = op.clone();
+                if let BuiltinOp::Raw(crate::checked::RawOp::Offset(t))
+                | BuiltinOp::Print { sink: Some(t), .. } = &mut op
+                {
+                    *t = self.subst_ty(t);
+                }
+                MirCallTarget::Builtin(MirBuiltinOp::Checked(op))
+            }
             CallTarget::DynMethod {
                 slot,
                 params,
@@ -1847,7 +1967,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 slot: *slot,
                 params: params
                     .iter()
-                    .map(|p| (p.intent, self.env.resolve_type(&p.ty)))
+                    .map(|p| (p.intent, self.resolve_ty(&p.ty)))
                     .collect(),
                 strip_never_error: *strip_never_error,
             },
@@ -1856,7 +1976,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 MirCallTarget::Erase(match kind {
                     Erasure::Reborrow => super::ErasureKind::Reborrow,
                     Erasure::Native(i) => super::ErasureKind::Native(*i),
-                    Erasure::Concrete(_) | Erasure::Callable(_) => super::ErasureKind::Generic,
+                    Erasure::Concrete(dt) => {
+                        super::ErasureKind::Concrete(Box::new(dt.map_types(|t| self.subst_ty(t))))
+                    }
+                    Erasure::Callable(sig) => {
+                        super::ErasureKind::Callable(Box::new(sig.map_types(|t| self.subst_ty(t))))
+                    }
                 })
             }
         };
@@ -1871,7 +1996,11 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         };
         let mut call_args = Vec::with_capacity(args.len());
         for arg in args {
-            let val = match (&arg.value.ty, arg.acquisition) {
+            let is_pack_spread = self.program.pack_uses.contains(&arg.value.id);
+            let substituted = (!self.type_subst.is_empty()).then(|| self.subst_ty(&arg.value.ty));
+            let arg_ty = substituted.as_ref().unwrap_or(&arg.value.ty);
+            let val = match (arg_ty, arg.acquisition) {
+                _ if is_pack_spread => self.lower_expr(&arg.value)?,
                 _ if arg.parameter == 2
                     && matches!(
                         target,
@@ -1897,16 +2026,15 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     });
                     self.lower_expr(callee)?
                 }
-                (Type::Array { .. } | Type::List(_), Acquisition::Span | Acquisition::MutSpan) => {
+                (
+                    Type::Array { elem, .. } | Type::List(elem),
+                    Acquisition::Span | Acquisition::MutSpan,
+                ) => {
                     let mp = self.materialize(&arg.value)?;
-                    let elem = match &arg.value.ty {
-                        Type::Array { elem, .. } | Type::List(elem) => elem.clone(),
-                        _ => unreachable!(),
-                    };
                     let span_ty = if arg.acquisition == Acquisition::MutSpan {
-                        self.env.resolve_type(&Type::MutSpan(elem))
+                        self.env.resolve_type(&Type::MutSpan(elem.clone()))
                     } else {
-                        self.env.resolve_type(&Type::Span(elem))
+                        self.env.resolve_type(&Type::Span(elem.clone()))
                     };
                     self.emit_val(
                         InstKind::MakeSpan {
@@ -1924,7 +2052,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                                 acquisition,
                                 Acquisition::Read | Acquisition::MatchRead
                             )
-                            && indirect_input(ParamIntent::Read, ty)) =>
+                            && self.indirect(ParamIntent::Read, ty)) =>
                 {
                     let mp = self.materialize(&arg.value)?;
                     let pty = self.body.places[mp].ty.clone();
@@ -1938,6 +2066,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             };
             self.retain_read_argument(arg);
             call_args.push(CallArg {
+                is_pack_spread,
                 parameter: arg.parameter,
                 value: val,
                 acquisition: arg.acquisition,
@@ -1958,7 +2087,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             args: call_args.into_boxed_slice(),
             return_ty: mir_ret.clone(),
         });
-        if matches!(result_ty, Type::Never) {
+        if matches!(self.env.checked_type(&mir_ret), Type::Never) {
             self.emit_void(InstKind::Call(call_id), span);
             self.terminate(Terminator::Unreachable);
             return None;
@@ -2052,21 +2181,27 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 Some(())
             }
             CheckedCondition::Comptime(pred) => {
-                let b = match pred {
-                    ComptimePredicate::Target(flag) => *flag,
+                let predicate = match pred {
+                    ComptimePredicate::Target(b) => MirComptimePredicate::Target(*b),
+                    ComptimePredicate::Capability(t, w) => MirComptimePredicate::Capability(
+                        self.subst_ty(t),
+                        w.substitute(&self.type_subst),
+                    ),
                     ComptimePredicate::Scalar(e) => {
-                        let v = self.lower_expr(e)?;
-                        self.mark_selection(merge);
-                        self.terminate(Terminator::Branch {
-                            condition: v,
-                            yes: Edge::goto(yes),
-                            no: Edge::goto(no),
-                        });
-                        return Some(());
+                        MirComptimePredicate::Scalar(self.comptime_expr(e))
                     }
-                    ComptimePredicate::Capability(..) => true,
                 };
-                self.terminate(Terminator::Goto(Edge::goto(if b { yes } else { no })));
+                self.mark_selection(merge);
+                let id = self
+                    .body
+                    .semantics
+                    .comptime_branches
+                    .push(ComptimeBranchPlan {
+                        predicate,
+                        yes: Edge::goto(yes),
+                        no: Edge::goto(no),
+                    });
+                self.terminate(Terminator::ComptimeBranch(id));
                 Some(())
             }
         }
@@ -2113,7 +2248,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             let mut path = place.projections.into_vec();
             path.push(self.lower_projection(projection)?);
             place.projections = path.into_boxed_slice();
-            place.ty = self.env.resolve_type(&e.ty);
+            place.ty = self.resolve_ty(&e.ty);
             return Some(self.body.places.push(place));
         }
         let value = self.lower_expr(e)?;
@@ -2179,7 +2314,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let mut path = p.projections.into_vec();
         path.push(projection);
         p.projections = path.into_boxed_slice();
-        p.ty = self.env.resolve_type(&sub.ty);
+        p.ty = self.resolve_ty(&sub.ty);
         Some(self.body.places.push(p))
     }
 
@@ -2265,11 +2400,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     projection: ValueProjection::Field(field),
                 },
             };
-            let child = self.emit_val(
-                projection,
-                MirTy::Value(self.env.resolve_type(&sub.ty)),
-                sub.span,
-            );
+            let child = self.emit_val(projection, MirTy::Value(self.resolve_ty(&sub.ty)), sub.span);
             self.finish_fields(sub, child);
         }
     }
@@ -2332,7 +2463,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             Pattern::Literal(c) => {
                 self.mark_selection(no);
-                let ty = self.env.resolve_type(&pattern.ty);
+                let ty = self.resolve_ty(&pattern.ty);
                 let lit = self.emit_const(MirConstantValue::from_checked(c), ty, span);
                 let eq = self.emit_val(
                     InstKind::Binary(BinaryOp::Eq, value, lit),
@@ -2347,7 +2478,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             Pattern::IntegerRange(lo, hi) => {
                 self.mark_selection(no);
-                let ty = self.env.resolve_type(&pattern.ty);
+                let ty = self.resolve_ty(&pattern.ty);
                 let lo_v = self.emit_const(MirConstantValue::Int(*lo), ty.clone(), span);
                 let hi_v = self.emit_const(MirConstantValue::Int(*hi), ty, span);
                 let ge = self.emit_val(
@@ -2377,7 +2508,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     return;
                 }
                 for (i, sub) in elems.iter().enumerate() {
-                    let elem_ty = self.env.resolve_type(&sub.ty);
+                    let elem_ty = self.resolve_ty(&sub.ty);
                     let elem_val = self.emit_val(
                         InstKind::Project {
                             base: value,
@@ -2404,7 +2535,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     return;
                 }
                 for (i, (field_idx, sub)) in fields.iter().enumerate() {
-                    let field_ty = self.env.resolve_type(&sub.ty);
+                    let field_ty = self.resolve_ty(&sub.ty);
                     let field_val = self.emit_val(
                         InstKind::Project {
                             base: value,
@@ -2452,7 +2583,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 });
                 self.switch_to(check_fields);
                 for (i, (field_idx, sub)) in fields.iter().enumerate() {
-                    let field_ty = self.env.resolve_type(&sub.ty);
+                    let field_ty = self.resolve_ty(&sub.ty);
                     let field_val = self.emit_val(
                         InstKind::VariantField {
                             value,
@@ -2484,7 +2615,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         }
     }
 
-    fn read_range(&mut self, place: PlaceId, span: Span) -> ValueId {
+    fn copy_place(&mut self, place: PlaceId, span: Span) -> ValueId {
         let id = self.body.semantics.accesses.push(AccessPlan {
             place,
             acquisition: Acquisition::Copy,
@@ -2540,8 +2671,26 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let merge_param = (!self.env.is_void(result_ty))
             .then(|| self.add_block_param(merge, MirTy::Value(result_ty.clone()), span));
 
+        let mut indexed = None;
         let bound = match head {
-            CheckedLoopHead::For(..) => LoopBound::Range,
+            CheckedLoopHead::ComptimeFor(pattern, range) => {
+                self.comptime_bound(pattern, range, body_bb, continuing, merge, span)
+            }
+            CheckedLoopHead::For(pattern, src) => {
+                let ty = self.subst_ty(&src.ty);
+                if self.program.gpu.kind(&ty) == Some(GpuType::Partition) {
+                    indexed = Some(self.begin_indexed(src, pattern, None)?);
+                    LoopBound::Partition
+                } else if let Type::Array { len, .. } | Type::Simd(_, len) | Type::Mask(len) = ty {
+                    let bound = len.as_const_integer().map_or(LoopBound::Range, |n| {
+                        LoopBound::Static(n.try_into().unwrap())
+                    });
+                    indexed = Some(self.begin_indexed(src, pattern, Some(*len))?);
+                    bound
+                } else {
+                    LoopBound::Range
+                }
+            }
             _ => LoopBound::Unbounded,
         };
         self.mark_region(
@@ -2554,7 +2703,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         );
 
         // For-range loops evaluate the range once before entering the header.
-        let range_state = if let CheckedLoopHead::For(pattern, range_expr) = head {
+        let range_state = if indexed.is_none()
+            && let CheckedLoopHead::For(pattern, range_expr) = head
+        {
             let range_val = self.lower_expr(range_expr)?;
             let start = self.emit_val(
                 InstKind::Project {
@@ -2607,9 +2758,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 self.switch_to(test);
                 self.lower_condition(cond, body_bb, merge, span, body_bb)?;
             }
+            CheckedLoopHead::For(pattern, _) if indexed.is_some() => {
+                self.indexed_header(indexed.as_ref().unwrap(), pattern, body_bb, merge, span);
+            }
             CheckedLoopHead::For(..) => {
                 let (range, cursor_place, pattern) = range_state.as_ref().unwrap();
-                let range_val = &self.read_range(*range, span);
+                let range_val = &self.copy_place(*range, span);
                 let load_id = self.body.semantics.accesses.push(AccessPlan {
                     place: *cursor_place,
                     acquisition: Acquisition::Copy,
@@ -2677,22 +2831,39 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 self.switch_to(bind_bb);
                 self.lower_pattern_branch(pattern, (idx, None), body_bb, merge, span);
             }
-            CheckedLoopHead::ComptimeFor(..) | CheckedLoopHead::Expanded(_) => {
-                unreachable!("comptime loop expanded before MIR")
+            CheckedLoopHead::ComptimeFor(..) => {
+                // The loop plan, not the placeholder condition, determines trip count.
+                let condition =
+                    self.emit_const(MirConstantValue::Bool(true), self.env.bool_ty(), span);
+                self.terminate(Terminator::Branch {
+                    condition,
+                    yes: Edge::goto(body_bb),
+                    no: Edge::goto(merge),
+                });
             }
+            CheckedLoopHead::Expanded(_) => unreachable!(),
         }
 
         self.switch_to(body_bb);
         if self.lower_block(body).is_some() && !self.terminated {
-            self.emit_normal_cleanup(cleanup, span);
+            // A partition still needs the current binding for its final store.
+            if bound != LoopBound::Partition {
+                self.emit_normal_cleanup(cleanup, span);
+            }
             if !self.terminated {
                 self.terminate(Terminator::Goto(Edge::goto(continuing)));
             }
         }
 
         self.switch_to(continuing);
-        if let Some((range, cursor_place, _)) = range_state {
-            let range_val = self.read_range(range, span);
+        if let Some(indexed) = indexed {
+            self.advance_indexed(indexed, span);
+            if bound == LoopBound::Partition {
+                self.emit_normal_cleanup(cleanup, span);
+            }
+            self.terminate(Terminator::Goto(Edge::goto(header)));
+        } else if let Some((range, cursor_place, _)) = range_state {
+            let range_val = self.copy_place(range, span);
             let load_id = self.body.semantics.accesses.push(AccessPlan {
                 place: cursor_place,
                 acquisition: Acquisition::Copy,
@@ -2787,6 +2958,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
     fn lower_with_projection(
         &mut self,
         accessor: FnId,
+        type_args: &[Type],
         args: &[CheckedArgument],
         binding: CheckedLocalId,
         caller_block: &CheckedBlock,
@@ -2797,6 +2969,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let func = &self.program.functions[accessor.0];
         let acc_info = func.accessor.as_ref().expect("checked accessor function");
         let yield_count = count_yields_in_block(&func.body);
+        let provider_types: Vec<_> = type_args.iter().map(|t| self.subst_ty(t)).collect();
 
         // 1. Evaluate receiver place address and extra arguments in caller frame.
         let arg_depth = self.backings.len();
@@ -2812,7 +2985,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         );
         let mut extra_arg_vals = Vec::with_capacity(args.len().saturating_sub(1));
         for arg in &args[1..] {
-            let v = if indirect_accessor_param(&func.params[arg.parameter]) {
+            let p = &func.params[arg.parameter];
+            let v = if self.indirect(p.intent, &p.ty.substitute(&provider_types)) {
                 let mp = self.materialize(&arg.value)?;
                 self.emit_val(
                     InstKind::AddressOf(mp),
@@ -2902,7 +3076,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         for (exit, (payload_ty_opt, suffix)) in early_exits {
             let idx = routes.len() as u32;
             let mir_payload = payload_ty_opt.as_ref().and_then(|t| {
-                let resolved = self.env.resolve_type(t);
+                let resolved = self.resolve_ty(t);
                 if self.env.is_void(&resolved) {
                     None
                 } else {
@@ -2954,7 +3128,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         });
 
         // Set up block parameters on caller_body and finish_bb.
-        let yielded_ty = self.env.resolve_type(&acc_info.ty);
+        let saved_types = std::mem::replace(&mut self.type_subst, provider_types);
+        let yielded_ty = self.resolve_ty(&acc_info.ty);
         let caller_addr_param =
             self.add_block_param(caller_body_bb, MirTy::PlaceRef(yielded_ty), span);
         let caller_site_param = if yield_count > 1 {
@@ -2966,7 +3141,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let represented = self.body.semantics.pending_specs[pending_spec].has_representation();
         let finish_pending_param = represented
             .then(|| self.add_block_param(finish_bb, MirTy::PendingExit(pending_spec), span));
-        let provider_result_ty = self.env.resolve_type(&func.call_type());
+        let provider_result_ty = self.resolve_ty(&func.call_type());
         let finish_result_param = (!self.env.is_void(&provider_result_ty)).then(|| {
             self.add_block_param(finish_bb, MirTy::Value(provider_result_ty.clone()), span)
         });
@@ -3005,7 +3180,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         for (idx, local) in func.locals.iter().enumerate() {
             let cid = CheckedLocalId(idx);
             let origin = self.origin(local.span);
-            let ty = self.env.resolve_type(&local.ty);
+            let ty = self.resolve_ty(&local.ty);
             let mir_local = self.body.locals.push(Local {
                 name: format!("{}::{}", func.name, local.name),
                 ty,
@@ -3017,11 +3192,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 checked_local: Some(cid),
                 mutable: local.mutable,
                 borrowed: local.borrowed
-                    || func
-                        .params
-                        .iter()
-                        .enumerate()
-                        .any(|(i, p)| p.local == cid && (i == 0 || indirect_accessor_param(p))),
+                    || func.params.iter().enumerate().any(|(i, p)| {
+                        p.local == cid && (i == 0 || self.indirect(p.intent, &self.subst_ty(&p.ty)))
+                    }),
                 origin,
             });
             self.local_map.insert(cid, mir_local);
@@ -3093,6 +3266,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
         // Restore caller frame.
         let prov_frame = self.provider_stack.pop().unwrap();
+        self.type_subst = saved_types;
         self.local_map = prov_frame.saved_locals;
         self.defers = prov_frame.saved_defers;
         self.loops = prov_frame.saved_loops;
@@ -3182,7 +3356,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             self.emit_void(InstKind::Effect(ObligationOp::DropLocal { local }), span);
         }
         let after_bb = self.new_block();
-        let mir_expr_ty = self.env.resolve_type(expr_ty);
+        let mir_expr_ty = self.resolve_ty(expr_ty);
         let after_param = (!self.env.is_void(&mir_expr_ty))
             .then(|| self.add_block_param(after_bb, MirTy::Value(mir_expr_ty.clone()), span));
         let after_outer_pending_param = enclosing_provider_pending
@@ -3870,7 +4044,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 (spec, target, 0)
             } else {
                 let ty = payload_ty
-                    .map(|t| self.env.resolve_type(t))
+                    .map(|t| self.resolve_ty(t))
                     .filter(|t| !self.env.is_void(t))
                     .map(MirTy::Value);
                 let spec = self.body.semantics.pending_specs.push(PendingExitSpec {

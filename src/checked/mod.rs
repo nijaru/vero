@@ -226,6 +226,8 @@ pub struct CheckedProgram {
     pub(crate) portable_functions: std::collections::BTreeSet<FnId>,
     pub(crate) unsafe_blocks: std::collections::BTreeSet<ExprId>,
     pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
+    /// Unreachable library declarations whose bodies were not requested by checking.
+    pub(crate) deferred_bodies: std::collections::BTreeSet<FnId>,
     pub parameter_defaults: std::collections::BTreeMap<FnId, Vec<Option<ParameterDefault>>>,
     pub(crate) parameter_binders: std::collections::BTreeMap<(FileId, u32), ParameterBinder>,
     /// Only spread operands and comptime iteration can read a pack as a whole.

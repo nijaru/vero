@@ -182,16 +182,16 @@ impl FnEmitter<'_, '_> {
     pub(super) fn erase(
         &mut self,
         bb: usize,
-        kind: ErasureKind,
+        kind: &ErasureKind,
         plan: &CallPlan<Type>,
     ) -> Result<LlvmVal> {
         let id = plan.args[0].value;
         let index = match kind {
             ErasureKind::Reborrow => return Ok(self.operand(bb, id)),
-            ErasureKind::Generic => {
+            ErasureKind::Concrete(_) | ErasureKind::Callable(_) => {
                 return Err(Diagnostic::invalid("V0900", "unspecialized erasure"));
             }
-            ErasureKind::Native(i) => i,
+            ErasureKind::Native(i) => *i,
         };
         if self.module.glue_unit.is_some() {
             self.module

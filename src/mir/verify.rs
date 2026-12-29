@@ -1197,7 +1197,15 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             }
             for (bb, blk) in self.body.blocks.iter_enumerated() {
                 let succ = blk.terminator.successors(sem);
-                if succ.len() > 1
+                if matches!(blk.terminator, Terminator::ComptimeBranch(_))
+                    && !matches!(tree.markers.get(&bb), Some(Region::Selection { .. }))
+                {
+                    self.err(
+                        kind,
+                        Some(bb),
+                        "comptime branch requires a selection region",
+                    );
+                } else if succ.len() > 1
                     && !matches!(
                         blk.terminator,
                         Terminator::Resume(_) | Terminator::DispatchPending(_)

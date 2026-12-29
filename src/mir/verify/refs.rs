@@ -31,6 +31,64 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
         MirTy::SiteTag(id) => open(*id),
         _ => Ok(()),
     };
+    let unspecialized = |what: &str| {
+        (
+            VerifyErrorKind::TypeMismatch,
+            format!("{what} in specialized MIR"),
+        )
+    };
+    if P::IS_SPECIALIZED {
+        if !s.comptime_branches.is_empty() || !s.comptime_loops.is_empty() {
+            return Err(unspecialized("comptime plan"));
+        }
+        if s.constants.iter().any(|c| {
+            matches!(
+                c.value,
+                MirConstantValue::ConstParam(_) | MirConstantValue::ConstExpr(_)
+            )
+        }) {
+            return Err(unspecialized("symbolic constant"));
+        }
+    }
+    for p in s.comptime_branches.iter() {
+        edge(&p.yes)?;
+        edge(&p.no)?;
+    }
+    for p in s.comptime_loops.iter() {
+        let (entry, cont, end) = match p {
+            ComptimeLoopPlan::Range {
+                mir_induction,
+                body_entry,
+                continuing,
+                merge,
+                ..
+            } => {
+                if let Some(i) = mir_induction {
+                    local(*i)?;
+                }
+                (body_entry, continuing, merge)
+            }
+            ComptimeLoopPlan::Pack {
+                binding,
+                inner_locals,
+                body_entry,
+                continuing,
+                merge,
+                ..
+            } => {
+                if let Some(i) = binding {
+                    local(*i)?;
+                }
+                for i in inner_locals {
+                    local(*i)?;
+                }
+                (body_entry, continuing, merge)
+            }
+        };
+        block(*entry)?;
+        block(*cont)?;
+        block(*end)?;
+    }
     block(b.entry)?;
     let mut params = BTreeSet::new();
     for l in b.locals.iter() {
@@ -80,8 +138,36 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
             match *r {
                 Region::Selection { merge } => block(merge)?,
                 Region::Loop {
-                    merge, continuing, ..
+                    merge,
+                    continuing,
+                    bound,
                 } => {
+                    if let LoopBound::Comptime(id) = bound {
+                        if P::IS_SPECIALIZED {
+                            return Err(unspecialized("comptime loop"));
+                        }
+                        check(&s.comptime_loops, id)?;
+                        let (ComptimeLoopPlan::Range {
+                            body_entry,
+                            continuing: c,
+                            merge: m,
+                            ..
+                        }
+                        | ComptimeLoopPlan::Pack {
+                            body_entry,
+                            continuing: c,
+                            merge: m,
+                            ..
+                        }) = &s.comptime_loops[id];
+                        if (*c, *m) != (continuing, merge)
+                            || !matches!(&b.blocks[h].terminator,Terminator::Branch{yes,no,..} if yes.target==*body_entry && no.target==merge)
+                        {
+                            return Err((
+                                VerifyErrorKind::StructuredRegionViolation,
+                                "comptime loop plan disagrees with CFG".into(),
+                            ));
+                        }
+                    }
                     block(merge)?;
                     block(continuing)?
                 }
@@ -99,6 +185,17 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
         }
     }
     for p in s.calls.iter() {
+        if P::IS_SPECIALIZED {
+            if matches!(
+                p.target,
+                MirCallTarget::Erase(ErasureKind::Concrete(_) | ErasureKind::Callable(_))
+            ) {
+                return Err(unspecialized("generic erasure"));
+            }
+            if p.args.iter().any(|a| a.is_pack_spread) {
+                return Err(unspecialized("pack spread"));
+            }
+        }
         for a in &p.args {
             value(a.value)?
         }
@@ -194,6 +291,11 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
             inst.result.into_iter().try_for_each(value)?;
             inst_uses(b, &inst.kind).into_iter().try_for_each(value)?;
             match inst.kind {
+                InstKind::Aggregate(AggregateKind::Repeat(RepeatLen::Symbolic(_)), _)
+                    if P::IS_SPECIALIZED =>
+                {
+                    return Err(unspecialized("symbolic repeat"));
+                }
                 InstKind::Constant(i) => check(&s.constants, i)?,
                 InstKind::Acquire(i) => check(&s.accesses, i)?,
                 InstKind::Store(i) => check(&s.stores, i)?,
@@ -251,6 +353,12 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
             }
         }
         match blk.terminator {
+            Terminator::ComptimeBranch(id) => {
+                if P::IS_SPECIALIZED {
+                    return Err(unspecialized("comptime branch"));
+                }
+                check(&s.comptime_branches, id)?;
+            }
             Terminator::Checked { operation, .. } => check(&s.checked_ops, operation)?,
             Terminator::OpenAccessor(id) => open(id)?,
             Terminator::AccessorYield(id) => check(&s.yields, id)?,

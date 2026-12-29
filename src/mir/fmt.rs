@@ -57,6 +57,10 @@ pub fn dump_body<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> Str
                             header.0, continuing.0, merge.0, bound
                         )
                         .unwrap();
+                        if let super::LoopBound::Comptime(id) = bound {
+                            writeln!(out, "  ;     {:?}", body.semantics.comptime_loops[*id])
+                                .unwrap();
+                        }
                     }
                 }
             }
@@ -163,7 +167,7 @@ pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> S
         canonical(&mut open.accessor);
     }
     for c in body.semantics.constants.iter_mut() {
-        if let MirConstantValue::FunctionAddress(id) = &mut c.value {
+        if let MirConstantValue::FunctionAddress { id, .. } = &mut c.value {
             canonical(id);
         }
     }
@@ -257,7 +261,10 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
         InstKind::Constant(id) => {
             let c = &body.semantics.constants[*id];
             match &c.value {
-                MirConstantValue::FunctionAddress(id) => {
+                MirConstantValue::FunctionAddress { id, type_args } if !type_args.is_empty() => {
+                    writeln!(out, "const fn#{}{:?}", id.0, type_args).unwrap()
+                }
+                MirConstantValue::FunctionAddress { id, .. } => {
                     writeln!(out, "const fn#{}", id.0).unwrap()
                 }
                 MirConstantValue::Unit => writeln!(out, "const ()").unwrap(),
@@ -266,7 +273,8 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
                 MirConstantValue::FloatBits { bits, is_f32 } => {
                     writeln!(out, "const f{} 0x{bits:x}", if *is_f32 { 32 } else { 64 }).unwrap()
                 }
-                MirConstantValue::Symbolic(s) => writeln!(out, "symbolic {s:?}").unwrap(),
+                MirConstantValue::ConstParam(i) => writeln!(out, "const param#{i}").unwrap(),
+                MirConstantValue::ConstExpr(e) => writeln!(out, "const expr {e:?}").unwrap(),
                 MirConstantValue::Str(s) => writeln!(out, "const {s:?}").unwrap(),
                 MirConstantValue::Bytes(b) => writeln!(out, "const bytes({b:02x?})").unwrap(),
                 MirConstantValue::NullPtr => writeln!(out, "const null").unwrap(),
@@ -279,7 +287,8 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
             let k = match kind {
                 AggregateKind::Tuple => "tuple".into(),
                 AggregateKind::Array => "array".into(),
-                AggregateKind::Repeat(n) => format!("repeat({n})"),
+                AggregateKind::Repeat(super::RepeatLen::Concrete(n)) => format!("repeat({n})"),
+                AggregateKind::Repeat(super::RepeatLen::Symbolic(t)) => format!("repeat({t:?})"),
                 AggregateKind::Record(id) => format!("record#{}", id.0),
                 AggregateKind::Variant(v) => format!("variant({v:?})"),
                 AggregateKind::Range { inclusive, open } => {
@@ -385,6 +394,13 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
         InstKind::Call(id) => {
             let plan = &body.semantics.calls[*id];
             let target = match &plan.target {
+                MirCallTarget::Function { id, type_args } if !type_args.is_empty() => {
+                    let args = type_args
+                        .iter()
+                        .map(|t| env.format_ty(t))
+                        .collect::<Vec<_>>();
+                    format!("fn#{}[{}]", id.0, args.join(", "))
+                }
                 MirCallTarget::Function { id, .. } => format!("fn#{}", id.0),
                 MirCallTarget::TraitMethod {
                     trait_id,
@@ -401,7 +417,14 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
             let args: Vec<_> = plan
                 .args
                 .iter()
-                .map(|a| format!("p{}:v{}", a.parameter, a.value.0))
+                .map(|a| {
+                    format!(
+                        "p{}:{}v{}",
+                        a.parameter,
+                        if a.is_pack_spread { "..." } else { "" },
+                        a.value.0
+                    )
+                })
                 .collect();
             writeln!(out, "call {target}({})", args.join(", ")).unwrap();
         }
@@ -536,6 +559,17 @@ fn write_terminator<Ty, P: Phase>(out: &mut String, body: &Body<Ty, P>, term: &T
     write!(out, "    ").unwrap();
     match term {
         Terminator::Goto(e) => writeln!(out, "goto {}", format_edge(e)).unwrap(),
+        Terminator::ComptimeBranch(id) => {
+            let p = &body.semantics.comptime_branches[*id];
+            writeln!(
+                out,
+                "comptime {:?} ? {} : {}",
+                p.predicate,
+                format_edge(&p.yes),
+                format_edge(&p.no)
+            )
+            .unwrap();
+        }
         Terminator::Branch { condition, yes, no } => {
             writeln!(
                 out,

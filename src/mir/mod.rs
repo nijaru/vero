@@ -150,6 +150,8 @@ define_mir_ids!(
     TrapId,
     PendingExitId,
     OriginId,
+    ComptimeBranchId,
+    ComptimeLoopId,
 );
 
 /// Body phase marker: pre-specialization generic MIR.
@@ -160,14 +162,23 @@ pub struct Generic;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Specialized;
 
-pub trait Phase: Clone + Copy + Debug + Eq {}
-impl Phase for Generic {}
-impl Phase for Specialized {}
+pub trait Phase: Clone + Copy + Debug + Eq {
+    const IS_SPECIALIZED: bool;
+}
+impl Phase for Generic {
+    const IS_SPECIALIZED: bool = false;
+}
+impl Phase for Specialized {
+    const IS_SPECIALIZED: bool = true;
+}
 
 /// Type-domain adapter separating `mir::Body` from `NativeProgram`.
 pub trait MirTypeEnv {
     type Ty: Clone + Eq + Debug;
 
+    fn is_generic(&self) -> bool {
+        false
+    }
     fn resolve_type(&self, ty: &Type) -> Self::Ty;
     fn void_ty(&self) -> Self::Ty;
     fn bool_ty(&self) -> Self::Ty;
@@ -179,19 +190,24 @@ pub trait MirTypeEnv {
     fn program(&self) -> &crate::checked::CheckedProgram;
 }
 
-/// Concrete type environment backed directly by `&CheckedProgram` (no `NativeProgram`).
+pub type ConcreteTypeEnv<'p> = CheckedTypeEnv<'p, false>;
+pub type GenericTypeEnv<'p> = CheckedTypeEnv<'p, true>;
+
 #[derive(Clone, Copy)]
-pub struct ConcreteTypeEnv<'p> {
+pub struct CheckedTypeEnv<'p, const GENERIC: bool> {
     pub program: &'p crate::checked::CheckedProgram,
 }
 
-impl<'p> ConcreteTypeEnv<'p> {
+impl<'p, const GENERIC: bool> CheckedTypeEnv<'p, GENERIC> {
     pub fn new(program: &'p crate::checked::CheckedProgram) -> Self {
         Self { program }
     }
 }
 
-impl MirTypeEnv for ConcreteTypeEnv<'_> {
+impl<const GENERIC: bool> MirTypeEnv for CheckedTypeEnv<'_, GENERIC> {
+    fn is_generic(&self) -> bool {
+        GENERIC
+    }
     type Ty = Type;
     fn checked_type<'a>(&self, ty: &'a Type) -> &'a Type {
         ty
@@ -546,10 +562,16 @@ pub enum InstKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RepeatLen {
+    Concrete(u64),
+    Symbolic(Box<Type>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AggregateKind {
     Tuple,
     Array,
-    Repeat(u64),
+    Repeat(RepeatLen),
     Record(StructId),
     Variant(VariantId),
     Range { inclusive: bool, open: bool },
@@ -626,12 +648,14 @@ pub enum ObligationOp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceInst {
     Barrier { workgroup: bool },
-    Tabulate,
+    GlobalLaneId,
+    TotalLanes,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Terminator {
     Goto(Edge),
+    ComptimeBranch(ComptimeBranchId),
     Branch {
         condition: ValueId,
         yes: Edge,
@@ -666,6 +690,11 @@ impl Terminator {
         let mut out = Vec::new();
         match self {
             Self::Goto(e) => out.push(e.target),
+            Self::ComptimeBranch(id) => {
+                if let Some(p) = tables.comptime_branches.get(*id) {
+                    out.extend([p.yes.target, p.no.target]);
+                }
+            }
             Self::Branch { yes, no, .. } => {
                 out.push(yes.target);
                 out.push(no.target);
@@ -715,6 +744,11 @@ impl Terminator {
         let mut out = Vec::new();
         match self {
             Self::Goto(e) => out.push(e),
+            Self::ComptimeBranch(id) => {
+                if let Some(p) = tables.comptime_branches.get(*id) {
+                    out.extend([&p.yes, &p.no]);
+                }
+            }
             Self::Branch { yes, no, .. } => {
                 out.push(yes);
                 out.push(no);
@@ -793,6 +827,8 @@ pub enum LoopBound {
     Unbounded,
     Range,
     Static(u64),
+    Partition,
+    Comptime(ComptimeLoopId),
 }
 
 /// Lexical scope tree inside a MIR body.
@@ -899,6 +935,7 @@ pub struct CallPlan<Ty> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallArg {
+    pub is_pack_spread: bool,
     pub parameter: usize,
     pub value: ValueId,
     pub acquisition: Acquisition,
@@ -931,10 +968,11 @@ pub enum MirCallTarget<Ty> {
     Builtin(MirBuiltinOp),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasureKind {
     Reborrow,
-    Generic,
+    Concrete(Box<crate::checked::DynTrait>),
+    Callable(Box<crate::checked::CallableSignature>),
     Native(usize),
 }
 
@@ -1084,12 +1122,13 @@ pub struct MirConstant<Ty> {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MirConstantValue {
-    FunctionAddress(FnId),
+    FunctionAddress { id: FnId, type_args: Box<[Type]> },
+    ConstParam(usize),
+    ConstExpr(Box<crate::checked::ConstExpr>),
     Unit,
     Bool(bool),
     Int(i128),
     FloatBits { bits: u64, is_f32: bool },
-    Symbolic(String),
     Str(String),
     Bytes(Vec<u8>),
     NullPtr,
@@ -1110,10 +1149,56 @@ impl MirConstantValue {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct MirComptimeExpr(pub Box<crate::checked::CheckedExpr>);
+impl PartialEq for MirComptimeExpr {
+    fn eq(&self, other: &Self) -> bool {
+        format!("{:?}", self.0) == format!("{:?}", other.0)
+    }
+}
+impl Eq for MirComptimeExpr {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MirComptimePredicate {
+    Target(bool),
+    Capability(Type, crate::checked::TraitRef),
+    Scalar(MirComptimeExpr),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComptimeBranchPlan {
+    pub predicate: MirComptimePredicate,
+    pub yes: Edge,
+    pub no: Edge,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComptimeLoopPlan {
+    Range {
+        checked_induction: Option<crate::checked::LocalId>,
+        mir_induction: Option<LocalId>,
+        start: MirComptimeExpr,
+        end: MirComptimeExpr,
+        body_entry: BlockId,
+        continuing: BlockId,
+        merge: BlockId,
+        span: Span,
+    },
+    Pack {
+        witness_slot: usize,
+        binding: Option<LocalId>,
+        inner_locals: Box<[LocalId]>,
+        body_entry: BlockId,
+        continuing: BlockId,
+        merge: BlockId,
+        span: Span,
+    },
+}
+
 /// Semantic tables attached to a MIR body. Plans record checked choices, never
 /// source syntax recovery or native-only storage strategies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SemanticTables<Ty> {
+    pub comptime_branches: IndexVec<ComptimeBranchId, ComptimeBranchPlan>,
+    pub comptime_loops: IndexVec<ComptimeLoopId, ComptimeLoopPlan>,
     pub constants: IndexVec<ConstantId, MirConstant<Ty>>,
     pub accesses: IndexVec<AccessId, AccessPlan>,
     pub stores: IndexVec<StoreId, StorePlan>,
@@ -1132,6 +1217,8 @@ pub struct SemanticTables<Ty> {
 impl<Ty> Default for SemanticTables<Ty> {
     fn default() -> Self {
         Self {
+            comptime_branches: IndexVec::new(),
+            comptime_loops: IndexVec::new(),
             constants: IndexVec::new(),
             accesses: IndexVec::new(),
             stores: IndexVec::new(),
@@ -1266,6 +1353,8 @@ pub fn host_legalize<Ty>(mut body: StructuredBody<Ty, Specialized>) -> HostBody<
 /// Complete MIR module for a checked or specialized program.
 #[derive(Clone, Debug)]
 pub struct MirModule<Ty, P: Phase> {
+    pub host_functions: BTreeSet<FnId>,
+    pub device_functions: BTreeSet<FnId>,
     pub functions: BTreeMap<FnId, StructuredBody<Ty, P>>,
     pub tests: BTreeMap<usize, StructuredBody<Ty, P>>,
     pub entry: Option<FnId>,
@@ -1274,6 +1363,8 @@ pub struct MirModule<Ty, P: Phase> {
 impl<Ty, P: Phase> Default for MirModule<Ty, P> {
     fn default() -> Self {
         Self {
+            host_functions: BTreeSet::new(),
+            device_functions: BTreeSet::new(),
             functions: BTreeMap::new(),
             tests: BTreeMap::new(),
             entry: None,

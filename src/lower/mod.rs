@@ -99,6 +99,7 @@ pub(crate) fn specialize_for_artifact(
             portable_functions: Default::default(),
             unsafe_blocks: Default::default(),
             pending_const_bodies: Default::default(),
+            deferred_bodies: Default::default(),
             parameter_defaults: Default::default(),
             parameter_binders: Default::default(),
             pack_uses: Default::default(),

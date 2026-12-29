@@ -681,7 +681,10 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             let span = self.body.source.span(inst.origin);
             // Materialize repeated buffers directly in their destination. Building
             // an N-element SSA aggregate here makes expansion quadratic in LLVM.
-            if let InstKind::Aggregate(AggregateKind::Repeat(n), items) = &inst.kind
+            if let InstKind::Aggregate(
+                AggregateKind::Repeat(crate::mir::RepeatLen::Concrete(n)),
+                items,
+            ) = &inst.kind
                 && *n > 16
                 && let Some(next) = instructions.peek()
                 && let InstKind::Store(id) = next.kind
@@ -1148,7 +1151,9 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 let c = &self.body.semantics.constants[*cid];
                 let ty = layout_of(self.module.program, &c.ty).ty;
                 let val = match &c.value {
-                    MirConstantValue::FunctionAddress(id) => self.function_address(*cur, *id),
+                    MirConstantValue::FunctionAddress { id, .. } => {
+                        self.function_address(*cur, *id)
+                    }
                     MirConstantValue::Unit => LlvmVal::zero(ty),
                     MirConstantValue::Bool(b) => LlvmVal::bool(*b),
                     MirConstantValue::Int(n) => match ty {
@@ -1163,7 +1168,9 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                             LlvmVal::float_f64(f64::from_bits(*bits))
                         }
                     }
-                    MirConstantValue::Symbolic(_) => unreachable!("unspecialized constant"),
+                    MirConstantValue::ConstParam(_) | MirConstantValue::ConstExpr(_) => {
+                        unreachable!("unspecialized constant")
+                    }
                     MirConstantValue::Str(s) => {
                         let (ptr, len) = self.module.llvm.intern_bytes(s.as_bytes());
                         let v0 = LlvmVal::undef(ty);
@@ -1226,7 +1233,10 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 let vals: Vec<LlvmVal> = elems.iter().map(|v| self.val(*v)).collect();
                 let out = match kind {
                     AggregateKind::Variant(var) => self.emit_sum(*cur, &res_ty, *var, &vals),
-                    AggregateKind::Repeat(count) => {
+                    AggregateKind::Repeat(crate::mir::RepeatLen::Symbolic(_)) => {
+                        unreachable!("unspecialized repeat")
+                    }
+                    AggregateKind::Repeat(crate::mir::RepeatLen::Concrete(count)) => {
                         let mut agg = LlvmVal::undef(llvm_ty);
                         let item = &vals[0];
                         for i in 0..(*count as usize) {
@@ -1591,7 +1601,10 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 self.emit_obligation(cur, op)?;
                 Ok(None)
             }
-            InstKind::Device(_) => Ok(None),
+            InstKind::Device(crate::mir::DeviceInst::Barrier { .. }) => Ok(None),
+            InstKind::Device(
+                crate::mir::DeviceInst::GlobalLaneId | crate::mir::DeviceInst::TotalLanes,
+            ) => unreachable!("device operation in host MIR"),
         }
     }
 
@@ -1877,7 +1890,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         span: Span,
     ) -> Result<Option<LlvmVal>> {
         match &plan.target {
-            MirCallTarget::Erase(kind) => Ok(Some(self.erase(*cur, *kind, plan)?)),
+            MirCallTarget::Erase(kind) => Ok(Some(self.erase(*cur, kind, plan)?)),
             MirCallTarget::DynMethod {
                 slot,
                 params,
@@ -2276,6 +2289,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             Terminator::Goto(edge) => {
                 self.emit_edge_br(cur, edge);
             }
+            Terminator::ComptimeBranch(_) => unreachable!("unspecialized branch"),
             Terminator::Branch { condition, yes, no } => {
                 let cond = self.val(*condition);
                 let yl = self.edge_label(cur, yes);

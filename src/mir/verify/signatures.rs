@@ -23,7 +23,9 @@ fn integer_vector(t: &Type) -> bool {
 }
 fn element(t: &Type) -> Option<&Type> {
     match t {
-        Type::Array { elem, .. }
+        Type::Mask(_) => Some(&Type::Bool),
+        Type::Simd(elem, _)
+        | Type::Array { elem, .. }
         | Type::Span(elem)
         | Type::MutSpan(elem)
         | Type::List(elem)
@@ -33,6 +35,22 @@ fn element(t: &Type) -> Option<&Type> {
 }
 
 impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
+    fn symbolic(&self, t: &Type) -> bool {
+        self.env.is_generic() && super::intrinsics::symbolic(t)
+    }
+    fn indexed_element(&self, t: &Type, item: &Type) -> bool {
+        use crate::checked::gpu::GpuType;
+        match self.env.program().gpu.descriptor(t) {
+            Some((GpuType::Tile, [elem, _, width])) => {
+                matches!(self.env.program().gpu.descriptor(item),Some((GpuType::TileRow,[e,w])) if e==elem && w==width)
+            }
+            Some((
+                GpuType::Span | GpuType::MutSpan | GpuType::TileRow | GpuType::Partition,
+                [elem, ..],
+            )) => elem == item,
+            _ => element(t) == Some(item) || self.symbolic(t),
+        }
+    }
     fn variant(
         &self,
         t: &Type,
@@ -40,6 +58,9 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         field: Option<usize>,
         result: Option<&Type>,
     ) -> bool {
+        if self.symbolic(t) {
+            return true;
+        }
         let payload = match (t, id) {
             (Type::Option(_), VariantId::None) => return field.is_none(),
             (Type::Option(t), VariantId::Some)
@@ -99,7 +120,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 out == Some(t)
                     && match &c.value {
                         C::Bool(_) => *t == Type::Bool,
-                        C::Int(_) => integer(t),
+                        C::Int(_) => integer(t) || self.symbolic(t),
                         C::Unit => *t == Type::Void,
                         C::FloatBits { is_f32, bits } => {
                             if *is_f32 {
@@ -109,45 +130,49 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                             }
                         }
                         C::NullPtr => matches!(t, Type::RawPtr(..) | Type::CaptureAddress),
-                        C::FunctionAddress(_) => {
+                        C::FunctionAddress { .. } => {
                             matches!(t, Type::FnPointer(_) | Type::Callable(_))
                         }
                         C::Str(_) => *t == Type::Str,
                         C::Bytes(_) => element(t) == Some(&Type::U8),
-                        C::Symbolic(_) => true,
+                        C::ConstParam(_) | C::ConstExpr(_) => !P::IS_SPECIALIZED,
                     }
             }
             InstKind::Unary(op, v) => {
                 out == val(*v)
-                    && out.is_some_and(|t| match op {
-                        UnaryOp::Not => matches!(t, Type::Bool | Type::Mask(_)),
-                        UnaryOp::BitNot => {
-                            integer(t)
-                                || integer_vector(t)
-                                || matches!(t, Type::Mask(_) | Type::Bool)
-                        }
-                        UnaryOp::Negate => {
-                            integer(t)
-                                || matches!(
-                                    t,
-                                    Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
-                                )
-                        }
+                    && out.is_some_and(|t| {
+                        self.symbolic(t)
+                            || match op {
+                                UnaryOp::Not => matches!(t, Type::Bool | Type::Mask(_)),
+                                UnaryOp::BitNot => {
+                                    integer(t)
+                                        || integer_vector(t)
+                                        || matches!(t, Type::Mask(_) | Type::Bool)
+                                }
+                                UnaryOp::Negate => {
+                                    integer(t)
+                                        || matches!(
+                                            t,
+                                            Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
+                                        )
+                                }
+                            }
                     })
             }
             InstKind::Binary(op, l, r) => {
                 let (Some(a), Some(z)) = (val(*l), val(*r)) else {
                     return false;
                 };
+                let numeric = |t: &Type| integer(t) || self.symbolic(t);
                 match op {
                     B::And | B::Or => a == z && *a == Type::Bool && out == boolean,
                     B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => a == z && out == boolean,
                     B::Shl | B::Shr => {
-                        (integer(a) && integer(z) || a == z && integer_vector(a)) && out == Some(a)
+                        (numeric(a) && numeric(z) || a == z && integer_vector(a)) && out == Some(a)
                     }
                     B::BitAnd | B::BitOr | B::BitXor => {
                         a == z
-                            && (integer(a)
+                            && (numeric(a)
                                 || integer_vector(a)
                                 || matches!(a, Type::Mask(_) | Type::Bool))
                             && out == Some(a)
@@ -155,7 +180,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     _ => {
                         a == z
                             && out == Some(a)
-                            && (integer(a)
+                            && (numeric(a)
                                 || matches!(
                                     a,
                                     Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
@@ -198,13 +223,14 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 }
             }
             InstKind::LoadIndex { base, index, .. } => {
-                val(*index).is_some_and(integer) && out.is_some() && out == element(place(*base))
+                val(*index).is_some_and(|t| integer(t) || self.symbolic(t))
+                    && out.is_some_and(|item| self.indexed_element(place(*base), item))
             }
             InstKind::StoreIndex {
                 base, index, value, ..
             } => {
                 result.is_none()
-                    && val(*index).is_some_and(integer)
+                    && val(*index).is_some_and(|t| integer(t) || self.symbolic(t))
                     && val(*value).is_some()
                     && match ty(*base) {
                         MirTy::PlaceRef(t) => match self.env.checked_type(t) {
@@ -212,7 +238,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                                 val(*value) == Some(elem.as_ref())
                                     && matches!(val(*index),Some(Type::Index(bound)) if bound==n)
                             }
-                            ty => val(*value) == element(ty),
+                            ty => val(*value).is_some_and(|item| self.indexed_element(ty, item)),
                         },
                         _ => false,
                     }
@@ -221,7 +247,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 matches!(
                     (mutable, out),
                     (true, Some(Type::MutSpan(_))) | (false, Some(Type::Span(_)))
-                ) && out.and_then(element) == element(place(*p))
+                ) && (out.and_then(element) == element(place(*p)) || self.symbolic(place(*p)))
             }
             InstKind::IsVariant { value, variant } => {
                 out == boolean && val(*value).is_some_and(|t| self.variant(t, *variant, None, None))
@@ -297,24 +323,70 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     let expected = self.env.checked_type(t);
                     // Specialization may remove an uninhabited error channel on either side.
                     let wraps = |a: &Type, b: &Type| matches!(a,Type::Result{ok,err} if **ok==*b && **err==Type::Never);
-                    if params.len() != plan.args.len()
-                        || !(ret == expected || wraps(ret, expected) || wraps(expected, ret))
+                    let pack = match &plan.target {
+                        MirCallTarget::Function { id, .. } if self.env.is_generic() => self
+                            .env
+                            .program()
+                            .pack(&self.env.program().functions[id.0].params)
+                            .map(|(i, _)| i),
+                        _ => None,
+                    };
+                    if (pack.is_none() && params.len() != plan.args.len())
+                        || !(ret == expected
+                            || self.symbolic(ret)
+                            || self.symbolic(expected)
+                            || wraps(ret, expected)
+                            || wraps(expected, ret))
                     {
                         return false;
                     }
                     let mut seen = BTreeSet::new();
-                    plan.args.iter().all(|a| {
-                        let Some((intent, expected)) = params.get(a.parameter) else { return false; };
-                        if !seen.insert(a.parameter) { return false; }
-                        let indirect = crate::mir::lower::indirect_input(*intent, expected);
+                    let valid = plan.args.iter().all(|a| {
+                        if pack == Some(a.parameter) {
+                            // A pack may receive zero or more operands, each with its own witness.
+                            return matches!(ty(a.value), MirTy::Value(_) | MirTy::PlaceRef(_));
+                        }
+                        let Some((intent, expected)) = params.get(a.parameter) else {
+                            return false;
+                        };
+                        if a.is_pack_spread || !seen.insert(a.parameter) {
+                            return false;
+                        }
+                        let indirect = if self.env.is_generic() {
+                            crate::mir::lower::maybe_indirect_input(*intent, expected)
+                        } else {
+                            crate::mir::lower::indirect_input(*intent, expected)
+                        };
                         let actual = match ty(a.value) {
-                            MirTy::PlaceRef(t) if indirect || matches!(expected, Type::Dyn(_)) => self.env.checked_type(t),
-                            MirTy::Value(t) if !indirect || matches!(expected, Type::MutSpan(_)) => self.env.checked_type(t),
+                            MirTy::PlaceRef(t) if indirect || matches!(expected, Type::Dyn(_)) => {
+                                self.env.checked_type(t)
+                            }
+                            MirTy::Value(t)
+                                if !indirect
+                                    || matches!(expected, Type::MutSpan(_))
+                                    || self.symbolic(expected) =>
+                            {
+                                self.env.checked_type(t)
+                            }
                             _ => return false,
                         };
-                        actual == expected || matches!((actual, expected), (Type::MutSpan(a), Type::Span(b)) if a == b)
-                            || matches!((actual,expected),(Type::FnPointer(a),Type::FnPointer(b)) if a.abi==crate::checked::CallableAbi::Native && b.abi==crate::checked::CallableAbi::Unsafe && {let mut widened=a.clone(); widened.abi=b.abi; widened==*b})
-                    })
+                        if actual == expected || self.symbolic(actual) || self.symbolic(expected) {
+                            return true;
+                        }
+                        match (actual, expected) {
+                            (Type::MutSpan(a), Type::Span(b)) => a == b,
+                            (Type::FnPointer(a), Type::FnPointer(b))
+                                if a.abi == crate::checked::CallableAbi::Native
+                                    && b.abi == crate::checked::CallableAbi::Unsafe =>
+                            {
+                                let mut widened = a.clone();
+                                widened.abi = b.abi;
+                                widened == *b
+                            }
+                            _ => false,
+                        }
+                    });
+                    valid && seen.len() + usize::from(pack.is_some()) == params.len()
                 };
                 // A copy of the bits is not a reference to the atomic storage.
                 // Likewise a launch must name an actual checked kernel, not just
@@ -371,7 +443,12 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     let Some(args) = args.into_iter().collect::<Option<Vec<_>>>() else {
                         return false;
                     };
-                    if !super::intrinsics::valid(op, &args, self.env.checked_type(t)) {
+                    if !super::intrinsics::valid(
+                        op,
+                        &args,
+                        self.env.checked_type(t),
+                        self.env.is_generic(),
+                    ) {
                         return false;
                     }
                 } else if let MirCallTarget::Function { id, type_args } = &plan.target {
@@ -382,13 +459,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         .iter()
                         .map(|t| self.env.checked_type(t).clone())
                         .collect();
-                    let instantiate = |ty: &Type| {
-                        if substitutions.is_empty() {
-                            ty.clone()
-                        } else {
-                            ty.substitute(&substitutions)
-                        }
-                    };
+                    let instantiate = |ty: &Type| ty.substitute(&substitutions);
                     let params: Vec<_> = callee
                         .params
                         .iter()
@@ -419,12 +490,15 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     let ret = self.env.checked_type(t);
                     if arg.parameter != 0
                         || !(matches!(ret, Type::Dyn(_))
+                            || self.symbolic(ret)
                             || ret.is_erased_box() && matches!(actual, Type::Box(_)))
                     {
                         return false;
                     }
                     if matches!(kind, crate::mir::ErasureKind::Reborrow)
-                        && !(actual.is_erased_box() || matches!(actual, Type::Dyn(_)))
+                        && !(actual.is_erased_box()
+                            || matches!(actual, Type::Dyn(_))
+                            || self.symbolic(actual))
                     {
                         return false;
                     }
@@ -480,6 +554,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                             let sig = t.indirect_signature();
                             valid_args(&sig.params, &sig.result)
                         }
+                        (_, Some(t)) if self.symbolic(t) => true,
                         (None, Some(Type::Closure(shape))) => {
                             valid_args(&shape.signature.params, &shape.signature.result)
                         }
@@ -499,7 +574,10 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 out == Some(self.env.checked_type(&s.environments[*id].env_ty))
             }
             InstKind::Aggregate(..) | InstKind::Project { .. } => out.is_some(),
-            InstKind::Device(_) => result.is_none(),
+            InstKind::Device(crate::mir::DeviceInst::Barrier { .. }) => result.is_none(),
+            InstKind::Device(
+                crate::mir::DeviceInst::GlobalLaneId | crate::mir::DeviceInst::TotalLanes,
+            ) => out == Some(&Type::Int),
             // Checked against their route signatures in the pending verifier.
             InstKind::BeginExit { .. }
             | InstKind::PrepareCrossing { .. }
