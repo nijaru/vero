@@ -2,7 +2,9 @@
 //! addressing cannot be invoked through an ordinary host call or function value.
 use super::*;
 use crate::checked::gpu::GpuType;
-use CheckedExprKind as C;
+use crate::mir::{
+    self, InstKind as I, MirBuiltinOp as Builtin, MirCallTarget as Target, Terminator,
+};
 
 #[derive(Default)]
 struct Uses {
@@ -15,10 +17,13 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
     let uses: Vec<_> = program
         .functions
         .iter()
-        .map(|f| {
+        .enumerate()
+        .map(|(i, f)| {
             let mut uses = Uses::default();
-            if !f.is_builtin {
-                uses.block(program, &f.locals, &f.body);
+            if !f.is_builtin
+                && let Some(body) = program.mir.functions.get(&FnId(i))
+            {
+                uses.scan(program, &body.0);
             }
             uses
         })
@@ -94,9 +99,9 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
             }
         }
     }
-    for t in &program.tests {
+    for t in program.mir.tests.values() {
         let mut u = Uses::default();
-        u.block(program, &t.locals, &t.body);
+        u.scan(program, &t.0);
         if let Some(span) = u.device.or_else(|| {
             u.edges
                 .iter()
@@ -118,225 +123,149 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
             ));
         }
     }
+    program.mir.host_functions.retain(|id| !device.contains(id));
+    program.mir.device_functions.clone_from(&device);
+    program.gpu.reachable_functions = reachable;
     program.gpu.device_functions = device;
     Ok(())
 }
 
 impl Uses {
-    fn block(&mut self, p: &CheckedProgram, locals: &[CheckedLocal], b: &CheckedBlock) {
-        for stmt in &b.statements {
-            match stmt {
-                CheckedStmt::Bind {
-                    value, otherwise, ..
-                } => {
-                    self.expr(p, locals, value);
-                    if let Some(b) = otherwise {
-                        self.block(p, locals, b);
-                    }
-                }
-                CheckedStmt::Assign { place, value, op } => {
-                    if op.is_some() {
-                        self.arithmetic(&place.ty);
-                    }
-                    self.place(p, locals, place);
-                    self.expr(p, locals, value);
-                }
-                CheckedStmt::Yield(e)
-                | CheckedStmt::YieldIfPresent(e)
-                | CheckedStmt::Defer(_, e)
-                | CheckedStmt::Expression(e) => self.expr(p, locals, e),
-            }
-        }
-        self.optional(p, locals, b.tail.as_deref());
-    }
-
-    fn optional(&mut self, p: &CheckedProgram, locals: &[CheckedLocal], e: Option<&CheckedExpr>) {
-        if let Some(e) = e {
-            self.expr(p, locals, e);
-        }
-    }
-
-    fn place(&mut self, p: &CheckedProgram, locals: &[CheckedLocal], place: &CheckedPlace) {
-        let mut ty = locals[place.root.0].ty.clone();
+    fn place(
+        &mut self,
+        p: &CheckedProgram,
+        b: &mir::Body<Type, mir::Generic>,
+        place: &mir::Place<Type>,
+        site: Span,
+    ) {
+        let mut ty = b.locals[place.root].ty.clone();
         for pr in &place.projections {
             ty = match pr {
-                Projection::Index(i) => {
-                    self.expr(p, locals, i);
+                mir::PlaceProjection::Index { .. } => {
                     if matches!(
                         p.gpu.kind(&ty),
                         Some(GpuType::Span | GpuType::MutSpan | GpuType::Tile | GpuType::TileRow)
                     ) {
-                        self.device = Some(place.span);
+                        self.device = Some(site);
                         break;
                     }
                     ty.element().cloned().unwrap_or(Type::Void)
                 }
-                Projection::Field(i) => field(p, &ty, *i),
-                Projection::BoxPayload => match ty {
+                mir::PlaceProjection::Field(i) => field(p, &ty, *i),
+                mir::PlaceProjection::DerefBox => match ty {
                     Type::Box(t) => *t,
                     _ => Type::Void,
                 },
-                Projection::Column(_, ty) => ty.clone(),
+                mir::PlaceProjection::Column(_, ty) => ty.clone(),
+                mir::PlaceProjection::DerefPlaceRef | mir::PlaceProjection::Region(_) => ty,
+                mir::PlaceProjection::VariantPayload { .. } => Type::Void,
             };
         }
     }
 
-    fn condition(&mut self, p: &CheckedProgram, locals: &[CheckedLocal], c: &CheckedCondition) {
-        if let CheckedCondition::Value(e) | CheckedCondition::Let(_, e) = c {
-            self.expr(p, locals, e);
-        }
-    }
-
-    fn arithmetic(&mut self, ty: &Type) {
-        // A generic arithmetic witness may specialize to binary32. A mere
-        // transport of bits through a buffer needs no arithmetic mode.
-        self.strict_f32 |= matches!(ty, Type::F32 | Type::Param(_) | Type::AssocProj { .. })
-            || matches!(ty, Type::Simd(lane, _) if **lane == Type::F32 || lane.has_generic());
-    }
-
-    fn expr(&mut self, p: &CheckedProgram, locals: &[CheckedLocal], e: &CheckedExpr) {
-        match &e.kind {
-            C::Binary(_, operand, _) | C::Unary(_, operand) => self.arithmetic(&operand.ty),
-            C::Call(CallTarget::Builtin(_), _) => self.arithmetic(&e.ty),
-            _ => {}
-        }
-        let visit = |this: &mut Self, e| this.expr(p, locals, e);
-        match &e.kind {
-            C::Literal(_) | C::Const(_) | C::ConstParam(_) | C::ConstValue(_) => (),
-            C::FunctionAddress(id, _) => self.edges.push((*id, e.span)),
-            C::Closure(caps) => {
-                if let Type::Closure(s) = &e.ty {
-                    self.edges.push((s.function, e.span));
-                }
-                for c in caps {
-                    visit(self, &c.value);
-                }
-            }
-            C::Place(place) => self.place(p, locals, place),
-            C::Block(b) => self.block(p, locals, b),
-            C::Scope { deadline, body, .. } => {
-                self.optional(p, locals, deadline.as_deref());
-                self.block(p, locals, body);
-            }
-            C::Spawn {
-                registrar,
-                task,
-                direct,
-            } => {
-                self.edges.push((*direct, e.span));
-                visit(self, registrar);
-                visit(self, task);
-            }
-            C::Tuple(items) | C::Array(items) => {
-                for v in items {
-                    visit(self, v);
-                }
-            }
-            C::Record(_, fields) | C::Variant(_, fields) => {
-                for (_, v) in fields {
-                    visit(self, v);
-                }
-            }
-            C::Project(base, proj) => {
-                visit(self, base);
-                if let Projection::Index(i) = proj {
-                    if matches!(
-                        p.gpu.kind(&base.ty),
-                        Some(GpuType::Span | GpuType::MutSpan | GpuType::Tile | GpuType::TileRow)
-                    ) {
-                        self.device = Some(e.span);
+    fn scan(&mut self, p: &CheckedProgram, b: &mir::Body<Type, mir::Generic>) {
+        self.strict_f32 = b.strict_f32();
+        let tables = &b.semantics;
+        for block in b.blocks.iter() {
+            for inst in &block.instructions {
+                let site = b.source.span(inst.origin);
+                let mut edge = |id| self.edges.push((id, site));
+                match inst.kind {
+                    I::Acquire(a) => self.place(p, b, &b.places[tables.accesses[a].place], site),
+                    I::AddressOf(place) | I::MakeSpan { place, .. } => {
+                        self.place(p, b, &b.places[place], site)
                     }
-                    visit(self, i);
-                }
-            }
-            C::Repeat(v, _) | C::Unary(_, v) | C::Propagate { value: v, .. } => visit(self, v),
-            C::Binary(_, a, b) | C::Coalesce(a, b) => {
-                visit(self, a);
-                visit(self, b);
-            }
-            C::Range { start, end, .. } => {
-                self.optional(p, locals, start.as_deref());
-                self.optional(p, locals, end.as_deref());
-            }
-            C::Catch(v, a) => {
-                visit(self, v);
-                self.optional(p, locals, a.guard.as_ref());
-                visit(self, &a.body);
-            }
-            C::Match(v, arms) => {
-                visit(self, v);
-                for a in arms {
-                    self.optional(p, locals, a.guard.as_ref());
-                    visit(self, &a.body);
-                }
-            }
-            C::If(c, yes, no, _) => {
-                self.condition(p, locals, c);
-                self.block(p, locals, yes);
-                self.optional(p, locals, no.as_deref());
-            }
-            C::Loop(_, head, b, _) => {
-                match head.as_ref() {
-                    CheckedLoopHead::For(_, e) | CheckedLoopHead::ComptimeFor(_, e) => {
-                        visit(self, e)
+                    I::LoadIndex { base, .. } => {
+                        self.place(p, b, &b.places[base], site);
+                        self.index(p, &b.places[base].ty, site);
                     }
-                    CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) => {
-                        self.condition(p, locals, c)
-                    }
-                    _ => (),
-                }
-                self.block(p, locals, b);
-            }
-            C::Transfer { value, .. } => self.optional(p, locals, value.as_deref()),
-            C::WithProjection {
-                accessor,
-                args,
-                body,
-                otherwise,
-                ..
-            } => {
-                self.edges.push((*accessor, e.span));
-                for a in args {
-                    visit(self, &a.value);
-                }
-                self.block(p, locals, body);
-                self.optional(p, locals, otherwise.as_deref());
-            }
-            C::Call(target, args) => {
-                match target {
-                    CallTarget::Function(id, _) => self.edges.push((*id, e.span)),
-                    CallTarget::TraitMethod {
-                        trait_id,
-                        method_index,
-                        ..
-                    } => {
-                        let method = &p.traits[trait_id.0].methods[*method_index];
-                        if method.portable {
-                            // Before specialization any checked witness can be selected.
-                            for imp in &p.impls {
-                                if imp.trait_ref.trait_id == *trait_id
-                                    && let Some(id) = imp
-                                        .methods
-                                        .iter()
-                                        .find(|(name, _)| *name == method.name)
-                                        .map(|(_, id)| *id)
-                                        .or(method.default_body)
-                                {
-                                    self.edges.push((id, e.span));
-                                }
-                            }
+                    I::StoreIndex { base, .. } => self.index(p, b.operand_ty(base), site),
+                    I::Store(id) => {
+                        let store = &tables.stores[id];
+                        if let mir::StoreTarget::Place(place) = store.target {
+                            self.place(
+                                p,
+                                b,
+                                &b.places[place],
+                                tables
+                                    .provenance
+                                    .assignments
+                                    .get(&id)
+                                    .copied()
+                                    .unwrap_or(site),
+                            );
                         }
                     }
-                    CallTarget::Callable { callee, .. } => visit(self, callee),
-                    CallTarget::Builtin(BuiltinOp::Gpu(op)) if op.device_only() => {
-                        self.device = Some(e.span)
+                    I::Device(_) => self.device = Some(site),
+                    I::Constant(c) => {
+                        if let mir::MirConstantValue::FunctionAddress { id, .. } =
+                            tables.constants[c].value
+                        {
+                            edge(id);
+                        }
+                    }
+                    I::MakeEnvironment(e) => {
+                        if let Type::Closure(shape) = &tables.environments[e].env_ty {
+                            edge(shape.function);
+                        }
+                    }
+                    I::Spawn { direct, .. } => edge(direct),
+                    I::Call(id) => {
+                        let call = &tables.calls[id];
+                        match &call.target {
+                            Target::Function { id, .. }
+                            | Target::Callable {
+                                direct: Some(id), ..
+                            } => edge(*id),
+                            Target::TraitMethod {
+                                trait_id,
+                                method_index,
+                                ..
+                            } => {
+                                let method = &p.traits[trait_id.0].methods[*method_index];
+                                if method.portable {
+                                    // Before specialization any checked witness can be selected.
+                                    for imp in &p.impls {
+                                        if imp.trait_ref.trait_id == *trait_id
+                                            && let Some(id) = imp
+                                                .methods
+                                                .iter()
+                                                .find(|(name, _)| *name == method.name)
+                                                .map(|(_, id)| *id)
+                                                .or(method.default_body)
+                                        {
+                                            self.edges.push((id, site));
+                                        }
+                                    }
+                                }
+                            }
+                            Target::Builtin(op) => {
+                                if let Builtin::Checked(BuiltinOp::Gpu(op)) = op
+                                    && op.device_only()
+                                {
+                                    self.device = Some(site);
+                                }
+                                op.visit_callees(|id| self.edges.push((id, site)));
+                            }
+                            _ => (),
+                        }
                     }
                     _ => (),
                 }
-                for a in args {
-                    visit(self, &a.value);
-                }
             }
+            if let Terminator::OpenAccessor(id) = block.terminator {
+                let open = &tables.opens[id];
+                self.edges
+                    .push((open.accessor, tables.provenance.opens[&id]));
+            }
+        }
+    }
+    fn index(&mut self, p: &CheckedProgram, ty: &Type, site: Span) {
+        if matches!(
+            p.gpu.kind(ty),
+            Some(GpuType::Span | GpuType::MutSpan | GpuType::Tile | GpuType::TileRow)
+        ) {
+            self.device = Some(site);
         }
     }
 }

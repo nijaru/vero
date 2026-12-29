@@ -460,12 +460,7 @@ impl Body<'_, '_> {
             let check = self.node(
                 pending_span,
                 Type::Void,
-                C::If(
-                    Box::new(CheckedCondition::Let(pattern, read)),
-                    yes,
-                    None,
-                    Vec::new(),
-                ),
+                C::If(Box::new(CheckedCondition::Let(pattern, read)), yes, None),
             );
             block.statements.push(CheckedStmt::Expression(check));
         }
@@ -543,11 +538,7 @@ impl Body<'_, '_> {
         exit: Exit,
         value: Option<Box<CheckedExpr>>,
     ) -> CheckedExpr {
-        let transfer = |exit, value| C::Transfer {
-            exit,
-            value,
-            cleanup: Vec::new(),
-        };
+        let transfer = |exit, value| C::Transfer { exit, value };
         let Some(visit) = &self.visit else {
             return self.node(span, Type::Never, transfer(exit, value));
         };

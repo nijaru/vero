@@ -240,6 +240,20 @@ fn main() {{
     }
 }
 #[test]
+fn captured_providers_preserve_invariants_in_either_order() {
+    for read in ["", "see(q);"] {
+        let consumer =
+            format!("fn corrupt(mut q: Words) {{ call(|| {{ {read} q.route = q.key }}) }}\n");
+        for body in [format!("{MAKE}{consumer}"), format!("{consumer}{MAKE}")] {
+            let source = format!(
+                "{WORDS}fn see(q: Words) {{}}\nfn call(f: () -> void) {{ f() }}\n{body}fn main() {{}}"
+            );
+            reject(&source, "V1005");
+            check(&source.replace("q.route = q.key", "q.route = q.route"));
+        }
+    }
+}
+#[test]
 fn all_publishers_constrain_earlier_and_later_writes() {
     let write = "fn corrupt(mut q: Words) { q.route = q.key }\n";
     for body in [
@@ -579,7 +593,68 @@ impl Maker for Factory {}
 }
 
 #[test]
+fn cached_trait_default_delegation_edit_revalidates_provider() {
+    let dir = vero::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("lib/src")).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    )
+    .unwrap();
+    fs::write(root.join("lib/vero.toml"), "[package]\nname = 'lib'\n").unwrap();
+    let dep = r#"pub trait Feed {
+    fn next(mut self) -> Option[Result[Str, Str]] from self { return self.good() }
+    fn good(mut self) -> Option[Result[Str, Str]] from self
+    fn bad(mut self) -> Option[Result[Str, Str]] from self
+}
+"#;
+    let caller = r#"import lib.Feed
+pub view struct Words { slot: Text, route: Str, key: Str }
+impl Feed for Words {
+    fn good(mut self) -> Option[Result[Str, Str]] from self { return Some(Err(self.route)) }
+    fn bad(mut self) -> Option[Result[Str, Str]] from self { return Some(Err(self.key)) }
+}
+"#;
+    fs::write(
+        root.join("src/main.vro"),
+        format!("{caller}{MAKE}fn main() {{}}\n"),
+    )
+    .unwrap();
+    let lib = root.join("lib/src/lib.vro");
+    let run = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .arg("check")
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    fs::write(&lib, dep).unwrap();
+    success(run(&[]));
+    fs::write(lib, dep.replace("self.good()", "self.bad()")).unwrap();
+    let cached = run(&[]);
+    let fresh = run(&["--no-cache"]);
+    assert!(
+        !cached.status.success() && !fresh.status.success(),
+        "{cached:?} {fresh:?}"
+    );
+    assert_eq!(cached.stderr, fresh.stderr);
+    assert!(String::from_utf8_lossy(&cached.stderr).contains("V1005"));
+}
+
+#[test]
 fn cached_dependency_constructor_edit_revalidates_downstream_write() {
+    check_provider_edit(false);
+}
+
+#[test]
+fn unrelated_runtime_edit_reuses_provider_check_until_invariant_changes() {
+    check_provider_edit(true);
+}
+
+fn check_provider_edit(edit_helper: bool) {
     let dir = vero::util::TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::create_dir_all(root.join("lib/src")).unwrap();
@@ -611,9 +686,27 @@ fn cached_dependency_constructor_edit_revalidates_downstream_write() {
             .output()
             .unwrap()
     };
-    fs::write(&lib, source.replace("route, key }", "route, key: route }")).unwrap();
+    let safe = source.replace("route, key }", "route, key: route }");
+    fs::write(&lib, format!("fn helper() -> int {{ return 1 }}\n{safe}")).unwrap();
     success(run(&[]));
-    fs::write(&lib, source).unwrap();
+    let mut helper = "fn helper() -> int { return 1 }\n";
+    if edit_helper {
+        let record = fs::read_dir(root.join(".vero-cache/v1"))
+            .unwrap()
+            .map(|e| e.unwrap().path().join("check.json"))
+            .find(|p| p.is_file())
+            .unwrap();
+        let epoch = std::time::SystemTime::UNIX_EPOCH;
+        fs::File::open(&record)
+            .unwrap()
+            .set_modified(epoch)
+            .unwrap();
+        helper = "fn helper() -> int { return 100 + 5 }\n\n";
+        fs::write(&lib, format!("{helper}{safe}")).unwrap();
+        success(run(&[]));
+        assert_eq!(record.metadata().unwrap().modified().unwrap(), epoch);
+    }
+    fs::write(&lib, format!("{helper}{source}")).unwrap();
     let cached = run(&[]);
     let fresh = run(&["--no-cache"]);
     assert!(!cached.status.success() && !fresh.status.success());

@@ -15,7 +15,7 @@ impl Analyzer<'_> {
     // use that proof for a fresh borrow of the changing place itself.
     pub(super) fn visit_source_mode(
         &self,
-        states: &[Option<State>],
+        states: &States,
         source: usize,
         dep: &Dependency,
     ) -> Option<TransferMode> {
@@ -277,7 +277,7 @@ impl Analyzer<'_> {
 
     fn check_visit_result(
         &self,
-        states: &[Option<State>],
+        states: &States,
         incoming: &Dependencies,
         span: Span,
     ) -> Result<()> {
@@ -424,7 +424,7 @@ impl Analyzer<'_> {
 
     // Validate the resolved destinations, including cells reached indirectly and
     // dependencies redistributed by a helper without any explicit sources.
-    fn check_regional_writes(
+    pub(super) fn check_regional_writes(
         &self,
         receiver: &CheckedParam,
         state: &State,
@@ -581,29 +581,88 @@ impl Analyzer<'_> {
         }
     }
 
-    pub(super) fn propagate(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
-        let mut states = vec![None; self.graph.len()];
-        states[entry] = Some(initial);
-        let mut pending = VecDeque::from([entry]);
-        let mut queued = vec![false; self.graph.len()];
-        while let Some(node) = pending.pop_front() {
-            queued[node] = false;
-            let mut state = states[node].clone().unwrap();
-            self.apply(node, &mut state, None)?;
-            let nexts = &self.graph[node].next;
-            let last_idx = nexts.len().saturating_sub(1);
-            let mut state_opt = Some(state);
-            for (idx, &next) in nexts.iter().enumerate() {
-                let mut incoming = if idx == last_idx {
-                    state_opt.take().unwrap()
-                } else {
-                    state_opt.as_ref().unwrap().clone()
-                };
+    pub(super) fn propagate(&self, initial: State) -> Result<States> {
+        Ok(Self::summarize(self.partitions(initial)?))
+    }
+
+    // Publication and inspection summaries union observations, but the union
+    // must never flow back into cleanup or through a dispatch.
+    fn summarize(mut partitions: Vec<States>) -> States {
+        let mut summary = std::mem::take(&mut partitions[0]);
+        for (node, state) in partitions.into_iter().flatten() {
+            match summary.entry(node) {
+                std::collections::btree_map::Entry::Occupied(mut e) => {
+                    e.get_mut().merge(state);
+                }
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert(state);
+                }
+            }
+        }
+        summary
+    }
+
+    fn partitions(&self, initial: State) -> Result<Vec<States>> {
+        let body = self.body;
+        let mut states = vec![States::new(); self.live.points.len()];
+        states[0].insert((body.entry, 0), initial);
+        let mut pending = VecDeque::from([(body.entry, 0)]);
+        let mut queued = BTreeSet::from([(body.entry, 0)]);
+        while let Some((bb, context)) = pending.pop_front() {
+            queued.remove(&(bb, context));
+            let analyzer = Self { context, ..*self };
+            let block = &body.blocks[bb];
+            let mut state = states[context][&(bb, 0)].clone();
+            for i in 0..=block.instructions.len() {
+                if i > 0 {
+                    state.retire_values(&self.live.points[context][&(bb, i)]);
+                    states[context].insert((bb, i), state.clone());
+                }
+                analyzer.apply((bb, i), &mut state, None)?;
+            }
+            let edges = block.terminator.edges(&body.semantics);
+            for &(index, target) in &self.live.edges[&(bb, context)] {
+                let edge = edges[index];
+                let next = (edge.target, 0);
+                let mut incoming = state.clone();
+                if let Some(rs) = self.facts().refinements.get(&(bb, index)) {
+                    for r in rs {
+                        self.refine(&mut incoming, r);
+                    }
+                }
+                // Edge arguments are parallel copies. Implicit provider outputs
+                // have no argument and must not inherit a previous iteration.
+                let params = &body.blocks[edge.target].params;
+                let args: Vec<_> = edge
+                    .arguments
+                    .iter()
+                    .map(|&v| {
+                        let key = Slot::Value(v);
+                        (
+                            incoming.values.get(&key).cloned(),
+                            incoming.receivers.get(&key).copied(),
+                        )
+                    })
+                    .collect();
+                for (i, &param) in params.iter().enumerate() {
+                    let key = Slot::Value(param);
+                    incoming.values.remove(&key);
+                    incoming.receivers.remove(&key);
+                    if let Some((values, receiver)) = args.get(i) {
+                        if let Some(deps) = values {
+                            incoming.values.insert(key, deps.clone());
+                        }
+                        if let Some(&root) = receiver.as_ref() {
+                            incoming.receivers.insert(key, root);
+                        }
+                    }
+                    self.fixed(&mut incoming, param);
+                }
                 // A live view reaches its backing cell: retain backing slots
                 // transitively so later reads and invalidation checks still
                 // see provenance written through another alias.
                 if !incoming.values.is_empty() {
-                    let live_next = &self.live[next];
+                    let live_next = &self.live.points[target][&next];
                     if !incoming
                         .values
                         .keys()
@@ -633,1340 +692,1421 @@ impl Analyzer<'_> {
                         incoming.values.retain(|slot, _| retained.contains(slot));
                     }
                 }
-                let changed = match &mut states[next] {
-                    Some(prior) => prior.merge(incoming),
-                    slot @ None => {
-                        *slot = Some(incoming);
+                let changed = match states[target].entry(next) {
+                    std::collections::btree_map::Entry::Occupied(mut e) => {
+                        e.get_mut().merge(incoming)
+                    }
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        e.insert(incoming);
                         true
                     }
                 };
-                if changed && !std::mem::replace(&mut queued[next], true) {
-                    pending.push_back(next);
+                if changed && queued.insert((edge.target, target)) {
+                    pending.push_back((edge.target, target));
                 }
             }
         }
         Ok(states)
     }
-
-    pub(super) fn solve(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
-        let states = self.propagate(entry, initial)?;
-        let bounded_receiver = self
-            .params
-            .first()
-            .filter(|p| p.regions.iter().any(|g| !g.writeback_from.is_empty()));
-        for (node, state) in states.iter().enumerate() {
-            if let Some(state) = state {
-                if let Event::ComptimeBackEdge { entry } = self.graph[node].event {
-                    let initial = states[entry].as_ref().expect("loop back edge has an entry");
-                    if let Some((_, span)) = state.moved.iter().find(|(moved, _)| {
-                        !initial.moved.keys().any(|prior| {
-                            prior.root == moved.root && definite_prefix(&moved.path, &prior.path)
-                        })
-                    }) {
-                        return Err(Diagnostic::invalid(
-                            "V1002",
-                            "comptime for back edge carries a moved-out place",
-                        )
-                        .at(*span));
-                    }
-                }
-                let mut after = state.clone();
-                self.apply(node, &mut after, Some(&states))?;
-                if let Some(receiver) = bounded_receiver
-                    && let Event::Assign { span, .. }
-                    | Event::MutateArg { span, .. }
-                    | Event::RebindElements { span, .. } = self.graph[node].event
-                {
-                    self.check_regional_writes(receiver, &after, span)?;
-                }
-            }
-        }
-        Ok(states)
-    }
-
-    pub(super) fn apply(
-        &self,
-        node: Node,
-        state: &mut State,
-        all_states: Option<&[Option<State>]>,
-    ) -> Result<()> {
-        self.apply_event(node, state, all_states, &self.graph[node].event)
-    }
-
-    pub(super) fn apply_event(
-        &self,
-        node: Node,
-        state: &mut State,
-        all_states: Option<&[Option<State>]>,
-        event: &Event,
-    ) -> Result<()> {
-        let validate = all_states.is_some();
-        match event {
-            Event::Nop | Event::ComptimeBackEdge { .. } | Event::Use(_) => {}
-            Event::Require {
-                allowed,
-                argument,
-                span,
-                bound,
-                projection,
-            } => {
-                if validate {
-                    let permitted: Dependencies = allowed
-                        .iter()
-                        .flat_map(|t| {
-                            self.transfer_deps(state, state.values.get(&t.slot), t, ExprId(0))
-                        })
-                        .collect();
-                    let values = state.values.get(argument).into_iter().flatten();
-                    let key = lending::Key::bound(bound);
-                    let mut facts = values
-                        .clone()
-                        .filter_map(|d| Some((d, d.lent.as_ref()?)))
-                        .filter(|(d, b)| d.component.is_empty() && b.path == key)
-                        .peekable();
-                    let uncovered = values.filter_map(|d| d.carrier.as_ref()).any(|carrier| {
-                        !facts
-                            .clone()
-                            .any(|(d, _)| d.carrier.as_ref() == Some(carrier))
-                    });
-                    if uncovered
-                        || facts.peek().is_none()
-                        || facts.any(|(d, b)| {
-                            (b.step && bound.sources.iter().all(|s| s.inherited))
-                                || (d.origin != BackingOrigin::Known(Origin::Static)
-                                    && !permitted.iter().any(|p| {
-                                        p.origin == d.origin
-                                            && match (&p.loan, &d.loan) {
-                                                (Some(parent), Some(child)) => {
-                                                    parent.backing == child.backing
-                                                        && (!child.exclusive || parent.exclusive)
-                                                }
-                                                (None, None) => true,
-                                                _ => false,
-                                            }
-                                    }))
-                        })
-                    {
-                        let path = bound.path.join(".");
-                        let mut err = Diagnostic::invalid(
-                            if *projection { "V1005" } else { "V1010" },
-                            format!("argument does not satisfy required {path} bound"),
-                        )
-                        .at(*span);
-                        err.related
-                            .push((bound.span, format!("{path} bound required here")));
-                        return Err(err);
-                    }
-                }
-            }
-            Event::ProtectExit { place, span } => {
-                // The producer still owns the call frame, but cleanup must
-                // observe the place as moved from this point onward.
-                if validate {
-                    self.ready(state, place, *span)?;
-                    self.conflict(
-                        node,
-                        state,
-                        place,
-                        *span,
-                        true,
-                        &BTreeSet::new(),
-                        Via::Direct,
-                    )?;
-                }
-                state.protected.insert(place.clone(), *span);
-            }
-            Event::Value { out, inputs, fixed } => {
-                if let [(into, source, from)] = inputs.as_slice()
-                    && into.is_empty()
-                    && from.is_empty()
-                    && fixed.is_empty()
-                    && let Some(&receiver) = state.receivers.get(source)
-                {
-                    state.receivers.insert(*out, receiver);
-                } else {
-                    state.receivers.remove(out);
-                }
-                let mut values = fixed.clone();
-                for (into, source, from) in inputs {
-                    for mut value in projected(state.values.get(source), from) {
-                        value.component.splice(..0, into.iter().copied());
-                        values.insert(value);
-                    }
-                }
-                if validate
-                    && let Slot::Local(id) = out
-                    && let Some(dep) = values
-                        .iter()
-                        .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
-                {
-                    let mut error = Diagnostic::invalid(
-                        "V1005",
-                        "view of temporary storage cannot be stored in a local",
-                    )
-                    .at(self.locals[id.0].span);
-                    if let Some(related) = self.origin_related(dep.origin) {
-                        error.related.push(related);
-                    }
-                    return Err(error);
-                }
-                state.values.insert(*out, values);
-                if let Slot::Local(id) = out {
-                    state.moved.retain(|place, _| place.root != *id);
-                }
-            }
-            Event::Environment {
-                out,
-                captures,
-                dependent,
-            } => {
-                let mut values = Dependencies::new();
-                for (slot, formation, span) in captures {
-                    let deps = state.values.get(slot).into_iter().flatten();
-                    if *dependent || matches!(formation, Acquisition::Read | Acquisition::Mut) {
-                        values.extend(deps.cloned().map(|mut dep| {
-                            // Only the captured place, not any loans carried
-                            // inside it, gets the capture's access permission.
-                            if *dependent
-                                && *formation == Acquisition::Read
-                                && let Some(loan) = &mut dep.loan
-                                && loan.parents.is_empty()
-                                && let Slot::Expr(id) = slot
-                                && loan.id == LoanId::Argument(*id)
-                            {
-                                loan.shared_capture = true;
-                            }
-                            dep
-                        }));
-                    } else if validate
-                        && let Some(dep) = deps
-                            .clone()
-                            .find(|dep| dep.origin != BackingOrigin::Known(Origin::Static))
-                    {
-                        let mut error = Diagnostic::invalid(
-                            "V1005",
-                            "owning capture requires program-long view backing",
-                        )
-                        .at(*span);
-                        if let Some(related) = self.origin_related(dep.origin) {
-                            error.related.push(related);
-                        }
-                        return Err(error);
-                    }
-                }
-                state.values.insert(*out, values);
-            }
-            Event::Spawn(spawn) => self.admit_task(state, spawn, validate)?,
-            Event::GpuAdmit {
-                out,
-                scope,
-                inputs,
-                span,
-            } => gpu::admit(self, state, *out, *scope, inputs, *span, validate)?,
-            Event::DrainGpu(scope, span) => {
-                if validate
-                    && let Some(dep) = self.live[node]
-                        .keys()
-                        .flat_map(|slot| state.values.get(slot).into_iter().flatten())
-                        .find(|dep| matches!(dep.origin, BackingOrigin::GpuScope(s, ..) if s == *scope))
-                {
-                    let mut error = Diagnostic::invalid(
-                        "V1005",
-                        "GPU completion cannot outlive its lexical admission scope",
-                    )
-                    .at(*span);
-                    if let Some(related) = self.origin_related(dep.origin) {
-                        error.related.push(related);
-                    }
-                    return Err(error);
-                }
-                state.gpu.retain(|job| job.scope != *scope);
-            }
-            Event::GpuWait { out, handle } => gpu::wait(state, *out, *handle),
-            Event::JoinTask { out, handle } => scope::join_task(state, *out, *handle),
-            Event::DrainScope(registrar) => self.drain_scope(node, state, *registrar, validate)?,
-            Event::Refine {
-                source,
-                place,
-                tag,
-                matches,
-            } => {
-                scope::refine_admission(state, *source, place.as_ref(), *tag, *matches);
-                gpu::refine(state, *source, place.as_ref(), *tag, *matches);
-                if let Some(values) = state.values.get_mut(source) {
-                    refine_variant(values, &[], *tag, *matches);
-                }
-                if let Some(place) = place
-                    && let Some(values) = state.values.get_mut(&Slot::Local(place.root))
-                {
-                    refine_variant(values, &place.path, *tag, *matches);
-                }
-            }
-            Event::BindProjection {
-                local,
-                receiver,
-                map,
-            } => {
-                let mut values: Dependencies = state
-                    .values
-                    .get(receiver)
-                    .into_iter()
-                    .flatten()
-                    .filter(|dep| {
-                        map.as_ref().is_none_or(|(place, _)| {
-                            dep.role == DependencyRole::IndirectStorage
-                                || dep.loan.as_ref().is_some_and(|l| &l.backing == place)
-                        })
+    pub(super) fn solve(&self, initial: State) -> Result<States> {
+        let partitions = self.partitions(initial)?;
+        // Check settled latch states before a synthetic next iteration can
+        // report the same move as a use-after-move in the loop body.
+        for states in &partitions {
+            for (&node, state) in states {
+                let Some(InstKind::Effect(ObligationOp::IterationInvariant { entry })) =
+                    self.body.inst(node).map(|i| &i.kind)
+                else {
+                    continue;
+                };
+                let initial = &states[&self.body.end(*entry)];
+                if let Some((_, span)) = state.moved.iter().find(|(moved, _)| {
+                    !initial.moved.keys().any(|prior| {
+                        prior.root == moved.root && definite_prefix(&moved.path, &prior.path)
                     })
-                    .cloned()
-                    .map(|mut dep| {
-                        // Use the exported footprint, not the private field path.
-                        dep.origin = BackingOrigin::Projection(*local);
-                        dep.role = DependencyRole::Alias;
-                        dep
-                    })
-                    .collect();
-                if let Some((place, derefs)) = map {
-                    let prior = state.values.get(&Slot::Local(place.root));
-                    let resolved = self.load_through(state, prior, &place.path, derefs);
-                    values.extend(self.loaded_values(prior, place, &resolved));
-                } else {
-                    // A projection can expose a descriptor without revealing
-                    // its backing. Even a copy must end with the activation.
-                    let binding = &self.locals[local.0];
-                    if binding.ty.may_carry_view(self.program, self.generics) {
-                        values.extend(incoming_views(
-                            self.program,
-                            self.generics,
-                            &binding.ty,
-                            *local,
-                            binding.span,
-                            BackingOrigin::Projection(*local),
-                            LoanId::Projection(*local),
-                        ));
-                    }
-                }
-                state.values.insert(Slot::Local(*local), values);
-            }
-            Event::EndStep(receiver, span) => {
-                // Only the receiver borrow expires. Published inherited backing
-                // can outlive this step, even when it was returned inside a sum.
-                let id = LoanId::Argument(*receiver);
-                if validate
-                    && self.live[node].iter().any(|(slot, demand)| {
-                        state.values.get(slot).into_iter().flatten().any(|dep| {
-                            demand.includes(self.program, dep)
-                                && dep
-                                    .loan
-                                    .as_ref()
-                                    .is_some_and(|loan| loan.id == id || loan.parents.contains(&id))
-                        })
-                    })
-                {
+                }) {
                     return Err(Diagnostic::invalid(
-                        "V1004",
-                        "cursor step loan cannot outlive the iteration",
+                        "V1002",
+                        "comptime for back edge carries a moved-out place",
                     )
                     .at(*span));
                 }
             }
-            Event::EndProjection(local) => {
-                if validate {
-                    if let Some(task) = state
-                        .tasks
-                        .iter()
-                        .find(|task| task.origin == BackingOrigin::Projection(*local))
+        }
+        // Cleanup chains are built backwards. Validate in control-flow order
+        // so the cause wins over a subsequent publication failure.
+        let mut work = vec![(self.body.entry, 0)];
+        let mut seen = BTreeSet::new();
+        while let Some((bb, context)) = work.pop() {
+            if !seen.insert((bb, context)) {
+                continue;
+            }
+            let analyzer = Self { context, ..*self };
+            let states = &partitions[context];
+            let block = &self.body.blocks[bb];
+            let mut state = states[&(bb, 0)].clone();
+            for i in 0..=block.instructions.len() {
+                state.retire_values(&self.live.points[context][&(bb, i)]);
+                analyzer.apply((bb, i), &mut state, Some(states))?;
+            }
+            let edges = block.terminator.edges(&self.body.semantics);
+            work.extend(
+                self.live.edges[&(bb, context)]
+                    .iter()
+                    .rev()
+                    .map(|&(i, target)| (edges[i].target, target)),
+            );
+        }
+        Ok(Self::summarize(partitions))
+    }
+
+    pub(super) fn require(&self, state: &mut State, r: &sem::Requirement) -> Result<()> {
+        let sem::Requirement {
+            allowed,
+            argument,
+            span,
+            bound,
+            projection,
+        } = r;
+        let argument = &Slot::Value(*argument);
+        let allowed = self.transfers(allowed);
+        let permitted: Dependencies = allowed
+            .iter()
+            .flat_map(|t| self.transfer_deps(state, state.values.get(&t.slot), t, ExprId(0)))
+            .collect();
+        let values = state.values.get(argument).into_iter().flatten();
+        let key = lending::Key::bound(bound);
+        let mut facts = values
+            .clone()
+            .filter_map(|d| Some((d, d.lent.as_ref()?)))
+            .filter(|(d, b)| d.component.is_empty() && b.path == key)
+            .peekable();
+        let uncovered = values.filter_map(|d| d.carrier.as_ref()).any(|carrier| {
+            !facts
+                .clone()
+                .any(|(d, _)| d.carrier.as_ref() == Some(carrier))
+        });
+        if uncovered
+            || facts.peek().is_none()
+            || facts.any(|(d, b)| {
+                (b.step && bound.sources.iter().all(|s| s.inherited))
+                    || (d.origin != BackingOrigin::Known(Origin::Static)
+                        && !permitted.iter().any(|p| {
+                            p.origin == d.origin
+                                && match (&p.loan, &d.loan) {
+                                    (Some(parent), Some(child)) => {
+                                        parent.backing == child.backing
+                                            && (!child.exclusive || parent.exclusive)
+                                    }
+                                    (None, None) => true,
+                                    _ => false,
+                                }
+                        }))
+            })
+        {
+            let path = bound.path.join(".");
+            let mut err = Diagnostic::invalid(
+                if *projection { "V1005" } else { "V1010" },
+                format!("argument does not satisfy required {path} bound"),
+            )
+            .at(*span);
+            err.related
+                .push((bound.span, format!("{path} bound required here")));
+            return Err(err);
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn protect_exit(
+        &self,
+        state: &mut State,
+        node: Node,
+        place: &Footprint,
+        span: &Span,
+        validate: bool,
+    ) -> Result<()> {
+        // The producer still owns the call frame, but cleanup must
+        // observe the place as moved from this point onward.
+        if validate {
+            self.ready(state, place, *span)?;
+            self.conflict(
+                node,
+                state,
+                place,
+                *span,
+                true,
+                &BTreeSet::new(),
+                Via::Direct,
+            )?;
+        }
+        state.protected.insert(place.clone(), *span);
+
+        Ok(())
+    }
+
+    pub(super) fn value(
+        &self,
+        state: &mut State,
+        out: &Slot,
+        inputs: &[(Path, Slot, Path)],
+        validate: bool,
+    ) -> Result<()> {
+        if let [(into, source, from)] = inputs
+            && into.is_empty()
+            && from.is_empty()
+            && let Some(&receiver) = state.receivers.get(source)
+        {
+            state.receivers.insert(*out, receiver);
+        } else {
+            state.receivers.remove(out);
+        }
+        let mut values = Dependencies::new();
+        for (into, source, from) in inputs {
+            for mut value in projected(state.values.get(source), from) {
+                value.component.splice(..0, into.iter().copied());
+                values.insert(value);
+            }
+        }
+        if validate
+            && let Slot::Local(id) = out
+            && let Some(dep) = values
+                .iter()
+                .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+        {
+            let mut error = Diagnostic::invalid(
+                "V1005",
+                "view of temporary storage cannot be stored in a local",
+            )
+            .at(self.locals[id.0].span);
+            if let Some(related) = self.origin_related(dep.origin) {
+                error.related.push(related);
+            }
+            return Err(error);
+        }
+        state.values.insert(*out, values);
+        if let Slot::Local(id) = out {
+            state.moved.retain(|place, _| place.root != *id);
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn environment(
+        &self,
+        state: &mut State,
+        out: &Slot,
+        captures: &[(Slot, Acquisition, Span)],
+        dependent: bool,
+        validate: bool,
+    ) -> Result<()> {
+        let mut values = Dependencies::new();
+        for (slot, formation, span) in captures {
+            let deps = state.values.get(slot).into_iter().flatten();
+            if dependent || matches!(formation, Acquisition::Read | Acquisition::Mut) {
+                values.extend(deps.cloned().map(|mut dep| {
+                    // Only the captured place, not any loans carried
+                    // inside it, gets the capture's access permission.
+                    if dependent
+                        && *formation == Acquisition::Read
+                        && let Some(loan) = &mut dep.loan
+                        && loan.parents.is_empty()
+                        && let Some(id) = self.expr(*slot)
+                        && loan.id == LoanId::Argument(id)
                     {
-                        let (file, start, end) = task.loan.span;
-                        return Err(self.projection_escape(Span { file, start, end }, *local));
+                        loan.shared_capture = true;
                     }
-                    for slot in self.live[node].keys() {
-                        if let Some(dep) = state
-                            .values
-                            .get(slot)
-                            .into_iter()
-                            .flatten()
-                            .find(|d| d.origin == BackingOrigin::Projection(*local))
-                        {
-                            let (file, start, end) = dep.loan.as_ref().unwrap().span;
-                            return Err(self.projection_escape(Span { file, start, end }, *local));
-                        }
-                    }
+                    dep
+                }));
+            } else if validate
+                && let Some(dep) = deps
+                    .clone()
+                    .find(|dep| dep.origin != BackingOrigin::Known(Origin::Static))
+            {
+                let mut error = Diagnostic::invalid(
+                    "V1005",
+                    "owning capture requires program-long view backing",
+                )
+                .at(*span);
+                if let Some(related) = self.origin_related(dep.origin) {
+                    error.related.push(related);
                 }
-                state.values.remove(&Slot::Local(*local));
+                return Err(error);
             }
-            Event::BindAlias {
-                local,
-                source,
-                from,
-            } => {
-                let prior = state.values.get(source);
-                let mut values = projected(prior, from);
-                values.extend(
-                    prior
-                        .into_iter()
-                        .flatten()
-                        .filter(|dep| dep.role == DependencyRole::PatternSource)
-                        .cloned()
-                        .map(|mut dep| {
-                            dep.role = DependencyRole::Alias;
-                            if let Some(loan) = &mut dep.loan {
-                                loan.backing = alias_backing(dep.origin, loan, from);
-                                loan.span = span_key(self.locals[local.0].span);
-                            }
-                            dep
-                        }),
-                );
-                state.values.insert(Slot::Local(*local), values);
-                state.moved.retain(|place, _| place.root != *local);
+        }
+        state.values.insert(*out, values);
+
+        Ok(())
+    }
+
+    pub(super) fn end_gpu_scope(
+        &self,
+        state: &mut State,
+        node: Node,
+        scope: &usize,
+        span: &Span,
+        validate: bool,
+    ) -> Result<()> {
+        if validate
+            && let Some(dep) = self.live.points[self.context][&node]
+                .keys()
+                .flat_map(|slot| state.values.get(slot).into_iter().flatten())
+                .find(|dep| matches!(dep.origin, BackingOrigin::GpuScope(s, ..) if s == *scope))
+        {
+            let mut error = Diagnostic::invalid(
+                "V1005",
+                "GPU completion cannot outlive its lexical admission scope",
+            )
+            .at(*span);
+            if let Some(related) = self.origin_related(dep.origin) {
+                error.related.push(related);
             }
-            Event::AccessSet {
-                out,
-                base_len,
-                accesses,
-            } => {
-                self.apply_access_set(node, state, all_states, *out, *base_len, accesses)?;
+            return Err(error);
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn refine(&self, state: &mut State, r: &sem::Refinement) {
+        let sem::Refinement {
+            source,
+            place,
+            tag,
+            matches,
+        } = r;
+        let source = &Slot::Value(*source);
+        let place = &self.footprint(place);
+        scope::refine_admission(state, *source, place.as_ref(), *tag, *matches);
+        gpu::refine(state, *source, place.as_ref(), *tag, *matches);
+        if let Some(values) = state.values.get_mut(source) {
+            refine_variant(values, &[], *tag, *matches);
+        }
+        if let Some(place) = place
+            && let Some(values) = state.values.get_mut(&Slot::Local(place.root))
+        {
+            refine_variant(values, &place.path, *tag, *matches);
+        }
+    }
+
+    pub(super) fn bind_projection(
+        &self,
+        state: &mut State,
+        local: &LocalId,
+        receiver: &Slot,
+        map: &Option<(Footprint, Vec<usize>)>,
+    ) {
+        let mut values: Dependencies = state
+            .values
+            .get(receiver)
+            .into_iter()
+            .flatten()
+            .filter(|dep| {
+                map.as_ref().is_none_or(|(place, _)| {
+                    dep.role == DependencyRole::IndirectStorage
+                        || dep.loan.as_ref().is_some_and(|l| &l.backing == place)
+                })
+            })
+            .cloned()
+            .map(|mut dep| {
+                // Use the exported footprint, not the private field path.
+                dep.origin = BackingOrigin::Projection(*local);
+                dep.role = DependencyRole::Alias;
+                dep
+            })
+            .collect();
+        if let Some((place, derefs)) = map {
+            let prior = state.values.get(&Slot::Local(place.root));
+            let resolved = self.load_through(state, prior, &place.path, derefs);
+            values.extend(self.loaded_values(prior, place, &resolved));
+        } else {
+            // A projection can expose a descriptor without revealing
+            // its backing. Even a copy must end with the activation.
+            let binding = &self.locals[local.0];
+            if binding.ty.may_carry_view(self.program, self.generics) {
+                values.extend(incoming_views(
+                    self.program,
+                    self.generics,
+                    &binding.ty,
+                    *local,
+                    binding.span,
+                    BackingOrigin::Projection(*local),
+                    LoanId::Projection(*local),
+                ));
             }
-            Event::Access {
-                out,
-                access:
-                    Access {
-                        place,
-                        deref_projections,
-                        acquisition,
-                        span,
-                        carry,
-                        descriptor,
-                        shared_backing,
-                        lifetime_only,
-                        loan,
-                    },
-                ..
-            } => {
-                let id = match *out {
-                    Slot::Expr(id) => LoanId::Argument(id),
-                    Slot::IndexBase(id) => LoanId::IndexBase(id),
-                    Slot::Update(id) => LoanId::Update(id),
-                    Slot::Local(_) => unreachable!(),
-                };
-                let exclusive = matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan);
-                let moving = *acquisition == Acquisition::Move;
-                let slot = Slot::Local(place.root);
-                let prior = state.values.get(&slot);
-                // An indirect load materializes the current stored facts of
-                // the landed cell; the descriptor snapshot is only the
-                // fallback for unresolved or externally symbolic targets.
-                let resolved_load = self.load_through(state, prior, &place.path, deref_projections);
-                let mut values = if *carry {
-                    self.loaded_values(prior, place, &resolved_load)
-                } else {
-                    Dependencies::new()
-                };
-                let aliases: Vec<_> = prior
+        }
+        state.values.insert(Slot::Local(*local), values);
+    }
+
+    pub(super) fn end_step(
+        &self,
+        state: &mut State,
+        node: Node,
+        receiver: &ExprId,
+        span: &Span,
+        validate: bool,
+    ) -> Result<()> {
+        // Only the receiver borrow expires. Published inherited backing
+        // can outlive this step, even when it was returned inside a sum.
+        let id = LoanId::Argument(*receiver);
+        if validate
+            && self.live.points[self.context][&node]
+                .iter()
+                .any(|(slot, demand)| {
+                    state.values.get(slot).into_iter().flatten().any(|dep| {
+                        demand.includes(self.program, dep)
+                            && dep
+                                .loan
+                                .as_ref()
+                                .is_some_and(|loan| loan.id == id || loan.parents.contains(&id))
+                    })
+                })
+        {
+            return Err(Diagnostic::invalid(
+                "V1004",
+                "cursor step loan cannot outlive the iteration",
+            )
+            .at(*span));
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn end_projection(
+        &self,
+        state: &mut State,
+        node: Node,
+        local: &LocalId,
+        validate: bool,
+    ) -> Result<()> {
+        if validate {
+            if let Some(task) = state
+                .tasks
+                .iter()
+                .find(|task| task.origin == BackingOrigin::Projection(*local))
+            {
+                let (file, start, end) = task.loan.span;
+                return Err(self.projection_escape(Span { file, start, end }, *local));
+            }
+            for slot in self.live.points[self.context][&node].keys() {
+                if *slot == Slot::Local(*local) {
+                    continue;
+                }
+                if let Some(dep) = state
+                    .values
+                    .get(slot)
                     .into_iter()
                     .flatten()
-                    .filter(|dep| dep.role == DependencyRole::Alias)
-                    .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
-                    .collect();
-                let mut dereference =
-                    dereferenced(prior, &place.path, deref_projections.iter().copied());
-                if let Some((_, targets, _)) = &resolved_load {
-                    for target in targets {
-                        if !dereference.contains(target) {
-                            dereference.push(target.clone());
-                        }
-                    }
+                    .find(|d| d.origin == BackingOrigin::Projection(*local))
+                {
+                    let (file, start, end) = dep.loan.as_ref().unwrap().span;
+                    return Err(self.projection_escape(Span { file, start, end }, *local));
                 }
-                let invalidated = exclusive.then(|| {
-                    std::iter::once(place.clone())
-                        .chain(
-                            aliases
-                                .iter()
-                                .map(|(origin, loan)| alias_backing(*origin, loan, &place.path)),
-                        )
-                        .chain(dereference.iter().map(|(place, _)| place.clone()))
-                        .collect::<Vec<_>>()
-                });
-                if validate {
-                    self.ready(state, place, *span)?;
-                    if moving {
-                        let mut ty = self.locals[place.root.0].ty.clone();
-                        for part in &place.path {
-                            if matches!(
-                                ty.normalize(self.program, self.generics),
-                                Type::ArenaVal(_)
-                            ) || may_have_custom_drop(self.program, self.generics, &ty)
-                            {
-                                return Err(partial_drop_move(*span));
-                            }
-                            ty = match (part, ty.normalize(self.program, self.generics)) {
-                                (Part::Field(i), Type::Struct(id, args)) => self.program.structs
-                                    [id.0]
-                                    .fields[*i]
-                                    .ty
-                                    .substitute_and_normalize(self.program, self.generics, &args),
-                                (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
-                                (Part::Index(_) | Part::Column(_) | Part::BoxPayload, _) => break, // Not movable.
-                                _ => unreachable!("checked place projection"),
-                            };
-                        }
+            }
+        }
+        state.values.remove(&Slot::Local(*local));
+
+        Ok(())
+    }
+
+    pub(super) fn bind_alias(
+        &self,
+        state: &mut State,
+        local: &LocalId,
+        source: &Slot,
+        from: &[Part],
+    ) {
+        let prior = state.values.get(source);
+        let mut values = projected(prior, from);
+        values.extend(
+            prior
+                .into_iter()
+                .flatten()
+                .filter(|dep| dep.role == DependencyRole::PatternSource)
+                .cloned()
+                .map(|mut dep| {
+                    dep.role = DependencyRole::Alias;
+                    if let Some(loan) = &mut dep.loan {
+                        loan.backing = alias_backing(dep.origin, loan, from);
+                        loan.span = span_key(self.locals[local.0].span);
                     }
-                    if moving
-                        && let Some((index, param)) = self.parameter(place.root)
-                        && param.intent != ParamIntent::Take
+                    dep
+                }),
+        );
+        state.values.insert(Slot::Local(*local), values);
+        state.moved.retain(|place, _| place.root != *local);
+    }
+
+    pub(super) fn access(
+        &self,
+        state: &mut State,
+        node: Node,
+        out: &Slot,
+        group: &sem::AccessGroup,
+        a: &sem::Access,
+        validate: bool,
+    ) -> Result<()> {
+        let sem::Access {
+            path,
+            acquisition,
+            span,
+            carry,
+            descriptor,
+            shared_backing,
+            lifetime_only,
+            loan,
+        } = a;
+        let place = &Footprint {
+            root: self.body.local(group.root),
+            path: path.clone(),
+        };
+        let deref_projections = &group.deref_projections;
+        let id = match out {
+            Slot::Pin(_) => LoanId::IndexBase(group.expr),
+            Slot::Value(v) if !self.facts().expressions.contains_key(v) => {
+                LoanId::Update(group.expr)
+            }
+            _ => LoanId::Argument(group.expr),
+        };
+        let exclusive = matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan);
+        let moving = *acquisition == Acquisition::Move;
+        let slot = Slot::Local(place.root);
+        let prior = state.values.get(&slot);
+        // An indirect load materializes the current stored facts of
+        // the landed cell; the descriptor snapshot is only the
+        // fallback for unresolved or externally symbolic targets.
+        let resolved_load = self.load_through(state, prior, &place.path, deref_projections);
+        let mut values = if *carry {
+            self.loaded_values(prior, place, &resolved_load)
+        } else {
+            Dependencies::new()
+        };
+        let aliases: Vec<_> = prior
+            .into_iter()
+            .flatten()
+            .filter(|dep| dep.role == DependencyRole::Alias)
+            .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
+            .collect();
+        let mut dereference = dereferenced(prior, &place.path, deref_projections.iter().copied());
+        if let Some((_, targets, _)) = &resolved_load {
+            for target in targets {
+                if !dereference.contains(target) {
+                    dereference.push(target.clone());
+                }
+            }
+        }
+        let invalidated = exclusive.then(|| {
+            std::iter::once(place.clone())
+                .chain(
+                    aliases
+                        .iter()
+                        .map(|(origin, loan)| alias_backing(*origin, loan, &place.path)),
+                )
+                .chain(dereference.iter().map(|(place, _)| place.clone()))
+                .collect::<Vec<_>>()
+        });
+        if validate {
+            self.ready(state, place, *span)?;
+            if moving {
+                let mut ty = self.locals[place.root.0].ty.clone();
+                for part in &place.path {
+                    if matches!(ty.normalize(self.program, self.generics), Type::ArenaVal(_))
+                        || may_have_custom_drop(self.program, self.generics, &ty)
                     {
-                        let mut error =
-                            Diagnostic::invalid("V1002", "cannot move out of a borrowed parameter")
-                                .at(*span);
-                        if let Some(site) =
-                            self.origin_related(BackingOrigin::Known(Origin::Param(index)))
-                        {
-                            error.related.push(site);
-                        }
-                        if param.intent.access() == ParamIntent::Mut
-                            && !self.captures.params.contains(&index)
-                        {
-                            error = error.hint("A `mut` parameter must stay initialized even on failure. Use `take` if the caller should give up ownership.");
-                        }
-                        return Err(error);
+                        return Err(partial_drop_move(*span));
                     }
-                    if moving && self.locals[place.root.0].borrowed {
-                        return Err(Diagnostic::invalid(
-                            "V1002",
-                            "cannot move out of a borrowed pattern binding",
-                        )
-                        .at(*span));
-                    }
-                    for (origin, loan) in &aliases {
-                        if !regions::alias_allows(*origin, loan, exclusive) {
-                            continue;
-                        }
-                        let backing = alias_backing(*origin, loan, &place.path);
+                    ty = match (part, ty.normalize(self.program, self.generics)) {
+                        (Part::Field(i), Type::Struct(id, args)) => self.program.structs[id.0]
+                            .fields[*i]
+                            .ty
+                            .substitute_and_normalize(self.program, self.generics, &args),
+                        (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
+                        (Part::Index(_) | Part::Column(_) | Part::BoxPayload, _) => break, // Not movable.
+                        _ => unreachable!("checked place projection"),
+                    };
+                }
+            }
+            if moving
+                && let Some((index, param)) = self.parameter(place.root)
+                && param.intent != ParamIntent::Take
+            {
+                let mut error =
+                    Diagnostic::invalid("V1002", "cannot move out of a borrowed parameter")
+                        .at(*span);
+                if let Some(site) = self.origin_related(BackingOrigin::Known(Origin::Param(index)))
+                {
+                    error.related.push(site);
+                }
+                if param.intent.access() == ParamIntent::Mut
+                    && !self.captures.params.contains(&index)
+                {
+                    error = error.hint("A `mut` parameter must stay initialized even on failure. Use `take` if the caller should give up ownership.");
+                }
+                return Err(error);
+            }
+            if moving && self.locals[place.root.0].borrowed {
+                return Err(Diagnostic::invalid(
+                    "V1002",
+                    "cannot move out of a borrowed pattern binding",
+                )
+                .at(*span));
+            }
+            for (origin, loan) in &aliases {
+                if !regions::alias_allows(*origin, loan, exclusive) {
+                    continue;
+                }
+                let backing = alias_backing(*origin, loan, &place.path);
+                let mut authority = loan.parents.clone();
+                authority.insert(loan.id);
+                self.conflict(
+                    node,
+                    state,
+                    &backing,
+                    *span,
+                    exclusive,
+                    &authority,
+                    Via::Direct,
+                )?;
+            }
+            if moving && place.path.iter().any(|part| matches!(part, Part::Index(_))) {
+                return Err(
+                    Diagnostic::invalid("V1002", "cannot move out of an indexed element").at(*span),
+                );
+            }
+            self.conflict(
+                node,
+                state,
+                place,
+                *span,
+                exclusive || moving,
+                &BTreeSet::new(),
+                Via::Direct,
+            )?;
+            for (actual, authority) in &dereference {
+                self.conflict(
+                    node,
+                    state,
+                    actual,
+                    *span,
+                    exclusive || moving,
+                    authority,
+                    Via::Deref(place, deref_projections),
+                )?;
+            }
+            if moving {
+                for dep in &values {
+                    if let Some(loan) = &dep.loan
+                        && !loan.lifetime_only
+                        && !dep.component.contains(&Part::TaskResult)
+                    {
                         let mut authority = loan.parents.clone();
                         authority.insert(loan.id);
+                        // A live loan copied out of this very
+                        // dependency (its parent chain names the
+                        // origin loan) stays valid across the move,
+                        // matching a direct field read.
+                        for other in state.values.values().flatten() {
+                            if let Some(other_loan) = &other.loan
+                                && other_loan.parents.contains(&loan.id)
+                            {
+                                authority.insert(other_loan.id);
+                            }
+                        }
+                        // Moving the descriptor is exclusive on its place,
+                        // not on storage it can only read.
                         self.conflict(
                             node,
                             state,
-                            &backing,
+                            &loan.backing,
                             *span,
-                            exclusive,
+                            loan.exclusive || (!*shared_backing && !loan.shared_capture),
                             &authority,
-                            Via::Direct,
+                            Via::Value(place, &dep.component),
                         )?;
-                    }
-                    if moving && place.path.iter().any(|part| matches!(part, Part::Index(_))) {
-                        return Err(Diagnostic::invalid(
-                            "V1002",
-                            "cannot move out of an indexed element",
-                        )
-                        .at(*span));
-                    }
-                    self.conflict(
-                        node,
-                        state,
-                        place,
-                        *span,
-                        exclusive || moving,
-                        &BTreeSet::new(),
-                        Via::Direct,
-                    )?;
-                    for (actual, authority) in &dereference {
-                        self.conflict(
-                            node,
-                            state,
-                            actual,
-                            *span,
-                            exclusive || moving,
-                            authority,
-                            Via::Deref(place, deref_projections),
-                        )?;
-                    }
-                    if moving {
-                        for dep in &values {
-                            if let Some(loan) = &dep.loan
-                                && !loan.lifetime_only
-                                && !dep.component.contains(&Part::TaskResult)
-                            {
-                                let mut authority = loan.parents.clone();
-                                authority.insert(loan.id);
-                                // A live loan copied out of this very
-                                // dependency (its parent chain names the
-                                // origin loan) stays valid across the move,
-                                // matching a direct field read.
-                                for other in state.values.values().flatten() {
-                                    if let Some(other_loan) = &other.loan
-                                        && other_loan.parents.contains(&loan.id)
-                                    {
-                                        authority.insert(other_loan.id);
-                                    }
-                                }
-                                // Moving the descriptor is exclusive on its place,
-                                // not on storage it can only read.
-                                self.conflict(
-                                    node,
-                                    state,
-                                    &loan.backing,
-                                    *span,
-                                    loan.exclusive || (!*shared_backing && !loan.shared_capture),
-                                    &authority,
-                                    Via::Value(place, &dep.component),
-                                )?;
-                            }
-                        }
-                    }
-                }
-                if *loan && !moving {
-                    // These loans protect the actual backing through evaluation of
-                    // later arguments. Retaining the result retains only its
-                    // declared dependencies, never a view's temporary descriptor.
-                    values = values
-                        .into_iter()
-                        .map(|mut dependency| {
-                            if let Some(parent) = &mut dependency.loan
-                                && !parent.lifetime_only
-                                && parent.id != id
-                                && dependency.lent.is_none()
-                            {
-                                parent.parents.insert(parent.id);
-                                parent.id = id;
-                                if parent.shared_capture {
-                                    parent.inherited_span.get_or_insert(parent.span);
-                                }
-                                parent.span = span_key(*span);
-                                parent.exclusive =
-                                    exclusive && !*shared_backing && !parent.shared_capture;
-                                parent.shared_capture |= !exclusive || *shared_backing;
-                            }
-                            dependency
-                        })
-                        .collect();
-                    if validate {
-                        for dep in &values {
-                            if let Some(borrow) = &dep.loan
-                                && borrow.id == id
-                                && !borrow.parents.is_empty()
-                            {
-                                self.conflict(
-                                    node,
-                                    state,
-                                    &borrow.backing,
-                                    *span,
-                                    borrow.exclusive,
-                                    &borrow.parents,
-                                    Via::Value(place, &dep.component),
-                                )?;
-                            }
-                        }
-                    }
-                    let role = if *acquisition == Acquisition::MatchRead {
-                        DependencyRole::PatternSource
-                    } else if *descriptor || !dereference.is_empty() {
-                        DependencyRole::CallAccess
-                    } else {
-                        DependencyRole::Provenance
-                    };
-                    if aliases.is_empty() {
-                        values.insert(Dependency {
-                            carrier: None,
-                            lent: None,
-                            origin: BackingOrigin::Known(self.backing_origin(place.root)),
-                            loan: Some(Loan {
-                                projection: None,
-                                retained_for: BTreeSet::new(),
-                                applications: vec![],
-                                forwarded: None,
-                                inherited_span: None,
-                                id,
-                                backing: place.clone(),
-                                exclusive,
-                                shared_capture: !exclusive,
-                                lifetime_only: *lifetime_only,
-                                span: span_key(*span),
-                                parents: BTreeSet::new(),
-                            }),
-                            component: Vec::new(),
-                            role,
-                            via: None,
-                        });
-                    } else {
-                        for (origin, parent) in aliases {
-                            if !regions::alias_allows(origin, parent, exclusive) {
-                                continue;
-                            }
-                            let backing = alias_backing(origin, parent, &place.path);
-                            let mut parents = parent.parents.clone();
-                            parents.insert(parent.id);
-                            values.insert(Dependency {
-                                carrier: None,
-                                lent: None,
-                                origin,
-                                loan: Some(Loan {
-                                    projection: None,
-                                    retained_for: BTreeSet::new(),
-                                    applications: vec![],
-                                    forwarded: None,
-                                    inherited_span: None,
-                                    id,
-                                    backing,
-                                    exclusive,
-                                    shared_capture: !exclusive || parent.shared_capture,
-                                    lifetime_only: *lifetime_only,
-                                    span: span_key(*span),
-                                    parents,
-                                }),
-                                component: Vec::new(),
-                                role,
-                                via: None,
-                            });
-                        }
-                    }
-                    for (actual, parents) in dereference {
-                        // Reading a descriptor forwards its referent. Borrowing
-                        // an owner through it (e.g. words[i].str()) also needs
-                        // the storage of the element, not just value words[*].
-                        let storage = !*descriptor && *acquisition != Acquisition::MatchRead;
-                        let via = if storage && actual.root == place.root {
-                            deref_projections
-                                .first()
-                                .map(|i| normalize_selector(&place.path[..*i]))
-                        } else {
-                            None
-                        };
-                        values.insert(Dependency {
-                            carrier: None,
-                            lent: None,
-                            origin: BackingOrigin::Known(self.backing_origin(actual.root)),
-                            loan: Some(Loan {
-                                projection: None,
-                                retained_for: BTreeSet::new(),
-                                applications: vec![],
-                                forwarded: None,
-                                inherited_span: None,
-                                id,
-                                backing: actual,
-                                exclusive,
-                                shared_capture: !exclusive,
-                                lifetime_only: *lifetime_only,
-                                span: span_key(*span),
-                                parents,
-                            }),
-                            component: Vec::new(),
-                            role: if storage {
-                                DependencyRole::IndirectStorage
-                            } else {
-                                DependencyRole::CallAccess
-                            },
-                            via,
-                        });
-                    }
-                }
-                if let Some(places) = invalidated {
-                    values.retain(|dep| !dep.role.is_token());
-                    for place in places {
-                        if let Some(values) = state.values.get_mut(&Slot::Local(place.root)) {
-                            scope::invalidate_admissions(self.program, values, &place.path);
-                        }
-                    }
-                }
-                state.values.insert(*out, values);
-                if moving && place.path.is_empty() {
-                    let receiver = state.receivers.get(&slot).copied().unwrap_or(place.root);
-                    state.receivers.insert(*out, receiver);
-                }
-                if moving {
-                    state.moved.insert(place.clone(), *span);
-                    if let Some(values) = state.values.get_mut(&slot) {
-                        values.retain(|dep| {
-                            !place.path.is_empty() && !starts_with(&dep.component, &place.path)
-                        });
                     }
                 }
             }
-            Event::Assign {
-                place,
-                deref_projections,
-                value,
-                value_span,
-                span,
-                requires_live,
-                identity_store,
-                alias,
-                replaced,
-            } => {
-                let slot = Slot::Local(place.root);
-                let resolved = self.resolve_deref(
-                    state,
-                    state.values.get(&slot),
-                    &place.path,
-                    deref_projections,
-                );
-                let legacy = dereferenced(
-                    state.values.get(&slot),
-                    &place.path,
-                    deref_projections.iter().copied(),
-                );
-                let mut dereference = legacy.clone();
-                if let Some((_, all, _)) = &resolved {
-                    for target in all {
-                        if !dereference.contains(target) {
-                            dereference.push(target.clone());
-                        }
-                    }
-                }
-                if validate {
-                    if *requires_live
-                        || !dereference.is_empty()
-                        || place.path.iter().any(|part| matches!(part, Part::Index(_)))
+        }
+        if *loan && !moving {
+            // These loans protect the actual backing through evaluation of
+            // later arguments. Retaining the result retains only its
+            // declared dependencies, never a view's temporary descriptor.
+            values = values
+                .into_iter()
+                .map(|mut dependency| {
+                    if let Some(parent) = &mut dependency.loan
+                        && !parent.lifetime_only
+                        && parent.id != id
+                        && dependency.lent.is_none()
                     {
-                        self.ready(state, place, *span)?;
+                        parent.parents.insert(parent.id);
+                        parent.id = id;
+                        if parent.shared_capture {
+                            parent.inherited_span.get_or_insert(parent.span);
+                        }
+                        parent.span = span_key(*span);
+                        parent.exclusive = exclusive && !*shared_backing && !parent.shared_capture;
+                        parent.shared_capture |= !exclusive || *shared_backing;
                     }
-                    self.check_field_restoration(state, place, *span)?;
-                    self.conflict(
-                        node,
-                        state,
-                        place,
-                        *span,
-                        true,
-                        &BTreeSet::new(),
-                        Via::Direct,
-                    )?;
-                    for (actual, authority) in &dereference {
+                    dependency
+                })
+                .collect();
+            if validate {
+                for dep in &values {
+                    if let Some(borrow) = &dep.loan
+                        && borrow.id == id
+                        && !borrow.parents.is_empty()
+                    {
                         self.conflict(
                             node,
                             state,
-                            actual,
+                            &borrow.backing,
                             *span,
-                            true,
-                            authority,
-                            Via::Deref(place, deref_projections),
+                            borrow.exclusive,
+                            &borrow.parents,
+                            Via::Value(place, &dep.component),
                         )?;
                     }
-                    if *alias {
-                        for dep in state
-                            .values
-                            .get(&slot)
-                            .into_iter()
-                            .flatten()
-                            .filter(|d| d.role == DependencyRole::Alias)
-                        {
-                            if let Some(parent) = &dep.loan
-                                && regions::alias_allows(dep.origin, parent, true)
-                            {
-                                let mut authority = parent.parents.clone();
-                                authority.insert(parent.id);
-                                let backing = alias_backing(dep.origin, parent, &place.path);
-                                self.conflict(
-                                    node,
-                                    state,
-                                    &backing,
-                                    *span,
-                                    true,
-                                    &authority,
-                                    Via::Direct,
-                                )?;
-                            }
-                        }
-                    }
                 }
-                if let Some(out) = replaced {
-                    // Load the stored value, not the temporary reborrow of
-                    // the destination or a cross product of result carriers.
-                    let prior = state.values.get(&slot);
-                    let loaded = self.load_through(state, prior, &place.path, deref_projections);
-                    let old = self.loaded_values(prior, place, &loaded);
-                    state.values.insert(*out, old);
-                }
-                let incoming = state.values.get(value).cloned().unwrap_or_default();
-                if validate
-                    && let Some(dep) = incoming
-                        .iter()
-                        .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
-                {
-                    let mut error = Diagnostic::invalid(
-                        "V1005",
-                        "view of temporary storage cannot be assigned to a place",
-                    )
-                    .at(*span);
-                    if let BackingOrigin::Temporary(_, site) = dep.origin {
-                        error
-                            .related
-                            .push((site, "temporary backing storage is acquired here".into()));
+            }
+            let role = if *acquisition == Acquisition::MatchRead {
+                DependencyRole::PatternSource
+            } else if *descriptor || !dereference.is_empty() {
+                DependencyRole::CallAccess
+            } else {
+                DependencyRole::Provenance
+            };
+            if aliases.is_empty() {
+                values.insert(Dependency {
+                    carrier: None,
+                    lent: None,
+                    origin: BackingOrigin::Known(self.backing_origin(place.root)),
+                    loan: Some(Loan {
+                        projection: None,
+                        retained_for: BTreeSet::new(),
+                        applications: vec![],
+                        forwarded: None,
+                        inherited_span: None,
+                        id,
+                        backing: place.clone(),
+                        exclusive,
+                        shared_capture: !exclusive,
+                        lifetime_only: *lifetime_only,
+                        span: span_key(*span),
+                        parents: BTreeSet::new(),
+                    }),
+                    component: Vec::new(),
+                    role,
+                    via: None,
+                });
+            } else {
+                for (origin, parent) in aliases {
+                    if !regions::alias_allows(origin, parent, exclusive) {
+                        continue;
                     }
-                    if let Some((index, _)) = self.parameter(place.root) {
-                        let param = &self.params[index];
-                        error.related.push((
-                            param.span,
-                            format!("writeback target '{}' declared here", param.name),
-                        ));
-                    }
-                    return Err(error);
+                    let backing = alias_backing(origin, parent, &place.path);
+                    let mut parents = parent.parents.clone();
+                    parents.insert(parent.id);
+                    values.insert(Dependency {
+                        carrier: None,
+                        lent: None,
+                        origin,
+                        loan: Some(Loan {
+                            projection: None,
+                            retained_for: BTreeSet::new(),
+                            applications: vec![],
+                            forwarded: None,
+                            inherited_span: None,
+                            id,
+                            backing,
+                            exclusive,
+                            shared_capture: !exclusive || parent.shared_capture,
+                            lifetime_only: *lifetime_only,
+                            span: span_key(*span),
+                            parents,
+                        }),
+                        component: Vec::new(),
+                        role,
+                        via: None,
+                    });
                 }
-
-                let direct = deref_projections.is_empty();
-                let resolved_complete = matches!(&resolved, Some((_, _, true)));
-                let destinations: Vec<Footprint> = if direct {
-                    vec![place.clone()]
-                } else if let Some((finals, _, _)) = &resolved {
-                    finals.iter().map(|(fp, _, _)| fp.clone()).collect()
+            }
+            for (actual, parents) in dereference {
+                // Reading a descriptor forwards its referent. Borrowing
+                // an owner through it (e.g. words[i].str()) also needs
+                // the storage of the element, not just value words[*].
+                let storage = !*descriptor && *acquisition != Acquisition::MatchRead;
+                let via = if storage && actual.root == place.root {
+                    deref_projections
+                        .first()
+                        .map(|i| normalize_selector(&place.path[..*i]))
                 } else {
-                    let first = deref_projections[0];
-                    if legacy.is_empty() {
-                        let mut path = place.path[..first].to_vec();
-                        path.push(Part::Index(None));
-                        path.extend_from_slice(&place.path[first + 1..]);
-                        vec![Footprint {
-                            root: place.root,
-                            path,
-                        }]
-                    } else {
-                        legacy
-                            .iter()
-                            .map(|(fp, _)| {
-                                let mut dest = self.translate_rel(fp, &Part::Index(None));
-                                dest.path.extend_from_slice(&place.path[first + 1..]);
-                                dest
-                            })
-                            .collect()
-                    }
+                    None
                 };
-                let mut canonicals: Vec<Footprint> = destinations
-                    .iter()
-                    .map(|dest| self.canonical_footprint(dest))
-                    .collect();
-                canonicals.sort();
-                canonicals.dedup();
-                let exact = (direct || resolved_complete)
-                    && canonicals.len() == 1
-                    && Self::is_exact_path(&canonicals[0].path);
-                if let Some(all_states) = all_states {
-                    if *alias && self.guards_surviving_storage() {
-                        let external_alias = state
-                            .values
-                            .get(&slot)
-                            .into_iter()
-                            .flatten()
-                            .filter(|d| d.role == DependencyRole::Alias)
-                            .find_map(|d| {
-                                let backing = &d.loan.as_ref()?.backing;
-                                let (index, _) = self.parameter(backing.root)?;
-                                backing.path.contains(&Part::Referent).then_some(index)
-                            });
-                        if let Some(index) = external_alias {
-                            self.check_external_write(index, &incoming, *span)?;
-                        }
-                    }
-                    for canonical in &canonicals {
-                        if let Some(index) =
-                            self.surviving_storage(canonical, direct || resolved_complete)
-                        {
-                            self.check_external_write(index, &incoming, *span)?;
-                        }
-                        if let Some((index, param)) = self.parameter(canonical.root) {
-                            if direct && self.captures.exit_slots.contains(&param.local) {
-                                self.check_visit_result(all_states, &incoming, *span)?;
-                                continue;
-                            }
-                            self.preserve(index, &canonical.path, &incoming, *span, false)?;
-                            let violation = incoming.iter().find(|dep| {
-                                if direct {
-                                    param.intent.access() == ParamIntent::Mut
-                                        && !self.allowed_for_param(dep, index, true)
-                                } else {
-                                    !self.allowed_for_param(dep, index, false)
-                                }
-                            });
-                            if let Some(dep) = violation {
-                                let message = if direct {
-                                    "assignment would publish an undeclared or self-referential view dependency through a mut parameter"
-                                } else {
-                                    "assignment through a range would publish an undeclared view dependency"
-                                };
-                                return Err(self.writeback_violation(index, dep, *span, message));
-                            }
-                        }
+                values.insert(Dependency {
+                    carrier: None,
+                    lent: None,
+                    origin: BackingOrigin::Known(self.backing_origin(actual.root)),
+                    loan: Some(Loan {
+                        projection: None,
+                        retained_for: BTreeSet::new(),
+                        applications: vec![],
+                        forwarded: None,
+                        inherited_span: None,
+                        id,
+                        backing: actual,
+                        exclusive,
+                        shared_capture: !exclusive,
+                        lifetime_only: *lifetime_only,
+                        span: span_key(*span),
+                        parents,
+                    }),
+                    component: Vec::new(),
+                    role: if storage {
+                        DependencyRole::IndirectStorage
+                    } else {
+                        DependencyRole::CallAccess
+                    },
+                    via,
+                });
+            }
+        }
+        if let Some(places) = invalidated {
+            values.retain(|dep| !dep.role.is_token());
+            for place in places {
+                if let Some(values) = state.values.get_mut(&Slot::Local(place.root)) {
+                    scope::invalidate_admissions(self.program, values, &place.path);
+                }
+            }
+        }
+        state.values.insert(*out, values);
+        if moving && place.path.is_empty() {
+            let receiver = state.receivers.get(&slot).copied().unwrap_or(place.root);
+            state.receivers.insert(*out, receiver);
+        }
+        if moving {
+            state.moved.insert(place.clone(), *span);
+            if let Some(values) = state.values.get_mut(&slot) {
+                values.retain(|dep| {
+                    !place.path.is_empty() && !starts_with(&dep.component, &place.path)
+                });
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn assign(
+        &self,
+        state: &mut State,
+        node: Node,
+        a: &sem::Assignment,
+        all_states: Option<&States>,
+    ) -> Result<()> {
+        let validate = all_states.is_some();
+        let sem::Assignment {
+            root,
+            path,
+            deref_projections,
+            value,
+            value_span,
+            span,
+            requires_live,
+            identity_store,
+            alias,
+            replaced,
+            ..
+        } = a;
+        let place = &Footprint {
+            root: self.body.local(*root),
+            path: path.clone(),
+        };
+        let value = &Slot::Value(*value);
+        let replaced = &replaced.map(Slot::Value);
+        let slot = Slot::Local(place.root);
+        let resolved = self.resolve_deref(
+            state,
+            state.values.get(&slot),
+            &place.path,
+            deref_projections,
+        );
+        let legacy = dereferenced(
+            state.values.get(&slot),
+            &place.path,
+            deref_projections.iter().copied(),
+        );
+        let mut dereference = legacy.clone();
+        if let Some((_, all, _)) = &resolved {
+            for target in all {
+                if !dereference.contains(target) {
+                    dereference.push(target.clone());
+                }
+            }
+        }
+        if validate {
+            if *requires_live
+                || !dereference.is_empty()
+                || place.path.iter().any(|part| matches!(part, Part::Index(_)))
+            {
+                self.ready(state, place, *span)?;
+            }
+            self.check_field_restoration(state, place, *span)?;
+            self.conflict(
+                node,
+                state,
+                place,
+                *span,
+                true,
+                &BTreeSet::new(),
+                Via::Direct,
+            )?;
+            for (actual, authority) in &dereference {
+                self.conflict(
+                    node,
+                    state,
+                    actual,
+                    *span,
+                    true,
+                    authority,
+                    Via::Deref(place, deref_projections),
+                )?;
+            }
+            if *alias {
+                for dep in state
+                    .values
+                    .get(&slot)
+                    .into_iter()
+                    .flatten()
+                    .filter(|d| d.role == DependencyRole::Alias)
+                {
+                    if let Some(parent) = &dep.loan
+                        && regions::alias_allows(dep.origin, parent, true)
+                    {
+                        let mut authority = parent.parents.clone();
+                        authority.insert(parent.id);
+                        let backing = alias_backing(dep.origin, parent, &place.path);
+                        self.conflict(node, state, &backing, *span, true, &authority, Via::Direct)?;
                     }
                 }
-                for canonical in &canonicals {
-                    let target = state.values.entry(Slot::Local(canonical.root)).or_default();
-                    target.retain(|dep| match dep.role {
-                        DependencyRole::Alias => true,
-                        DependencyRole::Admission(_) | DependencyRole::GpuTicket(_) => {
-                            !paths_overlap(self.program, &dep.component, &canonical.path)
-                        }
-                        DependencyRole::Provenance => {
-                            !(exact
-                                && self.dep_covered(
-                                    canonical.root,
-                                    &dep.component,
-                                    &canonical.path,
-                                ))
-                        }
-                        _ => {
-                            !canonical.path.is_empty()
-                                && !definite_prefix(&dep.component, &canonical.path)
+            }
+        }
+        if let Some(out) = replaced {
+            // Load the stored value, not the temporary reborrow of
+            // the destination or a cross product of result carriers.
+            let prior = state.values.get(&slot);
+            let loaded = self.load_through(state, prior, &place.path, deref_projections);
+            let old = self.loaded_values(prior, place, &loaded);
+            state.values.insert(*out, old);
+        }
+        let incoming = state.values.get(value).cloned().unwrap_or_default();
+        if validate
+            && let Some(dep) = incoming
+                .iter()
+                .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+        {
+            let mut error = Diagnostic::invalid(
+                "V1005",
+                "view of temporary storage cannot be assigned to a place",
+            )
+            .at(*span);
+            if let BackingOrigin::Temporary(_, site) = dep.origin {
+                error
+                    .related
+                    .push((site, "temporary backing storage is acquired here".into()));
+            }
+            if let Some((index, _)) = self.parameter(place.root) {
+                let param = &self.params[index];
+                error.related.push((
+                    param.span,
+                    format!("writeback target '{}' declared here", param.name),
+                ));
+            }
+            return Err(error);
+        }
+
+        let direct = deref_projections.is_empty();
+        let resolved_complete = matches!(&resolved, Some((_, _, true)));
+        let destinations: Vec<Footprint> = if direct {
+            vec![place.clone()]
+        } else if let Some((finals, _, _)) = &resolved {
+            finals.iter().map(|(fp, _, _)| fp.clone()).collect()
+        } else {
+            let first = deref_projections[0];
+            if legacy.is_empty() {
+                let mut path = place.path[..first].to_vec();
+                path.push(Part::Index(None));
+                path.extend_from_slice(&place.path[first + 1..]);
+                vec![Footprint {
+                    root: place.root,
+                    path,
+                }]
+            } else {
+                legacy
+                    .iter()
+                    .map(|(fp, _)| {
+                        let mut dest = self.translate_rel(fp, &Part::Index(None));
+                        dest.path.extend_from_slice(&place.path[first + 1..]);
+                        dest
+                    })
+                    .collect()
+            }
+        };
+        let mut canonicals: Vec<Footprint> = destinations
+            .iter()
+            .map(|dest| self.canonical_footprint(dest))
+            .collect();
+        canonicals.sort();
+        canonicals.dedup();
+        let exact = (direct || resolved_complete)
+            && canonicals.len() == 1
+            && Self::is_exact_path(&canonicals[0].path);
+        if let Some(all_states) = all_states {
+            if *alias && self.guards_surviving_storage() {
+                let external_alias = state
+                    .values
+                    .get(&slot)
+                    .into_iter()
+                    .flatten()
+                    .filter(|d| d.role == DependencyRole::Alias)
+                    .find_map(|d| {
+                        let backing = &d.loan.as_ref()?.backing;
+                        let (index, _) = self.parameter(backing.root)?;
+                        backing.path.contains(&Part::Referent).then_some(index)
+                    });
+                if let Some(index) = external_alias {
+                    self.check_external_write(index, &incoming, *span)?;
+                }
+            }
+            for canonical in &canonicals {
+                if let Some(index) = self.surviving_storage(canonical, direct || resolved_complete)
+                {
+                    self.check_external_write(index, &incoming, *span)?;
+                }
+                if let Some((index, param)) = self.parameter(canonical.root) {
+                    if direct && self.captures.exit_slots.contains(&param.local) {
+                        self.check_visit_result(all_states, &incoming, *span)?;
+                        continue;
+                    }
+                    self.preserve(index, &canonical.path, &incoming, *span, false)?;
+                    let violation = incoming.iter().find(|dep| {
+                        if direct {
+                            param.intent.access() == ParamIntent::Mut
+                                && !self.allowed_for_param(dep, index, true)
+                        } else {
+                            !self.allowed_for_param(dep, index, false)
                         }
                     });
-                    state.receivers.remove(&Slot::Local(canonical.root));
-                    if !identity_store {
-                        self.widen_publications(canonical, target, &incoming, false);
+                    if let Some(dep) = violation {
+                        let message = if direct {
+                            "assignment would publish an undeclared or self-referential view dependency through a mut parameter"
+                        } else {
+                            "assignment through a range would publish an undeclared view dependency"
+                        };
+                        return Err(self.writeback_violation(index, dep, *span, message));
                     }
-                    for dep in &incoming {
-                        // Temporary access authority is not a stored fact.
-                        if dep.role == DependencyRole::CallAccess {
-                            continue;
-                        }
-                        if dep.role.is_token()
-                            && (!direct || *alias || canonical.path.contains(&Part::Index(None)))
-                        {
-                            continue;
-                        }
-                        let mut forwarded = dep.clone();
-                        if let Some(loan) = &mut forwarded.loan {
-                            loan.forwarded = Some(*value_span);
-                        }
-                        forwarded
-                            .component
-                            .splice(..0, canonical.path.iter().copied());
-                        target.insert(forwarded);
-                    }
-                }
-                if direct && let Some(canonical) = canonicals.first() {
-                    self.reinitialize(&mut state.moved, canonical);
                 }
             }
-            Event::EndLocal(id) => {
-                // Live ticket provenance still rejects escaping past its backing.
-                // An abandoned ticket has already drained in lexical cleanup.
-                state.gpu.retain(|job| job.loan.backing.root != *id);
-                if validate {
-                    self.conflict(
-                        node,
-                        state,
-                        &Footprint {
-                            root: *id,
-                            path: Vec::new(),
-                        },
-                        self.locals[id.0].span,
-                        true,
-                        &BTreeSet::new(),
-                        Via::Direct,
-                    )?;
+        }
+        for canonical in &canonicals {
+            let target = state.values.entry(Slot::Local(canonical.root)).or_default();
+            target.retain(|dep| match dep.role {
+                DependencyRole::Alias => true,
+                DependencyRole::Admission(_) | DependencyRole::GpuTicket(_) => {
+                    !paths_overlap(self.program, &dep.component, &canonical.path)
                 }
-                state.values.remove(&Slot::Local(*id));
-                state.moved.retain(|place, _| place.root != *id);
+                DependencyRole::Provenance => {
+                    !(exact && self.dep_covered(canonical.root, &dep.component, &canonical.path))
+                }
+                _ => {
+                    !canonical.path.is_empty() && !definite_prefix(&dep.component, &canonical.path)
+                }
+            });
+            state.receivers.remove(&Slot::Local(canonical.root));
+            if !identity_store {
+                self.widen_publications(canonical, target, &incoming, false);
             }
-            Event::Exit {
-                exit,
-                payload,
-                span,
-            } if validate => {
-                if let Some(payload) = payload {
-                    let mut payload_deps: Vec<Dependency> = state
-                        .values
-                        .get(payload)
-                        .into_iter()
-                        .flatten()
-                        .cloned()
-                        .collect();
-                    let wrapper = match exit {
-                        Exit::ReturnOk => Some(VariantId::Ok),
-                        Exit::Fail => Some(VariantId::Err),
-                        _ => None,
-                    };
-                    if let Some(tag) = wrapper {
-                        for dep in &mut payload_deps {
-                            dep.component.splice(..0, payload_path(tag));
-                        }
+            for dep in &incoming {
+                // Temporary access authority is not a stored fact.
+                if dep.role == DependencyRole::CallAccess {
+                    continue;
+                }
+                if dep.role.is_token()
+                    && (!direct || *alias || canonical.path.contains(&Part::Index(None)))
+                {
+                    continue;
+                }
+                let mut forwarded = dep.clone();
+                if let Some(loan) = &mut forwarded.loan {
+                    loan.forwarded = Some(*value_span);
+                }
+                forwarded
+                    .component
+                    .splice(..0, canonical.path.iter().copied());
+                target.insert(forwarded);
+            }
+        }
+        if direct && let Some(canonical) = canonicals.first() {
+            self.reinitialize(&mut state.moved, canonical);
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn end_local(
+        &self,
+        state: &mut State,
+        node: Node,
+        id: &LocalId,
+        validate: bool,
+    ) -> Result<()> {
+        // Live ticket provenance still rejects escaping past its backing.
+        // An abandoned ticket has already drained in lexical cleanup.
+        state.gpu.retain(|job| job.loan.backing.root != *id);
+        if validate {
+            self.conflict(
+                node,
+                state,
+                &Footprint {
+                    root: *id,
+                    path: Vec::new(),
+                },
+                self.locals[id.0].span,
+                true,
+                &BTreeSet::new(),
+                Via::Direct,
+            )?;
+        }
+        state.values.remove(&Slot::Local(*id));
+        state.moved.retain(|place, _| place.root != *id);
+
+        Ok(())
+    }
+
+    pub(super) fn exit(
+        &self,
+        state: &mut State,
+        exit: &Exit,
+        payload: &Option<Slot>,
+        span: &Span,
+    ) -> Result<()> {
+        if let Some(payload) = payload {
+            let mut payload_deps: Vec<Dependency> = state
+                .values
+                .get(payload)
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            let wrapper = match exit {
+                Exit::ReturnOk => Some(VariantId::Ok),
+                Exit::Fail => Some(VariantId::Err),
+                _ => None,
+            };
+            if let Some(tag) = wrapper {
+                for dep in &mut payload_deps {
+                    dep.component.splice(..0, payload_path(tag));
+                }
+            }
+            let covered_keys: BTreeSet<_> = payload_deps
+                .iter()
+                .filter(|dep| {
+                    matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                        || self.source_covers(self.from, dep)
+                })
+                .map(|dep| {
+                    (
+                        dep.component.clone(),
+                        dep.origin,
+                        dep.loan
+                            .as_ref()
+                            .map(|loan| (loan.id, loan.backing.clone())),
+                    )
+                })
+                .collect();
+            for dep in &payload_deps {
+                if self.source_covers(self.from, dep) {
+                    self.verify_lent_result(dep, *span)?;
+                }
+                if dep.role.is_token() {
+                    continue;
+                }
+                let cause = match dep.origin {
+                    BackingOrigin::Projection(local) => {
+                        return Err(self.projection_escape(*span, local));
                     }
-                    let covered_keys: BTreeSet<_> = payload_deps
-                        .iter()
-                        .filter(|dep| {
-                            matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                                || self.source_covers(self.from, dep)
-                        })
-                        .map(|dep| {
-                            (
+                    BackingOrigin::GpuScope(..) => {
+                        return Err(self.dependency_violation(
+                            dep,
+                            *span,
+                            "GPU completion cannot escape its lexical admission scope",
+                        ));
+                    }
+                    BackingOrigin::Known(Origin::Static) => continue,
+                    BackingOrigin::Known(Origin::Param(_))
+                        if (self.source_covers(self.from, dep)
+                            || !self.from.iter().any(|s| !s.operation.is_empty()))
+                            && covered_keys.contains(&(
                                 dep.component.clone(),
                                 dep.origin,
                                 dep.loan
                                     .as_ref()
                                     .map(|loan| (loan.id, loan.backing.clone())),
-                            )
-                        })
-                        .collect();
-                    for dep in &payload_deps {
-                        if self.source_covers(self.from, dep) {
-                            self.verify_lent_result(dep, *span)?;
-                        }
-                        if dep.role.is_token() {
-                            continue;
-                        }
-                        let cause = match dep.origin {
-                            BackingOrigin::Projection(local) => {
-                                return Err(self.projection_escape(*span, local));
-                            }
-                            BackingOrigin::GpuScope(..) => {
-                                return Err(self.dependency_violation(
-                                    dep,
-                                    *span,
-                                    "GPU completion cannot escape its lexical admission scope",
-                                ));
-                            }
-                            BackingOrigin::Known(Origin::Static) => continue,
-                            BackingOrigin::Known(Origin::Param(_))
-                                if (self.source_covers(self.from, dep)
-                                    || !self.from.iter().any(|s| !s.operation.is_empty()))
-                                    && covered_keys.contains(&(
-                                        dep.component.clone(),
-                                        dep.origin,
-                                        dep.loan
-                                            .as_ref()
-                                            .map(|loan| (loan.id, loan.backing.clone())),
-                                    )) =>
-                            {
-                                continue;
-                            }
-                            BackingOrigin::Known(Origin::Param(index)) => {
-                                let param = &self.params[index];
-                                let name = &param.name;
-                                let label = if param.intent == ParamIntent::Take
-                                    && dep.via.is_none()
-                                {
-                                    format!(
-                                        "the storage of taken parameter '{name}' cannot back a returned view"
-                                    )
-                                } else if self.from.iter().any(|s| s.param == index) {
-                                    format!(
-                                        "the declared dependency on '{name}' does not cover this returned view"
-                                    )
-                                } else if self.captures.is_closure {
-                                    format!(
-                                        "the callback signature does not allow its result to borrow from '{name}'"
-                                    )
-                                } else {
-                                    let source = if dep.via.is_some() { "value " } else { "" };
-                                    format!(
-                                        "the result depends on '{name}'; include '{source}{name}' in its from clause"
-                                    )
-                                };
-                                Some((param.span, label))
-                            }
-                            BackingOrigin::Known(Origin::Local(id)) => Some((
-                                self.locals[id.0].span,
-                                "local backing storage is declared here".to_owned(),
-                            )),
-                            BackingOrigin::Temporary(_, site) => Some((
-                                site,
-                                "temporary backing storage is acquired here".to_owned(),
-                            )),
-                        };
-                        let mut error = Diagnostic::invalid(
-                            "V1005",
-                            "returned view would escape its permitted backing storage",
-                        )
-                        .at(*span);
-                        if let Some((span, label)) = cause {
-                            error.related.push((span, label));
-                        }
-                        return Err(error);
-                    }
-                }
-                for p in self
-                    .params
-                    .iter()
-                    .filter(|p| p.intent.access() == ParamIntent::Mut)
-                {
-                    self.ready(
-                        state,
-                        &Footprint {
-                            root: p.local,
-                            path: Vec::new(),
-                        },
-                        *span,
-                    )?;
-                }
-            }
-            Event::ReadIndex {
-                source,
-                single_descriptor,
-                span,
-                part,
-            } => {
-                let via = if *single_descriptor {
-                    Via::Span(*source)
-                } else {
-                    Via::Direct
-                };
-                // A non-place element load materializes the landed cell's
-                // current facts into the descriptor slot (prefixed by the
-                // index part, which the following projection strips), so
-                // later projections see the stored value, not the snapshot.
-                let loaded = self.load_through(state, state.values.get(source), &[*part], &[0]);
-                if validate {
-                    for (place, authority) in
-                        dereferenced(state.values.get(source), &[Part::Index(None)], [0])
+                            )) =>
                     {
-                        self.conflict(node, state, &place, *span, false, &authority, via)?;
+                        continue;
                     }
-                    if let Some((_, targets, _)) = &loaded {
-                        for (place, authority) in targets {
-                            self.conflict(node, state, place, *span, false, authority, via)?;
-                        }
+                    BackingOrigin::Known(Origin::Param(index)) => {
+                        let param = &self.params[index];
+                        let name = &param.name;
+                        let label = if param.intent == ParamIntent::Take && dep.via.is_none() {
+                            format!(
+                                "the storage of taken parameter '{name}' cannot back a returned view"
+                            )
+                        } else if self.from.iter().any(|s| s.param == index) {
+                            format!(
+                                "the declared dependency on '{name}' does not cover this returned view"
+                            )
+                        } else if self.captures.is_closure {
+                            format!(
+                                "the callback signature does not allow its result to borrow from '{name}'"
+                            )
+                        } else {
+                            let source = if dep.via.is_some() { "value " } else { "" };
+                            format!(
+                                "the result depends on '{name}'; include '{source}{name}' in its from clause"
+                            )
+                        };
+                        Some((param.span, label))
                     }
-                }
-                let via_map: BTreeMap<(BackingOrigin, Option<(LoanId, Footprint)>), Path> = state
-                    .values
-                    .get(source)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|dep| {
-                        let mut via = dep.via.clone()?;
-                        via.push(Part::Index(None));
-                        Some((
-                            (
-                                dep.origin,
-                                dep.loan
-                                    .as_ref()
-                                    .map(|loan| (loan.id, loan.backing.clone())),
-                            ),
-                            via,
-                        ))
-                    })
-                    .collect();
-                if let Some((mut values, _, complete)) = loaded {
-                    let taken = std::mem::take(&mut values);
-                    for mut dep in taken {
-                        if dep.via.is_none()
-                            && matches!(dep.origin, BackingOrigin::Known(Origin::Param(_)))
-                        {
-                            let key = (
-                                dep.origin,
-                                dep.loan
-                                    .as_ref()
-                                    .map(|loan| (loan.id, loan.backing.clone())),
-                            );
-                            dep.via = via_map.get(&key).cloned();
-                        }
-                        values.insert(dep);
-                    }
-                    if let Some(slot) = state.values.get_mut(source) {
-                        if complete {
-                            slot.retain(|dep| {
-                                dep.role != DependencyRole::Provenance
-                                    || !starts_with(&dep.component, &[*part])
-                            });
-                        }
-                        for mut dep in values {
-                            dep.component.splice(..0, [*part]);
-                            slot.insert(dep);
-                        }
-                    }
-                }
-            }
-            Event::Exit { .. } => {}
-            Event::VisitResult {
-                out,
-                operation,
-                sources,
-            } => {
-                let mut deps = Dependencies::new();
-                for source in sources {
-                    let captured = state.values.get(&source.slot);
-                    for mut dep in self.transfer_deps(state, captured, source, *operation) {
-                        if dep.role == DependencyRole::Provenance {
-                            dep.component.clone_from(&source.component);
-                            deps.insert(dep);
-                        }
-                    }
-                }
-                state.values.insert(*out, deps);
-            }
-            Event::CallResult {
-                out,
-                sources,
-                carriers,
-            } => {
-                let mut deps = Dependencies::new();
-                let operation = match *out {
-                    Slot::Expr(id) => id,
-                    _ => ExprId(0),
+                    BackingOrigin::Known(Origin::Local(id)) => Some((
+                        self.locals[id.0].span,
+                        "local backing storage is declared here".to_owned(),
+                    )),
+                    BackingOrigin::Temporary(_, site) => Some((
+                        site,
+                        "temporary backing storage is acquired here".to_owned(),
+                    )),
                 };
-                let siblings = carriers
-                    .iter()
-                    .filter(|(_, exclusive)| *exclusive)
-                    .take(2)
-                    .count()
-                    == 2;
-                for transfer in sources {
-                    let values = self.transfer_deps(
-                        state,
-                        state.values.get(&transfer.slot),
-                        transfer,
-                        operation,
-                    );
-                    for value in values {
-                        if value.role != DependencyRole::Provenance {
-                            continue;
-                        }
-                        // A publication belongs to the provider itself. Only ordinary
-                        // retention is distributed over its representation carriers.
-                        if value.lent.is_some() {
-                            let mut fact = value;
-                            fact.component.clone_from(&transfer.component);
-                            deps.insert(fact);
-                            continue;
-                        }
-                        for (index, (path, exclusive)) in carriers.iter().enumerate() {
-                            if !starts_with(path, &transfer.component) {
-                                continue;
-                            }
-                            let mut dependency = value.clone();
-                            dependency.component.clone_from(path);
-                            if let Some(loan) = &mut dependency.loan {
-                                loan.retained_for = sources
-                                    .iter()
-                                    .filter_map(|s| match &s.mode {
-                                        TransferMode::Publish(op, _)
-                                            if starts_with(path, &s.component) =>
-                                        {
-                                            Some(op.clone())
-                                        }
-                                        _ => None,
-                                    })
-                                    .collect();
-                            }
-                            if siblings
-                                && *exclusive
-                                && let Some(loan) = &mut dependency.loan
-                            {
-                                loan.parents.insert(loan.id);
-                                loan.id = LoanId::Split(operation, index);
-                            }
-                            deps.insert(dependency);
-                        }
-                    }
+                let mut error = Diagnostic::invalid(
+                    "V1005",
+                    "returned view would escape its permitted backing storage",
+                )
+                .at(*span);
+                if let Some((span, label)) = cause {
+                    error.related.push((span, label));
                 }
-                state.values.insert(*out, deps);
+                return Err(error);
             }
-            Event::Split {
-                out,
-                source,
-                id,
-                at,
-            } => {
-                let mut values = Dependencies::new();
-                for side in [false, true] {
-                    for mut dep in state.values.get(source).into_iter().flatten().cloned() {
-                        if dep.role != DependencyRole::Provenance {
-                            continue;
-                        }
-                        dep.component.insert(0, Part::Field(usize::from(side)));
-                        if matches!(dep.origin, BackingOrigin::Known(Origin::Param(_)))
-                            && let Some(via) = &mut dep.via
-                        {
-                            via.push(Part::Index(None));
-                        }
-                        if let Some(loan) = &mut dep.loan
+        }
+        for p in self
+            .params
+            .iter()
+            .filter(|p| p.intent.access() == ParamIntent::Mut)
+        {
+            self.ready(
+                state,
+                &Footprint {
+                    root: p.local,
+                    path: Vec::new(),
+                },
+                *span,
+            )?;
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn read_index(
+        &self,
+        state: &mut State,
+        node: Node,
+        read: &sem::IndexRead,
+        source: &Slot,
+        validate: bool,
+    ) -> Result<()> {
+        let sem::IndexRead {
+            single_descriptor,
+            span,
+            part,
+            ..
+        } = read;
+        let via = if *single_descriptor {
+            Via::Span(*source)
+        } else {
+            Via::Direct
+        };
+        // A non-place element load materializes the landed cell's
+        // current facts into the descriptor slot (prefixed by the
+        // index part, which the following projection strips), so
+        // later projections see the stored value, not the snapshot.
+        let loaded = self.load_through(state, state.values.get(source), &[*part], &[0]);
+        if validate {
+            for (place, authority) in
+                dereferenced(state.values.get(source), &[Part::Index(None)], [0])
+            {
+                self.conflict(node, state, &place, *span, false, &authority, via)?;
+            }
+            if let Some((_, targets, _)) = &loaded {
+                for (place, authority) in targets {
+                    self.conflict(node, state, place, *span, false, authority, via)?;
+                }
+            }
+        }
+        let via_map: BTreeMap<(BackingOrigin, Option<(LoanId, Footprint)>), Path> = state
+            .values
+            .get(source)
+            .into_iter()
+            .flatten()
+            .filter_map(|dep| {
+                let mut via = dep.via.clone()?;
+                via.push(Part::Index(None));
+                Some((
+                    (
+                        dep.origin,
+                        dep.loan
+                            .as_ref()
+                            .map(|loan| (loan.id, loan.backing.clone())),
+                    ),
+                    via,
+                ))
+            })
+            .collect();
+        if let Some((mut values, _, complete)) = loaded {
+            let taken = std::mem::take(&mut values);
+            for mut dep in taken {
+                if dep.via.is_none() && matches!(dep.origin, BackingOrigin::Known(Origin::Param(_)))
+                {
+                    let key = (
+                        dep.origin,
+                        dep.loan
+                            .as_ref()
+                            .map(|loan| (loan.id, loan.backing.clone())),
+                    );
+                    dep.via = via_map.get(&key).cloned();
+                }
+                values.insert(dep);
+            }
+            if let Some(slot) = state.values.get_mut(source) {
+                if complete {
+                    slot.retain(|dep| {
+                        dep.role != DependencyRole::Provenance
+                            || !starts_with(&dep.component, &[*part])
+                    });
+                }
+                for mut dep in values {
+                    dep.component.splice(..0, [*part]);
+                    slot.insert(dep);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn visit_result(
+        &self,
+        state: &mut State,
+        out: &Slot,
+        operation: &ExprId,
+        sources: &[Transfer<Slot>],
+    ) {
+        let mut deps = Dependencies::new();
+        for source in sources {
+            let captured = state.values.get(&source.slot);
+            for mut dep in self.transfer_deps(state, captured, source, *operation) {
+                if dep.role == DependencyRole::Provenance {
+                    dep.component.clone_from(&source.component);
+                    deps.insert(dep);
+                }
+            }
+        }
+        state.values.insert(*out, deps);
+    }
+
+    pub(super) fn call_result(
+        &self,
+        state: &mut State,
+        out: &Slot,
+        sources: &[Transfer<Slot>],
+        carriers: &[(Path, bool)],
+    ) {
+        let mut deps = Dependencies::new();
+        let operation = self.expr(*out).unwrap_or(ExprId(0));
+        let siblings = carriers
+            .iter()
+            .filter(|(_, exclusive)| *exclusive)
+            .take(2)
+            .count()
+            == 2;
+        for transfer in sources {
+            let values =
+                self.transfer_deps(state, state.values.get(&transfer.slot), transfer, operation);
+            for value in values {
+                if value.role != DependencyRole::Provenance {
+                    continue;
+                }
+                // A publication belongs to the provider itself. Only ordinary
+                // retention is distributed over its representation carriers.
+                if value.lent.is_some() {
+                    let mut fact = value;
+                    fact.component.clone_from(&transfer.component);
+                    deps.insert(fact);
+                    continue;
+                }
+                for (index, (path, exclusive)) in carriers.iter().enumerate() {
+                    if !starts_with(path, &transfer.component) {
+                        continue;
+                    }
+                    let mut dependency = value.clone();
+                    dependency.component.clone_from(path);
+                    if let Some(loan) = &mut dependency.loan {
+                        loan.retained_for = sources
+                            .iter()
+                            .filter_map(|s| match &s.mode {
+                                TransferMode::Publish(op, _) if starts_with(path, &s.component) => {
+                                    Some(op.clone())
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                    }
+                    if siblings
+                        && *exclusive
+                        && let Some(loan) = &mut dependency.loan
+                    {
+                        loan.parents.insert(loan.id);
+                        loan.id = LoanId::Split(operation, index);
+                    }
+                    deps.insert(dependency);
+                }
+            }
+        }
+        state.values.insert(*out, deps);
+    }
+
+    pub(super) fn split(
+        &self,
+        state: &mut State,
+        out: &Slot,
+        source: &Slot,
+        id: &ExprId,
+        at: &Option<i128>,
+    ) {
+        let mut values = Dependencies::new();
+        for side in [false, true] {
+            for mut dep in state.values.get(source).into_iter().flatten().cloned() {
+                if dep.role != DependencyRole::Provenance {
+                    continue;
+                }
+                dep.component.insert(0, Part::Field(usize::from(side)));
+                if matches!(dep.origin, BackingOrigin::Known(Origin::Param(_)))
+                    && let Some(via) = &mut dep.via
+                    // Splitting again narrows the same element set, rather
+                    // than descending another level of the source type.
+                    && via.last() != Some(&Part::Index(None))
+                {
+                    via.push(Part::Index(None));
+                }
+                if let Some(loan) = &mut dep.loan
                             && !loan.backing.path.iter().any(|part| {
                                 matches!(part, Part::SpanWindow { operation, .. } if operation == id)
                             })
@@ -1981,445 +2121,444 @@ impl Analyzer<'_> {
                             loan.backing =
                                 Self::compose_window(&loan.backing, *id, rel_start, rel_len);
                         }
-                        values.insert(dep);
-                    }
-                }
-                state.values.insert(*out, values);
+                values.insert(dep);
             }
-            Event::RebindElements {
-                argument,
-                sources,
-                path,
-                elem,
-                span,
-                recurse,
-            } => {
-                // Follow writable descriptors through the caller's actual store.
-                // Recursive view types need only visit each backing cell once.
-                // Exclude the argument's own bare address loan so resolution
-                // follows stored descriptors rather than the argument place
-                // itself. Propagate sibling views from both the acquired
-                // argument and intermediate referent cells into every reachable
-                // writable cell.
-                let arg_deps: Dependencies = state
-                    .values
-                    .get(&Slot::Expr(*argument))
-                    .into_iter()
-                    .flatten()
-                    .filter(|dep| {
-                        dep.loan.as_ref().is_none_or(|loan| {
-                            !(loan.id == LoanId::Argument(*argument) && loan.parents.is_empty())
-                        })
-                    })
-                    .cloned()
-                    .collect();
-                let top_views: Vec<Dependency> = arg_deps
+        }
+        state.values.insert(*out, values);
+    }
+
+    pub(super) fn rebind_elements(
+        &self,
+        state: &mut State,
+        arg: ValueId,
+        w: &sem::ElementWrite,
+        validate: bool,
+    ) -> Result<()> {
+        let argument = &self.expr(Slot::Value(arg)).expect("element write argument");
+        let sem::ElementWrite {
+            sources,
+            path,
+            elem,
+            span,
+            recurse,
+        } = w;
+        // Follow writable descriptors through the caller's actual store.
+        // Recursive view types need only visit each backing cell once.
+        // Exclude the argument's own bare address loan so resolution
+        // follows stored descriptors rather than the argument place
+        // itself. Propagate sibling views from both the acquired
+        // argument and intermediate referent cells into every reachable
+        // writable cell.
+        let arg_deps: Dependencies = state
+            .values
+            .get(&Slot::Value(arg))
+            .into_iter()
+            .flatten()
+            .filter(|dep| {
+                dep.loan.as_ref().is_none_or(|loan| {
+                    !(loan.id == LoanId::Argument(*argument) && loan.parents.is_empty())
+                })
+            })
+            .cloned()
+            .collect();
+        let top_views: Vec<Dependency> = arg_deps
+            .iter()
+            .filter(|dep| {
+                dep.role == DependencyRole::Provenance
+                    && (sources.is_empty()
+                        || sources.iter().any(|&region| {
+                            paths_overlap(self.program, &[Part::Region(region)], &dep.component)
+                        }))
+            })
+            .cloned()
+            .collect();
+        let mut pending = vec![(arg_deps, path.clone(), (**elem).clone(), top_views)];
+        let mut seen = BTreeSet::new();
+        while let Some((slot_deps, mut path, elem, incoming)) = pending.pop() {
+            let index = path.len();
+            path.push(Part::Index(None));
+            let Some((targets, _, _)) =
+                self.resolve_deref(state, Some(&slot_deps), &path, &[index])
+            else {
+                continue;
+            };
+            let descriptor_path = &path[..index];
+            for (dest, _, exact_step) in targets {
+                let dest = self.canonical_footprint(&dest);
+                if !seen.insert(dest.clone()) {
+                    continue;
+                }
+                let actual_ty = self.footprint_type(&dest);
+                let dest_ty = if exact_step {
+                    elem.clone()
+                } else {
+                    actual_ty.clone()
+                };
+                let dest_carriers: Vec<Path> = if exact_step {
+                    carrier_paths(self.program, self.generics, &dest_ty)
+                } else {
+                    vec![Vec::new()]
+                };
+                let nested_targets: Vec<_> = if *recurse {
+                    loans::mutable_elements(self.program, self.generics, &dest_ty).collect()
+                } else {
+                    Vec::new()
+                };
+                let exact_descriptor = !descriptor_path
                     .iter()
-                    .filter(|dep| {
-                        dep.role == DependencyRole::Provenance
-                            && (sources.is_empty()
-                                || sources.iter().any(|&region| {
-                                    paths_overlap(
-                                        self.program,
-                                        &[Part::Region(region)],
-                                        &dep.component,
-                                    )
-                                }))
-                    })
+                    .any(|part| matches!(part, Part::Index(None)));
+                let is_traversed = |dep: &Dependency| {
+                    (exact_descriptor && dep.component == descriptor_path)
+                        || (paths_overlap(self.program, &dep.component, descriptor_path)
+                            && dep
+                                .loan
+                                .as_ref()
+                                .is_some_and(|loan| overlaps(self.program, &dest, &loan.backing)))
+                };
+                let forwarded: Vec<Dependency> = incoming
+                    .iter()
+                    .filter(|dep| !is_traversed(dep))
                     .cloned()
                     .collect();
-                let mut pending = vec![(arg_deps, path.clone(), (**elem).clone(), top_views)];
-                let mut seen = BTreeSet::new();
-                while let Some((slot_deps, mut path, elem, incoming)) = pending.pop() {
-                    let index = path.len();
-                    path.push(Part::Index(None));
-                    let Some((targets, _, _)) =
-                        self.resolve_deref(state, Some(&slot_deps), &path, &[index])
-                    else {
-                        continue;
-                    };
-                    let descriptor_path = &path[..index];
-                    for (dest, _, exact_step) in targets {
-                        let dest = self.canonical_footprint(&dest);
-                        if !seen.insert(dest.clone()) {
-                            continue;
+                // Snapshot the intermediate cell's pre-widening
+                // descriptors and sibling views before widening it,
+                // so nested resolution preserves pre-call slice bounds.
+                let (nested_deps, nested_views) = if nested_targets.is_empty() {
+                    (Dependencies::new(), Vec::new())
+                } else {
+                    let cell_deps = state
+                        .values
+                        .get(&Slot::Local(dest.root))
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut views = forwarded.clone();
+                    for dep in &cell_deps {
+                        if dep.role == DependencyRole::Provenance
+                            && paths_overlap(self.program, &dep.component, &dest.path)
+                            && !views.contains(dep)
+                        {
+                            views.push(dep.clone());
                         }
-                        let actual_ty = self.footprint_type(&dest);
-                        let dest_ty = if exact_step {
-                            elem.clone()
-                        } else {
-                            actual_ty.clone()
-                        };
-                        let dest_carriers: Vec<Path> = if exact_step {
-                            carrier_paths(self.program, self.generics, &dest_ty)
-                        } else {
-                            vec![Vec::new()]
-                        };
-                        let nested_targets: Vec<_> = if *recurse {
-                            loans::mutable_elements(self.program, self.generics, &dest_ty).collect()
-                        } else {
-                            Vec::new()
-                        };
-                        let exact_descriptor = !descriptor_path
+                    }
+                    (cell_deps, views)
+                };
+                self.widen_carriers(state, &dest, &[], &dest_carriers, Some(*argument));
+                if validate && let Some(index) = self.surviving_storage(&dest, true) {
+                    self.check_external_write(index, &forwarded, *span)?;
+                    return Err(self.redistribute_violation(index, *span));
+                }
+                let shared_dest = loans::only_shared_backing(self.program, self.generics, &elem)
+                    || loans::only_shared_backing(self.program, self.generics, &actual_ty);
+                if !forwarded.is_empty() {
+                    if validate {
+                        if let Some(dep) = forwarded
                             .iter()
-                            .any(|part| matches!(part, Part::Index(None)));
-                        let is_traversed = |dep: &Dependency| {
-                            (exact_descriptor && dep.component == descriptor_path)
-                                || (paths_overlap(self.program, &dep.component, descriptor_path)
-                                    && dep.loan.as_ref().is_some_and(|loan| {
-                                        overlaps(self.program, &dest, &loan.backing)
-                                    }))
-                        };
-                        let forwarded: Vec<Dependency> = incoming
-                            .iter()
-                            .filter(|dep| !is_traversed(dep))
-                            .cloned()
-                            .collect();
-                        // Snapshot the intermediate cell's pre-widening
-                        // descriptors and sibling views before widening it,
-                        // so nested resolution preserves pre-call slice bounds.
-                        let (nested_deps, nested_views) = if nested_targets.is_empty() {
-                            (Dependencies::new(), Vec::new())
-                        } else {
-                            let cell_deps = state
-                                .values
-                                .get(&Slot::Local(dest.root))
-                                .cloned()
-                                .unwrap_or_default();
-                            let mut views = forwarded.clone();
-                            for dep in &cell_deps {
-                                if dep.role == DependencyRole::Provenance
-                                    && paths_overlap(self.program, &dep.component, &dest.path)
-                                    && !views.contains(dep)
-                                {
-                                    views.push(dep.clone());
-                                }
-                            }
-                            (cell_deps, views)
-                        };
-                        self.widen_carriers(state, &dest, &[], &dest_carriers, Some(*argument));
-                        if validate && let Some(index) = self.surviving_storage(&dest, true) {
-                            self.check_external_write(index, &forwarded, *span)?;
-                            return Err(self.redistribute_violation(index, *span));
+                            .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                        {
+                            return Err(if let Some((index, _)) = self.parameter(dest.root) {
+                                self.writeback_violation(
+                                    index,
+                                    dep,
+                                    *span,
+                                    "writeback would retain a view of temporary storage",
+                                )
+                            } else {
+                                self.temporary_writeback_violation(dep, *span)
+                            });
                         }
-                        let shared_dest =
-                            loans::only_shared_backing(self.program, self.generics, &elem)
-                                || loans::only_shared_backing(
-                                    self.program,
-                                    self.generics,
-                                    &actual_ty,
-                                );
-                        if !forwarded.is_empty() {
-                            if validate {
-                                if let Some(dep) = forwarded
-                                    .iter()
-                                    .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
-                                {
-                                    return Err(
-                                        if let Some((index, _)) = self.parameter(dest.root) {
-                                            self.writeback_violation(
-                                                index,
-                                                dep,
-                                                *span,
-                                                "writeback would retain a view of temporary storage",
-                                            )
-                                        } else {
-                                            self.temporary_writeback_violation(dep, *span)
-                                        },
-                                    );
-                                }
-                                if let Some((index, _)) = self.parameter(dest.root)
-                                    && let Some(dep) = forwarded
-                                        .iter()
-                                        .find(|dep| !self.allowed_for_param(dep, index, false))
-                                {
-                                    return Err(self.writeback_violation(
+                        if let Some((index, _)) = self.parameter(dest.root)
+                            && let Some(dep) = forwarded
+                                .iter()
+                                .find(|dep| !self.allowed_for_param(dep, index, false))
+                        {
+                            return Err(self.writeback_violation(
                                         index,
                                         dep,
                                         *span,
                                         "call would publish an undeclared or self-referential writeback dependency",
                                     ));
-                                }
-                            }
-                            let target = state.values.entry(Slot::Local(dest.root)).or_default();
-                            for dep in &forwarded {
-                                for carrier in &dest_carriers {
-                                    let mut entry = dep.clone();
-                                    entry.component.clone_from(&dest.path);
-                                    entry.component.extend_from_slice(carrier);
-                                    // A shared-only element cell cannot store
-                                    // an exclusive descriptor loan; retain its
-                                    // backing as shared so reads stay legal
-                                    // while mutations still conflict.
-                                    if shared_dest && let Some(loan) = &mut entry.loan {
-                                        loan.exclusive = false;
-                                        loan.shared_capture = true;
-                                    }
-                                    target.insert(entry);
-                                }
-                            }
                         }
-                        for (suffix, inner) in nested_targets {
-                            let mut member = dest.path.clone();
-                            member.extend(suffix);
-                            pending.push((
-                                nested_deps.clone(),
-                                member,
-                                *inner,
-                                nested_views.clone(),
-                            ));
+                    }
+                    let target = state.values.entry(Slot::Local(dest.root)).or_default();
+                    for dep in &forwarded {
+                        for carrier in &dest_carriers {
+                            let mut entry = dep.clone();
+                            entry.component.clone_from(&dest.path);
+                            entry.component.extend_from_slice(carrier);
+                            // A shared-only element cell cannot store
+                            // an exclusive descriptor loan; retain its
+                            // backing as shared so reads stay legal
+                            // while mutations still conflict.
+                            if shared_dest && let Some(loan) = &mut entry.loan {
+                                loan.exclusive = false;
+                                loan.shared_capture = true;
+                            }
+                            target.insert(entry);
+                        }
+                    }
+                }
+                for (suffix, inner) in nested_targets {
+                    let mut member = dest.path.clone();
+                    member.extend(suffix);
+                    pending.push((nested_deps.clone(), member, *inner, nested_views.clone()));
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn writeback(
+        &self,
+        state: &mut State,
+        w: &sem::Writeback,
+        validate: bool,
+    ) -> Result<()> {
+        let sem::Writeback {
+            captured_assignment,
+            place,
+            argument,
+            deref_projections,
+            carriers,
+            sources,
+            incoming,
+            rebind,
+            descriptor,
+            span,
+        } = w;
+        let place = &self.footprint(place);
+        let argument = &Slot::Value(*argument);
+        let incoming = &self.transfers(incoming);
+        let published: Dependencies = incoming
+            .iter()
+            .flat_map(|transfer| {
+                self.transfer_deps(state, state.values.get(&transfer.slot), transfer, ExprId(0))
+                    .into_iter()
+                    .filter(|dep| dep.role == DependencyRole::Provenance)
+            })
+            .collect();
+        if !published.is_empty() {
+            if validate
+                && let Some(dep) = published
+                    .iter()
+                    .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+            {
+                return Err(self.temporary_writeback_violation(dep, *span));
+            }
+            let backing = place
+                .as_ref()
+                .map(|place| {
+                    dereferenced(
+                        state.values.get(&Slot::Local(place.root)),
+                        &place.path,
+                        deref_projections.iter().copied(),
+                    )
+                })
+                .unwrap_or_default();
+            let direct = deref_projections.is_empty();
+            // May-writeback: destinations keep the full typed suffix
+            // after the dereference, but union weakly (no kill).
+            let strip_carriers = |prefix: &[Part], exact_step: bool| -> Vec<Path> {
+                if !exact_step {
+                    return vec![Vec::new()];
+                }
+                let stripped: Vec<Path> = carriers
+                    .iter()
+                    .filter(|carrier| starts_with(carrier, prefix))
+                    .map(|carrier| carrier[prefix.len()..].to_vec())
+                    .collect();
+                if stripped.is_empty() {
+                    vec![Vec::new()]
+                } else {
+                    stripped
+                }
+            };
+            let mut resolved_complete = direct;
+            let mut destinations: Vec<(Footprint, Vec<Path>)> = match place {
+                Some(place) if direct => vec![(place.clone(), carriers.clone())],
+                Some(place) => {
+                    if let Some((finals, _, complete)) = self.resolve_deref(
+                        state,
+                        state.values.get(&Slot::Local(place.root)),
+                        &place.path,
+                        deref_projections,
+                    ) {
+                        resolved_complete = complete;
+                        finals
+                            .into_iter()
+                            .map(|(fp, _, exact_step)| {
+                                let dest_carriers = if exact_step {
+                                    carriers.clone()
+                                } else {
+                                    vec![Vec::new()]
+                                };
+                                (fp, dest_carriers)
+                            })
+                            .collect()
+                    } else {
+                        resolved_complete = false;
+                        let first = deref_projections[0];
+                        backing
+                            .into_iter()
+                            .map(|(backing, _)| {
+                                let mut dest = self.translate_rel(&backing, &Part::Index(None));
+                                dest.path.extend_from_slice(&place.path[first + 1..]);
+                                (dest, carriers.clone())
+                            })
+                            .collect()
+                    }
+                }
+                None => vec![],
+            };
+            if *descriptor {
+                let mut resolved_bare = false;
+                // A wrapper is not itself a descriptor. Its local slot
+                // may already contain widened post-call dependencies;
+                // resolve its fields from the incoming argument below.
+                if let Some(place) = place
+                    && carriers.iter().any(Vec::is_empty)
+                {
+                    let mut ext_path = place.path.clone();
+                    ext_path.push(Part::Index(None));
+                    let mut ext_derefs = deref_projections.clone();
+                    ext_derefs.push(place.path.len());
+                    if let Some((finals, _, _)) = self.resolve_deref(
+                        state,
+                        state.values.get(&Slot::Local(place.root)),
+                        &ext_path,
+                        &ext_derefs,
+                    ) {
+                        let prefix = [Part::Index(None)];
+                        destinations.extend(
+                            finals.into_iter().map(|(fp, _, exact_step)| {
+                                (fp, strip_carriers(&prefix, exact_step))
+                            }),
+                        );
+                        resolved_bare = true;
+                    }
+                }
+                // A temporary or place-backed descriptor may be wrapped
+                // in an aggregate (`Holder { s: mut ms[1..] }`):
+                // resolve through each stored component prefix of the
+                // argument value that overlaps the mutated carriers.
+                let mut candidates: Vec<Path> = Vec::new();
+                if !resolved_bare {
+                    candidates.push(vec![Part::Index(None)]);
+                }
+                if let Some(deps) = state.values.get(argument) {
+                    for dep in deps {
+                        if dep.role != DependencyRole::Provenance {
+                            continue;
+                        }
+                        if place.is_some()
+                            && !carriers
+                                .iter()
+                                .any(|carrier| paths_overlap(self.program, &dep.component, carrier))
+                        {
+                            continue;
+                        }
+                        let mut path = dep.component.clone();
+                        path.push(Part::Index(None));
+                        if !candidates.contains(&path) {
+                            candidates.push(path);
+                        }
+                    }
+                }
+                let arg_deps: Dependencies = state
+                    .values
+                    .get(argument)
+                    .into_iter()
+                    .flatten()
+                    .filter(|dep| {
+                        !matches!(
+                            (self.expr(*argument), &dep.loan),
+                            (Some(id), Some(loan))
+                                if loan.id == LoanId::Argument(id)
+                                    && loan.parents.is_empty()
+                        )
+                    })
+                    .cloned()
+                    .collect();
+                for path in candidates {
+                    // Indices in the component select inline array
+                    // elements. Only the appended index dereferences it.
+                    let derefs = [path.len() - 1];
+                    if let Some((finals, _, _)) =
+                        self.resolve_deref(state, Some(&arg_deps), &path, &derefs)
+                    {
+                        destinations.extend(
+                            finals
+                                .into_iter()
+                                .map(|(fp, _, exact_step)| (fp, strip_carriers(&path, exact_step))),
+                        );
+                    }
+                }
+                // Follow nested writable descriptors (such as
+                // `view mut [Wrap]` or `view mut [view mut [Str]]`) through
+                // the caller's store so writes through inner spans
+                // reach their actual backing cells.
+                let mut expanded = BTreeSet::new();
+                let mut cursor = 0;
+                while cursor < destinations.len() {
+                    let (dest, dest_carriers) = destinations[cursor].clone();
+                    cursor += 1;
+                    let dest = self.canonical_footprint(&dest);
+                    if !expanded.insert(dest.clone()) {
+                        continue;
+                    }
+                    let dest_ty = self.footprint_type(&dest);
+                    for (suffix, _) in
+                        loans::mutable_elements(self.program, self.generics, &dest_ty)
+                    {
+                        if !dest_carriers.iter().any(|carrier| {
+                            carrier.is_empty() || paths_overlap(self.program, &suffix, carrier)
+                        }) {
+                            continue;
+                        }
+                        let mut next_path = dest.path.clone();
+                        next_path.extend(&suffix);
+                        next_path.push(Part::Index(None));
+                        let derefs = [next_path.len() - 1];
+                        if let Some((finals, _, _)) = self.resolve_deref(
+                            state,
+                            state.values.get(&Slot::Local(dest.root)),
+                            &next_path,
+                            &derefs,
+                        ) {
+                            for (fp, _, exact_step) in finals {
+                                let next_carriers = if exact_step {
+                                    let canonical = self.canonical_footprint(&fp);
+                                    let fp_ty = self.footprint_type(&canonical);
+                                    let paths = carrier_paths(self.program, self.generics, &fp_ty);
+                                    if paths.is_empty() {
+                                        vec![Vec::new()]
+                                    } else {
+                                        paths
+                                    }
+                                } else {
+                                    vec![Vec::new()]
+                                };
+                                destinations.push((fp, next_carriers));
+                            }
                         }
                     }
                 }
             }
-            Event::MutateArg {
-                captured_assignment,
-                place,
-                argument,
-                deref_projections,
-                carriers,
-                sources,
-                incoming,
-                rebind,
-                descriptor,
-                span,
-            } => {
-                let published: Dependencies = incoming
-                    .iter()
-                    .flat_map(|transfer| {
-                        self.transfer_deps(
-                            state,
-                            state.values.get(&transfer.slot),
-                            transfer,
-                            ExprId(0),
-                        )
-                        .into_iter()
-                        .filter(|dep| dep.role == DependencyRole::Provenance)
-                    })
-                    .collect();
-                if !published.is_empty() {
-                    if validate
+            for (destination, dest_carriers) in destinations {
+                let destination = self.canonical_footprint(&destination);
+                if validate {
+                    if let Some(index) = self.surviving_storage(&destination, resolved_complete) {
+                        self.check_external_write(index, &published, *span)?;
+                    }
+                    if let Some((index, _)) = self.parameter(destination.root) {
+                        self.preserve(index, &destination.path, &published, *span, true)?;
+                    }
+                    if let Some((index, _)) = self.parameter(destination.root)
                         && let Some(dep) = published
                             .iter()
-                            .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                            .find(|dep| !self.allowed_for_param(dep, index, direct))
                     {
-                        return Err(self.temporary_writeback_violation(dep, *span));
-                    }
-                    let backing = place
-                        .as_ref()
-                        .map(|place| {
-                            dereferenced(
-                                state.values.get(&Slot::Local(place.root)),
-                                &place.path,
-                                deref_projections.iter().copied(),
-                            )
-                        })
-                        .unwrap_or_default();
-                    let direct = deref_projections.is_empty();
-                    // May-writeback: destinations keep the full typed suffix
-                    // after the dereference, but union weakly (no kill).
-                    let strip_carriers = |prefix: &[Part], exact_step: bool| -> Vec<Path> {
-                        if !exact_step {
-                            return vec![Vec::new()];
-                        }
-                        let stripped: Vec<Path> = carriers
-                            .iter()
-                            .filter(|carrier| starts_with(carrier, prefix))
-                            .map(|carrier| carrier[prefix.len()..].to_vec())
-                            .collect();
-                        if stripped.is_empty() {
-                            vec![Vec::new()]
-                        } else {
-                            stripped
-                        }
-                    };
-                    let mut resolved_complete = direct;
-                    let mut destinations: Vec<(Footprint, Vec<Path>)> = match place {
-                        Some(place) if direct => vec![(place.clone(), carriers.clone())],
-                        Some(place) => {
-                            if let Some((finals, _, complete)) = self.resolve_deref(
-                                state,
-                                state.values.get(&Slot::Local(place.root)),
-                                &place.path,
-                                deref_projections,
-                            ) {
-                                resolved_complete = complete;
-                                finals
-                                    .into_iter()
-                                    .map(|(fp, _, exact_step)| {
-                                        let dest_carriers = if exact_step {
-                                            carriers.clone()
-                                        } else {
-                                            vec![Vec::new()]
-                                        };
-                                        (fp, dest_carriers)
-                                    })
-                                    .collect()
-                            } else {
-                                resolved_complete = false;
-                                let first = deref_projections[0];
-                                backing
-                                    .into_iter()
-                                    .map(|(backing, _)| {
-                                        let mut dest =
-                                            self.translate_rel(&backing, &Part::Index(None));
-                                        dest.path.extend_from_slice(&place.path[first + 1..]);
-                                        (dest, carriers.clone())
-                                    })
-                                    .collect()
-                            }
-                        }
-                        None => vec![],
-                    };
-                    if *descriptor {
-                        let mut resolved_bare = false;
-                        // A wrapper is not itself a descriptor. Its local slot
-                        // may already contain widened post-call dependencies;
-                        // resolve its fields from the incoming argument below.
-                        if let Some(place) = place
-                            && carriers.iter().any(Vec::is_empty)
-                        {
-                            let mut ext_path = place.path.clone();
-                            ext_path.push(Part::Index(None));
-                            let mut ext_derefs = deref_projections.clone();
-                            ext_derefs.push(place.path.len());
-                            if let Some((finals, _, _)) = self.resolve_deref(
-                                state,
-                                state.values.get(&Slot::Local(place.root)),
-                                &ext_path,
-                                &ext_derefs,
-                            ) {
-                                let prefix = [Part::Index(None)];
-                                destinations.extend(finals.into_iter().map(
-                                    |(fp, _, exact_step)| (fp, strip_carriers(&prefix, exact_step)),
-                                ));
-                                resolved_bare = true;
-                            }
-                        }
-                        // A temporary or place-backed descriptor may be wrapped
-                        // in an aggregate (`Holder { s: mut ms[1..] }`):
-                        // resolve through each stored component prefix of the
-                        // argument value that overlaps the mutated carriers.
-                        let mut candidates: Vec<Path> = Vec::new();
-                        if !resolved_bare {
-                            candidates.push(vec![Part::Index(None)]);
-                        }
-                        if let Some(deps) = state.values.get(argument) {
-                            for dep in deps {
-                                if dep.role != DependencyRole::Provenance {
-                                    continue;
-                                }
-                                if place.is_some()
-                                    && !carriers.iter().any(|carrier| {
-                                        paths_overlap(self.program, &dep.component, carrier)
-                                    })
-                                {
-                                    continue;
-                                }
-                                let mut path = dep.component.clone();
-                                path.push(Part::Index(None));
-                                if !candidates.contains(&path) {
-                                    candidates.push(path);
-                                }
-                            }
-                        }
-                        let arg_deps: Dependencies = state
-                            .values
-                            .get(argument)
-                            .into_iter()
-                            .flatten()
-                            .filter(|dep| {
-                                !matches!(
-                                    (*argument, &dep.loan),
-                                    (Slot::Expr(id), Some(loan))
-                                        if loan.id == LoanId::Argument(id)
-                                            && loan.parents.is_empty()
-                                )
-                            })
-                            .cloned()
-                            .collect();
-                        for path in candidates {
-                            // Indices in the component select inline array
-                            // elements. Only the appended index dereferences it.
-                            let derefs = [path.len() - 1];
-                            if let Some((finals, _, _)) =
-                                self.resolve_deref(state, Some(&arg_deps), &path, &derefs)
-                            {
-                                destinations.extend(finals.into_iter().map(
-                                    |(fp, _, exact_step)| (fp, strip_carriers(&path, exact_step)),
-                                ));
-                            }
-                        }
-                        // Follow nested writable descriptors (such as
-                        // `view mut [Wrap]` or `view mut [view mut [Str]]`) through
-                        // the caller's store so writes through inner spans
-                        // reach their actual backing cells.
-                        let mut expanded = BTreeSet::new();
-                        let mut cursor = 0;
-                        while cursor < destinations.len() {
-                            let (dest, dest_carriers) = destinations[cursor].clone();
-                            cursor += 1;
-                            let dest = self.canonical_footprint(&dest);
-                            if !expanded.insert(dest.clone()) {
-                                continue;
-                            }
-                            let dest_ty = self.footprint_type(&dest);
-                            for (suffix, _) in
-                                loans::mutable_elements(self.program, self.generics, &dest_ty)
-                            {
-                                if !dest_carriers.iter().any(|carrier| {
-                                    carrier.is_empty()
-                                        || paths_overlap(self.program, &suffix, carrier)
-                                }) {
-                                    continue;
-                                }
-                                let mut next_path = dest.path.clone();
-                                next_path.extend(&suffix);
-                                next_path.push(Part::Index(None));
-                                let derefs = [next_path.len() - 1];
-                                if let Some((finals, _, _)) = self.resolve_deref(
-                                    state,
-                                    state.values.get(&Slot::Local(dest.root)),
-                                    &next_path,
-                                    &derefs,
-                                ) {
-                                    for (fp, _, exact_step) in finals {
-                                        let next_carriers = if exact_step {
-                                            let canonical = self.canonical_footprint(&fp);
-                                            let fp_ty = self.footprint_type(&canonical);
-                                            let paths =
-                                                carrier_paths(self.program, self.generics, &fp_ty);
-                                            if paths.is_empty() {
-                                                vec![Vec::new()]
-                                            } else {
-                                                paths
-                                            }
-                                        } else {
-                                            vec![Vec::new()]
-                                        };
-                                        destinations.push((fp, next_carriers));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    for (destination, dest_carriers) in destinations {
-                        let destination = self.canonical_footprint(&destination);
-                        if validate {
-                            if let Some(index) =
-                                self.surviving_storage(&destination, resolved_complete)
-                            {
-                                self.check_external_write(index, &published, *span)?;
-                            }
-                            if let Some((index, _)) = self.parameter(destination.root) {
-                                self.preserve(index, &destination.path, &published, *span, true)?;
-                            }
-                            if let Some((index, _)) = self.parameter(destination.root)
-                                && let Some(dep) = published
-                                    .iter()
-                                    .find(|dep| !self.allowed_for_param(dep, index, direct))
-                            {
-                                return Err(self.writeback_violation(
+                        return Err(self.writeback_violation(
                                     index,
                                     dep,
                                     *span,
@@ -2429,74 +2568,71 @@ impl Analyzer<'_> {
                                         None => "call would publish an undeclared or self-referential writeback dependency",
                                     },
                                 ));
-                            }
-                        }
-                        let target = state
-                            .values
-                            .entry(Slot::Local(destination.root))
-                            .or_default();
-                        self.widen_publications(&destination, target, &published, true);
-                        for carrier in &dest_carriers {
-                            for dep in &published {
-                                // Tagged growth was applied to existing publications above.
-                                if dep.lent.is_some() {
-                                    continue;
-                                }
-                                let mut dep = dep.clone();
-                                dep.component.clone_from(&destination.path);
-                                dep.component.extend_from_slice(carrier);
-                                target.insert(dep);
-                            }
-                        }
                     }
                 }
-                let Some(place) = place else {
-                    return Ok(());
-                };
-                let slot = Slot::Local(place.root);
-                if let Some(values) = state.values.get_mut(&slot) {
-                    scope::invalidate_admissions(self.program, values, &place.path);
-                }
-                // Rebinding a descriptor does not require a new backing.
-                // Keep the original possibility and a shifted one, including
-                // when the descriptor itself lives in an indirectly named cell.
-                let mut slots = vec![(place.clone(), true, deref_projections.is_empty())];
-                if rebind.is_some()
-                    && !deref_projections.is_empty()
-                    && let Some((targets, _, complete)) = self.resolve_deref(
-                        state,
-                        state.values.get(&slot),
-                        &place.path,
-                        deref_projections,
-                    )
-                {
-                    slots.extend(
-                        targets
-                            .into_iter()
-                            .map(|(fp, _, exact)| (fp, exact, complete)),
-                    );
-                }
-                let multi_cell =
-                    carriers.len() > 1 || carriers.iter().any(|c| !Self::is_exact_path(c));
-                for (dest, exact, resolved_or_direct) in slots {
-                    // Sources and carriers are relative to the receiver, not
-                    // the descriptor used to reach it. A coarse target may
-                    // cover an enclosing aggregate instead.
-                    let selected = if exact { sources.as_slice() } else { &[] };
-                    if validate
-                        && rebind.is_some()
-                        && (!exact || multi_cell)
-                        && let Some(index) = self.surviving_storage(&dest, resolved_or_direct)
-                    {
-                        return Err(self.redistribute_violation(index, *span));
+                let target = state
+                    .values
+                    .entry(Slot::Local(destination.root))
+                    .or_default();
+                self.widen_publications(&destination, target, &published, true);
+                for carrier in &dest_carriers {
+                    for dep in &published {
+                        // Tagged growth was applied to existing publications above.
+                        if dep.lent.is_some() {
+                            continue;
+                        }
+                        let mut dep = dep.clone();
+                        dep.component.clone_from(&destination.path);
+                        dep.component.extend_from_slice(carrier);
+                        target.insert(dep);
                     }
-                    self.widen_carriers(state, &dest, selected, carriers, *rebind);
                 }
             }
         }
+        let Some(place) = place else {
+            return Ok(());
+        };
+        let slot = Slot::Local(place.root);
+        if let Some(values) = state.values.get_mut(&slot) {
+            scope::invalidate_admissions(self.program, values, &place.path);
+        }
+        // Rebinding a descriptor does not require a new backing.
+        // Keep the original possibility and a shifted one, including
+        // when the descriptor itself lives in an indirectly named cell.
+        let mut slots = vec![(place.clone(), true, deref_projections.is_empty())];
+        if rebind.is_some()
+            && !deref_projections.is_empty()
+            && let Some((targets, _, complete)) = self.resolve_deref(
+                state,
+                state.values.get(&slot),
+                &place.path,
+                deref_projections,
+            )
+        {
+            slots.extend(
+                targets
+                    .into_iter()
+                    .map(|(fp, _, exact)| (fp, exact, complete)),
+            );
+        }
+        let multi_cell = carriers.len() > 1 || carriers.iter().any(|c| !Self::is_exact_path(c));
+        for (dest, exact, resolved_or_direct) in slots {
+            // Sources and carriers are relative to the receiver, not
+            // the descriptor used to reach it. A coarse target may
+            // cover an enclosing aggregate instead.
+            let selected = if exact { sources.as_slice() } else { &[] };
+            if validate
+                && rebind.is_some()
+                && (!exact || multi_cell)
+                && let Some(index) = self.surviving_storage(&dest, resolved_or_direct)
+            {
+                return Err(self.redistribute_violation(index, *span));
+            }
+            self.widen_carriers(state, &dest, selected, carriers, *rebind);
+        }
+
         Ok(())
     }
-
     fn projection_escape(&self, span: Span, local: LocalId) -> Diagnostic {
         let mut error = Diagnostic::invalid(
             "V1005",
@@ -3089,14 +3225,14 @@ impl Analyzer<'_> {
         &self,
         state: &State,
         slot_deps: Option<&Dependencies>,
-        transfer: &Transfer,
+        transfer: &Transfer<Slot>,
         operation: ExprId,
     ) -> Dependencies {
         // Regional receivers and captures borrow subplaces of the argument.
         // Only the addresses acquired here are storage, not inherited views
         // or reborrows of existing referents.
         let argument_address = |dep: &Dependency| {
-            let Slot::Expr(id) = transfer.slot else {
+            let Some(id) = self.expr(transfer.slot) else {
                 return false;
             };
             // A temporary can itself contain a view of another temporary.
@@ -3585,44 +3721,63 @@ impl Analyzer<'_> {
     // Only walk the graph on an error. Follow the same component demand
     // as liveness, stopping before a replacement can supply a different loan.
     fn keeping_use(&self, node: Node, slot: Slot, dep: &Dependency) -> Option<Span> {
-        let mut seen = vec![false; self.graph.len()];
-        let mut pending = VecDeque::from([node]);
-        while let Some(next) = pending.pop_front() {
-            if std::mem::replace(&mut seen[next], true)
-                || !self.live[next]
+        let mut seen = BTreeSet::new();
+        let mut pending = VecDeque::from([(node, self.context)]);
+        while let Some((point @ (bb, i), context)) = pending.pop_front() {
+            if !seen.insert((point, context))
+                || !self.live.points[context][&point]
                     .get(&slot)
                     .is_some_and(|d| d.includes(self.program, dep))
             {
                 continue;
             }
-            let instruction = &self.graph[next];
-            let accesses = match &instruction.event {
-                Event::Access { access, .. } => std::slice::from_ref(access),
-                Event::AccessSet { accesses, .. } => accesses.as_slice(),
-                // A partial store demands the old descriptor but can replace
-                // its backing. Don't attribute the loan to a subsequent read.
-                Event::Assign { place, span, .. } if Slot::Local(place.root) == slot => {
-                    return Some(*span);
-                }
-                _ => &[],
-            };
-            for access in accesses {
-                if Slot::Local(access.place.root) == slot {
-                    let mut uses = Live::new();
-                    access.add_demand(&mut uses);
-                    if uses[&slot].includes(self.program, dep) {
-                        return Some(access.span);
+            let block = &self.body.blocks[bb];
+            let inst = block.instructions.get(i);
+            let pins = self
+                .facts()
+                .index_pins
+                .get(&point)
+                .into_iter()
+                .flatten()
+                .map(|(g, _)| g);
+            let group = inst.and_then(|inst| self.facts().accesses.get(&inst.result?));
+            for g in pins.chain(group) {
+                let root = self.body.local(g.root);
+                if slot == Slot::Local(root) {
+                    for a in &g.accesses {
+                        let mut uses = Live::new();
+                        a.add_demand(root, &mut uses);
+                        if uses[&slot].includes(self.program, dep) {
+                            return Some(a.span);
+                        }
                     }
                 }
             }
-            if instruction.event.definition() != Some(slot) {
-                pending.extend(&instruction.next);
+            if let Some(inst) = inst {
+                if let Some(a) = self.facts().stores.get(&inst.id)
+                    && Slot::Local(self.body.local(a.root)) == slot
+                {
+                    if a.observes_root() || self.facts().drop_uses.contains_key(&inst.id) {
+                        return Some(a.span);
+                    }
+                    if definite_prefix(&dep.component, &a.path) {
+                        continue;
+                    }
+                }
+                if self.body.defined_slot(inst) != Some(slot) {
+                    pending.push_back(((bb, i + 1), context));
+                }
+            } else {
+                let edges = block.terminator.edges(&self.body.semantics);
+                pending.extend(
+                    self.live.edges[&(bb, context)]
+                        .iter()
+                        .map(|&(i, target)| ((edges[i].target, 0), target)),
+                );
             }
         }
         None
     }
-
-    // Only a single, statically identified exclusive descriptor can
     // select one of its possible loans. A wildcard cell, opaque value or
     // aggregate may hold several borrowers at once.
     fn same_descriptor(&self, via: Via<'_>, slot: Slot, dep: &Dependency) -> bool {
@@ -3691,7 +3846,7 @@ impl Analyzer<'_> {
         // directly live slots: a dead container reached solely via a shared
         // dependency still pins its transitive backing against mutation, but
         // cannot resurrect exclusive write conflicts on reads.
-        let mut slots: BTreeMap<_, _> = self.live[node]
+        let mut slots: BTreeMap<_, _> = self.live.points[self.context][&node]
             .iter()
             .map(|(&slot, demand)| (slot, (true, demand)))
             .collect();
@@ -3809,7 +3964,7 @@ impl Analyzer<'_> {
                 // A slot reached only through another view is not itself live.
                 let mut keeping_use = None;
                 let label = if let Some((slot @ Slot::Local(id), dep)) = holder
-                    && self.live[node].contains_key(slot)
+                    && self.live.points[self.context][&node].contains_key(slot)
                     && *id != active.backing.root
                     && let name = self.locals[id.0].name.as_str()
                     && !name.starts_with('$')
@@ -3883,103 +4038,6 @@ fn split_siblings(authority: &BTreeSet<LoanId>, active: &Loan) -> bool {
     })
 }
 
-impl Event {
-    pub(super) fn definition(&self) -> Option<Slot> {
-        match self {
-            Self::Value { out, .. }
-            | Self::Access { out, .. }
-            | Self::AccessSet { out, .. }
-            | Self::Split { out, .. }
-            | Self::VisitResult { out, .. }
-            | Self::CallResult { out, .. }
-            | Self::Environment { out, .. }
-            | Self::JoinTask { out, .. }
-            | Self::GpuAdmit { out, .. }
-            | Self::GpuWait { out, .. }
-            | Self::Spawn(scope::Spawn { out, .. }) => Some(*out),
-            Self::Assign {
-                replaced: Some(out),
-                ..
-            } => Some(*out),
-            Self::Assign {
-                place,
-                alias: false,
-                ..
-            } if place.path.is_empty() => Some(Slot::Local(place.root)),
-            Self::EndLocal(id) | Self::EndProjection(id) => Some(Slot::Local(*id)),
-            Self::BindAlias { local, .. } | Self::BindProjection { local, .. } => {
-                Some(Slot::Local(*local))
-            }
-            _ => None,
-        }
-    }
-
-    fn add_uses<'a>(&'a self, live: &mut Live<'a>) {
-        let whole = match self {
-            Self::Value { inputs, .. } => inputs.iter().map(|(_, source, _)| *source).collect(),
-            Self::Environment { captures, .. } => {
-                captures.iter().map(|(slot, _, _)| *slot).collect()
-            }
-            Self::Spawn(spawn) => spawn.uses(),
-            Self::JoinTask { handle, .. } | Self::GpuWait { handle, .. } => vec![*handle],
-            Self::GpuAdmit { inputs, .. } => inputs.clone(),
-            Self::ProtectExit { place, .. } => vec![Slot::Local(place.root)],
-            Self::Access { access, .. } => return access.add_demand(live),
-            Self::AccessSet { accesses, .. } => {
-                for access in accesses {
-                    access.add_demand(live);
-                }
-                return;
-            }
-            Self::Assign {
-                place,
-                value,
-                requires_live,
-                alias,
-                ..
-            } => {
-                let mut uses = vec![*value];
-                if *requires_live || *alias || !place.path.is_empty() {
-                    uses.push(Slot::Local(place.root));
-                }
-                uses
-            }
-            Self::Exit { payload, .. } => payload.iter().copied().collect(),
-            Self::Use(slots) => slots.clone(),
-            Self::Require {
-                argument, allowed, ..
-            } => std::iter::once(*argument)
-                .chain(allowed.iter().map(|t| t.slot))
-                .collect(),
-            Self::BindAlias { source, .. } => vec![*source],
-            Self::BindProjection { receiver, map, .. } => std::iter::once(*receiver)
-                .chain(map.iter().map(|(place, _)| Slot::Local(place.root)))
-                .collect(),
-            Self::Refine { source, place, .. } => std::iter::once(*source)
-                .chain(place.iter().map(|p| Slot::Local(p.root)))
-                .collect(),
-            Self::VisitResult { sources, .. } | Self::CallResult { sources, .. } => {
-                sources.iter().map(|t| t.slot).collect()
-            }
-            Self::Split { source, .. } | Self::ReadIndex { source, .. } => vec![*source],
-            Self::RebindElements { argument, .. } => vec![Slot::Expr(*argument)],
-            Self::MutateArg {
-                place,
-                argument,
-                incoming,
-                ..
-            } => place
-                .iter()
-                .map(|place| Slot::Local(place.root))
-                .chain(std::iter::once(*argument))
-                .chain(incoming.iter().map(|t| t.slot))
-                .collect(),
-            _ => vec![],
-        };
-        live.extend(whole.into_iter().map(|slot| (slot, Demand::Whole)));
-    }
-}
-
 type WindowParts = Option<(ExprId, Option<i128>, Option<i128>)>;
 
 fn split_window(path: &[Part]) -> (Path, WindowParts, Path) {
@@ -4013,10 +4071,10 @@ fn normalize_selector(path: &[Part]) -> Path {
         .collect()
 }
 
-impl Access {
-    fn add_demand<'a>(&'a self, live: &mut Live<'a>) {
-        let slot = Slot::Local(self.place.root);
-        let path = self.place.path.as_slice();
+impl sem::Access {
+    pub(super) fn add_demand<'a>(&'a self, root: LocalId, live: &mut Live<'a>) {
+        let slot = Slot::Local(root);
+        let path = self.path.as_slice();
         // Calls and captures use the same checked footprint. Any whole,
         // indirect or writable access dominates the other reads in the set.
         let fields = match path.split_last() {
@@ -4027,12 +4085,9 @@ impl Access {
             && !path.is_empty()
             && fields.iter().all(|p| matches!(p, Part::Field(_)))
         {
-            if let Demand::Fields(paths) = live
-                .entry(slot)
+            live.entry(slot)
                 .or_insert_with(|| Demand::Fields(BTreeSet::new()))
-            {
-                paths.insert(path);
-            }
+                .read(path);
         } else {
             live.insert(slot, Demand::Whole);
         }
@@ -4047,77 +4102,91 @@ pub(super) type Live<'a> = BTreeMap<Slot, Demand<'a>>;
 pub(super) enum Demand<'a> {
     Whole,
     Fields(BTreeSet<&'a [Part]>),
+    Except(BTreeSet<&'a [Part]>),
 }
 
-impl Demand<'_> {
-    fn merge(&mut self, other: &Self) {
+impl<'a> Demand<'a> {
+    fn read(&mut self, path: &'a [Part]) {
+        match self {
+            Self::Whole => (),
+            Self::Fields(paths) => {
+                paths.insert(path);
+            }
+            Self::Except(killed) => {
+                killed.retain(|p| {
+                    !p.starts_with(path)
+                        && !path.starts_with(p)
+                        && !matches!(path.last(), Some(Part::Region(_)))
+                });
+                if killed.is_empty() {
+                    *self = Self::Whole;
+                }
+            }
+        }
+    }
+    pub(super) fn kill(&mut self, path: &'a [Part]) {
+        match self {
+            Self::Whole => *self = Self::Except(BTreeSet::from([path])),
+            Self::Fields(paths) => paths.retain(|p| !p.starts_with(path)),
+            Self::Except(killed) => {
+                killed.insert(path);
+            }
+        }
+    }
+    pub(super) fn merge(&mut self, other: &Self) {
         match (self, other) {
-            (Self::Fields(paths), Self::Fields(more)) => paths.extend(more),
+            (target, Self::Fields(more)) => {
+                for path in more {
+                    target.read(path);
+                }
+            }
+            (target @ Self::Fields(_), Self::Except(_)) => {
+                let fields = std::mem::replace(target, other.clone());
+                target.merge(&fields);
+            }
+            (Self::Except(a), Self::Except(b)) => {
+                // A replacement covers its descendants. Keep the narrower
+                // path wherever the two sets of replaced subtrees overlap.
+                let mut common = BTreeSet::new();
+                for (paths, other) in [(&*a, b), (b, &*a)] {
+                    for &path in paths {
+                        if (0..=path.len()).any(|n| other.contains(&&path[..n])) {
+                            common.insert(path);
+                        }
+                    }
+                }
+                *a = common;
+            }
             (target, Self::Whole) => *target = Self::Whole,
-            _ => {}
+            (Self::Whole, _) => {}
         }
     }
 
     fn includes(&self, program: &CheckedProgram, dep: &Dependency) -> bool {
-        let Self::Fields(paths) = self else {
-            return true;
-        };
         // Narrow stored fields, not authority or tokens. An indirect store
         // can name a referent outside the descriptor's own region footprint.
         dep.role != DependencyRole::Provenance
             || dep.component.contains(&Part::Referent)
-            || paths
-                .iter()
-                .any(|path| paths_overlap(program, path, &dep.component))
-    }
-}
-
-pub(super) fn liveness(graph: &[Instruction]) -> Vec<Live<'_>> {
-    let mut predecessors = vec![Vec::new(); graph.len()];
-    for (index, instruction) in graph.iter().enumerate() {
-        for &successor in &instruction.next {
-            predecessors[successor].push(index);
-        }
-    }
-    let mut live = vec![Live::new(); graph.len()];
-    let mut pending: VecDeque<_> = (0..graph.len()).rev().collect();
-    let mut queued = vec![true; graph.len()];
-    while let Some(node) = pending.pop_front() {
-        queued[node] = false;
-        let instruction = &graph[node];
-        let mut incoming = match instruction.next.as_slice() {
-            [] => Live::new(),
-            [only] => live[*only].clone(),
-            [first, rest @ ..] => {
-                let mut map = live[*first].clone();
-                for &next in rest {
-                    for (&slot, demand) in &live[next] {
-                        map.entry(slot)
-                            .and_modify(|d| d.merge(demand))
-                            .or_insert_with(|| demand.clone());
-                    }
-                }
-                map
+            || match self {
+                Self::Whole => true,
+                Self::Fields(paths) => paths
+                    .iter()
+                    .any(|path| paths_overlap(program, path, &dep.component)),
+                Self::Except(paths) => !paths.iter().any(|path| dep.component.starts_with(path)),
             }
-        };
-        if let Some(definition) = instruction.event.definition() {
-            incoming.remove(&definition);
-        }
-        instruction.event.add_uses(&mut incoming);
-        if incoming != live[node] {
-            live[node] = incoming;
-            for &predecessor in &predecessors[node] {
-                if !std::mem::replace(&mut queued[predecessor], true) {
-                    pending.push_back(predecessor);
-                }
-            }
-        }
     }
-    live
 }
 
 impl State {
-    fn merge(&mut self, other: Self) -> bool {
+    // Don't accumulate every SSA temporary in every snapshot of a long block.
+    // Local storage may still be reachable through a live alias.
+    fn retire_values(&mut self, live: &Live<'_>) {
+        let keep = |slot: &Slot| matches!(slot, Slot::Local(_)) || live.contains_key(slot);
+        self.values.retain(|slot, _| keep(slot));
+        self.receivers.retain(|slot, _| keep(slot));
+    }
+
+    pub(super) fn merge(&mut self, other: Self) -> bool {
         let mut changed = scope::merge_values(&mut self.values, other.values);
         let len = self.receivers.len();
         self.receivers

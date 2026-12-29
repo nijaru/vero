@@ -151,6 +151,46 @@ fn native_drop_counts_on_run_and_built_executable() {
 }
 
 #[test]
+fn match_guards_leave_ownership_with_the_input_until_success() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+struct Token { id: int }
+impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => trap() } }
+fn early(take input: Option[Token]) -> int {
+    match take input {
+        Some(x) if { assert(x.id == 1); return 7 } => (),
+        None => return 8,
+        _ => trap(),
+    }
+    return 0
+}
+fn main() {
+    assert(early(Some(Token { id: 1 })) == 7)
+    assert(early(None) == 8)
+    for i in 2..5 {
+        match Some(Token { id: i }) {
+            Some(x) if x.id == 4 => assert(x.id == 4),
+            Some(y) if y.id == 0 => trap(),
+            Some(z) => assert(z.id == i),
+            None => trap(),
+        }
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = vero(dir.path(), &["run", "main.vro"]);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "1\n2\n3\n4\n",
+        "{out:?}"
+    );
+    success(out);
+}
+
+#[test]
 fn fresh_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     fs::write(

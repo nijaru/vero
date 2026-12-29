@@ -88,6 +88,75 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         };
         field.is_none() || (field == Some(0) && Some(payload) == result)
     }
+    pub(super) fn valid_argument(
+        &self,
+        value: ValueId,
+        intent: crate::checked::ParamIntent,
+        expected: &Type,
+        exact: bool,
+    ) -> bool {
+        let indirect = if self.env.is_generic() {
+            crate::mir::lower::maybe_indirect_input(intent, expected)
+        } else {
+            crate::mir::lower::indirect_input(intent, expected)
+        };
+        let symbolic = |t: &Type| !exact && self.symbolic(t);
+        let actual = match &self.body.values[value].ty {
+            MirTy::PlaceRef(t) if indirect || matches!(expected, Type::Dyn(_)) => {
+                self.env.checked_type(t)
+            }
+            MirTy::Value(t)
+                if !indirect
+                    || matches!(expected, Type::MutSpan(_))
+                    || (!P::IS_SPECIALIZED
+                        && matches!(expected, Type::Callable(_))
+                        && matches!(self.env.checked_type(t), Type::FnPointer(_)))
+                    || symbolic(expected) =>
+            {
+                self.env.checked_type(t)
+            }
+            _ => return false,
+        };
+        // Passing mode is selected before resolving associated types (e.g. Key.Query).
+        let normalized;
+        let expected = if exact && actual != expected {
+            let program = self.env.program();
+            let empty = crate::checked::GenericParams::default();
+            let generics = match self.body.owner {
+                crate::mir::BodyOwner::Function { id, .. } => {
+                    program.functions.get(id.0).map_or(&empty, |f| &f.generics)
+                }
+                _ => &empty,
+            };
+            normalized = expected.normalize(program, generics);
+            &normalized
+        } else {
+            expected
+        };
+        if actual == expected || symbolic(actual) || symbolic(expected) {
+            return true;
+        }
+        match (actual, expected) {
+            (Type::MutSpan(a), Type::Span(b)) => a == b,
+            (source, Type::Callable(sig)) if !P::IS_SPECIALIZED => {
+                let actual = match source {
+                    Type::Closure(shape) => &shape.signature,
+                    Type::FnPointer(ptr) => ptr,
+                    _ => return false,
+                };
+                sig.accepts_with(actual, |a, b| a == b || symbolic(a) || symbolic(b))
+            }
+            (Type::FnPointer(a), Type::FnPointer(b))
+                if a.abi == crate::checked::CallableAbi::Native
+                    && b.abi == crate::checked::CallableAbi::Unsafe =>
+            {
+                let mut widened = a.clone();
+                widened.abi = b.abi;
+                widened == *b
+            }
+            _ => false,
+        }
+    }
     pub(super) fn valid_signature(&self, i: &Inst) -> bool {
         let b = self.body;
         let s = &b.semantics;
@@ -188,13 +257,25 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     }
                 }
             }
-            InstKind::Acquire(id) => out == Some(place(s.accesses[*id].place)),
+            InstKind::Acquire(id) => {
+                let p = s.accesses[*id].place;
+                match b.locals[b.places[p].root].kind {
+                    LocalKind::SiteTag { activation } => {
+                        result == Some(&MirTy::SiteTag(activation))
+                    }
+                    _ => out == Some(place(p)),
+                }
+            }
             InstKind::PresentAddress {
                 address,
                 activation,
             } => {
+                let yielded = match activation {
+                    Some(id) => &b.locals[s.opens[*id].binding].ty,
+                    None => &s.provider.as_ref().unwrap().yielded_ty,
+                };
                 val(*address) == Some(&Type::CaptureAddress)
-                    && matches!(result,Some(MirTy::PlaceRef(t)) if t==&b.locals[s.opens[*activation].binding].ty)
+                    && matches!(result,Some(MirTy::PlaceRef(t)) if t==yielded)
             }
             InstKind::AddressOf(p) => {
                 matches!(result,Some(MirTy::PlaceRef(t)) if t==&b.places[*p].ty)
@@ -207,6 +288,10 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 match plan.target {
                     StoreTarget::Place(p) => {
                         let dst = &b.places[p];
+                        if let LocalKind::SiteTag { activation } = b.locals[dst.root].kind {
+                            return plan.op.is_none()
+                                && ty(plan.value) == &MirTy::SiteTag(activation);
+                        }
                         plan.op.is_none()
                             && (val(plan.value) == Some(place(p))
                                 || (dst.projections.is_empty()
@@ -352,55 +437,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         if a.is_pack_spread || !seen.insert(a.parameter) {
                             return false;
                         }
-                        let indirect = if self.env.is_generic() {
-                            crate::mir::lower::maybe_indirect_input(*intent, expected)
-                        } else {
-                            crate::mir::lower::indirect_input(*intent, expected)
-                        };
-                        let actual = match ty(a.value) {
-                            MirTy::PlaceRef(t) if indirect || matches!(expected, Type::Dyn(_)) => {
-                                self.env.checked_type(t)
-                            }
-                            MirTy::Value(t)
-                                if !indirect
-                                    || matches!(expected, Type::MutSpan(_))
-                                    || (!P::IS_SPECIALIZED
-                                        && matches!(expected, Type::Callable(_))
-                                        && matches!(
-                                            self.env.checked_type(t),
-                                            Type::FnPointer(_)
-                                        ))
-                                    || self.symbolic(expected) =>
-                            {
-                                self.env.checked_type(t)
-                            }
-                            _ => return false,
-                        };
-                        if actual == expected || self.symbolic(actual) || self.symbolic(expected) {
-                            return true;
-                        }
-                        match (actual, expected) {
-                            (Type::MutSpan(a), Type::Span(b)) => a == b,
-                            (source, Type::Callable(sig)) if !P::IS_SPECIALIZED => {
-                                let actual = match source {
-                                    Type::Closure(shape) => &shape.signature,
-                                    Type::FnPointer(ptr) => ptr,
-                                    _ => return false,
-                                };
-                                sig.accepts_with(actual, |a, b| {
-                                    a == b || self.symbolic(a) || self.symbolic(b)
-                                })
-                            }
-                            (Type::FnPointer(a), Type::FnPointer(b))
-                                if a.abi == crate::checked::CallableAbi::Native
-                                    && b.abi == crate::checked::CallableAbi::Unsafe =>
-                            {
-                                let mut widened = a.clone();
-                                widened.abi = b.abi;
-                                widened == *b
-                            }
-                            _ => false,
-                        }
+                        self.valid_argument(a.value, *intent, expected, false)
                     });
                     valid && seen.len() + usize::from(pack.is_some()) == params.len()
                 };
@@ -596,7 +633,8 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             InstKind::MakeEnvironment(id) => {
                 out == Some(self.env.checked_type(&s.environments[*id].env_ty))
             }
-            InstKind::Aggregate(..) | InstKind::Project { .. } => out.is_some(),
+            InstKind::Aggregate(_, args) => out.is_some() && args.iter().all(|v| val(*v).is_some()),
+            InstKind::Project { base, .. } => out.is_some() && val(*base).is_some(),
             InstKind::Device(crate::mir::DeviceInst::Barrier { .. }) => result.is_none(),
             InstKind::Device(
                 crate::mir::DeviceInst::GlobalLaneId | crate::mir::DeviceInst::TotalLanes,

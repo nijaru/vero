@@ -402,7 +402,10 @@ impl Body<'_, '_> {
                 {
                     bindings.exit_moves.insert(
                         pending.slot,
-                        value.place().expect("protected exit place").clone(),
+                        (
+                            pending.exit,
+                            value.place().expect("protected exit place").clone(),
+                        ),
                     );
                 }
             }
@@ -415,7 +418,7 @@ impl Body<'_, '_> {
             child.program(),
             &child.env.generics,
             &child.locals,
-            &body,
+            &mut body,
             |local| local.0 < outer_count || pending.contains(&local),
             protected,
             selected.into_iter().flatten().map(|&root| (root, span)),
@@ -435,9 +438,12 @@ impl Body<'_, '_> {
                 }
             }
             let original = child.locals[root.0].clone();
-            let ty = capture.fields.iter().fold(original.ty, |ty, index| {
-                ty.project_field(child.program(), &child.env.generics, *index)
-            });
+            let ty = capture
+                .fields
+                .iter()
+                .fold(original.ty.clone(), |ty, index| {
+                    ty.project_field(child.program(), &child.env.generics, *index)
+                });
             if matches!(expected, Some(Type::FnPointer(_))) {
                 return Err(invalid(
                     site,
@@ -580,6 +586,7 @@ impl Body<'_, '_> {
                     span: site,
                 },
             ));
+            bindings.root_types.entry(root).or_insert(original.ty);
             bindings.locals.insert(capture, local);
             bindings.decl_spans.insert(local, original.span);
         }
@@ -630,11 +637,11 @@ impl Body<'_, '_> {
             }
             params.push(param);
         }
-        let exit = if err.is_some() {
+        body.exit = Some(if err.is_some() {
             Exit::ReturnOk
         } else {
             Exit::Return
-        };
+        });
         let mut return_sources: Vec<DependencySource> = return_captures
             .iter()
             .map(|&i| DependencySource::broad(i))
@@ -679,32 +686,7 @@ impl Body<'_, '_> {
             .is_some_and(|(trait_id, _)| *trait_id == child.program().builtins.drop_trait);
         bindings.lending = signature.effects.lending.after_captures(env_len);
         let effects_hint_inferred = effects.is_none();
-        let mut effects = ownership::check(
-            child.checker,
-            &child.env.generics,
-            &params,
-            &child.locals,
-            &return_sources,
-            &mut body,
-            exit,
-            false,
-            is_drop,
-            &bindings,
-            &once_captures,
-            task_inputs,
-        )?;
-        // For inferred environments distinguish borrowing a captured owner
-        // from forwarding an external view (or returning no capture at all).
-        if owned && !task && effects_hint_inferred {
-            let receiver = signature.params.len();
-            signature.effects.from.retain_mut(|source| {
-                if source.param != receiver {
-                    return true;
-                }
-                source.inherited = effects.borrowed_storage.range(..env_len).next().is_none();
-                effects.returned.range(..env_len).next().is_some()
-            });
-        }
+        let context = bindings.resolve(&mut body, task_inputs.clone());
         // Keep resolved LocalIds stable. Outer storage is represented only by
         // the capture parameters, never by an implicit copy of the old locals.
         for (i, local) in child.locals.iter_mut().enumerate() {
@@ -722,7 +704,7 @@ impl Body<'_, '_> {
             .map(|(i, param)| param.argument(i))
             .collect::<Vec<_>>();
         child.checker.checked.functions.push(CheckedFunction {
-            lending: bindings.lending,
+            lending: bindings.lending.clone(),
             name: format!("closure@{}", span.start),
             inherent_on: None,
             accessor: None,
@@ -731,25 +713,62 @@ impl Body<'_, '_> {
             is_pub: false,
             is_builtin: false,
             generics,
-            params,
+            params: params.clone(),
             return_ty: ret,
             result_header_err: err,
-            from_sources: if task {
-                effects
-                    .returned
-                    .into_iter()
-                    .map(DependencySource::broad)
-                    .collect()
-            } else {
-                return_sources
-            },
-            locals: std::mem::take(&mut child.locals),
-            body,
+            from_sources: return_sources.clone(),
+            locals: vec![],
+            body: super::super::check::empty_block(body.span),
+            closure: Some(Box::new(context)),
             boundary: FunctionBoundary::Safe,
             may_suspend: false,
-            once_captures,
+            once_captures: once_captures.clone(),
             span: body_span,
         });
+        let program = child.program();
+        let mut mir = crate::mir::lower::function_body(
+            program,
+            &crate::mir::GenericTypeEnv::new(program),
+            fun,
+            &child.locals,
+            &body,
+        );
+        ownership::validate_body(program, fun, &mir.0)?;
+        let mut effects = ownership::check(
+            child.checker,
+            &child.env.generics,
+            &params,
+            &child.locals,
+            &return_sources,
+            is_drop,
+            &bindings,
+            &once_captures,
+            task_inputs,
+            &mut mir,
+        )?;
+        // For inferred environments distinguish borrowing a captured owner
+        // from forwarding an external view (or returning no capture at all).
+        if owned && !task && effects_hint_inferred {
+            let receiver = signature.params.len();
+            signature.effects.from.retain_mut(|source| {
+                if source.param != receiver {
+                    return true;
+                }
+                source.inherited = effects.borrowed_storage.range(..env_len).next().is_none();
+                effects.returned.range(..env_len).next().is_some()
+            });
+        }
+        let f = &mut child.checker.checked.functions[fun.0];
+        f.locals = std::mem::take(&mut child.locals);
+        f.body = body;
+        if task {
+            f.from_sources = effects
+                .returned
+                .into_iter()
+                .map(DependencySource::broad)
+                .collect();
+        }
+        child.checker.checked.mir.functions.insert(fun, mir);
         // A contextual promise is an obligation on this body, not
         // evidence that the literal is already pure.
         if signature.effects.pure {

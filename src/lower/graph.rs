@@ -1,7 +1,7 @@
 //! Execution domains and arithmetic requirements of concrete instances.
 use super::*;
-use crate::checked::{ComputeOp, HashPlan, ReorderOp, gpu::GpuOp};
-use crate::mir::{Body, InstKind, MirBuiltinOp, MirCallTarget, MirConstantValue, MirTy};
+use crate::checked::ComputeOp;
+use crate::mir::{Body, InstKind, MirBuiltinOp, MirCallTarget, MirConstantValue};
 
 type Set = BTreeSet<FnId>;
 pub(crate) fn callees(b: &Body<Type, Specialized>, compute: &mut Set) -> Set {
@@ -22,90 +22,24 @@ pub(crate) fn callees(b: &Body<Type, Specialized>, compute: &mut Set) -> Set {
                 out.insert(*id);
             }
             MirCallTarget::Callable { direct, .. } => out.extend(direct),
-            MirCallTarget::Builtin(MirBuiltinOp::MapEntryFactory { dispatch, direct }) => {
-                out.extend(direct);
-                if let Some((a, b)) = dispatch {
-                    out.extend([*a, *b])
-                }
+            MirCallTarget::Builtin(op) => {
+                let kernel = matches!(
+                    op,
+                    MirBuiltinOp::Checked(BuiltinOp::Compute(
+                        ComputeOp::MapToHost { .. } | ComputeOp::MapReduce { .. }
+                    ))
+                );
+                op.visit_callees(|id| {
+                    out.insert(id);
+                    if kernel {
+                        compute.insert(id);
+                    }
+                });
             }
-            MirCallTarget::Builtin(MirBuiltinOp::Checked(op)) => match op {
-                BuiltinOp::Compute(ComputeOp::MapToHost { map }) => {
-                    out.extend(map);
-                    compute.extend(map)
-                }
-                BuiltinOp::Compute(ComputeOp::MapReduce { map, reduce }) => {
-                    out.extend(map);
-                    out.extend(reduce);
-                    compute.extend(map);
-                    compute.extend(reduce)
-                }
-                BuiltinOp::Gpu(GpuOp::Tabulate(f))
-                | BuiltinOp::DisplayScalar(f)
-                | BuiltinOp::WriteSink(f)
-                | BuiltinOp::Traverse { visit: f, .. }
-                | BuiltinOp::HashTraverse { visit: f, .. }
-                | BuiltinOp::SimdChunksVisit { visit: f, .. }
-                | BuiltinOp::SequenceReorder(ReorderOp::Sort(_, f) | ReorderOp::SortBy(_, f)) => {
-                    out.extend(f)
-                }
-                BuiltinOp::Print { write, renders, .. } => {
-                    out.extend(write);
-                    out.extend(renders)
-                }
-                BuiltinOp::Map(_, Some(d)) | BuiltinOp::Set(_, Some(d)) => {
-                    out.extend([d.hash, d.equal])
-                }
-                BuiltinOp::HashTableEqual(Some((key, value))) => {
-                    out.insert(*key);
-                    out.extend(value)
-                }
-                BuiltinOp::Hash(plan) => match plan {
-                    HashPlan::Fields(fs) => out.extend(fs),
-                    HashPlan::Sum {
-                        tag_writer,
-                        variants,
-                    } => {
-                        out.insert(*tag_writer);
-                        out.extend(variants.iter().flatten())
-                    }
-                    HashPlan::Array(f) | HashPlan::Leaf(f) | HashPlan::Box(f) => {
-                        out.insert(*f);
-                    }
-                },
-                _ => (),
-            },
             _ => (),
         }
     }
     out
-}
-fn arithmetic(b: &Body<Type, Specialized>) -> bool {
-    let f32 = |t: &Type| *t == Type::F32 || matches!(t,Type::Simd(e,_) if **e==Type::F32);
-    let value = |v| matches!(&b.values[v].ty,MirTy::Value(t)|MirTy::PlaceRef(t) if f32(t));
-    b.blocks
-        .iter()
-        .flat_map(|bb| &bb.instructions)
-        .any(|i| match i.kind {
-            InstKind::Binary(_, v, _) | InstKind::Unary(_, v) => value(v),
-            InstKind::Store(s) => {
-                let s = &b.semantics.stores[s];
-                s.op.is_some() && value(s.value)
-            }
-            InstKind::Call(id) => {
-                let p = &b.semantics.calls[id];
-                matches!(
-                    p.target,
-                    MirCallTarget::Builtin(MirBuiltinOp::Checked(
-                        BuiltinOp::Math(_)
-                            | BuiltinOp::Simd(_)
-                            | BuiltinOp::MulAdd
-                            | BuiltinOp::Min
-                            | BuiltinOp::Max
-                    ))
-                ) && (f32(&p.return_ty) || p.args.iter().any(|a| value(a.value)))
-            }
-            _ => false,
-        })
 }
 fn reachable(graph: &[Set], roots: Set, excluded: &Set) -> Set {
     let mut found = Set::new();
@@ -157,7 +91,7 @@ pub(super) fn classify(
         for callee in &graph[id.0] {
             callers[callee.0].insert(id);
         }
-        if arithmetic(&b.0) {
+        if b.0.strict_f32() {
             strict.insert(id);
         }
     }

@@ -117,7 +117,6 @@ impl Body<'_, '_> {
             pattern,
             guard,
             body,
-            cleanup: Vec::new(),
         };
         self.exhaustive(
             &err,
@@ -164,7 +163,6 @@ impl Body<'_, '_> {
                     },
                     guard: None,
                     body: trap,
-                    cleanup: Vec::new(),
                 };
                 self.finish_expr(
                     span,
@@ -272,7 +270,6 @@ impl Body<'_, '_> {
             C::Propagate {
                 value: Box::new(value),
                 failure,
-                cleanup: Vec::new(),
             },
             expected,
         )
@@ -298,7 +295,6 @@ impl Body<'_, '_> {
             pattern: self.slot_pattern(slot, span),
             guard: None,
             body: self.route_exit(span, exit, Some(Box::new(error))),
-            cleanup: Vec::new(),
         };
         Ok(self.node(span, ok, C::Catch(Box::new(value), Box::new(failure))))
     }

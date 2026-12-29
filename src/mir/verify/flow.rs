@@ -264,8 +264,10 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     _ => {}
                 }
             }
-            if matches!(blk.terminator, Terminator::Return(_))
-                && !f.outstanding_gpu_slots.is_empty()
+            if matches!(
+                blk.terminator,
+                Terminator::Return(_) | Terminator::Complete { .. }
+            ) && !f.outstanding_gpu_slots.is_empty()
             {
                 self.err(
                     VerifyErrorKind::DrainViolation,
@@ -324,6 +326,21 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     _ => {}
                 }
                 let mut out = f.clone();
+                // Generic provider boundaries produce a pending value rather
+                // than forwarding an SSA argument from the predecessor.
+                let implicit = match blk.terminator {
+                    Terminator::Yield { .. } => Some(1),
+                    Terminator::OpenAccessor(_) if !P::IS_SPECIALIZED && index == 1 => Some(0),
+                    _ => None,
+                };
+                if let Some(route) = implicit
+                    && let Some(&v) = b.blocks[edge.target].params.first()
+                    && matches!(b.values[v].ty, MirTy::PendingExit(_))
+                {
+                    out.active.push(BTreeSet::new());
+                    let origin = out.begin_lineage(v);
+                    out.define(v, BTreeSet::from([route]), BTreeSet::from([origin]));
+                }
                 if let Some(d) = dispatch
                     && let Some(v) = d.pending
                 {

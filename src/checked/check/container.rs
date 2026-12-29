@@ -187,8 +187,6 @@ impl Checker<'_> {
                 id,
                 span,
                 ty,
-                origins: OriginSet::new(),
-                loans: vec![],
                 acquisition,
                 kind,
             }
@@ -269,11 +267,11 @@ impl Checker<'_> {
                 statements: vec![],
                 tail: Some(Box::new(tail)),
                 ty,
-                cleanup: vec![],
                 exit: Some(Exit::Return),
             },
             boundary: FunctionBoundary::Safe,
             may_suspend: false,
+            closure: None,
             once_captures: vec![],
             span,
         });

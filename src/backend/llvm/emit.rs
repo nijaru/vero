@@ -585,7 +585,7 @@ impl<'a> ModuleEmitter<'a> {
                     let slot = func.alloca(&LlvmType::Ptr);
                     local_slots.push(LocalStorage::Slot(slot));
                 }
-                LocalKind::User | LocalKind::Temp => {
+                LocalKind::User | LocalKind::Temp | LocalKind::SiteTag { .. } => {
                     if local.borrowed {
                         let slot = func.alloca(&LlvmType::Ptr);
                         local_slots.push(LocalStorage::IndirectPtrSlot(slot));
@@ -1295,7 +1295,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             InstKind::Acquire(access_id) => {
                 let place_id = self.body.semantics.accesses[*access_id].place;
                 let res_id = result.expect("Acquire defines a result");
-                let res_ty = layout_of(self.module.program, self.mir_val_ty(res_id)).ty;
+                let res_ty = layout_of(self.module.program, &self.body.places[place_id].ty).ty;
                 let ptr = self.addr_of_place(cur, place_id, span);
                 let acquisition = self.body.semantics.accesses[*access_id].acquisition;
                 self.acquired.insert(res_id, (ptr.clone(), acquisition));
@@ -1334,7 +1334,12 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                         (place_ty, self.addr_of_place(cur, id, span))
                     }
                 };
-                if let Some(op) = plan.op {
+                if self.body.semantics.tentative_stores.contains(store_id) {
+                    // The scrutinee still owns these bits, including on guard rejection.
+                    if rhs.ty.has_abi_slot() {
+                        self.func.store(*cur, &rhs, &ptr);
+                    }
+                } else if let Some(op) = plan.op {
                     let prev_ty = layout_of(self.module.program, &place_ty).ty;
                     let prev = self.func.load(*cur, &ptr, prev_ty);
                     let value = self.emit_binary(cur, op, &place_ty, &prev, &rhs, span);
@@ -2323,8 +2328,15 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 self.func.switch_i32(cur, &tag, &def_label, &cases);
             }
             Terminator::OpenAccessor(open_id) => {
-                let edge = self.body.semantics.opens[*open_id].provider_entry.clone();
+                let crate::mir::OpenTarget::Inlined(edge) =
+                    self.body.semantics.opens[*open_id].target.clone()
+                else {
+                    unreachable!()
+                };
                 self.emit_edge_br(cur, &edge);
+            }
+            Terminator::Yield { .. } | Terminator::Complete { .. } => {
+                unreachable!("generic provider")
             }
             Terminator::AccessorYield(yield_id) => {
                 let edge = self.body.semantics.yields[*yield_id].caller_body.clone();

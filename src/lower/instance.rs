@@ -6,6 +6,8 @@ use super::{
 };
 use crate::checked::{LocalId as CheckedLocal, ParameterBinder, VariantId};
 use crate::mir::*;
+mod accessors;
+use accessors::Context;
 
 #[derive(Default)]
 struct Frame {
@@ -19,8 +21,6 @@ struct Frame {
     work: Vec<BlockId>,
     opens: BTreeMap<OpenId, OpenId>,
     pending: BTreeMap<PendingExitId, PendingExitId>,
-    // Keep provider targets in the frame that owns their substitutions.
-    waiting: Vec<(OpenId, usize, BlockId)>,
 }
 
 struct Expansion {
@@ -77,15 +77,12 @@ fn pending_blocks(input: &Body<Type, Generic>) -> BTreeMap<PendingExitId, BTreeS
 }
 
 struct Instance<'s, 'p> {
-    pending_blocks: BTreeMap<PendingExitId, BTreeSet<BlockId>>,
+    cx: Context<'p>,
     resumed: BTreeSet<OpenId>,
     emitted: BTreeSet<BlockId>,
     sites: BTreeMap<OpenId, Vec<(BlockId, Option<BlockId>)>>,
     spec: &'s mut Specializer<'p>,
-    input: &'p Body<Type, Generic>,
     out: Body<Type, Specialized>,
-    frame: Frame,
-    pack: Vec<LocalId>,
     src_local_ty: BTreeMap<LocalId, Type>,
     src_val_ty: BTreeMap<ValueId, Type>,
     functions: BTreeMap<ValueId, FnId>,
@@ -93,9 +90,6 @@ struct Instance<'s, 'p> {
     zeros: BTreeSet<ValueId>,
     // Block IDs here are in the output namespace, unique across expansions.
     exits: BTreeSet<BlockId>,
-    spread: BTreeSet<ValueId>,
-    block: BlockId,
-    origin: OriginId,
 }
 impl<'p> Specializer<'p> {
     pub(super) fn instantiate(
@@ -113,34 +107,18 @@ impl<'p> Specializer<'p> {
         out.semantics.exit_sites = input.semantics.exit_sites.clone();
         out.semantics.traps = input.semantics.traps.clone();
         let mut i = Instance {
-            pending_blocks: pending_blocks(input),
+            cx: Context::new(input, subst),
             resumed: BTreeSet::new(),
             emitted: BTreeSet::new(),
             sites: BTreeMap::new(),
             spec: self,
-            input,
             out,
-            frame: Frame {
-                subst,
-                ..Default::default()
-            },
-            pack: vec![],
             src_local_ty: BTreeMap::new(),
             src_val_ty: BTreeMap::new(),
             functions: BTreeMap::new(),
             addresses: BTreeMap::new(),
             zeros: BTreeSet::new(),
             exits: BTreeSet::new(),
-            spread: input
-                .semantics
-                .calls
-                .iter()
-                .flat_map(|c| c.args.iter())
-                .filter(|a| a.is_pack_spread)
-                .map(|a| a.value)
-                .collect(),
-            block: BlockId(0),
-            origin: OriginId(0),
         };
         let mut params: Vec<_> = input
             .locals
@@ -158,13 +136,13 @@ impl<'p> Specializer<'p> {
                     .src
                     .parameter_binder(i.spec.src.functions[fid.0].params[index].span)
             {
-                let Type::Tuple(elements) = i.frame.subst[slot].clone() else {
+                let Type::Tuple(elements) = i.cx.frame.subst[slot].clone() else {
                     unreachable!()
                 };
                 for (offset, ty) in elements.into_iter().enumerate() {
                     let n = i.param(l, intent, ty);
                     i.out.locals[n].checked_local = Some(CheckedLocal(input.locals.len() + offset));
-                    i.pack.push(n);
+                    i.cx.pack.push(n);
                 }
             } else {
                 let ty = l
@@ -173,7 +151,7 @@ impl<'p> Specializer<'p> {
                     .cloned()
                     .unwrap_or_else(|| i.concrete(&l.ty));
                 let n = i.param(l, intent, ty);
-                i.frame.locals.insert(id, n);
+                i.cx.frame.locals.insert(id, n);
             }
         }
         i.out.entry = i.schedule(input.entry);
@@ -184,7 +162,7 @@ impl<'p> Specializer<'p> {
 }
 impl Instance<'_, '_> {
     fn concrete(&self, t: &Type) -> Type {
-        self.spec.concrete(t, &self.frame.subst)
+        self.spec.concrete(t, &self.cx.frame.subst)
     }
     fn mono(&mut self, t: &Type) -> Type {
         self.spec.mono_type(&self.concrete(t))
@@ -204,10 +182,14 @@ impl Instance<'_, '_> {
         self.refined_local(id, None)
     }
     fn refined_local(&mut self, id: LocalId, refined: Option<Type>) -> LocalId {
-        if let Some(&n) = self.frame.locals.get(&id) {
+        if let Some(&n) = self.cx.frame.locals.get(&id) {
             return n;
         }
-        let mut l = self.input.locals[id].clone();
+        let mut l = self.cx.input.locals[id].clone();
+        l.origin = self.cx.origin(l.origin);
+        if self.cx.inline.is_some() {
+            l.name = format!("{}::{}", self.cx.input.stable_key.owner_name, l.name);
+        }
         let ty = refined.unwrap_or_else(|| self.concrete(&l.ty));
         l.ty = self.spec.mono_type(&ty);
         // The provider may prepare storage before its activation is opened.
@@ -216,8 +198,8 @@ impl Instance<'_, '_> {
         }
         let n = self.out.locals.push(l);
         self.src_local_ty.insert(n, ty);
-        self.frame.locals.insert(id, n);
-        for o in self.input.obligations.iter() {
+        self.cx.frame.locals.insert(id, n);
+        for o in self.cx.input.obligations.iter() {
             let kind = match o.kind {
                 ObligationKind::DropLocal(x) if x == id => ObligationKind::DropLocal(n),
                 ObligationKind::TaskScope(x) if x == id => ObligationKind::TaskScope(n),
@@ -227,7 +209,7 @@ impl Instance<'_, '_> {
             };
             self.out.obligations.push(Obligation {
                 kind,
-                scope: o.scope,
+                scope: self.cx.scope(o.scope),
             });
         }
         n
@@ -238,7 +220,7 @@ impl Instance<'_, '_> {
         }
     }
     fn place(&mut self, id: PlaceId) -> PlaceId {
-        let mut p = self.input.places[id].clone();
+        let mut p = self.cx.input.places[id].clone();
         p.root = self.local(p.root);
         p.ty = if p.projections.is_empty() {
             self.out.locals[p.root].ty.clone()
@@ -310,42 +292,55 @@ impl Instance<'_, '_> {
         self.out.places.push(p)
     }
     fn place_src(&self, id: PlaceId) -> Type {
-        let p = &self.input.places[id];
+        let p = &self.cx.input.places[id];
         if p.projections.is_empty()
-            && let Some(root) = self.frame.locals.get(&p.root)
+            && let Some(root) = self.cx.frame.locals.get(&p.root)
         {
             return self.src_local_ty[root].clone();
         }
         self.concrete(&p.ty)
     }
     fn in_parent<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let mut expansion = self.frame.expansion.take().unwrap();
-        std::mem::swap(&mut self.frame, &mut expansion.parent);
+        let mut expansion = self.cx.frame.expansion.take().unwrap();
+        std::mem::swap(&mut self.cx.frame, &mut expansion.parent);
         let result = f(self);
-        std::mem::swap(&mut self.frame, &mut expansion.parent);
-        self.frame.expansion = Some(expansion);
+        std::mem::swap(&mut self.cx.frame, &mut expansion.parent);
+        self.cx.frame.expansion = Some(expansion);
         result
     }
     fn pending(&mut self, id: PendingExitId) -> PendingExitId {
-        if let Some(&n) = self.frame.pending.get(&id) {
+        if let Some(inline) = &self.cx.inline
+            && self
+                .cx
+                .input
+                .semantics
+                .provider
+                .as_ref()
+                .is_some_and(|p| p.pending_spec == id)
+        {
+            return self.out.semantics.opens[inline.activation].pending_spec;
+        }
+        if let Some(&n) = self.cx.frame.pending.get(&id) {
             return n;
         }
         // A discarded branch may have interned the cleanup outside this
         // iteration without ever materializing its pending type there.
-        if let Some(e) = &self.frame.expansion
+        if let Some(e) = &self.cx.frame.expansion
             && self
+                .cx
                 .pending_blocks
                 .get(&id)
                 .is_some_and(|blocks| blocks.iter().any(|&b| !e.owns(b)))
         {
             let mapped = self.in_parent(|s| s.pending(id));
-            self.frame.pending.insert(id, mapped);
+            self.cx.frame.pending.insert(id, mapped);
             return mapped;
         }
-        let mut spec = self.input.semantics.pending_specs[id].clone();
+        let mut spec = self.cx.input.semantics.pending_specs[id].clone();
         for r in &mut spec.routes {
             if let Some(t) = &r.payload_ty {
-                r.payload_ty = Some(self.ty(t, None).0)
+                let ty = self.ty(t, None).0;
+                r.payload_ty = (!self.erased(&ty)).then_some(ty);
             }
         }
         spec.allowed_gpu_slots = spec
@@ -354,7 +349,7 @@ impl Instance<'_, '_> {
             .map(|l| self.local(*l))
             .collect();
         let n = self.out.semantics.pending_specs.push(spec);
-        self.frame.pending.insert(id, n);
+        self.cx.frame.pending.insert(id, n);
         n
     }
     fn ty(&mut self, t: &MirTy<Type>, refined: Option<Type>) -> (MirTy<Type>, Option<Type>) {
@@ -372,12 +367,25 @@ impl Instance<'_, '_> {
                 )
             }
             MirTy::PendingExit(id) => (MirTy::PendingExit(self.pending(*id)), None),
-            MirTy::SiteTag(id) => (MirTy::SiteTag(self.activation(*id)), None),
+            MirTy::SiteTag(_) => unreachable!("site tags are introduced by finish_sites"),
             MirTy::GpuScopeSlot => (MirTy::GpuScopeSlot, None),
         }
     }
+    fn erased(&self, ty: &MirTy<Type>) -> bool {
+        matches!(ty, MirTy::PendingExit(id) if !self.out.semantics.pending_specs[*id].has_representation())
+    }
+    fn optional(&mut self, value: Option<ValueId>) -> Option<ValueId> {
+        let v = value?;
+        if let MirTy::PendingExit(id) = self.cx.input.values[v].ty {
+            let spec = self.pending(id);
+            if !self.out.semantics.pending_specs[spec].has_representation() {
+                return None;
+            }
+        }
+        Some(self.val(v))
+    }
     fn val(&self, id: ValueId) -> ValueId {
-        self.frame.values[&id]
+        self.cx.frame.values[&id]
     }
     pub(super) fn src(&self, id: ValueId) -> Type {
         self.src_val_ty[&id].clone()
@@ -398,7 +406,7 @@ impl Instance<'_, '_> {
     // Reservations and actual transfers must resolve through the same owner.
     // In particular, a labeled transfer may skip several expansion frames.
     fn map_block(&mut self, b: BlockId, schedule: bool) -> BlockId {
-        let mut frame = &mut self.frame;
+        let mut frame = &mut self.cx.frame;
         while let Some(e) = &mut frame.expansion {
             if b == e.continuing || b == e.merge {
                 let mapped = frame.blocks[&b];
@@ -425,8 +433,12 @@ impl Instance<'_, '_> {
     }
     fn edge(&mut self, e: &mut Edge) {
         e.target = self.schedule(e.target);
-        for a in &mut e.arguments {
-            *a = self.val(*a)
+        if !e.arguments.is_empty() {
+            e.arguments = e
+                .arguments
+                .iter()
+                .filter_map(|&v| self.optional(Some(v)))
+                .collect();
         }
     }
     fn tree(&mut self) -> &mut RegionTree {
@@ -436,64 +448,24 @@ impl Instance<'_, '_> {
         t
     }
     fn run(&mut self) -> Result<()> {
-        loop {
-            self.drain_blocks()?;
-            if self.frame.waiting.is_empty() {
-                return Ok(());
-            }
-            // The shared caller may live outside several provider loops.
-            // Keep this iteration alive until its caller's reachability is known.
-            if self
-                .frame
-                .waiting
-                .iter()
-                .any(|(id, ..)| !self.resumed.contains(id))
-            {
-                self.drain_callers()?;
-            }
-            for (open, index, target) in std::mem::take(&mut self.frame.waiting) {
-                if self.resumed.contains(&open) {
-                    let mapped = self.schedule(target);
-                    self.sites.get_mut(&open).unwrap()[index].1 = Some(mapped);
-                } else {
-                    self.frame.waiting.push((open, index, target));
-                }
-            }
-            if self.frame.work.is_empty() {
-                return Ok(());
-            }
-        }
-    }
-    fn drain_callers(&mut self) -> Result<()> {
-        if self.frame.expansion.is_some() {
-            self.in_parent(|s| {
-                if !s.frame.work.is_empty() {
-                    s.run()?;
-                }
-                s.drain_callers()
-            })?;
-        }
-        Ok(())
-    }
-    fn drain_blocks(&mut self) -> Result<()> {
-        let input = self.input;
+        let input = self.cx.input;
         let Structure::Structured(tree) = &input.structure else {
             unreachable!()
         };
-        'blocks: while let Some(old) = self.frame.work.pop() {
-            let b = self.frame.blocks[&old];
+        'blocks: while let Some(old) = self.cx.frame.work.pop() {
+            let b = self.cx.frame.blocks[&old];
             assert!(self.emitted.insert(b), "duplicate MIR block {b:?}");
-            self.block = b;
+            self.cx.block = b;
             let block = &input.blocks[old];
             if tree.cleanup_entries.contains(&old) {
                 self.tree().cleanup_entries.insert(b);
             }
             for &v in &block.params {
                 let def = &input.values[v];
-                if matches!(def.ty, MirTy::SiteTag(_)) {
+                let (ty, src) = self.ty(&def.ty, None);
+                if self.erased(&ty) {
                     continue;
                 }
-                let (ty, src) = self.ty(&def.ty, None);
                 let kind = ValueKind::BlockParam {
                     block: b,
                     index: self.out.blocks[b].params.len() as u32,
@@ -501,21 +473,23 @@ impl Instance<'_, '_> {
                 let n = self.out.values.push(ValueDef {
                     ty,
                     kind,
-                    origin: def.origin,
+                    origin: self.cx.origin(def.origin),
                 });
                 self.out.blocks[b].params.push(n);
-                self.frame.values.insert(v, n);
+                self.cx.frame.values.insert(v, n);
                 if let Some(t) = src {
                     self.src_val_ty.insert(n, t);
                 }
             }
             for inst in &block.instructions {
-                self.origin = inst.origin;
-                if inst
-                    .result
-                    .is_some_and(|v| matches!(input.values[v].ty, MirTy::SiteTag(_)))
+                self.cx.origin = self.cx.origin(inst.origin);
+                if let Some(v) = inst.result
+                    && let MirTy::PendingExit(id) = input.values[v].ty
                 {
-                    continue;
+                    let mapped = self.pending(id);
+                    if !self.out.semantics.pending_specs[mapped].has_representation() {
+                        continue;
+                    }
                 }
                 if self.instruction(inst)?.is_break() {
                     continue 'blocks;
@@ -561,9 +535,11 @@ impl Instance<'_, '_> {
         Ok(())
     }
     fn scalar(&self, e: &MirComptimeExpr) -> Result<Constant> {
-        self.spec
-            .src
-            .eval_scalar_with_locals(&e.0, &self.frame.subst, &self.frame.induction)
+        e.evaluate(
+            self.spec.src,
+            &self.cx.frame.subst,
+            &self.cx.frame.induction,
+        )
     }
     fn expand(&mut self, plan: &ComptimeLoopPlan, inner: std::ops::Range<usize>) -> Result<()> {
         let (entry, continuing, merge, start, count) = match plan {
@@ -601,16 +577,17 @@ impl Instance<'_, '_> {
                 *continuing,
                 *merge,
                 0,
-                self.spec.reserve_iterations(Some(self.pack.len()), *span)?,
+                self.spec
+                    .reserve_iterations(Some(self.cx.pack.len()), *span)?,
             ),
         };
         let after = self.reserve(merge);
-        let mut current = self.block;
+        let mut current = self.cx.block;
         // Only actual edges to a boundary advance an iteration or reach the
         // merge. Reserving a block for a region marker is not an edge.
         for index in 0..count {
-            let parent = Box::new(std::mem::take(&mut self.frame));
-            self.frame = Frame {
+            let parent = Box::new(std::mem::take(&mut self.cx.frame));
+            self.cx.frame = Frame {
                 subst: parent.subst.clone(),
                 induction: parent.induction.clone(),
                 locals: parent.locals.clone(),
@@ -625,15 +602,15 @@ impl Instance<'_, '_> {
                 }),
                 ..Frame::default()
             };
-            self.frame.blocks.insert(merge, after);
+            self.cx.frame.blocks.insert(merge, after);
             let next = if index + 1 == count {
                 after
             } else {
                 self.fresh()
             };
             self.tree().expanded.insert(current, (next, after));
-            self.frame.blocks.insert(continuing, next);
-            self.block = current;
+            self.cx.frame.blocks.insert(continuing, next);
+            self.cx.block = current;
             match plan {
                 ComptimeLoopPlan::Range {
                     checked_induction,
@@ -642,7 +619,10 @@ impl Instance<'_, '_> {
                 } => {
                     let value = start + index as i128;
                     if let Some(id) = checked_induction {
-                        self.frame.induction.insert(*id, Constant::Integer(value));
+                        self.cx
+                            .frame
+                            .induction
+                            .insert(*id, Constant::Integer(value));
                     }
                     if let Some(id) = mir_induction {
                         let root = self.local(*id);
@@ -662,20 +642,20 @@ impl Instance<'_, '_> {
                     inner_locals,
                     ..
                 } => {
-                    let local = self.pack[index];
-                    self.frame.subst[*witness_slot] = self.src_local_ty[&local].clone();
+                    let local = self.cx.pack[index];
+                    self.cx.frame.subst[*witness_slot] = self.src_local_ty[&local].clone();
                     if let Some(id) = binding {
-                        self.frame.locals.insert(*id, local);
+                        self.cx.frame.locals.insert(*id, local);
                     }
                     for id in inner_locals {
-                        self.frame.locals.remove(id);
+                        self.cx.frame.locals.remove(id);
                     }
                 }
             }
             let first = self.schedule(entry);
             self.out.blocks[current].terminator = Terminator::Goto(Edge::goto(first));
             self.run()?;
-            self.frame = *self.frame.expansion.take().unwrap().parent;
+            self.cx.frame = *self.cx.frame.expansion.take().unwrap().parent;
             if next == after || !self.exits.remove(&next) {
                 break;
             }

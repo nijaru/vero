@@ -12,7 +12,7 @@ pub(super) struct BoundFact {
 // Dependency.component is the owning provider's exact place, not a leaf
 // inside its representation. The operation is a checked declaration slot.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Key {
+pub(crate) struct Key {
     pub operation: LendingOperation,
     pub path: Vec<String>,
 }
@@ -157,7 +157,7 @@ fn substitution<'a>(
         return;
     };
     let Some(op) = src.operation.first() else {
-        return add(arg, Builder::mode_for_source(src));
+        return add(arg, Contracts::mode_for_source(src));
     };
     let project = |fallback| TransferMode::Project(Key::source(src), Box::new(fallback));
     let step = || TransferMode::Step(Key::source(src));
@@ -174,7 +174,7 @@ fn substitution<'a>(
                 add(
                     arg,
                     project(if input.inherited {
-                        Builder::mode_for_source(input)
+                        Contracts::mode_for_source(input)
                     } else {
                         step()
                     }),
@@ -236,7 +236,7 @@ fn implementation<'a>(
 // A result forwarded from an input is conditional on the receiver's
 // operation actually selecting that input. Keep that proof on the loan.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Application {
+pub(crate) struct Application {
     pub receiver: Footprint,
     pub operation: Key,
     pub input: usize,
@@ -265,56 +265,61 @@ pub(super) fn call_bounds<'b>(
     contract.bounds(input)
 }
 
-impl Builder<'_> {
+impl Analyzer<'_> {
     // A directly forwarded capture can require its own inherited publication.
     // Discharge that precondition on the acquired environment value, before
     // the closure escapes. Do not infer cross-argument or selected bounds.
     pub(super) fn capture_requirements(
         &self,
         params: &[CheckedParam],
-        states: &[Option<State>],
+        states: &States,
     ) -> BTreeMap<LocalId, Vec<LendingBound>> {
         let mut required = BTreeMap::<_, Vec<_>>::new();
-        for (node, state) in self.graph.iter().zip(states) {
-            let Event::Require {
-                argument: Slot::Expr(id),
+        for (&node, state) in states {
+            let Some(op) = self.body.operation(node) else {
+                continue;
+            };
+            for sem::Requirement {
+                argument: id,
                 allowed,
                 bound,
                 ..
-            } = &node.event
-            else {
-                continue;
-            };
-            let [source] = allowed.as_slice() else {
-                continue;
-            };
-            if source.slot != Slot::Expr(*id) || !matches!(source.mode, TransferMode::WholeValue) {
-                continue;
+            } in &op.requirements
+            {
+                let [source] = allowed.as_slice() else {
+                    continue;
+                };
+                if source.source != sem::Source::Value(*id)
+                    || !matches!(source.mode, TransferMode::WholeValue)
+                {
+                    continue;
+                }
+                let Some(place) = self.facts().accesses.get(id).filter(|g| g.base_len == 0) else {
+                    continue;
+                };
+                let root = state
+                    .receivers
+                    .get(&Slot::Value(*id))
+                    .copied()
+                    .unwrap_or(self.body.local(place.root));
+                let Some(index) = self
+                    .captures
+                    .params
+                    .clone()
+                    .find(|&i| params[i].local == root)
+                else {
+                    continue;
+                };
+                let mut requirement = bound.clone();
+                requirement.sources = vec![DependencySource::inherited(index, vec![])];
+                required.entry(root).or_default().push(requirement);
             }
-            let Some(place) = self.places.get(id).filter(|p| p.path.is_empty()) else {
-                continue;
-            };
-            let Some(state) = state else { continue };
-            let root = state
-                .receivers
-                .get(&Slot::Expr(*id))
-                .copied()
-                .unwrap_or(place.root);
-            let Some(index) = self
-                .capture_bindings
-                .params
-                .clone()
-                .find(|&i| params[i].local == root)
-            else {
-                continue;
-            };
-            let mut requirement = bound.clone();
-            requirement.sources = vec![DependencySource::inherited(index, vec![])];
-            required.entry(root).or_default().push(requirement);
         }
         required
     }
+}
 
+impl Contracts<'_> {
     pub(super) fn record_application(
         &self,
         target: &CallTarget,
@@ -334,17 +339,17 @@ impl Builder<'_> {
                 if arg.parameter >= names.len() {
                     return;
                 }
-                callee.id
+                callee.as_ref()
             }
             _ if arg.parameter != 0 => {
                 let Some(receiver) = args.iter().find(|a| a.parameter == 0) else {
                     return;
                 };
-                receiver.value.id
+                &receiver.value
             }
             _ => return,
         };
-        let Some(place) = self.places.get(&receiver) else {
+        let Some(place) = self.place(receiver) else {
             return;
         };
         let app = Application {
@@ -364,10 +369,10 @@ impl Builder<'_> {
         for bound in bounds.iter().filter(|b| b.growth == growth) {
             let mut add = |arg: &CheckedArgument, mode| {
                 result.push(Transfer {
-                    slot: Slot::Expr(arg.value.id),
+                    slot: Operand::Expr(arg.value.id),
                     component: vec![],
                     mode: TransferMode::Publish(Key::bound(bound), Box::new(mode)),
-                    place: self.places.get(&arg.value.id).cloned(),
+                    place: self.place(&arg.value),
                     window: Some((None, None)),
                     coerced: false,
                 })

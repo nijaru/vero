@@ -59,6 +59,12 @@ use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
 use ast::{Condition, ExprKind as E, ForHead, PatternKind as P, StmtKind};
 
+#[derive(Clone, Copy)]
+pub(super) enum Owner {
+    Function(FnId),
+    Test(usize),
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     checker: &mut Checker<'_>,
@@ -70,9 +76,13 @@ pub(super) fn check(
     ret: Type,
     err: Option<Type>,
     accessor: Option<(FnId, CheckedAccessor)>,
-    function: Option<FnId>,
+    owner: Owner,
     source: &ast::Block,
 ) -> Result<(Vec<CheckedLocal>, CheckedBlock)> {
+    let function = match owner {
+        Owner::Function(id) => Some(id),
+        Owner::Test(_) => None,
+    };
     let in_unsafe = function
         .is_some_and(|id| checker.checked.functions[id.0].boundary == FunctionBoundary::Unsafe);
     let reporting = function.is_some() && function == checker.reporting_entry;
@@ -137,11 +147,11 @@ pub(super) fn check(
         }
         .check(&block)?;
     }
-    let exit = if body.err.is_some() {
+    block.exit = Some(if body.err.is_some() {
         Exit::ReturnOk
     } else {
         Exit::Return
-    };
+    });
     let is_drop = body
         .env
         .impl_trait
@@ -150,17 +160,30 @@ pub(super) fn check(
     let lending = function
         .map(|id| body.checker.checked.functions[id.0].lending.clone())
         .unwrap_or_default();
+    let program = &body.checker.checked;
+    let env = crate::mir::GenericTypeEnv::new(program);
+    let mut mir = match owner {
+        Owner::Function(id) => {
+            let mut mir = crate::mir::lower::function_body(program, &env, id, &body.locals, &block);
+            ownership::record_grants(program, params, &mut block, &mut mir.0);
+            ownership::validate_body(program, id, &mir.0)?;
+            mir
+        }
+        Owner::Test(index) => crate::mir::lower::test_body(
+            program,
+            &env,
+            index,
+            &program.tests[index],
+            &body.locals,
+            &block,
+        ),
+    };
     ownership::check(
         body.checker,
         &body.env.generics,
         params,
         &body.locals,
         from,
-        &mut block,
-        exit,
-        body.accessor
-            .as_ref()
-            .is_some_and(|(_, contract)| contract.always),
         is_drop,
         &ownership::CaptureBindings {
             lending,
@@ -169,7 +192,13 @@ pub(super) fn check(
         },
         &[],
         None,
+        &mut mir,
     )?;
+    let program = &mut body.checker.checked;
+    match owner {
+        Owner::Function(id) => program.mir.functions.insert(id, mir),
+        Owner::Test(index) => program.mir.tests.insert(index, mir),
+    };
     Ok((body.locals, block))
 }
 
@@ -623,8 +652,6 @@ impl Body<'_, '_> {
             ty,
             kind,
             acquisition: None,
-            origins: OriginSet::new(),
-            loans: Vec::new(),
         }
     }
 }

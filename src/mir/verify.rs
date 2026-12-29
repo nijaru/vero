@@ -2,7 +2,7 @@
 
 use super::{
     BlockId, Body, Edge, Idx, InstKind, LocalId, LocalKind, MirTy, MirTypeEnv, ObligationOp,
-    OpenId, PendingExitId, Phase, Region, Structure, Terminator, ValueId, ValueKind,
+    OpenId, OpenTarget, PendingExitId, Phase, Region, Structure, Terminator, ValueId, ValueKind,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -253,6 +253,28 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 for used in inst_uses(self.body, &inst.kind) {
                     self.check_dominates(dom, &defined, used, bb, Some(inst_pos));
                 }
+                if !P::IS_SPECIALIZED
+                    && matches!(
+                        inst.kind,
+                        InstKind::Device(crate::mir::DeviceInst::Barrier { .. })
+                    )
+                {
+                    if let Some(&receiver) = self
+                        .body
+                        .semantics
+                        .provenance
+                        .barrier_receivers
+                        .get(&inst.id)
+                    {
+                        self.check_dominates(dom, &defined, receiver, bb, Some(inst_pos));
+                    } else {
+                        self.err(
+                            VerifyErrorKind::SsaViolation,
+                            Some(bb),
+                            "generic barrier has no workgroup receiver",
+                        );
+                    }
+                }
             }
             for used in term_uses(self.body, &block.terminator) {
                 self.check_dominates(dom, &defined, used, bb, None);
@@ -315,6 +337,16 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         edge: &Edge,
     ) {
         let target = &self.body.blocks[edge.target];
+        // Generic suspension edges supply implicit results. Their signatures
+        // are checked against the corresponding activation below.
+        if !P::IS_SPECIALIZED
+            && matches!(
+                self.body.blocks[pred].terminator,
+                Terminator::OpenAccessor(_) | Terminator::Yield { .. } | Terminator::Resume(_)
+            )
+        {
+            return;
+        }
         if edge.arguments.len() != target.params.len() {
             self.err(
                 VerifyErrorKind::SsaViolation,
@@ -688,7 +720,30 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         );
                     }
                 }
-                Terminator::Return(val) => match val {
+                Terminator::Yield { address, resume } => {
+                    let provider = sem.provider.as_ref().unwrap();
+                    if self.body.values[*address].ty != MirTy::PlaceRef(provider.yielded_ty.clone())
+                        || !resume.arguments.is_empty()
+                        || !matches!(self.body.blocks[resume.target].params.as_slice(), [v] if self.body.values[*v].ty == MirTy::PendingExit(provider.pending_spec))
+                    {
+                        self.err(
+                            VerifyErrorKind::ActivationAffinity,
+                            Some(bb),
+                            "invalid standalone yield",
+                        );
+                    }
+                }
+                Terminator::Complete { pending, .. }
+                    if self.body.values[*pending].ty
+                        != MirTy::PendingExit(sem.provider.as_ref().unwrap().pending_spec) =>
+                {
+                    self.err(
+                        VerifyErrorKind::ActivationAffinity,
+                        Some(bb),
+                        "invalid provider completion",
+                    )
+                }
+                Terminator::Return(val) | Terminator::Complete { result: val, .. } => match val {
                     Some(v) => {
                         if self.body.values[*v].ty != MirTy::Value(self.body.return_ty.clone()) {
                             self.err(
@@ -879,11 +934,95 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
 
         // Validate static Resume/Yield plans against their OpenPlans.
         for (open_id, open) in sem.opens.iter_enumerated() {
-            if sem.pending_specs.get(open.pending_spec).is_none() {
+            let OpenTarget::Call {
+                receiver,
+                args,
+                hit,
+                finish,
+            } = &open.target
+            else {
+                continue;
+            };
+            let Some(f) = self
+                .env
+                .program()
+                .functions
+                .get(open.accessor.0)
+                .filter(|f| f.accessor.is_some())
+            else {
                 self.err(
                     VerifyErrorKind::ActivationAffinity,
                     None,
-                    format!("OpenPlan({}) references missing PendingExitSpec", open_id.0),
+                    "missing accessor signature",
+                );
+                continue;
+            };
+            if open.type_args.len() != f.generics.params.len() {
+                self.err(
+                    VerifyErrorKind::ActivationAffinity,
+                    None,
+                    "wrong accessor type argument count",
+                );
+                continue;
+            }
+            let spec = &sem.pending_specs[open.pending_spec];
+            let pending = spec
+                .has_representation()
+                .then_some(MirTy::PendingExit(open.pending_spec));
+            let result = self
+                .env
+                .resolve_type(&f.call_type().substitute(&open.type_args));
+            let result = (!self.env.is_void(&result)).then_some(MirTy::Value(result));
+            let params = |edge: &Edge| {
+                self.body.blocks[edge.target]
+                    .params
+                    .iter()
+                    .map(|&v| &self.body.values[v].ty)
+            };
+            let accessor = f.accessor.as_ref().unwrap();
+            let binding = self
+                .env
+                .resolve_type(&accessor.ty.substitute(&open.type_args));
+            let mut seen = BTreeSet::from([0]);
+            let valid_inputs = f.params.first().is_some_and(|p| {
+                self.body.values[*receiver].ty
+                    == MirTy::PlaceRef(self.env.resolve_type(&p.ty.substitute(&open.type_args)))
+            }) && args.len() + 1 == f.params.len()
+                && args.iter().all(|&(index, value)| {
+                    seen.insert(index)
+                        && f.params.get(index).is_some_and(|p| {
+                            self.valid_argument(
+                                value,
+                                p.intent,
+                                &p.ty.substitute(&open.type_args),
+                                true,
+                            )
+                        })
+                })
+                && open.callable_args.iter().eq(args
+                    .iter()
+                    .filter(|(i, _)| matches!(f.params[*i].ty, crate::checked::Type::Callable(_))));
+            let yielded = MirTy::PlaceRef(binding.clone());
+            if open.yield_site_count != 0
+                || open.always != accessor.always
+                || open.fallible != f.result_header_err.is_some()
+                || spec
+                    .routes
+                    .first()
+                    .is_some_and(|r| r.route == super::PendingRoute::Miss)
+                    == f.guaranteed_yield()
+                || !valid_inputs
+                || self.body.locals[open.binding].ty != binding
+                || !hit.arguments.is_empty()
+                || !finish.arguments.is_empty()
+                || !params(hit).eq([&yielded])
+                || !params(finish).eq(pending.iter().chain(&result))
+                || !matches!(self.body.blocks[finish.target].terminator,Terminator::DispatchPending(d) if sem.dispatches[d].spec == open.pending_spec)
+            {
+                self.err(
+                    VerifyErrorKind::ActivationAffinity,
+                    None,
+                    format!("invalid generic interface for open#{}", open_id.0),
                 );
             }
         }
@@ -930,6 +1069,17 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     None,
                     "resume pending type mismatch",
                 );
+            }
+            if let OpenTarget::Call { finish, .. } = &open.target {
+                if !matches!(&*resume.targets, [t] if t.site_index == 0 && t.edge.target == finish.target && &*t.edge.arguments == resume.pending.as_slice())
+                {
+                    self.err(
+                        VerifyErrorKind::ActivationAffinity,
+                        None,
+                        "invalid generic resume continuation",
+                    );
+                }
+                continue;
             }
             let mut sites = BTreeSet::new();
             for target in &resume.targets {
@@ -1024,8 +1174,17 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         continue;
                     }
                     state[idx] = ActivationState::ProviderPreYield;
-                    let target = sem.opens[*open_id].provider_entry.target;
-                    worklist.push_back((target, state.clone()));
+                    let open = &sem.opens[*open_id];
+                    match &open.target {
+                        OpenTarget::Inlined(entry) => worklist.push_back((entry.target, state)),
+                        OpenTarget::Call { hit, finish, .. } => {
+                            if !open.always || open.fallible {
+                                worklist.push_back((finish.target, state.clone()));
+                            }
+                            state[idx] = ActivationState::CallerYielded(0);
+                            worklist.push_back((hit.target, state));
+                        }
+                    }
                 }
                 Terminator::AccessorYield(yield_id) => {
                     let y = &sem.yields[*yield_id];
@@ -1110,7 +1269,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         worklist.push_back((arm.edge.target, state.clone()));
                     }
                 }
-                Terminator::Return(_) => {
+                Terminator::Return(_) | Terminator::Complete { .. } => {
                     for (idx, &st) in state.iter().enumerate() {
                         if st != ActivationState::Inactive {
                             self.err(
@@ -1212,7 +1371,9 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 } else if succ.len() > 1
                     && !matches!(
                         blk.terminator,
-                        Terminator::Resume(_) | Terminator::DispatchPending(_)
+                        Terminator::OpenAccessor(_)
+                            | Terminator::Resume(_)
+                            | Terminator::DispatchPending(_)
                     )
                     && !tree.markers.contains_key(&bb)
                 {
@@ -1508,7 +1669,7 @@ fn place_uses<Ty, P: Phase>(body: &Body<Ty, P>, place_id: super::PlaceId, out: &
     }
 }
 
-fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Vec<ValueId> {
+pub(crate) fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Vec<ValueId> {
     let mut out = Vec::new();
     match kind {
         InstKind::Constant(_) | InstKind::Device(_) => {}
@@ -1592,6 +1753,17 @@ fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Vec<ValueId> 
             ObligationOp::DrainGpu {
                 pending: Some(v), ..
             } => out.push(*v),
+            ObligationOp::LiveUses(values) => out.extend_from_slice(values),
+            ObligationOp::BindAlias { source, .. }
+            | ObligationOp::EndStep {
+                receiver: source, ..
+            } => out.push(*source),
+            ObligationOp::BindProjection { receiver, map, .. } => {
+                out.push(*receiver);
+                if let Some((p, _)) = map {
+                    place_uses(body, *p, &mut out);
+                }
+            }
             ObligationOp::ProtectPlace { place, .. } => place_uses(body, *place, &mut out),
             _ => {}
         },
@@ -1599,7 +1771,7 @@ fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Vec<ValueId> 
     out
 }
 
-fn term_uses<Ty, P: Phase>(body: &Body<Ty, P>, term: &Terminator) -> Vec<ValueId> {
+pub(crate) fn term_uses<Ty, P: Phase>(body: &Body<Ty, P>, term: &Terminator) -> Vec<ValueId> {
     let mut out = Vec::new();
     match term {
         Terminator::Branch { condition, .. } => out.push(*condition),
@@ -1630,6 +1802,17 @@ fn term_uses<Ty, P: Phase>(body: &Body<Ty, P>, term: &Terminator) -> Vec<ValueId
             {
                 out.push(p);
             }
+        }
+        Terminator::OpenAccessor(id) => {
+            if let OpenTarget::Call { receiver, args, .. } = &body.semantics.opens[*id].target {
+                out.push(*receiver);
+                out.extend(args.iter().map(|a| a.1));
+            }
+        }
+        Terminator::Yield { address, .. } => out.push(*address),
+        Terminator::Complete { pending, result } => {
+            out.push(*pending);
+            out.extend(result);
         }
         Terminator::Return(Some(v)) => out.push(*v),
         _ => {}
@@ -1897,7 +2080,7 @@ mod tests {
             binding,
             always: true,
             fallible: false,
-            provider_entry: Edge::goto(bb_prov),
+            target: OpenTarget::Inlined(Edge::goto(bb_prov)),
             pending_spec: spec,
             yield_site_count: 1,
         });
@@ -2063,6 +2246,95 @@ mod tests {
         });
         result
     }
+    #[test]
+    fn specialized_rejects_analysis_only_effects() {
+        let mut b = blocks(1);
+        let local = local(&mut b, LocalKind::User);
+        inst(
+            &mut b,
+            BlockId(0),
+            InstKind::Effect(ObligationOp::StorageDead { local }),
+            None,
+        );
+        rejects(&b, VerifyErrorKind::TypeMismatch, "analysis-only effect");
+    }
+
+    #[test]
+    fn generic_accessor_requires_exact_arguments() {
+        use crate::{checked, diag::SourceMap, hir, pkg, util::TempDir};
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        std::fs::write(
+            &path,
+            r#"
+struct Cell[T] { n: T }
+impl[T: Copy] Cell[T] {
+    accessor always slot(mut self, n: T, yes: bool, f: (T) -> T) -> mut T {
+        if yes { self.n = f(n) }
+        yield mut self.n
+    }
+}
+fn main() {
+    var c = Cell.[int] { n: 0 }
+    with mut x = c.slot(1, true, |v| v) { x += 1 }
+}
+"#,
+        )
+        .unwrap();
+        let graph = pkg::load(
+            dir.path(),
+            Some(&path),
+            None,
+            pkg::Target::host(),
+            pkg::Mode::Compile,
+        )
+        .unwrap();
+        let hir = hir::build(&graph, &mut SourceMap::default()).unwrap();
+        let program = checked::check_package(&hir, &graph).unwrap();
+        let env = crate::mir::GenericTypeEnv::new(&program);
+        let ctx = VerifyContext::structured(&env);
+        let body = program
+            .mir
+            .functions
+            .values()
+            .find(|b| !b.0.semantics.opens.is_empty())
+            .unwrap();
+        body.verify(&ctx).unwrap();
+        for case in [
+            "missing",
+            "duplicate",
+            "mistyped",
+            "missing type",
+            "extra type",
+            "receiver",
+            "binding",
+            "witness",
+        ] {
+            let mut bad = body.clone();
+            let open = &mut bad.0.semantics.opens[OpenId(0)];
+            let OpenTarget::Call { args, receiver, .. } = &mut open.target else {
+                unreachable!()
+            };
+            match case {
+                "missing" => *args = Box::new([args[0], args[2]]),
+                "duplicate" => args[1] = args[0],
+                "mistyped" => args[0].1 = args[1].1,
+                "missing type" => open.type_args = Box::new([]),
+                "extra type" => open.type_args = Box::new([open.type_args[0].clone(), Type::Bool]),
+                "receiver" => *receiver = args[0].1,
+                "binding" => bad.0.locals[open.binding].ty = Type::Bool,
+                _ => open.callable_args = Box::new([]),
+            }
+            let errors = bad.verify(&ctx).unwrap_err();
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.kind == VerifyErrorKind::ActivationAffinity),
+                "{case}: {errors:?}"
+            );
+        }
+    }
+
     fn pending_body() -> (TestBody, PendingExitId, ValueId, LocalId) {
         let mut b = blocks(1);
         let bb = b.entry;
@@ -2299,7 +2571,7 @@ mod tests {
             binding: slot,
             always: true,
             fallible: false,
-            provider_entry: Edge::goto(left),
+            target: OpenTarget::Inlined(Edge::goto(left)),
             pending_spec: spec,
             yield_site_count: 1,
         });

@@ -161,8 +161,6 @@ impl Checker<'_> {
                     id,
                     span,
                     ty: mask.clone(),
-                    origins: OriginSet::new(),
-                    loans: vec![],
                     acquisition,
                     kind,
                 }

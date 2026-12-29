@@ -644,7 +644,7 @@ impl Body<'_, '_> {
                     otherwise.as_ref().map_or(&Type::Void, |e| &e.ty),
                     span,
                 )?;
-                (ty, C::If(Box::new(condition), body, otherwise, Vec::new()))
+                (ty, C::If(Box::new(condition), body, otherwise))
             }
             E::Match { scrutinee, arms } => {
                 let scrutinee = self.pattern_value(scrutinee, None, true)?;
@@ -766,7 +766,7 @@ impl Body<'_, '_> {
         } else {
             context.result.unwrap_or(Type::Void)
         };
-        let kind = C::Loop(id, Box::new(head), body, Vec::new());
+        let kind = C::Loop(id, Box::new(head), body);
         let (ty, kind) = if let Some(binding) = cursor {
             let mut block = empty_block(span);
             block.statements.push(binding);
@@ -987,7 +987,6 @@ impl Body<'_, '_> {
                 },
                 guard: None,
                 body: this.node(span, Type::Bool, C::Literal(Constant::Bool(val))),
-                cleanup: Vec::new(),
             };
             let mut arms = vec![
                 arm(self, 0, less_val),
@@ -1003,7 +1002,6 @@ impl Body<'_, '_> {
                     },
                     guard: None,
                     body: self.node(span, Type::Bool, C::Literal(Constant::Bool(false))),
-                    cleanup: vec![],
                 });
             }
             return Ok(self.node(span, Type::Bool, C::Match(Box::new(cmp_call), arms)));

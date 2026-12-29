@@ -1,7 +1,7 @@
 use super::*;
 
 impl CheckedExpr {
-    pub(in crate::checked) fn projects_through_pool_view(&self) -> bool {
+    pub(crate) fn projects_through_pool_view(&self) -> bool {
         let mut ancestor = self;
         while let CheckedExprKind::Project(base, _) = &ancestor.kind {
             if matches!(base.ty, Type::Pool(PoolKind::PoolView, _)) {

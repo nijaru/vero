@@ -1,0 +1,53 @@
+struct Inner {
+    left: int,
+    right: int,
+    resumed: int
+}
+
+impl Inner {
+    accessor always choose(mut self, side: bool) -> mut int {
+        if side {
+            yield mut self.left
+            defer {
+                self.resumed += 1
+            }
+        } else {
+            yield mut self.right
+            defer {
+                self.resumed += 10
+            }
+        }
+    }
+}
+
+struct Outer {
+    inner: Inner,
+    fallback: int
+}
+
+impl Outer {
+    accessor always select(mut self, flag: bool, side: bool) -> mut int {
+        if flag {
+            with mut x = self.inner.choose(side) {
+                yield mut x
+            }
+        } else {
+            yield mut self.fallback
+        }
+    }
+}
+
+fn main() {
+    var o = Outer { inner: Inner { left: 0, right: 0, resumed: 0 }, fallback: 0 }
+    for i in 0..3 {
+        with mut x = o.select(i < 2, i == 0) {
+            x += i + 1
+        }
+        assert(o.inner.resumed == if i == 0 {
+            1
+        } else {
+            11
+        })
+    }
+    assert(o.inner.left == 1 and o.inner.right == 2 and o.fallback == 3)
+}

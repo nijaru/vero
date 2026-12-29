@@ -19,9 +19,7 @@ pub(super) fn admit(
     span: Span,
     validate: bool,
 ) -> Result<()> {
-    let Slot::Expr(site) = out else {
-        unreachable!()
-    };
+    let site = analyzer.expr(out).expect("GPU admission site");
     let old = std::mem::take(&mut state.gpu);
     state.gpu.extend(old.into_iter().map(|mut entry| {
         entry.orphan |= entry.site == site;
@@ -146,52 +144,21 @@ fn discard_token(state: &mut State, site: ExprId) {
     }
 }
 
-impl Builder<'_> {
-    pub(super) fn gpu_call(
-        &mut self,
-        out: Slot,
-        op: crate::checked::gpu::GpuOp,
-        args: &mut [CheckedArgument],
-        span: Span,
-    ) {
-        use crate::checked::gpu::{GpuOp, GpuType};
-        if op == GpuOp::Wait {
-            let handle = &mut args[0].value;
-            self.acquire(handle, Acquisition::Move, false);
-            self.emit(Event::GpuWait {
-                out,
-                handle: Slot::Expr(handle.id),
-            });
-            return;
-        }
-        self.cleanup.push(Vec::new());
-        let mut all = vec![];
-        let mut inputs = vec![];
-        for arg in args {
-            let protect = match op {
-                GpuOp::Download => arg.parameter > 0,
-                GpuOp::Submit(_) => matches!(
-                    self.program.gpu.kind(&arg.value.ty),
-                    Some(GpuType::Span | GpuType::MutSpan)
-                ),
-                _ => unreachable!(),
-            };
-            self.acquire_argument(arg, protect, None);
-            let slot = Slot::Expr(arg.value.id);
-            if protect {
-                inputs.push(slot);
-            }
-            all.push(slot);
-            self.current_scope().push(Cleanup::Argument(arg.value.id));
-        }
-        self.cleanup.pop();
-        self.emit(Event::Use(all));
-        self.gpu_registrars.insert(*self.gpu_scopes.last().unwrap());
-        self.emit(Event::GpuAdmit {
-            out,
-            scope: *self.gpu_scopes.last().unwrap(),
-            inputs,
-            span,
-        });
+use crate::checked::gpu::{GpuOp, GpuType};
+pub(crate) fn submission(target: &CallTarget) -> Option<GpuOp> {
+    match target {
+        CallTarget::Builtin(BuiltinOp::Gpu(GpuOp::Download)) => Some(GpuOp::Download),
+        CallTarget::Builtin(BuiltinOp::GpuSubmit(id, _)) => Some(GpuOp::Submit(*id)),
+        _ => None,
+    }
+}
+pub(crate) fn protect(program: &CheckedProgram, op: GpuOp, arg: &CheckedArgument) -> bool {
+    match op {
+        GpuOp::Download => arg.parameter > 0,
+        GpuOp::Submit(_) => matches!(
+            program.gpu.kind(&arg.value.ty),
+            Some(GpuType::Span | GpuType::MutSpan)
+        ),
+        _ => unreachable!(),
     }
 }

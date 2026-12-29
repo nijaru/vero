@@ -14,8 +14,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
+mod summary;
+pub(crate) use summary::{function_owner_key, instance_type};
+
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 5;
+const COMPILER_SCHEMA_VERSION: u32 = 6;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 const CGU_OBJECT_LIMIT: usize = 256;
 static DISABLED: AtomicBool = AtomicBool::new(false);
@@ -38,7 +41,7 @@ struct Check {
     inspection: Option<Inspection>,
     dependency_sources: Hashes,
     dependency_modules: Vec<PathBuf>,
-    guard: Option<String>,
+    gpu_helpers: BTreeMap<String, String>,
     routes: Routes,
 }
 
@@ -50,12 +53,6 @@ struct Inspection {
 }
 
 fn query(selection: Selection<'_>, format: Format) -> String {
-    let format = match format {
-        Format::Api => "api",
-        Format::Json => "json",
-        Format::Human => "human",
-        Format::Public => "public",
-    };
     match selection {
         Selection::Module => digest(&(format, "module")),
         Selection::Declaration(name) => digest(&(format, "decl", name)),
@@ -67,8 +64,8 @@ fn query(selection: Selection<'_>, format: Format) -> String {
 struct Dependencies {
     sources: Hashes,
     selection: Vec<PathBuf>,
+    gpu_helpers: BTreeMap<String, String>,
     public_summaries: BTreeMap<PathBuf, PublicSummary>,
-    guard: Option<String>,
     // The root check keeps its original routes. A body-only recheck may
     // reach the same modules through different filesystem paths.
     rechecked_routes: Routes,
@@ -141,7 +138,7 @@ impl<'a> Cache<'a> {
                     .insert(file.clone(), sha256_hex(text.as_bytes()));
                 cache.overlay.insert(file.clone(), text);
             }
-            let hash = cache.package_hash(package, &Hashes::new());
+            let hash = cache.package_hash(package);
             cache.dependency_sources.insert(package.id.clone(), hash);
         }
         Some(cache)
@@ -165,15 +162,12 @@ impl<'a> Cache<'a> {
         self.key(&("selection", &self.graph.root, &self.graph.selected))
     }
 
-    fn package_hash(&self, package: &Package, replacements: &Hashes) -> String {
+    fn package_hash(&self, package: &Package) -> String {
         let modules: Vec<_> = package
             .modules
             .iter()
             .map(|(path, files)| {
-                let files: Vec<_> = files
-                    .iter()
-                    .map(|file| (file, replacements.get(file).unwrap_or(&self.files[file])))
-                    .collect();
+                let files: Vec<_> = files.iter().map(|file| (file, &self.files[file])).collect();
                 (path, files)
             })
             .collect();
@@ -205,10 +199,10 @@ impl<'a> Cache<'a> {
         program: &CheckedProgram,
         sources: &SourceMap,
     ) -> BTreeMap<PathBuf, PublicSummary> {
-        let mut packages: BTreeMap<_, Hashes> = self
+        let mut packages: BTreeMap<_, (Hashes, Hashes)> = self
             .dependency_sources
             .keys()
-            .map(|id| (id.clone(), Hashes::new()))
+            .map(|id| (id.clone(), Default::default()))
             .collect();
         for module in &program.modules {
             if module.package_id == self.graph.root || module.package_id == standard_library().id {
@@ -222,76 +216,22 @@ impl<'a> Cache<'a> {
                 Format::Api,
             )
             .expect("rendering a checked module's interface requires no further checking");
-            packages
-                .get_mut(&module.package_id)
-                .unwrap()
-                .insert(module.path.clone(), sha256_hex(api.as_bytes()));
+            let (modules, facts) = packages.get_mut(&module.package_id).unwrap();
+            modules.insert(module.path.clone(), sha256_hex(api.as_bytes()));
+            facts.insert(module.path.clone(), summary::module_hash(program, module));
         }
         packages
             .into_iter()
-            .map(|(id, modules)| {
+            .map(|(id, (modules, facts))| {
                 (
                     id,
                     PublicSummary {
-                        hash: digest(&modules),
+                        hash: digest(&(&modules, facts)),
                         modules,
                     },
                 )
             })
             .collect()
-    }
-
-    /// Exported facts do not yet describe every whole-program proof (e.g.
-    /// GPU reachability and exact wrapping reducers). Until they do, only
-    /// reuse across ordinary run-time body edits with unchanged headers,
-    /// layouts, imports, const code, and source membership. Body ranges come
-    /// from the checked program, not a scan for language constructs.
-    fn guard(&self, program: &CheckedProgram, sources: &SourceMap) -> Option<String> {
-        if program.body_sensitive_checks {
-            return None;
-        }
-        if self.dependency_sources.is_empty() {
-            return Some(digest(&self.dependency_sources));
-        }
-        let mut ranges = BTreeMap::<_, Vec<_>>::new();
-        for span in &program.source_index.runtime_bodies {
-            ranges
-                .entry(span.file)
-                .or_default()
-                .push((span.start as usize, span.end as usize));
-        }
-        let mut replacements = Hashes::new();
-        for (file, mut ranges) in ranges {
-            let source = sources.get(file);
-            // Only sources in the snapshot participate in package_hash.
-            let path = &source.path;
-            let Some(text) = self.overlay.get(path) else {
-                continue;
-            };
-            ranges.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
-            let mut chunks = Vec::new();
-            let mut last = 0;
-            for (start, end) in ranges {
-                if end <= last {
-                    continue;
-                } // nested closure
-                chunks.push(text.get(last..start)?);
-                last = end;
-            }
-            chunks.push(text.get(last..)?);
-            replacements.insert(path.clone(), digest(&chunks));
-        }
-        let hashes: Hashes = self
-            .dependency_sources
-            .keys()
-            .map(|id| {
-                (
-                    id.clone(),
-                    self.package_hash(self.graph.package(id), &replacements),
-                )
-            })
-            .collect();
-        Some(digest(&hashes))
     }
 
     fn check_key(&self, dependencies: &Dependencies) -> String {
@@ -344,12 +284,13 @@ impl<'a> Cache<'a> {
             .filter(|deps| {
                 &deps.sources == dep_sources
                     && deps.selection == record.dependency_modules
+                    && deps.gpu_helpers.keys().eq(record.gpu_helpers.keys())
                     && routes_match(&deps.rechecked_routes)
             });
         let deps = match deps {
             Some(deps) => deps,
             None if *dep_sources != record.dependency_sources => {
-                let Some(deps) = self.check_dependencies(&record.dependency_modules) else {
+                let Some(deps) = self.check_dependencies(&record) else {
                     return false;
                 };
                 self.write("dependencies.json", &deps);
@@ -357,12 +298,11 @@ impl<'a> Cache<'a> {
             }
             None => return false,
         };
-        record.key == self.check_key(&deps)
-            && (deps.sources == record.dependency_sources
-                || (record.guard.is_some() && record.guard == deps.guard))
+        record.gpu_helpers == deps.gpu_helpers && record.key == self.check_key(&deps)
     }
 
-    fn check_dependencies(&self, selection: &[PathBuf]) -> Option<Dependencies> {
+    fn check_dependencies(&self, record: &Check) -> Option<Dependencies> {
+        let selection = &record.dependency_modules;
         // A removed module (or a newly introduced cycle back into the root)
         // needs the full route so normal compiler diagnostics are preserved.
         if selection.iter().any(|path| {
@@ -383,8 +323,8 @@ impl<'a> Cache<'a> {
         Some(Dependencies {
             sources: self.dependency_sources.clone(),
             selection: selection.to_vec(),
+            gpu_helpers: summary::gpu_helpers(&checked, selection, Some(&record.gpu_helpers)),
             public_summaries: self.dependency_summaries(&checked, &sources),
-            guard: self.guard(&checked, &sources),
             rechecked_routes: hir.import_routes,
         })
     }
@@ -437,18 +377,17 @@ impl<'a> Cache<'a> {
             }),
             None => None,
         };
+        let selection: Vec<_> = checked
+            .modules
+            .iter()
+            .filter(|m| m.package_id != self.graph.root && m.package_id != standard_library().id)
+            .map(|m| m.path.clone())
+            .collect();
         let deps = Dependencies {
             sources: self.dependency_sources.clone(),
-            selection: checked
-                .modules
-                .iter()
-                .filter(|m| {
-                    m.package_id != self.graph.root && m.package_id != standard_library().id
-                })
-                .map(|m| m.path.clone())
-                .collect(),
+            gpu_helpers: summary::gpu_helpers(checked, &selection, None),
+            selection,
             public_summaries: self.dependency_summaries(checked, sources),
-            guard: self.guard(checked, sources),
             rechecked_routes: Routes::new(),
         };
         self.write("dependencies.json", &deps);
@@ -461,7 +400,7 @@ impl<'a> Cache<'a> {
                 inspection,
                 dependency_sources: deps.sources,
                 dependency_modules: deps.selection,
-                guard: deps.guard,
+                gpu_helpers: deps.gpu_helpers,
                 routes: hir.import_routes.clone(),
             },
         );

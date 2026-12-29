@@ -548,7 +548,7 @@ impl GenericParams {
             .collect()
     }
 
-    pub(super) fn assume_trait(&mut self, ty: &Type, witness: &TraitRef) {
+    pub(crate) fn assume_trait(&mut self, ty: &Type, witness: &TraitRef) {
         if let Type::Param(index) = ty {
             self.params[*index].bounds.push(witness.clone());
         } else {
@@ -1141,7 +1141,7 @@ impl Type {
     /// An abstract value can forward a dependency even when its representation
     /// is not known to be a view. Use this for interface and ownership facts,
     /// not for representation or concrete nominal storage restrictions.
-    pub(super) fn may_carry_view(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+    pub(crate) fn may_carry_view(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
         self.view_carrier(program, env, true)
     }
 
@@ -1239,7 +1239,7 @@ impl Type {
         })
     }
 
-    pub(super) fn display_with_generics(
+    pub(crate) fn display_with_generics(
         &self,
         program: &CheckedProgram,
         generics: &GenericParams,
@@ -1595,7 +1595,7 @@ impl Type {
         }
     }
 
-    pub(super) fn project_field(
+    pub(crate) fn project_field(
         &self,
         program: &CheckedProgram,
         env: &GenericParams,

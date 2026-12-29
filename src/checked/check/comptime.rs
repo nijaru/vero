@@ -60,7 +60,6 @@ impl Body<'_, '_> {
                         Box::new(CheckedCondition::Comptime(predicate)),
                         then,
                         otherwise,
-                        Vec::new(),
                     ),
                 ))
             }
@@ -199,7 +198,6 @@ impl Body<'_, '_> {
                 id,
                 Box::new(CheckedLoopHead::ComptimeFor(pattern, range)),
                 checked,
-                Vec::new(),
             ),
         ))
     }
@@ -333,7 +331,7 @@ impl Body<'_, '_> {
             {
                 self.require_comptime_scalar(tail)
             }
-            C::If(condition, yes, Some(no), _)
+            C::If(condition, yes, Some(no))
                 if yes.statements.is_empty()
                     && let CheckedCondition::Value(condition) = condition.as_ref()
                     && let Some(yes) = &yes.tail =>

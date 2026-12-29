@@ -56,6 +56,28 @@ impl ProviderChecks {
 }
 
 impl Invariant {
+    pub(crate) fn owner(&self) -> StructId {
+        self.owner
+    }
+
+    /// Publication and exclusion sites are diagnostic evidence, not obligations.
+    pub(crate) fn contract(
+        &self,
+        operation: impl Fn(LendingOperation) -> String,
+        sources: impl Fn(&[DependencySource]) -> Vec<String>,
+    ) -> impl serde::Serialize {
+        let key = |k: &lending::Key| (operation(k.operation), k.path.clone());
+        (
+            key(&self.operation),
+            self.delegates.iter().map(key).collect::<BTreeSet<_>>(),
+            self.excluded.keys().collect::<Vec<_>>(),
+            &self.projected,
+            &self.inputs,
+            sources(&self.sources),
+            self.depth,
+        )
+    }
+
     // Widen only the finite sets of possible origins and obligations. A
     // replay may exclude a carrier and thus stop propagating through it;
     // that must not erase a dependency observed in an earlier round.
@@ -154,14 +176,24 @@ impl Invariant {
             })
     }
 
-    fn covers_origin(&self, prefix: &[Part], dep: &Dependency) -> bool {
-        dep.loan
+    fn covers_origin(&self, prefix: &[Part], dep: &Dependency, capture: &[usize]) -> bool {
+        let Some(path) = dep
+            .loan
             .as_ref()
             .map(|l| l.backing.path.as_slice())
             .or(dep.via.as_deref())
-            .and_then(|path| path.strip_prefix(prefix))
-            .and_then(field)
-            .is_some_and(|i| !self.excluded.contains_key(&i))
+        else {
+            return false;
+        };
+        // Both sides of a projected capture are relative to its synthetic
+        // parameter. Compare them in the original provider's coordinates.
+        let mut origin = capture
+            .iter()
+            .copied()
+            .map(Part::Field)
+            .chain(path.iter().copied());
+        prefix.iter().all(|part| origin.next() == Some(*part))
+            && matches!(origin.next(), Some(Part::Field(i)) if !self.excluded.contains_key(&i))
     }
 
     fn error(&self, span: Span, action: &str, publication: Span) -> Diagnostic {
@@ -180,8 +212,9 @@ impl Invariant {
 pub(super) type Summaries = BTreeMap<FnId, Vec<(Path, Option<lending::Key>, Span)>>;
 
 pub(super) fn summarize_default(
+    mir: &Body,
     body: &ProviderBody,
-    states: &[Option<State>],
+    states: &States,
     summaries: &mut Summaries,
 ) {
     let Some(id) = body.captures.function else {
@@ -195,18 +228,11 @@ pub(super) fn summarize_default(
         return;
     };
     let results = summaries.entry(id).or_default();
-    for (node, state) in body.graph.iter().zip(states) {
-        let (
-            Event::Exit {
-                exit,
-                payload: Some(slot),
-                span,
-            },
-            Some(state),
-        ) = (&node.event, state)
-        else {
+    for (&bb, (exit, payload, span)) in &mir.facts().exits {
+        let (Some(v), Some(state)) = (payload, states.get(&mir.end(bb))) else {
             continue;
         };
+        let slot = &Slot::Value(*v);
         for dep in state.values.get(slot).into_iter().flatten() {
             if dep.role != DependencyRole::Provenance
                 || dep.origin != BackingOrigin::Known(Origin::Param(0))
@@ -233,61 +259,30 @@ pub(super) fn summarize_default(
 
 pub(super) type Records = BTreeMap<Slot, (StructId, BTreeMap<usize, Span>)>;
 
-pub(super) fn records(builder: &Builder<'_>) -> Records {
-    if builder.capture_bindings.is_closure
-        || builder.capture_bindings.lending.bounds(None).is_empty()
-    {
+pub(super) fn records(body: &Body, captures: &CaptureBindings) -> Records {
+    if captures.is_closure || captures.lending.bounds(None).is_empty() {
         return Records::new();
     }
-    // A checked record literal can establish a representation invariant,
-    // including at an opaque boundary. A forwarded value must instead
-    // supply its own witness, never one from a different return site.
-    let mut records = BTreeMap::new();
-    for node in &builder.graph {
-        if let Event::Value {
-            out: Slot::Expr(id),
-            inputs,
-            ..
-        } = &node.event
-            && let Some(inspect::SourceTarget::Declaration(Declaration::Struct(owner))) =
-                builder.exprs.get(id).and_then(|e| e.target.as_ref())
-        {
-            let mut sites = BTreeMap::new();
-            for (path, source, _) in inputs {
-                if let Some(i) = field(path)
-                    && let Slot::Expr(src) = source
-                    && let Some(e) = builder.exprs.get(src)
-                {
-                    sites.insert(i, e.span);
-                }
-            }
-            records.insert(Slot::Expr(*id), (*owner, sites));
-        }
-    }
-    records
+    body.facts()
+        .flows
+        .iter()
+        .filter_map(|(&id, f)| Some((Slot::Value(id), f.record.clone()?)))
+        .collect()
 }
-
 pub(super) fn establish(
-    graph: &[Instruction],
+    body: &Body,
     captures: &CaptureBindings,
     records: &Records,
-    states: &[Option<State>],
+    states: &States,
 ) -> Result<Vec<Invariant>> {
     let mut result = Vec::new();
     for bound in captures.lending.bounds(None) {
         let key = lending::Key::bound(bound);
-        for (node, state) in graph.iter().zip(states) {
-            let (
-                Event::Exit {
-                    payload: Some(payload),
-                    span,
-                    ..
-                },
-                Some(state),
-            ) = (&node.event, state)
-            else {
+        for (&bb, (_, payload, span)) in &body.facts().exits {
+            let (Some(v), Some(state)) = (payload, states.get(&body.end(bb))) else {
                 continue;
             };
+            let payload = &Slot::Value(*v);
             let mut excluded = BTreeMap::new();
             let mut inputs = BTreeMap::<usize, BTreeSet<usize>>::new();
             // A contextual closure can forward a witness, but cannot install
@@ -479,6 +474,13 @@ impl Analyzer<'_> {
         }
     }
 
+    fn captured_place(&self, local: LocalId) -> Option<&CapturePlace> {
+        self.captures
+            .locals
+            .iter()
+            .find_map(|(place, &id)| (id == local).then_some(place))
+    }
+
     pub(super) fn preserve(
         &self,
         index: usize,
@@ -488,14 +490,9 @@ impl Analyzer<'_> {
         call: bool,
     ) -> Result<()> {
         let param = &self.params[index];
-        let captured = self
-            .captures
-            .locals
-            .iter()
-            .find(|(_, local)| **local == param.local)
-            .map(|(place, _)| place);
+        let captured = self.captured_place(param.local);
         let mut ty = captured
-            .map_or(&param.ty, |c| &self.locals[c.root.0].ty)
+            .map_or(&param.ty, |c| &self.captures.root_types[&c.root])
             .clone();
         let full: Path = captured
             .into_iter()
@@ -573,7 +570,11 @@ impl Analyzer<'_> {
                         .iter()
                         .filter(|inv| inv.owner == *id && inv.operation == fact.path)
                     {
-                        if !inv.covers_origin(&full, dep) {
+                        if !inv.covers_origin(
+                            &full,
+                            dep,
+                            captured.map_or(&[], |c| c.fields.as_slice()),
+                        ) {
                             return Err(inv.error(span, "write", inv.publication));
                         }
                         matched = true;
@@ -622,6 +623,9 @@ impl Analyzer<'_> {
         span: Span,
     ) -> Result<()> {
         let param = &self.params[index];
+        let capture = self
+            .captured_place(param.local)
+            .map_or(&[][..], |c| c.fields.as_slice());
         for inv in self
             .program
             .provider_invariants
@@ -651,7 +655,7 @@ impl Analyzer<'_> {
                     continue;
                 };
                 if source == index {
-                    if !inv.covers_origin(prefix, dep)
+                    if !inv.covers_origin(prefix, dep, capture)
                         && !self.declares_growth(index, &inv.operation, source, dep)
                     {
                         return Err(inv.error(span, "write", inv.publication));

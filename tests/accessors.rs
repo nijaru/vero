@@ -178,6 +178,31 @@ fn reject(dir: &TempDir, code: &str, msg: &str, line: usize) -> Value {
     diagnostic
 }
 
+#[test]
+fn pending_cleanup_keeps_hit_miss_and_return_separate() {
+    let dir = package(
+        r#"pub struct C { n: int }
+impl C {
+    pub accessor maybe(mut self) -> mut int { if self.n > 0 { yield mut self.n } }
+    pub accessor always value(mut self) -> mut int { yield mut self.n }
+}"#,
+        r#"import .storage.C
+fn hit(mut c: C, take x: Text) {
+    if let mut v = c.maybe() { let a = take x } else { let y = take x }
+}
+fn early(mut c: C, take x: Text, b: bool) {
+    with mut v = c.value() { if b { let a = take x; return } }
+    let y = take x
+}
+fn loan(mut c: C, take x: Text) {
+    let text = x.str()
+    if let mut v = c.maybe() { let a = take x } else { assert(text == "") }
+}
+fn main() {}"#,
+    );
+    success(vero(dir.path(), &["check"]));
+}
+
 const COUNTER: &str = r#"pub struct Counter { n: int }
 impl Counter {
     pub fn new() -> Counter { return Counter { n: 1 } }

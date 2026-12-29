@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) struct Indexed {
-    view: PlaceId,
+    pub(super) view: PlaceId,
     cursor: PlaceId,
     len: ValueId,
     /// Partition stride and the lane-private element to publish on the latch.
@@ -19,6 +19,12 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
         let int = self.env.int_ty();
         let (view, start, len, partition, name) = if let Some(length) = length {
             let view = self.materialize(src)?;
+            if !P::IS_SPECIALIZED
+                && matches!(src.kind, Expr::Place(_))
+                && src.acquisition != Some(Acquisition::Move)
+            {
+                self.snapshot(view, src, src.acquisition.unwrap_or(Acquisition::Read));
+            }
             let zero = self.emit_const(MirConstantValue::Int(0), int.clone(), span);
             let len = self.emit_const(Self::const_operand(length, &Type::Int), int.clone(), span);
             (view, zero, len, None, "__index_cursor")

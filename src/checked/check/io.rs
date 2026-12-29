@@ -553,7 +553,7 @@ impl Checker<'_> {
             return_ty,
             result_header_err,
             None,
-            None,
+            body::Owner::Function(id),
             decl.body.as_ref().unwrap(),
         )
         .unwrap_or_else(|err| panic!("invalid builtin {name}: {err:?}"));
@@ -630,8 +630,6 @@ impl Checker<'_> {
                 id,
                 span,
                 ty,
-                origins: OriginSet::new(),
-                loans: vec![],
                 acquisition,
                 kind,
             }
@@ -713,6 +711,7 @@ pub(super) fn io_function(
         body: empty_block(span),
         boundary: FunctionBoundary::Safe,
         may_suspend: false,
+        closure: None,
         once_captures: vec![],
         span,
     }

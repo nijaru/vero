@@ -6,8 +6,8 @@ impl Instance<'_, '_> {
         result: Option<(MirTy<Type>, Option<Type>)>,
     ) -> Option<ValueId> {
         let id = self.out.next_inst_id();
-        let origin = self.origin;
-        let block = self.block;
+        let origin = self.cx.origin;
+        let block = self.cx.block;
         let result = result.map(|(ty, src)| {
             let n = self.out.values.push(ValueDef {
                 ty,
@@ -74,7 +74,7 @@ impl Instance<'_, '_> {
             checked_local: None,
             mutable: true,
             borrowed,
-            origin: self.origin,
+            origin: self.cx.origin,
         });
         let p = self.root(root);
         self.store(p, v);
@@ -89,10 +89,19 @@ impl Instance<'_, '_> {
     }
     pub(super) fn instruction(&mut self, inst: &Inst) -> Result<std::ops::ControlFlow<()>> {
         use InstKind::*;
-        if inst.result.is_some_and(|v| self.spread.contains(&v)) {
+        if inst.result.is_some_and(|v| {
+            self.cx.spread.contains(&v)
+                || self
+                    .cx
+                    .input
+                    .semantics
+                    .ownership
+                    .as_ref()
+                    .is_some_and(|facts| facts.snapshots.contains(&v))
+        }) {
             return Ok(std::ops::ControlFlow::Continue(()));
         }
-        let s = &self.input.semantics;
+        let s = &self.cx.input.semantics;
         let mut k = inst.kind.clone();
         let mut refined = None;
         let mut function = None;
@@ -110,9 +119,9 @@ impl Instance<'_, '_> {
                         *type_args = Box::new([]);
                         None
                     }
-                    MirConstantValue::ConstParam(i) => Some(self.frame.subst[*i].clone()),
+                    MirConstantValue::ConstParam(i) => Some(self.cx.frame.subst[*i].clone()),
                     MirConstantValue::ConstExpr(e) => {
-                        Some(Type::Const(e.clone()).substitute(&self.frame.subst))
+                        Some(Type::Const(e.clone()).substitute(&self.cx.frame.subst))
                     }
                     _ => None,
                 };
@@ -120,7 +129,7 @@ impl Instance<'_, '_> {
                     let Type::Const(e) = self
                         .spec
                         .src
-                        .eval_const_type(&t, self.input.source.span(self.origin))?
+                        .eval_const_type(&t, self.cx.input.source.span(inst.origin))?
                     else {
                         unreachable!()
                     };
@@ -139,7 +148,7 @@ impl Instance<'_, '_> {
                     *v = self.val(*v)
                 }
                 let t = self.mono(
-                    self.input.values[inst.result.unwrap()]
+                    self.cx.input.values[inst.result.unwrap()]
                         .ty
                         .as_value()
                         .unwrap(),
@@ -155,11 +164,10 @@ impl Instance<'_, '_> {
                     AggregateKind::Repeat(len) => {
                         if let RepeatLen::Symbolic(t) = len {
                             let concrete = self.concrete(t);
-                            *len =
-                                RepeatLen::Concrete(self.spec.repeat_length(
-                                    &concrete,
-                                    self.input.source.span(inst.origin),
-                                )?);
+                            *len = RepeatLen::Concrete(self.spec.repeat_length(
+                                &concrete,
+                                self.cx.input.source.span(inst.origin),
+                            )?);
                         }
                     }
                     _ => (),
@@ -181,7 +189,7 @@ impl Instance<'_, '_> {
                 activation,
             } => {
                 *address = self.val(*address);
-                *activation = self.activation(*activation)
+                *activation = Some(self.cx.inline.as_ref().unwrap().activation)
             }
             Store(id) => {
                 let mut p = s.stores[*id].clone();
@@ -189,7 +197,7 @@ impl Instance<'_, '_> {
                 match &mut p.target {
                     StoreTarget::Address(v) => *v = self.val(*v),
                     StoreTarget::Place(place) => {
-                        let old = &self.input.places[*place];
+                        let old = &self.cx.input.places[*place];
                         if old.projections.is_empty()
                             && let Some(ty @ (Type::Closure(_) | Type::FnPointer(_))) =
                                 self.src_val_ty.get(&p.value).cloned()
@@ -210,7 +218,11 @@ impl Instance<'_, '_> {
                         }
                     }
                 }
-                *id = self.out.semantics.stores.push(p)
+                let tentative = s.tentative_stores.contains(id);
+                *id = self.out.semantics.stores.push(p);
+                if tentative {
+                    self.out.semantics.tentative_stores.insert(*id);
+                }
             }
             LoadIndex { base, index, .. } => {
                 *base = self.place(*base);
@@ -268,7 +280,7 @@ impl Instance<'_, '_> {
                 let old = self
                     .spec
                     .call_site
-                    .replace(self.input.source.span(inst.origin));
+                    .replace(self.cx.input.source.span(inst.origin));
                 let p = self.call(&s.calls[*id]);
                 self.spec.call_site = old;
                 let never = p.return_ty == Type::Never;
@@ -276,7 +288,7 @@ impl Instance<'_, '_> {
                 *id = self.out.semantics.calls.push(p);
                 if never {
                     self.push(k, None);
-                    self.out.blocks[self.block].terminator = Terminator::Unreachable;
+                    self.out.blocks[self.cx.block].terminator = Terminator::Unreachable;
                     return Ok(std::ops::ControlFlow::Break(()));
                 }
                 if unit && inst.result.is_some() {
@@ -299,9 +311,15 @@ impl Instance<'_, '_> {
                 };
                 *direct = self.spec.request_closure(*shape)
             }
-            BeginExit { spec, payload, .. } => {
+            BeginExit {
+                site,
+                spec,
+                payload,
+                ..
+            } => {
+                *site = self.cx.exit(*site);
                 *spec = self.pending(*spec);
-                *payload = payload.map(|v| self.val(v))
+                *payload = self.optional(*payload)
             }
             PrepareCrossing { pending, scope } => {
                 *pending = self.val(*pending);
@@ -311,11 +329,35 @@ impl Instance<'_, '_> {
                 pending,
                 from_spec,
                 to_spec,
-                ..
+                route_map,
             } => {
-                *pending = self.val(*pending);
                 *from_spec = self.pending(*from_spec);
-                *to_spec = self.pending(*to_spec)
+                *to_spec = self.pending(*to_spec);
+                if let Some(v) = self.optional(Some(*pending)) {
+                    *pending = v;
+                } else {
+                    // An inner singleton may lose its only payload when the
+                    // provider's symbolic exit erases. The outer sum still
+                    // needs the destination route, but has no value to forward.
+                    let [(0, route_index)] = **route_map else {
+                        unreachable!()
+                    };
+                    let PendingRoute::Exit(exit) =
+                        self.out.semantics.pending_specs[*from_spec].routes[0].route
+                    else {
+                        unreachable!()
+                    };
+                    let site = self.out.semantics.exit_sites.push(ExitSite {
+                        exit,
+                        origin: self.cx.origin,
+                    });
+                    k = BeginExit {
+                        site,
+                        spec: *to_spec,
+                        route_index,
+                        payload: None,
+                    };
+                }
             }
             ExtractPendingPayload { pending, spec, .. } => {
                 *pending = self.val(*pending);
@@ -325,14 +367,15 @@ impl Instance<'_, '_> {
                 *value = self.val(*value);
                 Self::variant(variant, self.out.values[*value].ty.as_value().unwrap())
             }
+            Effect(op) if op.analysis_only() => return Ok(std::ops::ControlFlow::Continue(())),
             Effect(op) => self.effect(op),
             Device(_) => (),
         }
         let result = inst
             .result
-            .map(|id| self.ty(&self.input.values[id].ty, refined));
+            .map(|id| self.ty(&self.cx.input.values[id].ty, refined));
         if let Some(n) = self.push(k, result) {
-            self.frame.values.insert(inst.result.unwrap(), n);
+            self.cx.frame.values.insert(inst.result.unwrap(), n);
             if let Some(f) = function {
                 self.functions.insert(n, f);
             }

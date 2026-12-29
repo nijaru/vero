@@ -37,6 +37,7 @@ impl Checker<'_> {
             body: empty_block(decl.span),
             boundary: ffi::boundary(decl),
             may_suspend: false,
+            closure: None,
             once_captures: Vec::new(),
             span: decl.span,
         });

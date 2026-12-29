@@ -39,7 +39,7 @@ impl JoinContext {
 }
 
 enum Branch<'a> {
-    Checked(CheckedExpr),
+    Checked(Box<CheckedExpr>),
     Tail(&'a ast::Expr),
     Tuple(Span, Vec<Branch<'a>>),
     Result(Span, &'a str, Option<ParamIntent>, Box<Branch<'a>>),
@@ -206,7 +206,7 @@ impl Body<'_, '_> {
         context: &mut JoinContext,
     ) -> Result<Branch<'a>> {
         if let Some(ty) = hint.or(context.known.as_ref()) {
-            return Ok(Branch::Checked(self.value(expr, Some(ty))?));
+            return Ok(Branch::Checked(Box::new(self.value(expr, Some(ty))?)));
         }
         let mut inner = expr;
         while let E::Group(group) = &inner.kind {
@@ -225,14 +225,14 @@ impl Body<'_, '_> {
                     expr.span,
                 ));
             }
-            return Ok(Branch::Checked(
+            return Ok(Branch::Checked(Box::new(
                 self.arm_block(block, source, None, expr.span)?,
-            ));
+            )));
         }
         if let Some(value) = self.prepare_tail(expr, context)? {
             return Ok(value);
         }
-        Ok(Branch::Checked(self.value(expr, hint)?))
+        Ok(Branch::Checked(Box::new(self.value(expr, hint)?)))
     }
 
     fn finish_branch(
@@ -246,7 +246,7 @@ impl Body<'_, '_> {
             .or(context.known.as_ref())
             .or(context.fallback.as_ref());
         match value {
-            Branch::Checked(body) => Ok(body),
+            Branch::Checked(body) => Ok(*body),
             Branch::Tail(expr) => self.value(expr, hint),
             Branch::Result(span, name, written, payload) => {
                 let parts = context.result.as_ref().unwrap();
@@ -333,7 +333,7 @@ impl Body<'_, '_> {
                         checked.push(self.finish_branch(earlier, &value.ty, &context)?);
                     }
                     elem = Some(value.ty.clone());
-                    checked.push(value);
+                    checked.push(*value);
                 }
                 other => pending.push(other),
             }
@@ -427,7 +427,6 @@ impl Body<'_, '_> {
                 pattern,
                 guard,
                 body,
-                cleanup: Vec::new(),
             });
         }
         Ok((ty, checked))

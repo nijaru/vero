@@ -264,61 +264,90 @@ impl Checker<'_> {
 pub(super) fn check_wrapping_reducers(
     program: &CheckedProgram,
     callbacks: &[Callback],
-) -> Result<()> {
+) -> Result<BTreeSet<FnId>> {
+    let mut reducers = BTreeSet::new();
     for callback in callbacks.iter().filter(|c| c.wrapping) {
-        if !wrapping_reducer(program, callback.function) {
+        if !wrapping_reducer(program, callback.function, &mut reducers) {
             return Err(invalid(
                 callback.span,
                 "WrappingSum requires a reducer that adds its two arguments with wrapping_add",
             ));
         }
     }
-    Ok(())
+    Ok(reducers)
 }
 
-fn wrapping_reducer(program: &CheckedProgram, mut id: FnId) -> bool {
-    // Inspect checked operations, not the reducer's spelling. Only elide a
-    // reducer when its entire effect is addition of exactly its two inputs.
-    loop {
-        let f = &program.functions[id.0];
-        let [left, right] = f.params.as_slice() else {
+fn wrapping_reducer(program: &CheckedProgram, mut id: FnId, reducers: &mut BTreeSet<FnId>) -> bool {
+    use crate::mir::{InstKind as I, MirBuiltinOp, MirCallTarget, Terminator};
+    // Elision must preserve the entire computation, not just the last call.
+    let mut seen = BTreeSet::new();
+    while seen.insert(id) {
+        reducers.insert(id);
+        let Some(body) = program.mir.functions.get(&id) else {
             return false;
         };
-        let mut block = &f.body;
-        let value = loop {
-            let value: &CheckedExpr = match (block.statements.as_slice(), block.tail.as_deref()) {
-                ([], Some(value)) => value,
-                ([CheckedStmt::Expression(value)], None) => value,
-                _ => return false,
-            };
-            match &value.kind {
-                CheckedExprKind::Block(nested) => block = nested,
-                CheckedExprKind::Transfer {
-                    exit: Exit::Return,
-                    value: Some(value),
-                    ..
-                } => break value.as_ref(),
-                _ => break value,
-            }
-        };
-        let CheckedExprKind::Call(target, args) = &value.kind else {
-            return false;
-        };
-        let [a, b] = args.as_slice() else {
-            return false;
-        };
-        let is = |a: &CheckedArgument, p: &CheckedParam| {
-            a.value
-                .place()
-                .is_some_and(|place| place.root == p.local && place.projections.is_empty())
-        };
-        if !(is(a, left) && is(b, right) || is(a, right) && is(b, left)) {
+        let b = &body.0;
+        if b.param_count != 2 || !b.semantics.provenance.defers.is_empty() {
             return false;
         }
-        match target {
-            CallTarget::Builtin(BuiltinOp::Integer(IntegerOp::WrappingAdd)) => return true,
-            CallTarget::Function(callee, _) => id = *callee,
+        let mut result = None;
+        let mut bb = b.entry;
+        let mut inputs = 0;
+        let mut visited = BTreeSet::new();
+        let c = loop {
+            if !visited.insert(bb) {
+                return false;
+            }
+            let block = &b.blocks[bb];
+            for inst in &block.instructions {
+                match inst.kind {
+                    I::Acquire(_) | I::AddressOf(_) => inputs += 1,
+                    I::Effect(ref op) if op.analysis_only() => (),
+                    I::Call(c) if result.is_none() => result = Some((inst.result, c)),
+                    _ => return false,
+                }
+            }
+            match &block.terminator {
+                Terminator::Goto(edge) if edge.arguments.is_empty() => bb = edge.target,
+                Terminator::Return(Some(v)) if inputs == 2 => {
+                    let Some((Some(r), c)) = result else {
+                        return false;
+                    };
+                    if r != *v {
+                        return false;
+                    }
+                    break c;
+                }
+                _ => return false,
+            }
+        };
+        let call = &b.semantics.calls[c];
+        let [a, b_arg] = &*call.args else {
+            return false;
+        };
+        let param = |arg: &crate::mir::CallArg| {
+            let place = b.operand_place(arg.value)?;
+            if !place.projections.is_empty() {
+                return None;
+            }
+            match b.locals[place.root].kind {
+                crate::mir::LocalKind::Param { index, .. } => Some(index),
+                _ => None,
+            }
+        };
+        if !matches!(
+            (param(a), param(b_arg)),
+            (Some(0), Some(1)) | (Some(1), Some(0))
+        ) {
+            return false;
+        }
+        match call.target {
+            MirCallTarget::Builtin(MirBuiltinOp::Checked(BuiltinOp::Integer(
+                IntegerOp::WrappingAdd,
+            ))) => return true,
+            MirCallTarget::Function { id: callee, .. } => id = callee,
             _ => return false,
         }
     }
+    false
 }

@@ -7,7 +7,6 @@ pub(crate) struct SourceIndex {
     pub declarations: Vec<Declaration>,
     pub references: Vec<SourceReference>,
     pub inherent_impls: Vec<(Span, String)>,
-    pub runtime_bodies: Vec<Span>,
 }
 
 #[derive(Clone, Debug)]

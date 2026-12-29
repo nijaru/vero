@@ -484,7 +484,7 @@ impl Eval<'_> {
                     )?)
                 }
             }
-            C::If(cond, yes, no, _) => {
+            C::If(cond, yes, no) => {
                 if self.condition(cond, frame)? {
                     return self.block(yes, frame);
                 }
@@ -507,7 +507,7 @@ impl Eval<'_> {
                 }
                 return Err(failure(span, "no matching constant arm").into());
             }
-            C::Loop(id, head, body, _) => return self.loop_body(*id, head, body, frame),
+            C::Loop(id, head, body) => return self.loop_body(*id, head, body, frame),
             C::Transfer { exit, value, .. } => {
                 let value = match value {
                     Some(v) => self.expr(v, frame)?,
@@ -757,7 +757,7 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
             expr(a)?;
             expr(b)?;
         }
-        C::If(c, yes, no, _) => {
+        C::If(c, yes, no) => {
             cond(c)?;
             block(yes)?;
             if let Some(no) = no {
@@ -774,7 +774,7 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
                 expr(&arm.body)?;
             }
         }
-        C::Loop(_, head, body, _) => {
+        C::Loop(_, head, body) => {
             match &**head {
                 CheckedLoopHead::Loop => (),
                 CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) => cond(c)?,

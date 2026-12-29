@@ -248,6 +248,7 @@ impl Specializer<'_> {
             body: empty_block(span),
             boundary: FunctionBoundary::Safe,
             may_suspend: false,
+            closure: None,
             once_captures: vec![],
         });
         let mut b = Builder { body, block: B(0) };

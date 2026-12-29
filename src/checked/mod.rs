@@ -1,4 +1,4 @@
-//! Resolved types, operations, acquisitions, and cleanup for inspection and lowering.
+//! Resolved types, operations, acquisitions, and exits for inspection and lowering.
 
 mod check;
 pub(crate) use check::intrinsic_names;
@@ -10,11 +10,12 @@ pub mod inspect;
 mod math;
 mod operators;
 pub(crate) use operators::Operator;
-mod ownership;
+pub(crate) mod ownership;
 mod regions;
 pub(crate) mod representation;
 mod transfer;
 pub mod types;
+pub(crate) mod walk;
 
 pub(crate) use check::{BuiltinContext, CheckSession};
 pub use check::{DynTrait, PRELUDE_TYPES, StandardLibrary, check_package, standard_library};
@@ -213,6 +214,7 @@ pub enum ParameterDefault {
 
 #[derive(Clone, Debug, Default)]
 pub struct CheckedProgram {
+    pub mir: crate::mir::MirModule<Type, crate::mir::Generic>,
     pub(crate) provider_invariants: Vec<ownership::Invariant>,
     pub modules: Vec<CheckedModule>,
     pub aliases: std::collections::BTreeMap<crate::hir::DeclId, CheckedAlias>,
@@ -242,13 +244,13 @@ pub struct CheckedProgram {
     pub(crate) library_roots: std::collections::BTreeSet<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
     pub(crate) source_index: inspect::SourceIndex,
-    /// Cross-module passes that require more than the current public interface.
-    pub(crate) body_sensitive_checks: bool,
+    /// Implementations visited by the cross-module proof passes, including helpers.
+    pub(crate) portable_obligations: std::collections::BTreeSet<FnId>,
+    pub(crate) action_obligations: std::collections::BTreeSet<FnId>,
+    pub(crate) wrapping_reducers: std::collections::BTreeSet<FnId>,
     /// Nominal declarations whose defining modules opt in to zero initialization.
     pub(crate) zeroable_structs: std::collections::BTreeSet<StructId>,
     pub(crate) zeroable_enums: std::collections::BTreeSet<EnumId>,
-    /// RHS IDs of projected assignments whose destination might not be fully initialized.
-    pub partial_initializations: std::collections::BTreeSet<ExprId>,
     /// Array index operands proved in bounds by checking, not by lowering.
     pub(crate) proven_indexes: std::collections::BTreeSet<ExprId>,
     pub builtins: Builtins,
@@ -257,7 +259,31 @@ pub struct CheckedProgram {
     pub(crate) inherent_by_name: std::collections::HashMap<String, Vec<FnId>>,
 }
 
+pub(crate) enum FunctionOwner<'a> {
+    Free,
+    Inherent(&'a Type),
+    Implementation(&'a CheckedImpl),
+    Default(&'a CheckedTrait),
+}
+
 impl CheckedProgram {
+    pub(crate) fn function_owner(&self, id: FnId) -> FunctionOwner<'_> {
+        let f = &self.functions[id.0];
+        if let Some(imp) = f.impl_trait {
+            FunctionOwner::Implementation(&self.impls[imp.0])
+        } else if let Some(ty) = &f.inherent_on {
+            FunctionOwner::Inherent(ty)
+        } else if let Some(tr) = self
+            .traits
+            .iter()
+            .find(|tr| tr.methods.iter().any(|m| m.default_body == Some(id)))
+        {
+            FunctionOwner::Default(tr)
+        } else {
+            FunctionOwner::Free
+        }
+    }
+
     pub(crate) fn push_impl(&mut self, imp: CheckedImpl) -> ImplId {
         let trait_idx = imp.trait_ref.trait_id.0;
         let id = ImplId(self.impls.len());
@@ -883,6 +909,7 @@ pub struct CheckedFunction {
     pub boundary: FunctionBoundary,
     pub may_suspend: bool,
     /// Captures consumed by a once invocation even when the body only reads or mutates them.
+    pub(crate) closure: Option<Box<ownership::ClosureContext>>,
     pub once_captures: Vec<LocalId>,
     pub span: Span,
 }
@@ -992,7 +1019,6 @@ pub struct CheckedBlock {
     pub statements: Vec<CheckedStmt>,
     pub tail: Option<Box<CheckedExpr>>,
     pub ty: Type,
-    pub cleanup: Vec<CleanupStep>,
     pub exit: Option<Exit>,
 }
 
@@ -1020,8 +1046,6 @@ pub struct CheckedExpr {
     pub id: ExprId,
     pub span: Span,
     pub ty: Type,
-    pub origins: OriginSet,
-    pub loans: Vec<CheckedLoan>,
     pub acquisition: Option<Acquisition>,
     pub kind: CheckedExprKind,
 }
@@ -1063,7 +1087,6 @@ pub enum CheckedExprKind {
     Propagate {
         value: Box<CheckedExpr>,
         failure: Option<Exit>,
-        cleanup: Vec<CleanupStep>,
     },
     Catch(Box<CheckedExpr>, Box<CheckedArm>),
     Coalesce(Box<CheckedExpr>, Box<CheckedExpr>),
@@ -1071,7 +1094,6 @@ pub enum CheckedExprKind {
         Box<CheckedCondition>,
         CheckedBlock,
         Option<Box<CheckedExpr>>,
-        Vec<CleanupStep>,
     ),
     WithProjection {
         accessor: FnId,
@@ -1082,11 +1104,10 @@ pub enum CheckedExprKind {
         otherwise: Option<Box<CheckedExpr>>,
     },
     Match(Box<CheckedExpr>, Vec<CheckedArm>),
-    Loop(LoopId, Box<CheckedLoopHead>, CheckedBlock, Vec<CleanupStep>),
+    Loop(LoopId, Box<CheckedLoopHead>, CheckedBlock),
     Transfer {
         exit: Exit,
         value: Option<Box<CheckedExpr>>,
-        cleanup: Vec<CleanupStep>,
     },
 }
 
@@ -1231,7 +1252,6 @@ pub struct CheckedArm {
     pub pattern: CheckedPattern,
     pub guard: Option<CheckedExpr>,
     pub body: CheckedExpr,
-    pub cleanup: Vec<CleanupStep>,
 }
 
 #[derive(Clone, Debug)]
@@ -1272,20 +1292,6 @@ pub enum Exit {
     Fail,
     Break(LoopId),
     Continue(LoopId),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CleanupStep {
-    ProtectOutgoing,
-    RunDefer(DeferId),
-    DropInitialized(LocalId),
-    ReleaseArgument(ExprId),
-    /// A guard only borrows its evaluated scrutinee until it succeeds.
-    ReleaseGuardInput(ExprId),
-    ResumeAccessor(LocalId),
-    DrainScope(LocalId),
-    DrainGpu(usize),
-    EndCancelContext(ExprId),
 }
 
 #[derive(Clone, Debug)]
@@ -1941,7 +1947,7 @@ impl CheckedExpr {
             && matches!(&self.ty, Type::Closure(shape) if !shape.signature.owned)
     }
 
-    fn place(&self) -> Option<&CheckedPlace> {
+    pub(crate) fn place(&self) -> Option<&CheckedPlace> {
         match &self.kind {
             CheckedExprKind::Place(place) => Some(place),
             _ => None,

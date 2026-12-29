@@ -167,7 +167,6 @@ impl Body<'_, '_> {
                 pattern: self.slot_pattern(failed, span),
                 guard: None,
                 body: self.collection_exit(id, &result, VariantId::Err, cause, span),
-                cleanup: vec![],
             };
             let checked = self.node(
                 span,
@@ -183,10 +182,7 @@ impl Body<'_, '_> {
         body.statements = statements;
         body.tail = Some(Box::new(tail));
         body.ty = Type::Never;
-        Ok((
-            result,
-            C::Loop(id, Box::new(CheckedLoopHead::Loop), body, vec![]),
-        ))
+        Ok((result, C::Loop(id, Box::new(CheckedLoopHead::Loop), body)))
     }
 
     fn collection_exit(
@@ -204,7 +200,6 @@ impl Body<'_, '_> {
             C::Transfer {
                 exit: Exit::Break(id),
                 value: Some(Box::new(payload)),
-                cleanup: vec![],
             },
         )
     }

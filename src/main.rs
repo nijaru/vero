@@ -158,6 +158,17 @@ struct Inspect {
     /// Render only the public interface as readable text.
     #[usage(long, conflicts("--api", "--json", "--at"))]
     public: bool,
+    /// Show verified Generic MIR, or reachable host instances with --opt.
+    #[usage(long, conflicts("--api", "--public", "--at"))]
+    mir: bool,
+    /// Select a native optimization profile for MIR inspection.
+    #[usage(
+        long,
+        value_name = "LEVEL",
+        choices("0", "1", "2", "3"),
+        requires("--mir")
+    )]
+    opt: Option<u8>,
 }
 
 impl Commands {
@@ -526,7 +537,12 @@ impl Inspect {
         &'a self,
         position: Option<&'a (PathBuf, usize, usize)>,
     ) -> (Selection<'a>, InspectFormat) {
-        let format = if self.api {
+        let format = if self.mir {
+            InspectFormat::Mir {
+                json: self.json,
+                opt: self.opt,
+            }
+        } else if self.api {
             InspectFormat::Api
         } else if self.json {
             InspectFormat::Json

@@ -96,7 +96,7 @@ impl Checker<'_> {
             signature.return_ty,
             None,
             None,
-            None,
+            body::Owner::Function(id),
             source,
         );
         self.const_context -= 1;
@@ -323,7 +323,7 @@ pub(in crate::checked) fn expression_term(
                 .map(|a| Ok((a.parameter, expression_term(program, &a.value)?)))
                 .collect::<Result<_>>()?,
         ),
-        C::If(cond, yes, Some(no), _)
+        C::If(cond, yes, Some(no))
             if yes.statements.is_empty()
                 && let CheckedCondition::Value(cond) = &**cond
                 && let Some(yes) = &yes.tail =>

@@ -1,6 +1,7 @@
 //! A registrar owns a separate set of possibly admitted loans. Handle
 //! liveness affects only observation, never the registrar's drain set.
 use super::*;
+use crate::mir::semantics::SpawnPlan;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Admission {
@@ -18,209 +19,44 @@ pub(super) struct DrainLoan {
     pending: bool,
 }
 
-#[derive(Clone)]
-pub(in crate::checked) struct TaskInputs {
+#[derive(Clone, Debug)]
+pub(crate) struct TaskInputs {
     pub registrar: Option<LocalId>,
     pub borrowed: BTreeSet<LocalId>,
 }
 
-#[derive(Clone, Debug)]
-pub(super) struct Spawn {
-    pub out: Slot,
-    admission: Admission,
-    registrar: Slot,
-    environment: Slot,
-    returned: Vec<Slot>,
-    result_paths: Vec<Path>,
-    // None means that this checked body owns the drain. Otherwise a borrow
-    // must come from an input already protected through the actual drain.
-    external_backing: Option<BTreeSet<LocalId>>,
-    span: Span,
-}
-
-impl Spawn {
-    pub(super) fn uses(&self) -> Vec<Slot> {
-        let mut uses = vec![self.registrar, self.environment];
-        uses.extend_from_slice(&self.returned);
-        uses
+impl Body {
+    pub(super) fn spawned(&self, env: ValueId) -> &[mir::CaptureOperand] {
+        let Some(InstKind::MakeEnvironment(id)) = self.definition(env) else {
+            unreachable!("spawn requires a closure environment")
+        };
+        &self.semantics.environments[*id].captures
     }
 }
-
-impl Builder<'_> {
-    pub(super) fn scope_block(
-        &mut self,
-        id: ExprId,
-        registrar: Option<LocalId>,
-        deadline: &mut Option<Box<CheckedExpr>>,
-        body: &mut CheckedBlock,
-    ) {
-        if let Some(deadline) = deadline {
-            self.full_expression(|this| {
-                this.expr(deadline);
-                this.emit(Event::Use(vec![Slot::Expr(deadline.id)]));
-            });
-        }
-        let cleanup = match registrar {
-            Some(registrar) => {
-                self.set(Slot::Local(registrar), vec![]);
-                Cleanup::DrainScope(registrar)
-            }
-            None => Cleanup::EndCancelContext(id),
-        };
-        self.block_in(body, Some(Slot::Expr(id)), None, vec![cleanup]);
-    }
-
-    pub(super) fn prepare_environment(
-        &mut self,
-        out: Slot,
-        captures: &mut [Capture],
-        dependent: bool,
-    ) {
-        let mut prepared = Vec::new();
-        for capture in captures.iter_mut() {
-            let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
-            let borrower = by_ref.then_some(capture.value.id);
-            self.acquire_with(
-                &mut capture.value,
-                capture.formation,
-                borrower,
-                &capture.accesses,
-                false,
-            );
-            let argument = Slot::Expr(capture.value.id);
-            for bound in &capture.requirements {
-                self.emit(Event::Require {
-                    argument,
-                    allowed: vec![Transfer {
-                        slot: argument,
-                        component: vec![],
-                        mode: TransferMode::WholeValue,
-                        place: self.places.get(&capture.value.id).cloned(),
-                        window: Some((None, None)),
-                        coerced: false,
-                    }],
-                    bound: bound.clone(),
-                    span: capture.value.span,
-                    projection: false,
-                });
-            }
-            prepared.push((argument, capture.formation, capture.value.span));
-        }
-        for capture in captures.iter() {
-            self.capture_writeback(capture, captures);
-        }
-        // The visitor may publish an exit payload before its captures are
-        // released. Resolve its checked sources against the acquired places,
-        // not the union of all loans in the environment.
-        for capture in captures.iter().filter(|c| !c.exit_sources.is_empty()) {
-            let sources = capture
-                .exit_sources
-                .iter()
-                .map(|source| {
-                    let value = &captures[source.param].value;
-                    Transfer {
-                        slot: Slot::Expr(value.id),
-                        component: source.component.clone(),
-                        mode: source.mode.clone(),
-                        place: self.places.get(&value.id).cloned(),
-                        window: Some((None, None)),
-                        coerced: false,
-                    }
-                })
-                .collect();
-            // This fresh slot starts as None. Its only possible payload is
-            // the visitor result, so a general may-writeback would lose
-            // precision by mixing the sources of unrelated tuple fields.
-            let place = &self.places[&capture.value.id];
-            debug_assert!(place.path.is_empty());
-            self.emit(Event::VisitResult {
-                out: Slot::Local(place.root),
-                operation: capture.value.id,
-                sources,
-            });
-        }
-        self.emit(Event::Environment {
-            out,
-            captures: prepared,
-            dependent,
-        });
-    }
-
-    pub(super) fn spawn(
-        &mut self,
-        out: Slot,
-        registrar: &mut CheckedExpr,
-        task: &mut CheckedExpr,
-        direct: FnId,
-    ) {
-        self.acquire(registrar, Acquisition::Read, true);
-        let registrar_local = registrar.place().expect("checked Scope place").root;
-        let Slot::Expr(site) = out else {
-            unreachable!()
-        };
-        let CheckedExprKind::Closure(captures) = &mut task.kind else {
-            unreachable!()
-        };
-        let Type::Closure(shape) = &task.ty else {
-            unreachable!()
-        };
-        let result_paths = carrier_paths(self.program, self.env(), &shape.signature.result);
-        self.prepare_environment(Slot::Expr(task.id), captures, true);
-        let local = self
-            .cleanup
-            .iter()
-            .flatten()
-            .any(|step| matches!(step, Cleanup::DrainScope(id) if *id == registrar_local));
-        let external_backing = (!local).then(|| {
-            let mut allowed = BTreeSet::from([registrar_local]);
-            if let Some(inputs) = &self.task_inputs
-                && inputs.registrar == Some(registrar_local)
-            {
-                allowed.extend(inputs.borrowed.iter().copied());
-            }
-            allowed
-        });
-        self.emit(Event::Spawn(Spawn {
-            out,
-            admission: Admission {
-                registrar: registrar_local,
-                site,
-            },
-            registrar: Slot::Expr(registrar.id),
-            environment: Slot::Expr(task.id),
-            returned: self.program.functions[direct.0]
-                .from_sources
-                .iter()
-                .map(|s| Slot::Expr(captures[s.param].value.id))
-                .collect(),
-            result_paths,
-            external_backing,
-            span: task.span,
-        }));
-    }
-}
-
 impl Analyzer<'_> {
-    pub(super) fn admit_task(
+    pub(super) fn spawn(
         &self,
         state: &mut State,
-        spawn: &Spawn,
+        v: ValueId,
+        registrar: ValueId,
+        env: ValueId,
         validate: bool,
     ) -> Result<()> {
-        let Spawn {
-            out,
-            admission,
-            registrar,
-            environment,
-            returned,
+        let SpawnPlan {
             result_paths,
+            returned,
             external_backing,
             span,
-        } = spawn;
+        } = &self.facts().spawns[&v];
+        let captures = self.body.spawned(env);
+        let admission = Admission {
+            site: self.facts().expressions[&v],
+            registrar: self.body.local(self.facts().accesses[&registrar].root),
+        };
         // Retain unresolved earlier admissions at this site before assigning
         // the refusal proof to the new Result value.
-        resolve(state, *admission, true);
-        for dep in state.values.get(environment).into_iter().flatten() {
+        resolve(state, admission, true);
+        for dep in state.values.get(&Slot::Value(env)).into_iter().flatten() {
             if validate && let Some(allowed) = external_backing {
                 let survives = match dep.origin {
                     BackingOrigin::Known(Origin::Static) => true,
@@ -247,7 +83,7 @@ impl Analyzer<'_> {
             }
             if let Some(loan) = &dep.loan {
                 state.tasks.insert(DrainLoan {
-                    admission: *admission,
+                    admission,
                     loan: loan.clone(),
                     origin: dep.origin,
                     pending: true,
@@ -256,7 +92,7 @@ impl Analyzer<'_> {
         }
         let mut deps = Dependencies::new();
         let payload = payload_path(VariantId::Ok);
-        for mut dep in projected(state.values.get(registrar), &[]) {
+        for mut dep in projected(state.values.get(&Slot::Value(registrar)), &[]) {
             // Owning/consuming the handle does not mutate the registrar.
             if let Some(loan) = &mut dep.loan {
                 loan.lifetime_only = true;
@@ -264,10 +100,10 @@ impl Analyzer<'_> {
             dep.component.clone_from(&payload);
             deps.insert(dep);
         }
-        for capture in returned {
+        for &index in returned {
             for original in state
                 .values
-                .get(capture)
+                .get(&Slot::Value(captures[index].value))
                 .into_iter()
                 .flatten()
                 .filter(|dep| dep.role == DependencyRole::Provenance)
@@ -288,10 +124,10 @@ impl Analyzer<'_> {
             origin: BackingOrigin::Known(Origin::Static),
             loan: None,
             component: vec![],
-            role: DependencyRole::Admission(*admission),
+            role: DependencyRole::Admission(admission),
             via: None,
         });
-        state.values.insert(*out, deps);
+        state.values.insert(Slot::Value(v), deps);
         Ok(())
     }
 
@@ -306,7 +142,7 @@ impl Analyzer<'_> {
             .tasks
             .retain(|task| task.admission.registrar != registrar);
         if validate {
-            let escape = self.live[node]
+            let escape = self.live.points[self.context][&node]
                 .keys()
                 .filter_map(|slot| state.values.get(slot))
                 .flatten()

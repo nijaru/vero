@@ -1,31 +1,49 @@
-//! Build ownership events from checked operations, then solve liveness and readiness
-//! on the same control-flow graph. The graph never consults syntax or source text.
+//! Ownership dataflow on Generic MIR. Storage roots use checked local IDs;
+//! SSA values and control points are always IDs in the current MIR body.
+use crate::mir::{
+    self, BlockId, BodyOwner, InstKind, ObligationOp, Terminator, ValueId, semantics as sem,
+};
+mod dataflow;
+use dataflow::liveness;
+type Body = mir::Body<Type, mir::Generic>;
+type Node = (BlockId, usize);
+type States = BTreeMap<Node, State>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Slot {
+    Local(LocalId),
+    Value(ValueId),
+    Pin(ValueId),
+    Spill(mir::LocalId),
+}
 
 use super::*;
 use crate::diag::{Diagnostic, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod analysis;
-mod annotate;
-mod expr;
-mod flow;
+mod contracts;
 mod gpu;
 mod lending;
 mod loans;
+pub(crate) use contracts::{CallResult, Contracts, part};
 mod provider;
+
 pub(crate) use provider::Invariant;
 mod regions;
+pub(super) use regions::record_grants;
+pub(crate) use regions::{call_parameter, receiver_accesses, shared_access};
 mod scope;
 
-use analysis::liveness;
-use annotate::annotate_block;
+pub(crate) use contracts::{Changes, Required, Write};
+pub(crate) use gpu::{protect, submission};
+pub(super) use loans::loan_carriers;
+pub(crate) use loans::may_own_backing;
 use loans::{
-    alias_backing, carrier_paths, definite_prefix, dereferenced, may_own_backing, overlaps,
-    paths_overlap, payload_path, projected, refine_variant, span_key, starts_with,
+    alias_backing, carrier_paths, definite_prefix, dereferenced, overlaps, paths_overlap,
+    payload_path, projected, refine_variant, span_key, starts_with,
 };
-pub(super) use loans::{loan_carriers, only_shared_backing};
+pub(crate) use loans::{only_shared_backing, single_exclusive_descriptor};
 
-type Node = usize;
 type Path = Vec<Part>;
 /// Resolved storage footprints paired with the loan authority that
 /// reaches them through descriptor dereferences.
@@ -33,19 +51,17 @@ type ResolvedTargets = Vec<(Footprint, BTreeSet<LoanId>)>;
 type FinalTargets = Vec<(Footprint, BTreeSet<LoanId>, bool)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Slot {
+pub(crate) enum Operand {
     Local(LocalId),
     Expr(ExprId),
-    IndexBase(ExprId),
-    Update(ExprId),
 }
 
 use LoanProjection as Part;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Footprint {
-    root: LocalId,
-    path: Path,
+pub(crate) struct Footprint {
+    pub root: LocalId,
+    pub path: Path,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -127,7 +143,7 @@ impl DependencyRole {
 type Dependencies = BTreeSet<Dependency>;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum TransferMode {
+pub(crate) enum TransferMode {
     Project(lending::Key, Box<TransferMode>),
     Apply(lending::Application, Box<TransferMode>),
     Publish(lending::Key, Box<TransferMode>),
@@ -174,19 +190,19 @@ fn borrowed_region(dep: &Dependency, param: &CheckedParam) -> Option<RegionId> {
 
 /// One checked source-term transfer at a call/writeback site.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Transfer {
-    slot: Slot,
-    component: Path,
-    mode: TransferMode,
+pub(crate) struct Transfer<S = Operand> {
+    pub slot: S,
+    pub component: Path,
+    pub mode: TransferMode,
     /// Argument place footprint, when the argument is a place.
-    place: Option<Footprint>,
+    pub place: Option<Footprint>,
     /// Slice window over the transferred descriptor: `(start, len)`
     /// relative to the descriptor, each `None` when dynamic/unknown.
-    window: Option<(Option<i128>, Option<i128>)>,
+    pub window: Option<(Option<i128>, Option<i128>)>,
     /// The call-site coercion synthesized this view's backing loan from
     /// the argument place (e.g. `Array`/`List` to `Span`/`MutSpan`), so a
     /// whole-value storage filter must retain that loan.
-    coerced: bool,
+    pub coerced: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -200,219 +216,7 @@ struct State {
     tasks: BTreeSet<scope::DrainLoan>,
     gpu: BTreeSet<gpu::JobLoan>,
 }
-
-#[derive(Clone, Debug)]
-enum Event {
-    Require {
-        allowed: Vec<Transfer>,
-        argument: Slot,
-        span: Span,
-        bound: LendingBound,
-        projection: bool,
-    },
-    Nop,
-    /// Logical move at the visitor exit; dispatch performs the physical move.
-    ProtectExit {
-        place: Footprint,
-        span: Span,
-    },
-    /// This node is reached after iteration cleanup, on fallthrough and continue.
-    ComptimeBackEdge {
-        entry: Node,
-    },
-    Value {
-        out: Slot,
-        /// Destination components paired with a source and its projection.
-        inputs: Vec<(Path, Slot, Path)>,
-        fixed: Dependencies,
-    },
-    Access {
-        out: Slot,
-        access: Access,
-        whole_receiver: bool,
-    },
-    AccessSet {
-        out: Slot,
-        base_len: usize,
-        accesses: Vec<Access>,
-    },
-    Assign {
-        place: Footprint,
-        deref_projections: Vec<usize>,
-        value: Slot,
-        value_span: Span,
-        span: Span,
-        requires_live: bool,
-        identity_store: bool,
-        alias: bool,
-        /// `replace` returns the previous value instead of dropping it.
-        replaced: Option<Slot>,
-    },
-    BindProjection {
-        local: LocalId,
-        receiver: Slot,
-        map: Option<(Footprint, Vec<usize>)>,
-    },
-    EndStep(ExprId, Span),
-    EndProjection(LocalId),
-    EndLocal(LocalId),
-    Environment {
-        out: Slot,
-        captures: Vec<(Slot, Acquisition, Span)>,
-        /// Scoped tasks and named captures retain even moved-in loans.
-        dependent: bool,
-    },
-    Spawn(scope::Spawn),
-    GpuAdmit {
-        out: Slot,
-        scope: usize,
-        inputs: Vec<Slot>,
-        span: Span,
-    },
-    GpuWait {
-        out: Slot,
-        handle: Slot,
-    },
-    JoinTask {
-        out: Slot,
-        handle: Slot,
-    },
-    DrainScope(LocalId),
-    DrainGpu(usize, Span),
-    Refine {
-        source: Slot,
-        place: Option<Footprint>,
-        tag: VariantId,
-        matches: bool,
-    },
-    BindAlias {
-        local: LocalId,
-        source: Slot,
-        from: Path,
-    },
-    /// The exact checked components published to one fresh pending slot.
-    VisitResult {
-        out: Slot,
-        operation: ExprId,
-        sources: Vec<Transfer>,
-    },
-    CallResult {
-        out: Slot,
-        sources: Vec<Transfer>,
-        carriers: Vec<(Path, bool)>,
-    },
-    ReadIndex {
-        source: Slot,
-        single_descriptor: bool,
-        span: Span,
-        part: Part,
-    },
-    Split {
-        out: Slot,
-        source: Slot,
-        id: ExprId,
-        at: Option<i128>,
-    },
-    RebindElements {
-        argument: ExprId,
-        sources: Vec<RegionId>,
-        path: Path,
-        elem: Box<Type>,
-        span: Span,
-        recurse: bool,
-    },
-    MutateArg {
-        captured_assignment: Option<bool>,
-        /// Caller place for place arguments; `None` for temporary
-        /// descriptors, whose referent is resolved from `argument`.
-        place: Option<Footprint>,
-        /// Acquired argument slot snapshot (survives a `take` move).
-        argument: Slot,
-        deref_projections: Vec<usize>,
-        carriers: Vec<Path>,
-        /// Receiver-relative projections that may supply writeback backing.
-        /// Empty means the whole argument.
-        sources: Vec<Path>,
-        /// Acquired argument values named by the destination's public contract.
-        incoming: Vec<Transfer>,
-        /// Opaque mutable access can rebind even from the same input.
-        rebind: Option<ExprId>,
-        /// The argument value is a span-like descriptor; writes may also
-        /// reach its referent cells.
-        descriptor: bool,
-        span: Span,
-    },
-    Exit {
-        exit: Exit,
-        payload: Option<Slot>,
-        span: Span,
-    },
-    Use(Vec<Slot>),
-}
-
-#[derive(Clone, Debug)]
-struct Access {
-    place: Footprint,
-    deref_projections: Vec<usize>,
-    acquisition: Acquisition,
-    span: Span,
-    carry: bool,
-    descriptor: bool,
-    /// Exclusive access to a read-only descriptor does not make its backing exclusive.
-    shared_backing: bool,
-    lifetime_only: bool,
-    loan: bool,
-}
-
-#[derive(Clone, Debug)]
-struct Instruction {
-    event: Event,
-    next: Vec<Node>,
-}
-
-#[derive(Clone)]
-enum Cleanup {
-    EndStep(ExprId, Span),
-    Local(LocalId),
-    Defer(DeferId, Box<CheckedExpr>),
-    Argument(ExprId),
-    Projection(LocalId, Vec<Slot>, Option<Box<Event>>),
-    GuardInput(ExprId),
-    DrainScope(LocalId),
-    DrainGpu(usize, Span),
-    EndCancelContext(ExprId),
-}
-
-struct LoopTargets {
-    scope: usize,
-    head: Node,
-    end: Node,
-    output: Slot,
-}
-
-struct Builder<'a> {
-    program: &'a CheckedProgram,
-    generics: &'a GenericParams,
-    refinements: Vec<GenericParams>,
-    graph: Vec<Instruction>,
-    yields: BTreeSet<Node>,
-    current: Option<Node>,
-    cleanup: Vec<Vec<Cleanup>>,
-    full_expressions: Vec<usize>,
-    gpu_scopes: Vec<usize>,
-    gpu_registrars: BTreeSet<usize>,
-    next_gpu_scope: usize,
-    loops: BTreeMap<LoopId, LoopTargets>,
-    exprs: BTreeMap<ExprId, InspectedExpr>,
-    defers: BTreeMap<DeferId, CheckedExpr>,
-    places: BTreeMap<ExprId, Footprint>,
-    locals: &'a [CheckedLocal],
-    capture_bindings: &'a CaptureBindings,
-    writeback_outputs: Vec<Slot>,
-    task_inputs: Option<scope::TaskInputs>,
-}
-
-pub(super) use scope::TaskInputs;
+pub(crate) use scope::TaskInputs;
 
 #[derive(Default)]
 pub(super) struct Effects {
@@ -474,32 +278,17 @@ pub(super) fn check(
     params: &[CheckedParam],
     locals: &[CheckedLocal],
     from: &[DependencySource],
-    block: &mut CheckedBlock,
-    exit: Exit,
-    require_yield: bool,
     is_drop: bool,
     capture_bindings: &CaptureBindings,
     once_captures: &[LocalId],
     task_inputs: Option<TaskInputs>,
+    mir: &mut crate::mir::StructuredBody<Type, crate::mir::Generic>,
 ) -> Result<Effects> {
     let program = &mut checker.checked;
-    let mut builder = Builder::new(
-        program,
-        generics,
-        locals,
-        params,
-        capture_bindings,
-        once_captures,
-    );
-    builder.task_inputs = task_inputs;
-    let entry = builder.label();
-    builder.current = Some(entry);
-    builder.block(block, None, Some(exit));
-    if require_yield {
-        builder.require_yield(entry)?;
-    }
-    regions::check_grants(program, params, &builder.graph)?;
-    let liveness = liveness(&builder.graph);
+    let body = &mir.0;
+    let facts = body.facts();
+    let mut exprs = facts.templates.clone();
+    let liveness = liveness(body);
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
         let dependencies = incoming_views(
@@ -527,25 +316,21 @@ pub(super) fn check(
     let analyzer = Analyzer {
         program,
         generics,
-        graph: &builder.graph,
+        body,
         live: &liveness,
+        context: 0,
         params,
         locals,
         from,
-        task_inputs: builder.task_inputs.as_ref(),
+        task_inputs: task_inputs.as_ref(),
         captures: capture_bindings,
         is_drop,
     };
-    if capture_bindings.is_closure
-        && builder
-            .graph
-            .iter()
-            .any(|n| matches!(n.event, Event::Require { .. }))
-    {
+    if capture_bindings.is_closure && body.operations().any(|op| !op.requirements.is_empty()) {
         // Discover definite move chains before validating requirements. The
         // normal solve below still checks every path with the acquired facts.
-        let states = analyzer.propagate(entry, initial.clone())?;
-        effects.capture_requirements = builder.capture_requirements(params, &states);
+        let states = analyzer.propagate(initial.clone())?;
+        effects.capture_requirements = analyzer.capture_requirements(params, &states);
         for param in params {
             if let Some(bounds) = effects.capture_requirements.get(&param.local) {
                 lending::seed(bounds, params, param, &mut initial);
@@ -553,8 +338,7 @@ pub(super) fn check(
         }
     }
     let seed = checker.provider_checks.enabled.then(|| initial.clone());
-    let states = analyzer.solve(entry, initial)?;
-    let mut partial_initializations = BTreeSet::new();
+    let states = analyzer.solve(initial)?;
     let mut capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>> = BTreeMap::new();
     let mut_captures: Vec<(usize, LocalId)> = capture_bindings
         .params
@@ -570,55 +354,55 @@ pub(super) fn check(
         })
         .map(|(index, param)| (index, param.local))
         .collect();
-    for (node, state) in states.iter().enumerate() {
-        let Some(state) = state else { continue };
-        let event = &builder.graph[node].event;
+    for (&node @ (bb, i), state) in &states {
+        let block = &body.blocks[bb];
+        let inst = block.instructions.get(i);
+        let assignment = inst.and_then(|inst| facts.stores.get(&inst.id));
+        let mut after = state.clone();
+        analyzer.apply(node, &mut after, None)?;
         if !mut_captures.is_empty() {
-            let mut after = state.clone();
-            if analyzer.apply(node, &mut after, None).is_ok() {
-                for &(target, local) in &mut_captures {
-                    for dep in after.values.get(&Slot::Local(local)).into_iter().flatten() {
-                        if dep.role != DependencyRole::Provenance {
-                            continue;
-                        }
-                        let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
-                            continue;
-                        };
-                        if source == target || !capture_bindings.params.contains(&source) {
-                            continue;
-                        }
-                        let mode = if let Some(loan) = &dep.loan {
-                            if let Some(pos) =
-                                loan.backing.path.iter().position(|p| *p == Part::Referent)
-                            {
-                                if pos == 0 {
-                                    TransferMode::WholeValue
-                                } else {
-                                    TransferMode::Selector(loan.backing.path[..pos].to_vec())
-                                }
-                            } else if let Some(region) = borrowed_region(dep, &params[source]) {
-                                TransferMode::Region(region)
-                            } else {
-                                TransferMode::Whole
-                            }
-                        } else if let Some(via) = &dep.via {
-                            if via.is_empty() {
+            for &(target, local) in &mut_captures {
+                for dep in after.values.get(&Slot::Local(local)).into_iter().flatten() {
+                    if dep.role != DependencyRole::Provenance {
+                        continue;
+                    }
+                    let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
+                        continue;
+                    };
+                    if source == target || !capture_bindings.params.contains(&source) {
+                        continue;
+                    }
+                    let mode = if let Some(loan) = &dep.loan {
+                        if let Some(pos) =
+                            loan.backing.path.iter().position(|p| *p == Part::Referent)
+                        {
+                            if pos == 0 {
                                 TransferMode::WholeValue
                             } else {
-                                TransferMode::Selector(via.clone())
+                                TransferMode::Selector(loan.backing.path[..pos].to_vec())
                             }
+                        } else if let Some(region) = borrowed_region(dep, &params[source]) {
+                            TransferMode::Region(region)
                         } else {
                             TransferMode::Whole
-                        };
-                        capture_writes
-                            .entry(local)
-                            .or_default()
-                            .insert(CaptureWriteback {
-                                assignment: matches!(event, Event::Assign { .. }),
-                                param: source,
-                                mode,
-                            });
-                    }
+                        }
+                    } else if let Some(via) = &dep.via {
+                        if via.is_empty() {
+                            TransferMode::WholeValue
+                        } else {
+                            TransferMode::Selector(via.clone())
+                        }
+                    } else {
+                        TransferMode::Whole
+                    };
+                    capture_writes
+                        .entry(local)
+                        .or_default()
+                        .insert(CaptureWriteback {
+                            assignment: assignment.is_some(),
+                            param: source,
+                            mode,
+                        });
                 }
             }
         }
@@ -637,115 +421,123 @@ pub(super) fn check(
                     _ => None,
                 })
         };
-        match event {
-            Event::Exit {
-                payload: Some(payload),
-                ..
-            } => {
-                for (index, dep) in param_sources(*payload) {
-                    effects.returned.insert(index);
-                    if dep.via.is_none() {
-                        effects.borrowed_storage.insert(index);
+        if inst.is_none()
+            && let Some((_, Some(v), _)) = facts.exits.get(&bb)
+        {
+            for (index, dep) in param_sources(Slot::Value(*v)) {
+                effects.returned.insert(index);
+                if dep.via.is_none() {
+                    effects.borrowed_storage.insert(index);
+                }
+            }
+        }
+        if let Some(a) = assignment
+            && let root = body.local(a.root)
+            && capture_bindings.exit_slots.contains(&root)
+        {
+            let sources = effects.exits.entry(root).or_default();
+            for (source, dep) in param_sources(Slot::Value(a.value)) {
+                let mode = analyzer
+                    .visit_source_mode(&states, source, dep)
+                    .expect("validated traversal exit source");
+                sources.push(VisitSource {
+                    param: source,
+                    component: dep.component.clone(),
+                    mode,
+                });
+            }
+        }
+        let params = block
+            .params
+            .iter()
+            .copied()
+            .filter(|_| i == 0)
+            .map(|v| (v, state));
+        for (v, after) in params.chain(inst.and_then(|inst| inst.result).map(|v| (v, &after))) {
+            let success = facts.inspected_success.get(&v);
+            for id in facts.inspected.get(&v).into_iter().flatten().chain(success) {
+                let Some(expr) = exprs.get_mut(id) else {
+                    continue;
+                };
+                if let Some(deps) = after.values.get(&Slot::Value(v)) {
+                    let mut payload;
+                    let deps = if success == Some(id) {
+                        payload = deps.clone();
+                        refine_variant(&mut payload, &[], VariantId::Ok, true);
+                        &payload
+                    } else {
+                        deps
+                    };
+                    let mut loans: BTreeSet<_> = expr.loans.drain(..).collect();
+                    loans.extend(deps.iter().filter_map(|dep| {
+                        let loan = dep.loan.as_ref()?;
+                        Some(CheckedLoan {
+                            root: loan.backing.root,
+                            path: loan.backing.path.clone(),
+                            exclusive: loan.exclusive,
+                        })
+                    }));
+                    expr.loans.extend(loans);
+                    if expr.ty.may_carry_view(program, generics)
+                        || matches!(
+                            expr.acquisition,
+                            Some(Acquisition::Span | Acquisition::MutSpan)
+                        )
+                    {
+                        expr.origins
+                            .extend(deps.iter().filter_map(|value| match value.origin {
+                                BackingOrigin::Known(origin)
+                                    if value.role == DependencyRole::Provenance =>
+                                {
+                                    Some(origin)
+                                }
+                                _ => None,
+                            }));
                     }
                 }
             }
-            Event::Assign { place, value, .. }
-                if capture_bindings.exit_slots.contains(&place.root) =>
-            {
-                let sources = effects.exits.entry(place.root).or_default();
-                for (source, dep) in param_sources(*value) {
-                    let mode = analyzer
-                        .visit_source_mode(&states, source, dep)
-                        .expect("validated traversal exit source");
-                    sources.push(VisitSource {
-                        param: source,
-                        component: dep.component.clone(),
-                        mode,
-                    });
-                }
-            }
-            _ => {}
-        }
-        if let Event::Assign {
-            place,
-            value: Slot::Expr(id),
-            ..
-        } = event
-            && !place.path.is_empty()
-            && state
-                .moved
-                .keys()
-                .any(|moved| overlaps(program, moved, place))
-        {
-            partial_initializations.insert(*id);
-        }
-        if let Some(Slot::Expr(id)) = event.definition()
-            && let Some(expr) = builder.exprs.get_mut(&id)
-        {
-            let mut after = state.clone();
-            analyzer.apply(node, &mut after, None)?;
-            if let Some(deps) = after.values.get(&Slot::Expr(id)) {
-                let mut loans: BTreeSet<_> = expr.loans.drain(..).collect();
-                loans.extend(deps.iter().filter_map(|dep| {
-                    let loan = dep.loan.as_ref()?;
-                    Some(CheckedLoan {
-                        root: loan.backing.root,
-                        path: loan.backing.path.clone(),
-                        exclusive: loan.exclusive,
-                    })
-                }));
-                expr.loans.extend(loans);
-            }
-            if !expr.ty.may_carry_view(program, generics)
-                && !matches!(
-                    expr.acquisition,
-                    Some(Acquisition::Span | Acquisition::MutSpan)
-                )
-            {
-                continue;
-            }
-            expr.origins.extend(
-                after
-                    .values
-                    .get(&Slot::Expr(id))
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|value| match value.origin {
-                        BackingOrigin::Known(origin)
-                            if value.role == DependencyRole::Provenance =>
-                        {
-                            Some(origin)
-                        }
-                        _ => None,
-                    }),
-            );
         }
     }
-    let records = provider::records(&builder);
-    let invariants = provider::establish(&builder.graph, capture_bindings, &records, &states)?;
-    let exprs = builder.exprs;
-    annotate_block(block, &exprs, &builder.defers);
+    let records = provider::records(body, capture_bindings);
+    let invariants = provider::establish(body, capture_bindings, &records, &states)?;
     if let Some(initial) = seed {
         checker.provider_checks.invariants.extend(invariants);
         let body = ProviderBody {
-            entry,
+            owner: body.owner.clone(),
             initial,
-            graph: builder.graph,
             records,
             generics: generics.clone(),
             params: params.to_vec(),
             locals: locals.to_vec(),
             from: from.to_vec(),
             captures: capture_bindings.clone(),
-            task_inputs: builder.task_inputs,
+            task_inputs,
             is_drop,
         };
-        provider::summarize_default(&body, &states, &mut checker.provider_checks.defaults);
+        provider::summarize_default(
+            &mir.0,
+            &body,
+            &states,
+            &mut checker.provider_checks.defaults,
+        );
         checker.provider_checks.bodies.push(body);
     }
-    program
-        .partial_initializations
-        .extend(partial_initializations);
+    let facts = mir.0.semantics.ownership.as_ref().unwrap();
+    for (&(bb, i), state) in &states {
+        if let Some(inst) = mir.0.blocks[bb].instructions.get(i)
+            && let InstKind::Store(store) = inst.kind
+            && let Some(a) = facts.stores.get(&inst.id)
+            && !a.path.is_empty()
+        {
+            let place = Footprint {
+                root: mir.0.locals[a.root].checked_local.unwrap(),
+                path: a.path.clone(),
+            };
+            if state.moved.keys().any(|m| overlaps(program, m, &place)) {
+                mir.0.semantics.stores[store].partial_init = true;
+            }
+        }
+    }
     program.inspected_exprs.extend(exprs.into_values());
     for sources in effects.exits.values_mut() {
         let extra: Vec<VisitSource> = sources
@@ -788,6 +580,8 @@ pub(super) struct CaptureBindings {
     /// invocation arguments. Only these can publish capture writebacks.
     pub params: std::ops::Range<usize>,
     pub locals: BTreeMap<CapturePlace, LocalId>,
+    /// Enclosing provider types survive erasure of outer storage and replay.
+    pub root_types: BTreeMap<LocalId, Type>,
     /// Outer declaration span for each captured parameter local.
     pub decl_spans: BTreeMap<LocalId, Span>,
     /// Regional capture footprints for non-owning scoped closures.
@@ -797,158 +591,174 @@ pub(super) struct CaptureBindings {
     /// Actual capture footprints, excluding the item and exit slots.
     pub exit_inputs: BTreeMap<usize, Vec<CaptureAccess>>,
     /// Original pending slot -> stable outer place selected by this exit.
-    pub exit_moves: BTreeMap<LocalId, CheckedPlace>,
+    pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct ClosureContext {
+    pub task: Option<TaskInputs>,
+    pub exit_slots: BTreeSet<LocalId>,
+    pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
+}
+impl walk::Visitor for CaptureBindings {
+    fn place(&mut self, place: &mut CheckedPlace) {
+        if let Some((capture, local)) = self.locals.iter().find(|(capture, _)| {
+            capture.root == place.root
+                && capture.fields.len() <= place.projections.len()
+                && capture.fields.iter().zip(&place.projections).all(|(field, projection)| matches!(projection, Projection::Field(index) if index == field))
+        }) {
+            place.root = *local;
+            place.projections.drain(..capture.fields.len());
+        }
+    }
+}
+impl CaptureBindings {
+    pub(super) fn resolve(
+        &mut self,
+        block: &mut CheckedBlock,
+        task: Option<TaskInputs>,
+    ) -> ClosureContext {
+        walk::walk_block(block, self);
+        for (mut slot, (exit, mut owner)) in std::mem::take(&mut self.exit_moves) {
+            walk::Visitor::place(self, &mut owner);
+            if let Some(local) = self.locals.get(&CapturePlace {
+                root: slot,
+                fields: vec![],
+            }) {
+                slot = *local;
+            }
+            self.exit_moves.insert(slot, (exit, owner));
+        }
+        ClosureContext {
+            task,
+            exit_slots: self.exit_slots.clone(),
+            exit_moves: self.exit_moves.clone(),
+        }
+    }
+}
 // Profile resolved operations, including implicit argument accesses and defer bodies.
 // The closure's ordinary ownership check then treats these as distinct input places.
 pub(super) fn captures<'a>(
     program: &CheckedProgram,
     generics: &GenericParams,
     locals: &[CheckedLocal],
-    block: &CheckedBlock,
+    block: &mut CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
     named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
-    let no_bindings = CaptureBindings::default();
-    let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
-    builder.block(&mut block.clone(), None, Some(Exit::Return));
-    regions::capture_profile(builder.graph, is_outer, protected, named)
+    let mut body = crate::mir::lower::capture_body(program, generics, locals, block);
+    regions::record_omitted(program, block, &mut body.0, &is_outer);
+    regions::capture_profile(&body.0, is_outer, protected, named)
 }
 
-impl<'a> Builder<'a> {
-    fn new(
-        program: &'a CheckedProgram,
-        generics: &'a GenericParams,
-        locals: &'a [CheckedLocal],
-        params: &[CheckedParam],
-        capture_bindings: &'a CaptureBindings,
-        once_captures: &[LocalId],
-    ) -> Self {
-        Self {
-            program,
-            generics,
-            refinements: Vec::new(),
-            locals,
-            capture_bindings,
-            graph: Vec::new(),
-            yields: BTreeSet::new(),
-            current: None,
-            cleanup: vec![
-                params
-                    .iter()
-                    .filter(|p| p.intent == ParamIntent::Take || once_captures.contains(&p.local))
-                    .map(|p| Cleanup::Local(p.local))
-                    .collect(),
-            ],
-            full_expressions: Vec::new(),
-            gpu_scopes: Vec::new(),
-            gpu_registrars: BTreeSet::new(),
-            next_gpu_scope: 0,
-            loops: BTreeMap::new(),
-            exprs: BTreeMap::new(),
-            defers: BTreeMap::new(),
-            places: BTreeMap::new(),
-            writeback_outputs: params
-                .iter()
-                .filter(|p| {
-                    p.writeback_sources().next().is_some()
-                        || capture_bindings.exit_slots.contains(&p.local)
-                })
-                .map(|p| Slot::Local(p.local))
-                .collect(),
-            task_inputs: None,
-        }
-    }
-
-    fn env(&self) -> &GenericParams {
-        self.refinements.last().unwrap_or(self.generics)
-    }
-
-    fn node(&mut self, event: Event) -> Node {
-        let id = self.graph.len();
-        self.graph.push(Instruction {
-            event,
-            next: Vec::new(),
-        });
-        id
-    }
-
-    // YieldShape checks at most once and cleanup-only resumption. For the
-    // other half, no normal exit may be reachable before the first yield.
-    fn require_yield(&self, entry: Node) -> Result<()> {
-        let mut seen = vec![false; self.graph.len()];
-        let mut pending = vec![entry];
-        while let Some(node) = pending.pop() {
-            if seen[node] || self.yields.contains(&node) {
+pub(crate) fn validate_body(
+    program: &CheckedProgram,
+    id: FnId,
+    body: &crate::mir::Body<Type, crate::mir::Generic>,
+) -> Result<()> {
+    use crate::mir::{OpenTarget, PendingRoute, Terminator};
+    let f = &program.functions[id.0];
+    if f.accessor.as_ref().is_some_and(|a| a.always) {
+        // Only paths preceding the first yield owe a yield. A failure may skip it.
+        let mut pending = vec![(body.entry, None)];
+        let mut seen = BTreeSet::new();
+        let tables = &body.semantics;
+        let facts = tables.ownership.as_ref().unwrap();
+        while let Some((bb, failed)) = pending.pop() {
+            if !seen.insert((bb, failed)) {
                 continue;
             }
-            seen[node] = true;
-            let instruction = &self.graph[node];
-            if let Event::Exit { span, exit, .. } = instruction.event
-                && exit != Exit::Fail
-            {
-                return Err(
-                    Diagnostic::invalid("V1010", "always accessor exits without yielding").at(span),
-                );
+            let transfer = facts.exits.get(&bb);
+            if let Some((exit, _, span)) = transfer {
+                match exit {
+                    Exit::Fail => continue,
+                    Exit::Return | Exit::ReturnOk | Exit::ReturnNone | Exit::Report => {
+                        return Err(Diagnostic::invalid(
+                            "V1010",
+                            "always accessor exits without yielding",
+                        )
+                        .at(*span));
+                    }
+                    _ => (),
+                }
             }
-            pending.extend(&instruction.next);
+            match &body.blocks[bb].terminator {
+                Terminator::Yield { .. } => (),
+                Terminator::OpenAccessor(open) => {
+                    let plan = &tables.opens[*open];
+                    let OpenTarget::Call { hit, finish, .. } = &plan.target else {
+                        unreachable!("generic accessor")
+                    };
+                    pending.push((hit.target, None));
+                    // The finish block is shared with resumed hits. Direct completion
+                    // selects only Miss; a fallible always provider returned Err.
+                    if !plan.always || plan.fallible {
+                        let finish = &body.blocks[finish.target];
+                        let Terminator::DispatchPending(d) = finish.terminator else {
+                            unreachable!("accessor finish")
+                        };
+                        let dispatch = &tables.dispatches[d];
+                        for arm in &dispatch.arms {
+                            if tables.pending_specs[dispatch.spec].routes[arm.route_index as usize]
+                                .route
+                                == PendingRoute::Miss
+                            {
+                                pending.push((
+                                    arm.edge.target,
+                                    if plan.always && plan.fallible {
+                                        finish.params.last().copied()
+                                    } else {
+                                        None
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                }
+                Terminator::Goto(edge) if failed.is_some() => {
+                    let forwarded = edge
+                        .arguments
+                        .iter()
+                        .position(|v| Some(*v) == failed)
+                        .map(|i| body.blocks[edge.target].params[i]);
+                    pending.push((edge.target, forwarded));
+                }
+                Terminator::Branch { no, .. }
+                    if failed.is_some()
+                        && facts.refinements.get(&(bb, 0)).is_some_and(|rs| {
+                            rs.iter()
+                                .any(|r| Some(r.source) == failed && r.tag == VariantId::Ok)
+                        }) =>
+                {
+                    pending.push((no.target, None))
+                }
+                Terminator::DispatchPending(d) => {
+                    let dispatch = &tables.dispatches[*d];
+                    for arm in &dispatch.arms {
+                        // A return or failure has already been checked before cleanup.
+                        if matches!(
+                            tables.pending_specs[dispatch.spec].routes[arm.route_index as usize]
+                                .route,
+                            PendingRoute::Normal
+                                | PendingRoute::Exit(Exit::Break(_) | Exit::Continue(_))
+                        ) {
+                            pending.push((arm.edge.target, None));
+                        }
+                    }
+                }
+                Terminator::Complete { .. } | Terminator::Return(_) => {
+                    return Err(Diagnostic::invalid(
+                        "V1010",
+                        "always accessor exits without yielding",
+                    )
+                    .at(f.body.span));
+                }
+                t => pending.extend(t.successors(tables).into_iter().map(|b| (b, None))),
+            }
         }
-        Ok(())
     }
-
-    fn label(&mut self) -> Node {
-        self.node(Event::Nop)
-    }
-
-    fn emit(&mut self, event: Event) {
-        let id = self.node(event);
-        if let Some(prior) = self.current {
-            self.graph[prior].next.push(id);
-        }
-        self.current = Some(id);
-    }
-
-    fn jump(&mut self, target: Node) {
-        if let Some(prior) = self.current.take() {
-            self.graph[prior].next.push(target);
-        }
-    }
-
-    fn fork(&mut self, a: Node, b: Node) {
-        if let Some(prior) = self.current.take() {
-            self.graph[prior].next.extend([a, b]);
-        }
-    }
-
-    fn protect_exit(&mut self, payload: Option<Slot>) {
-        // The caller still owns published loans, even if a destination isn't
-        // read again in this body. Keep them live through deferred cleanup.
-        self.emit(Event::Use(
-            self.writeback_outputs
-                .iter()
-                .copied()
-                .chain(payload)
-                .collect(),
-        ));
-    }
-
-    fn current_scope(&mut self) -> &mut Vec<Cleanup> {
-        self.cleanup.last_mut().unwrap()
-    }
-
-    fn set(&mut self, out: Slot, inputs: Vec<(Path, Slot, Path)>) {
-        self.emit(Event::Value {
-            out,
-            inputs,
-            fixed: Dependencies::new(),
-        });
-    }
-
-    fn project(&mut self, out: Slot, source: Slot, from: Path) {
-        self.set(out, vec![(vec![], source, from)]);
-    }
+    regions::check_grants(program, &f.params, body)
 }
 
 pub(super) fn partial_drop_move(span: Span) -> Diagnostic {
@@ -986,7 +796,7 @@ pub(super) fn may_have_custom_drop(
         }))
 }
 
-fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bool {
+pub(crate) fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bool {
     let ty = ty.normalize(program, env);
     if ty.is_copy_in(program, env) {
         return false;
@@ -1038,7 +848,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
 }
 // Publishers contribute facts without seeing a declaration-order-dependent
 // prefix of the invariant set. Once all bodies are available, run the
-// transition analysis on the original ownership CFGs (including closures),
+// transition analysis on the original Generic MIR bodies (including closures),
 // never on syntax or on a specialization.
 #[derive(Clone, Default)]
 pub(super) struct ProviderChecks {
@@ -1050,10 +860,9 @@ pub(super) struct ProviderChecks {
 
 #[derive(Clone)]
 struct ProviderBody {
-    entry: Node,
+    owner: BodyOwner,
     initial: State,
     records: provider::Records,
-    graph: Vec<Instruction>,
     generics: GenericParams,
     params: Vec<CheckedParam>,
     locals: Vec<CheckedLocal>,
@@ -1076,11 +885,16 @@ impl ProviderChecks {
         loop {
             let mut derived = Vec::new();
             for body in &self.bodies {
-                let live = liveness(&body.graph);
+                let mir = match body.owner {
+                    BodyOwner::Function { id, .. } => &program.mir.functions[&id].0,
+                    BodyOwner::Test { index, .. } => &program.mir.tests[&index].0,
+                };
+                let live = liveness(mir);
                 let states = Analyzer {
                     program,
                     live: &live,
-                    graph: &body.graph,
+                    context: 0,
+                    body: mir,
                     generics: &body.generics,
                     params: &body.params,
                     locals: &body.locals,
@@ -1089,9 +903,9 @@ impl ProviderChecks {
                     task_inputs: body.task_inputs.as_ref(),
                     is_drop: body.is_drop,
                 }
-                .solve(body.entry, body.initial.clone())?;
+                .solve(body.initial.clone())?;
                 derived.extend(provider::establish(
-                    &body.graph,
+                    mir,
                     &body.captures,
                     &body.records,
                     &states,
@@ -1114,12 +928,14 @@ impl ProviderChecks {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Analyzer<'a> {
     captures: &'a CaptureBindings,
     program: &'a CheckedProgram,
     generics: &'a GenericParams,
-    graph: &'a [Instruction],
-    live: &'a [analysis::Live<'a>],
+    body: &'a Body,
+    live: &'a dataflow::Liveness<'a>,
+    context: usize,
     params: &'a [CheckedParam],
     locals: &'a [CheckedLocal],
     from: &'a [DependencySource],

@@ -77,6 +77,8 @@ pub(crate) type DebugHooks = BTreeMap<Option<FnId>, BTreeMap<Type, FnId>>;
 
 pub struct NativeProgram {
     pub mir: MirModule<Type, Specialized>,
+    /// Concrete instance to its checked definition (excludes synthesized helpers).
+    pub(crate) definitions: BTreeMap<FnId, FnId>,
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
     pub(crate) debug_hooks: DebugHooks,
@@ -92,8 +94,7 @@ pub(crate) fn specialize_for_artifact(
     program: &CheckedProgram,
     library: bool,
 ) -> Result<NativeProgram> {
-    let generic = crate::mir::lower::build_generic_module(program);
-    specialize_from_generic(program, &generic, library)
+    specialize_from_generic(program, &program.mir, library)
 }
 
 /// Instantiate the supplied module without revisiting checked function bodies.
@@ -107,6 +108,7 @@ pub fn specialize_from_generic(
         mir: MirModule::default(),
         src: program,
         out: CheckedProgram {
+            mir: MirModule::default(),
             provider_invariants: vec![],
             modules: program.modules.clone(),
             aliases: Default::default(),
@@ -132,10 +134,11 @@ pub fn specialize_from_generic(
             library_roots: Default::default(),
             inspected_exprs: Vec::new(),
             source_index: Default::default(),
-            body_sensitive_checks: false,
+            portable_obligations: Default::default(),
+            action_obligations: Default::default(),
+            wrapping_reducers: Default::default(),
             zeroable_structs: Default::default(),
             zeroable_enums: Default::default(),
-            partial_initializations: Default::default(),
             proven_indexes: Default::default(),
             builtins: Builtins::default(),
             gpu: Default::default(),
@@ -247,6 +250,23 @@ pub fn specialize_from_generic(
     for (&id, body) in &mut spec.mir.functions {
         body.0.stable_key = crate::mir::lower::function_key(&env, id);
     }
+    // Concrete signatures erase unused type/const arguments and callable shapes.
+    // Keep the request identity before discarding the specialization map.
+    let mut identities = BTreeMap::new();
+    for (key, &id) in &spec.fn_map {
+        identities.insert(id, key.identity(spec.src));
+    }
+    for (key, id) in &spec.fn_map {
+        if let Some(body) = spec.mir.functions.get_mut(id) {
+            let callbacks = key
+                .compute_callbacks
+                .iter()
+                .map(|(slot, target)| (slot, &identities[target]))
+                .collect::<Vec<_>>();
+            body.0.stable_key.signature_hash =
+                crate::util::sha256_hex(format!("{}:{callbacks:?}", identities[id]).as_bytes());
+        }
+    }
     let ctx = crate::mir::verify::VerifyContext::structured(&env);
     for body in spec.mir.functions.values().chain(spec.mir.tests.values()) {
         body.verify(&ctx).map_err(|errs| {
@@ -258,6 +278,11 @@ pub fn specialize_from_generic(
     }
     Ok(NativeProgram {
         mir: spec.mir,
+        definitions: spec
+            .fn_map
+            .into_iter()
+            .map(|(key, id)| (id, key.function))
+            .collect(),
         checked: spec.out,
         drop_hooks: spec.drop_hooks,
         debug_hooks: spec.debug_hooks,
@@ -272,6 +297,24 @@ struct FunctionInstance {
     type_args: Vec<Type>,
     shapes: BTreeMap<LocalId, Type>,
     compute_callbacks: BTreeMap<LocalId, FnId>,
+}
+
+impl FunctionInstance {
+    fn identity(&self, p: &CheckedProgram) -> String {
+        let args = self
+            .type_args
+            .iter()
+            .map(|t| crate::cache::instance_type(p, t))
+            .collect::<Vec<_>>();
+        let shapes = self
+            .shapes
+            .iter()
+            .map(|(slot, t)| (slot, crate::cache::instance_type(p, t)))
+            .collect::<Vec<_>>();
+        let definition =
+            crate::mir::lower::function_key(&crate::mir::GenericTypeEnv::new(p), self.function);
+        format!("{definition:?}:{args:?}:{shapes:?}")
+    }
 }
 
 struct Specializer<'a> {
@@ -310,7 +353,6 @@ fn empty_block(span: Span) -> CheckedBlock {
         statements: Vec::new(),
         tail: None,
         ty: Type::Void,
-        cleanup: Vec::new(),
         exit: None,
     }
 }
@@ -876,6 +918,7 @@ impl Specializer<'_> {
             body: empty_block(f.span),
             boundary: f.boundary,
             may_suspend: f.may_suspend,
+            closure: None,
             once_captures: f.once_captures.clone(),
             span: f.span,
         });

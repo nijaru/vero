@@ -424,6 +424,77 @@ fn main() {}
 }
 
 #[test]
+fn nested_multi_site_selectors_resume_the_matching_provider() {
+    let dir = package(include_str!("fixtures/nested_selectors.vro"));
+    success(dir.path(), &["run"]);
+}
+
+#[test]
+fn propagated_nested_yield_preserves_caller_exits() {
+    let source = r#"
+struct Cell { n: int }
+impl Cell {
+    accessor always open(mut self) -> mut int ! int {
+        if self.n < 0 { fail 1 }
+        defer { self.n += 10 }
+        yield mut self.n
+    }
+    accessor always checked(mut self, enabled: bool) -> mut int ! int {
+        if enabled { with mut x = self.open() { yield mut x }? } else { fail 2 }
+    }
+}
+fn update(mut c: Cell, enabled: bool, bad: bool) -> int ! int {
+    with mut x = c.checked(enabled) {
+        x += 1
+        if bad { fail 3 }
+        return 7
+    }?
+    return 0
+}
+fn main() {
+    var c = Cell { n: 0 }
+    let Ok(7) = update(mut c, true, false) else { trap() }
+    let Err(3) = update(mut c, true, true) else { trap() }
+    let Err(2) = update(mut c, false, false) else { trap() }
+    assert(c.n == 22)
+    c.n = -1
+    let Err(1) = update(mut c, true, false) else { trap() }
+}
+"#;
+    for body in ["yield mut x", "yield mut x; return"] {
+        let dir = package(&source.replace("yield mut x", body));
+        success(dir.path(), &["run"]);
+    }
+}
+
+#[test]
+fn fallible_accessor_catch_excludes_the_successful_body() {
+    for (hit, miss) in [
+        ("let a = take x", "let y = take x"),
+        ("x = text(\"new\")?", "assert(saved == \"old\")"),
+    ] {
+        let dir = package(&format!(
+            r#"
+struct Cell {{ n: int }}
+impl Cell {{
+    accessor always value(mut self) -> mut int ! int {{
+        if self.n < 0 {{ fail 1 }}
+        yield mut self.n
+    }}
+}}
+fn main() {{
+    var c = Cell {{ n: 0 }}
+    var x = text("old")?
+    let saved = x.str()
+    with mut v = c.value() {{ {hit} }} catch _ => {{ {miss} }}
+}}
+"#
+        ));
+        success(dir.path(), &["check"]);
+    }
+}
+
+#[test]
 fn method_type_arguments_and_parameter_acquisition() {
     let source = r#"struct Pair { first: int, second: int }
 impl Pair {

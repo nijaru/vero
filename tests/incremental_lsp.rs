@@ -200,7 +200,9 @@ fn main() -> i64 {
     success(vero(&app, &["check"]));
     let cache = cache_dir(&app);
     let check = cache.join("check.json");
-    assert!(record(&check)["guard"].is_string());
+    let deps = record(&cache.join("dependencies.json"));
+    assert!(record(&check).get("guard").is_none() && deps.get("guard").is_none());
+    assert_eq!(lib_summary(&deps)["modules"].as_object().unwrap().len(), 2);
     assert_eq!(
         record(&check)["dependency_modules"]
             .as_array()

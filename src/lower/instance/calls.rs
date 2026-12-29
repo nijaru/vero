@@ -27,8 +27,8 @@ impl Instance<'_, '_> {
         let mut args = vec![];
         for a in &p.args {
             if a.is_pack_spread {
-                for i in 0..self.pack.len() {
-                    let local = self.pack[i];
+                for i in 0..self.cx.pack.len() {
+                    let local = self.cx.pack[i];
                     let place = self.root(local);
                     let ty = self.src_local_ty[&local].clone();
                     let value = self.emit(
@@ -60,7 +60,7 @@ impl Instance<'_, '_> {
             };
         }
         let types: Vec<_> = args.iter().map(|a| self.src(a.value)).collect();
-        let subst = &self.frame.subst;
+        let subst = &self.cx.frame.subst;
         let concrete = |ts: &[Type]| {
             ts.iter()
                 .map(|t| self.spec.concrete(t, subst))

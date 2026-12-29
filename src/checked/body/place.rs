@@ -531,7 +531,7 @@ impl YieldShape {
             {
                 self.expr(value, prior)?
             }
-            C::If(_, body, otherwise, _)
+            C::If(_, body, otherwise)
             | C::WithProjection {
                 body, otherwise, ..
             } => {
@@ -553,7 +553,7 @@ impl YieldShape {
                 }
                 site
             }
-            C::Loop(_, head, body, _) if !matches!(head.as_ref(), CheckedLoopHead::Loop) => {
+            C::Loop(_, head, body) if !matches!(head.as_ref(), CheckedLoopHead::Loop) => {
                 if let Some(first) = self.block(body, prior)? {
                     return Err(invalid(
                         first,

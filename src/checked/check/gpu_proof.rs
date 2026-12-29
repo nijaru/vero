@@ -3,7 +3,11 @@
 use super::gpu_affine::{Affine, Domain, Test, Var, disjoint};
 use super::*;
 use crate::checked::gpu::{Admission, GpuOp, GpuType};
-use CheckedExprKind as C;
+use crate::mir::{
+    self, BlockId, Idx, InstKind as I, MirBuiltinOp as Builtin, MirCallTarget as Target,
+    MirConstantValue as ConstantValue, PlaceProjection as Projection, Terminator, ValueId,
+};
+type Body = mir::Body<Type, mir::Generic>;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Value {
@@ -60,10 +64,12 @@ impl Value {
 struct State {
     domain: Domain,
     locals: Vec<Value>,
+    values: Vec<Value>,
+    divergence_site: Option<Span>,
     divergent: bool,
     returned: bool,
     partial_return: bool,
-    partition_binding: Option<LocalId>,
+    partition_binding: Option<mir::LocalId>,
     consts: BTreeMap<usize, Value>,
 }
 
@@ -126,6 +132,8 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
             &State {
                 domain,
                 locals: vec![],
+                values: vec![],
+                divergence_site: None,
                 divergent: false,
                 returned: false,
                 partial_return: false,
@@ -253,6 +261,38 @@ fn binary(op: BinaryOp, l: Value, r: Value) -> Value {
     n.map_or(Value::Unknown(vary), Value::Num)
 }
 
+fn outside(span: Span) -> Diagnostic {
+    invalid(span, "operation is outside the GPU operational ceiling")
+}
+
+impl State {
+    fn get(&self, id: ValueId) -> Value {
+        self.values[id.index()].clone()
+    }
+    fn edge(&mut self, b: &Body, e: &mir::Edge) {
+        let args: Vec<_> = e.arguments.iter().map(|v| self.get(*v)).collect();
+        for (p, v) in b.blocks[e.target].params.iter().zip(args) {
+            self.values[p.index()] = v;
+        }
+    }
+    fn collective(&self, span: Span) -> Result<()> {
+        if !self.divergent {
+            return Ok(());
+        }
+        let mut error = invalid(
+            span,
+            "GPU collective requires workgroup-uniform participation; lane-varying control can bypass it",
+        );
+        if let Some(site) = self.divergence_site {
+            error.related.push((
+                site,
+                "lane-varying control can bypass this collective".into(),
+            ));
+        }
+        Err(error)
+    }
+}
+
 impl Proof<'_> {
     fn function(
         &mut self,
@@ -283,24 +323,45 @@ impl Proof<'_> {
                 "GPU helper mutable arguments must be checked device regions",
             ));
         }
-        for local in &f.locals {
-            self.storage(&f.generics, &local.ty, local.span)?;
+        let body = &self.program.mir.functions[&id].0;
+        for local in body.locals.iter().filter(|l| l.checked_local.is_some()) {
+            self.storage(&f.generics, &local.ty, body.source.span(local.origin))?;
         }
-        self.storage(&f.generics, &f.return_ty, f.span)?;
+        self.storage(&f.generics, &body.return_ty, f.span)?;
+        let origins = &body.semantics.provenance;
+        if let Some(&site) = origins.unsafe_sites.first() {
+            return Err(invalid(
+                site,
+                "unsafe is outside the GPU operational ceiling",
+            ));
+        }
+        if let Some(&site) = origins.defers.first() {
+            return Err(invalid(
+                site,
+                "statement is outside the GPU operational ceiling",
+            ));
+        }
+        if let Some(&site) = origins.scopes.first().or(origins.pattern_branches.first()) {
+            return Err(outside(site));
+        }
         let mut state = State {
             domain: caller.domain.clone(),
-            locals: vec![Value::Unknown(true); f.locals.len()],
+            locals: vec![Value::Unknown(true); body.locals.len()],
+            values: vec![Value::Unknown(true); body.values.len()],
+            divergence_site: caller.divergence_site,
             divergent: caller.divergent,
             returned: false,
             partial_return: false,
             partition_binding: None,
             consts: caller.consts.clone(),
         };
-        for (param, value) in f.params.iter().zip(args) {
-            state.locals[param.local.0] = value;
+        for (local, def) in body.locals.iter_enumerated() {
+            if let mir::LocalKind::Param { index, .. } = def.kind {
+                state.locals[local.index()] = args.get(index).ok_or_else(|| outside(span))?.clone();
+            }
         }
         self.stack.push(id);
-        let value = self.block(&f.body, &mut state);
+        let value = self.path(body, body.entry, None, &mut state);
         self.stack.pop();
         if state.partial_return {
             value.map(|_| Value::Unknown(true))
@@ -356,149 +417,327 @@ impl Proof<'_> {
         Ok(())
     }
 
-    fn block(&mut self, b: &CheckedBlock, state: &mut State) -> Result<Value> {
-        for stmt in &b.statements {
-            if state.returned {
-                return Ok(Value::Unknown(true));
+    // Walk structured regions to their lexical boundary. Edge arguments are
+    // evaluated in the predecessor; only merge parameters escape a selection.
+    fn path(
+        &mut self,
+        b: &Body,
+        mut bb: BlockId,
+        stop: Option<BlockId>,
+        state: &mut State,
+    ) -> Result<Value> {
+        let mir::Structure::Structured(tree) = &b.structure else {
+            unreachable!()
+        };
+        let origins = &b.semantics.provenance;
+        while Some(bb) != stop {
+            let block = &b.blocks[bb];
+            let span = b.source.span(b.scopes[mir::ScopeId(0)].origin);
+            self.tick(span)?;
+            if let Some(mir::Region::Loop {
+                continuing,
+                merge,
+                bound,
+            }) = tree.markers.get(&bb)
+            {
+                self.visit_loop(b, &origins.loops[&bb], *bound, *continuing, state)?;
+                bb = *merge;
+                continue;
             }
-            match stmt {
-                CheckedStmt::Bind {
-                    pattern,
-                    value,
-                    otherwise: None,
+            for inst in &block.instructions {
+                let value = self.instruction(b, inst, state)?;
+                if let Some(v) = inst.result {
+                    state.values[v.index()] = value;
+                }
+            }
+            if let Some(&(exit, site)) = origins.transfers.get(&bb) {
+                if exit != Exit::Return {
+                    return Err(outside(site));
+                }
+                state.returned = true;
+            }
+            let edge = match &block.terminator {
+                Terminator::Return(v) => {
+                    let value = v.map_or(Value::Unknown(false), |v| state.get(v));
+                    if state.returned && !(matches!(value, Value::Tile) && !state.divergent) {
+                        return Ok(Value::Unknown(value.varies() || state.divergent));
+                    }
+                    return Ok(value);
+                }
+                Terminator::Goto(edge) => edge,
+                Terminator::Branch { condition, yes, no } => {
+                    let Some(&mir::Region::Selection { merge }) = tree.markers.get(&bb) else {
+                        return Err(outside(span));
+                    };
+                    let site = origins
+                        .branches
+                        .get(&bb)
+                        .copied()
+                        .unwrap_or_else(|| b.source.span(b.values[*condition].origin));
+                    let left = state.get(*condition);
+                    let test = left.clone().test();
+                    let mut arm = |edge: &mir::Edge, truth| -> Result<(State, Value)> {
+                        let mut inner = state.clone();
+                        inner.partial_return = false;
+                        if test.varies() {
+                            inner.divergent = true;
+                            inner.divergence_site = Some(site);
+                        }
+                        test.assume(truth, &mut inner.domain.facts);
+                        inner.edge(b, edge);
+                        let value = self.path(b, edge.target, Some(merge), &mut inner)?;
+                        Ok((inner, value))
+                    };
+                    let (y, a) = arm(yes, true)?;
+                    let (n, c) = arm(no, false)?;
+                    match (y.returned, n.returned) {
+                        (true, true) => {
+                            state.returned = true;
+                            return Ok(a.join(c, test.varies()));
+                        }
+                        (false, true) | (true, false) => {
+                            *state = if y.returned { n } else { y };
+                            state.partial_return = true;
+                        }
+                        (false, false) => {
+                            for inner in [&y, &n] {
+                                if inner.partial_return {
+                                    state.partial_return = true;
+                                    if inner.divergent {
+                                        state.divergent = true;
+                                        state.divergence_site = inner.divergence_site;
+                                    }
+                                }
+                            }
+                            for ((v, a), c) in state.locals.iter_mut().zip(y.locals).zip(n.locals) {
+                                *v = a.join(c, test.varies());
+                            }
+                            for &v in &b.blocks[merge].params {
+                                let (a, c) =
+                                    (y.values[v.index()].clone(), n.values[v.index()].clone());
+                                // Short circuit edges skip the RHS and carry its identity.
+                                state.values[v.index()] = if no.target == merge
+                                    && c == Value::Bool(Test::Truth(false))
+                                {
+                                    binary(BinaryOp::And, left.clone(), a)
+                                } else if yes.target == merge && a == Value::Bool(Test::Truth(true))
+                                {
+                                    binary(BinaryOp::Or, left.clone(), c)
+                                } else {
+                                    a.join(c, test.varies())
+                                };
+                            }
+                        }
+                    }
+                    bb = merge;
+                    continue;
+                }
+                Terminator::Checked {
+                    operation, success, ..
                 } => {
-                    let value = self.expr(value, state)?;
-                    Self::bind(pattern, value, state)?;
-                }
-                CheckedStmt::Assign { place, op, value } => {
-                    if state
-                        .partition_binding
-                        .is_some_and(|binding| place.root < binding)
-                        && place
-                            .projections
-                            .iter()
-                            .all(|p| matches!(p, Projection::Field(_)))
-                    {
-                        return Err(invalid(
-                            place.span,
-                            "a GPU lane partition cannot carry a reassigned outer binding between visits",
-                        ));
-                    }
-                    let rhs = self.expr(value, state)?;
-                    if let Some(slot) = Self::local_slot(place, &mut state.locals) {
-                        let value = if let Some(op) = op {
-                            self.arithmetic(
-                                *op,
-                                &place.ty,
-                                slot.clone(),
-                                rhs,
-                                &state.domain,
-                                place.span,
-                            )?
-                        } else {
-                            rhs
-                        };
-                        if matches!(
-                            value,
-                            Value::Span(_)
-                                | Value::Partition(_)
-                                | Value::Grid
-                                | Value::Block
-                                | Value::Tile
-                        ) {
-                            return Err(invalid(
-                                place.span,
-                                "GPU descriptor reassignment is not supported",
-                            ));
+                    let op = &b.semantics.checked_ops[*operation];
+                    let site = b.source.span(op.origin);
+                    let (operator, left, right) = match (op.kind, &*op.operands) {
+                        (mir::CheckedOpKind::Binary(bin), [a, c]) => (bin, state.get(*a), *c),
+                        (mir::CheckedOpKind::Negate, [a]) => {
+                            (BinaryOp::Sub, Value::Num(Affine::int(0)), *a)
                         }
-                        *slot = value;
-                    } else {
-                        // One evaluated address covers both halves of a compound
-                        // assignment: the write already conflicts with all accesses.
-                        let lhs = self.place(place, true, state)?;
-                        if let Some(op) = op {
-                            self.arithmetic(*op, &place.ty, lhs, rhs, &state.domain, place.span)?;
-                        }
-                    }
+                        _ => return Err(outside(site)),
+                    };
+                    self.arithmetic(
+                        operator,
+                        b.operand_ty(op.operands[0]),
+                        left,
+                        state.get(right),
+                        &state.domain,
+                        site,
+                    )?;
+                    success
                 }
-                CheckedStmt::Expression(e) => {
-                    let value = self.expr(e, state)?;
-                    if state.returned {
-                        return Ok(value);
-                    }
-                }
-                _ => {
+                Terminator::Trap(id) => {
                     return Err(invalid(
-                        b.span,
-                        "statement is outside the GPU operational ceiling",
+                        b.source.span(b.semantics.traps[*id].origin),
+                        "call is outside the GPU operational ceiling",
                     ));
                 }
-            }
+                _ => return Err(outside(span)),
+            };
+            state.edge(b, edge);
+            bb = edge.target;
         }
-        b.tail
-            .as_deref()
-            .map_or(Ok(Value::Unknown(false)), |e| self.expr(e, state))
+        Ok(Value::Unknown(false))
     }
 
-    fn bind(pattern: &CheckedPattern, value: Value, state: &mut State) -> Result<()> {
-        match (&pattern.kind, value) {
-            (CheckedPatternKind::Bind(id), v) => state.locals[id.0] = v,
-            (CheckedPatternKind::Tuple(items), Value::Tuple(vals)) => {
-                for (p, v) in items.iter().zip(vals) {
-                    Self::bind(p, v, state)?;
+    fn visit_loop(
+        &mut self,
+        b: &Body,
+        origin: &mir::LoopOrigin,
+        bound: mir::LoopBound,
+        continuing: BlockId,
+        state: &mut State,
+    ) -> Result<()> {
+        let source = || {
+            origin
+                .source
+                .map(|p| state.locals[b.places[p].root.index()].clone())
+        };
+        let unproved = || {
+            invalid(
+                origin.source_span,
+                "GPU for range needs a small, statically checked trip count",
+            )
+        };
+        let (lo, hi) = match bound {
+            mir::LoopBound::Partition => {
+                let (Some(Value::Partition(param)), Some(binding)) = (source(), origin.binding)
+                else {
+                    return Err(outside(origin.span));
+                };
+                self.partitioned.insert(param);
+                self.record_effect(Effect {
+                    param,
+                    index: None,
+                    domain: state.domain.clone(),
+                    write: true,
+                    span: origin.source_span,
+                })?;
+                let mut inner = state.clone();
+                inner.divergent = true;
+                inner.divergence_site = Some(origin.span);
+                inner.partial_return = false;
+                inner.partition_binding = Some(binding);
+                inner.locals[binding.index()] = Value::Unknown(true);
+                self.path(b, origin.entry, Some(continuing), &mut inner)?;
+                if inner.returned || inner.partial_return {
+                    return Err(invalid(
+                        origin.body_span,
+                        "return from a GPU lane partition is not supported",
+                    ));
                 }
+                for (a, c) in state.locals.iter_mut().zip(inner.locals) {
+                    *a = a.clone().join(c, true);
+                }
+                return Ok(());
             }
-            (CheckedPatternKind::Wildcard, _) => (),
-            _ => {
+            mir::LoopBound::Range if origin.bounded_range && origin.binding.is_some() => {
+                let Some(Value::Tuple(items)) = source() else {
+                    return Err(unproved());
+                };
+                let [
+                    Value::Num(lo),
+                    Value::Num(hi),
+                    Value::Bool(Test::Truth(inclusive)),
+                    _,
+                ] = items.as_slice()
+                else {
+                    return Err(unproved());
+                };
+                (
+                    lo.as_int().ok_or_else(unproved)?,
+                    hi.as_int()
+                        .and_then(|n| n.checked_add(i128::from(*inclusive)))
+                        .ok_or_else(unproved)?,
+                )
+            }
+            mir::LoopBound::Comptime(id) => {
+                let mir::ComptimeLoopPlan::Range { start, end, .. } =
+                    &b.semantics.comptime_loops[id]
+                else {
+                    return Err(outside(origin.span));
+                };
+                let generics = &self.program.functions[self.stack.last().unwrap().0].generics;
+                let args: Vec<_> = (0..generics.params.len())
+                    .map(|i| match state.consts.get(&i) {
+                        Some(Value::Num(n)) => n
+                            .as_int()
+                            .map(Type::const_integer)
+                            .unwrap_or(Type::Param(i)),
+                        _ => Type::Param(i),
+                    })
+                    .collect();
+                let locals = b
+                    .locals
+                    .iter_enumerated()
+                    .filter_map(|(id, l)| {
+                        let Value::Num(n) = &state.locals[id.index()] else {
+                            return None;
+                        };
+                        Some((l.checked_local?, Constant::Integer(n.as_int()?)))
+                    })
+                    .collect();
+                let scalar =
+                    |e: &mir::MirComptimeExpr| match e.evaluate(self.program, &args, &locals) {
+                        Ok(Constant::Integer(n)) => Ok(n),
+                        _ => Err(unproved()),
+                    };
+                (scalar(start)?, scalar(end)?)
+            }
+            _ => return Err(outside(origin.span)),
+        };
+        if hi.saturating_sub(lo) > 64 {
+            return Err(unproved());
+        }
+        let prior = state.partial_return;
+        for i in lo..hi {
+            state.partial_return = false;
+            if let Some(id) = origin.binding {
+                state.locals[id.index()] = Value::Num(Affine::int(i));
+            }
+            self.path(b, origin.entry, Some(continuing), state)?;
+            if state.returned || state.partial_return {
                 return Err(invalid(
-                    pattern.span,
-                    "GPU binding requires a scalar, descriptor, or known tuple",
+                    origin.body_span,
+                    "return from a bounded GPU loop is not supported",
                 ));
             }
         }
+        state.partial_return = prior;
         Ok(())
     }
 
-    // Local projections update the same fact tree that reads walk. Indexed
-    // device accesses are effects, not changes to the descriptor itself.
-    fn local_slot<'a>(place: &CheckedPlace, locals: &'a mut [Value]) -> Option<&'a mut Value> {
-        let mut slot = &mut locals[place.root.0];
-        for projection in &place.projections {
-            let (Value::Tuple(items), Projection::Field(i)) = (slot, projection) else {
+    fn local_slot<'a>(place: &mir::Place<Type>, locals: &'a mut [Value]) -> Option<&'a mut Value> {
+        let mut slot = &mut locals[place.root.index()];
+        for p in &place.projections {
+            let (Value::Tuple(items), Projection::Field(i)) = (slot, p) else {
                 return None;
             };
-            slot = &mut items[*i];
+            slot = items.get_mut(*i)?;
         }
         Some(slot)
     }
-
-    fn place(&mut self, place: &CheckedPlace, write: bool, state: &mut State) -> Result<Value> {
-        let mut root = state.locals[place.root.0].clone();
-        for p in &place.projections {
-            root = self.project(root, p, write, state, place.span)?;
-        }
-        Ok(root)
-    }
-
-    fn project(
+    fn place(
         &mut self,
-        root: Value,
-        p: &Projection,
+        place: &mir::Place<Type>,
         write: bool,
-        state: &mut State,
+        state: &State,
         span: Span,
     ) -> Result<Value> {
-        match (root, p) {
-            (Value::Tuple(items), Projection::Field(i)) => Ok(items[*i].clone()),
-            (Value::Span(param), Projection::Index(index)) => {
-                let index = self.expr(index, state)?;
+        let mut value = state.locals[place.root.index()].clone();
+        for p in &place.projections {
+            value = match (value, p) {
+                (Value::Tuple(items), Projection::Field(i)) => items[*i].clone(),
+                (base, Projection::Index { index, .. }) => {
+                    self.index(base, state.get(*index), write, state, span)?
+                }
+                _ => return Err(invalid(span, "unproved projection in GPU code")),
+            };
+        }
+        Ok(value)
+    }
+    fn index(
+        &mut self,
+        base: Value,
+        index: Value,
+        write: bool,
+        state: &State,
+        span: Span,
+    ) -> Result<Value> {
+        match base {
+            Value::Span(param) => {
                 self.access(param, index, write, state, span)?;
                 Ok(Value::Unknown(true))
             }
-            (Value::Tile, Projection::Index(i)) if !write => {
-                self.expr(i, state)?;
-                Ok(Value::Tile)
-            }
+            Value::Tile if !write => Ok(Value::Tile),
             _ => Err(invalid(span, "unproved projection in GPU code")),
         }
     }
@@ -537,257 +776,193 @@ impl Proof<'_> {
         Ok(())
     }
 
-    fn expr(&mut self, e: &CheckedExpr, state: &mut State) -> Result<Value> {
-        self.tick(e.span)?;
-        if self.program.unsafe_blocks.contains(&e.id) {
-            return Err(invalid(
-                e.span,
-                "unsafe is outside the GPU operational ceiling",
-            ));
-        }
-        let outside = || invalid(e.span, "operation is outside the GPU operational ceiling");
-        let constant = |c: &Constant| match c {
-            Constant::Integer(n) => Ok(Value::Num(Affine::int(*n))),
-            Constant::Bool(b) => Ok(Value::Bool(Test::Truth(*b))),
-            Constant::Float(_) => Ok(Value::Unknown(false)),
-            _ => Err(outside()),
-        };
-        match &e.kind {
-            C::Literal(c) => constant(c),
-            C::Const(id) => constant(&self.program.consts[id.0].value),
-            C::ConstParam(i) => Ok(state
-                .consts
-                .get(i)
-                .cloned()
-                .unwrap_or(Value::Unknown(false))),
-            C::Place(p) => {
-                let value = self.place(p, false, state)?;
-                if self.program.gpu.kind(&e.ty).is_none() && matches!(value, Value::Tile) {
-                    return Ok(Value::Unknown(true));
+    fn instruction(&mut self, b: &Body, inst: &mir::Inst, state: &mut State) -> Result<Value> {
+        use mir::{AggregateKind as Aggregate, DeviceInst as Device, ValueProjection as Field};
+        let t = &b.semantics;
+        let span = b.source.span(inst.origin);
+        self.tick(span)?;
+        let unit = Value::Unknown(false);
+        let value = match &inst.kind {
+            I::Constant(id) => match t.constants[*id].value {
+                ConstantValue::Int(n) => Value::Num(Affine::int(n)),
+                ConstantValue::Bool(v) => Value::Bool(Test::Truth(v)),
+                ConstantValue::ConstParam(i) => state.consts.get(&i).cloned().unwrap_or(unit),
+                ConstantValue::Unit | ConstantValue::FloatBits { .. } => unit,
+                _ => return Err(outside(span)),
+            },
+            I::Acquire(a) => self.place(&b.places[t.accesses[*a].place], false, state, span)?,
+            I::AddressOf(p) => {
+                // Compound stores consume this address once, as a write.
+                if t.stores.iter().any(
+                    |s| matches!(s.target,mir::StoreTarget::Address(a) if Some(a)==inst.result),
+                ) {
+                    return Ok(unit);
                 }
-                Ok(value)
+                self.place(&b.places[*p], false, state, span)?
             }
-            C::Project(base, p) => {
-                let value = self.expr(base, state)?;
-                let value = self.project(value, p, false, state, e.span)?;
-                if self.program.gpu.kind(&e.ty).is_none() && matches!(value, Value::Tile) {
-                    return Ok(Value::Unknown(true));
-                }
-                Ok(value)
+            I::LoadIndex { base, index, .. } => {
+                let root = self.place(&b.places[*base], false, state, span)?;
+                self.index(root, state.get(*index), false, state, span)?
             }
-            C::Tuple(items) => Ok(Value::Tuple(
-                items
-                    .iter()
-                    .map(|e| self.expr(e, state))
-                    .collect::<Result<_>>()?,
-            )),
-            C::Block(b) => self.block(b, state),
-            C::Unary(op, a) => {
-                let v = self.expr(a, state)?;
-                match op {
-                    UnaryOp::Not => Ok(Value::Bool(Test::Not(Box::new(v.test())))),
-                    UnaryOp::BitNot => Ok(Value::Unknown(v.varies())),
-                    UnaryOp::Negate if matches!(e.ty, Type::F32 | Type::F64) => {
-                        Ok(Value::Unknown(v.varies()))
+            I::StoreIndex {
+                base, index, value, ..
+            } if matches!(b.operand_ty(*base), Type::Simd(..)) => {
+                let place = b.operand_place(*base).ok_or_else(|| outside(span))?;
+                let varies = state.get(*base).varies()
+                    || state.get(*index).varies()
+                    || state.get(*value).varies();
+                if let Some(slot) = Self::local_slot(place, &mut state.locals) {
+                    if state.partition_binding.is_some_and(|id| place.root < id) {
+                        return Err(invalid(
+                            span,
+                            "a GPU lane partition cannot carry a reassigned outer binding between visits",
+                        ));
                     }
+                    *slot = Value::Unknown(varies);
+                } else {
+                    self.place(place, true, state, span)?;
+                }
+                unit
+            }
+            I::StoreIndex { base, index, .. } => {
+                self.index(state.get(*base), state.get(*index), true, state, span)?;
+                unit
+            }
+            I::BeginExit { payload, .. } => payload.map_or(unit, |v| state.get(v)),
+            I::ExtractPendingPayload { pending, .. } => state.get(*pending),
+            I::Store(id) => {
+                let store = &t.stores[*id];
+                let place = match store.target {
+                    mir::StoreTarget::Place(p) => &b.places[p],
+                    mir::StoreTarget::Address(a) => {
+                        b.operand_place(a).ok_or_else(|| outside(span))?
+                    }
+                };
+                let assignment = t.provenance.assignments.get(id);
+                let site = assignment.copied().unwrap_or(span);
+                if assignment.is_some()
+                    && state.partition_binding.is_some_and(|i| place.root < i)
+                    && place
+                        .projections
+                        .iter()
+                        .all(|p| matches!(p, Projection::Field(_)))
+                {
+                    return Err(invalid(
+                        site,
+                        "a GPU lane partition cannot carry a reassigned outer binding between visits",
+                    ));
+                }
+                let rhs = state.get(store.value);
+                if let Some(slot) = Self::local_slot(place, &mut state.locals) {
+                    let value = if let Some(op) = store.op {
+                        self.arithmetic(op, &place.ty, slot.clone(), rhs, &state.domain, site)?
+                    } else {
+                        rhs
+                    };
+                    if assignment.is_some()
+                        && matches!(
+                            value,
+                            Value::Span(_)
+                                | Value::Partition(_)
+                                | Value::Block
+                                | Value::Grid
+                                | Value::Tile
+                        )
+                    {
+                        return Err(invalid(
+                            site,
+                            "GPU descriptor reassignment is not supported",
+                        ));
+                    }
+                    *slot = value;
+                } else {
+                    let lhs = self.place(place, true, state, site)?;
+                    if let Some(op) = store.op {
+                        self.arithmetic(op, &place.ty, lhs, rhs, &state.domain, site)?;
+                    }
+                }
+                unit
+            }
+            I::Project { base, projection } => {
+                let Value::Tuple(items) = state.get(*base) else {
+                    return Err(invalid(
+                        span,
+                        "GPU binding requires a scalar, descriptor, or known tuple",
+                    ));
+                };
+                match projection {
+                    Field::Field(i) | Field::TupleIndex(i) => items[*i].clone(),
+                    Field::RangeStart => items[0].clone(),
+                    _ => return Err(outside(span)),
+                }
+            }
+            I::Aggregate(Aggregate::Tuple | Aggregate::Array | Aggregate::Range { .. }, items) => {
+                Value::Tuple(items.iter().map(|v| state.get(*v)).collect())
+            }
+            I::Unary(op, a) => {
+                let v = state.get(*a);
+                match op {
+                    UnaryOp::Not => Value::Bool(Test::Not(Box::new(v.test()))),
+                    UnaryOp::BitNot => Value::Unknown(v.varies()),
                     UnaryOp::Negate => self.arithmetic(
                         BinaryOp::Sub,
-                        &e.ty,
+                        b.operand_ty(*a),
                         Value::Num(Affine::int(0)),
                         v,
                         &state.domain,
-                        e.span,
-                    ),
+                        span,
+                    )?,
                 }
             }
-            C::Binary(op @ (BinaryOp::And | BinaryOp::Or), a, b) => {
-                let left = self.expr(a, state)?;
-                let mut rhs = state.clone();
-                rhs.partial_return = false;
-                let t = left.clone().test();
-                rhs.divergent |= t.varies();
-                t.assume(*op == BinaryOp::And, &mut rhs.domain.facts);
-                let right = self.expr(b, &mut rhs)?;
-                if rhs.returned || rhs.partial_return {
-                    state.divergent |= t.varies() || rhs.divergent;
-                    state.partial_return = true;
+            I::Binary(op, a, c) => self.arithmetic(
+                *op,
+                b.operand_ty(*a),
+                state.get(*a),
+                state.get(*c),
+                &state.domain,
+                span,
+            )?,
+            I::Device(Device::Barrier { .. }) => {
+                state.collective(span)?;
+                if !matches!(
+                    state.get(t.provenance.barrier_receivers[&inst.id]),
+                    Value::Block
+                ) {
+                    return Err(invalid(span, "call is outside the GPU operational ceiling"));
                 }
-                for (prior, after) in state.locals.iter_mut().zip(rhs.locals) {
-                    *prior = prior.clone().join(after, t.varies());
-                }
-                Ok(binary(*op, left, right))
+                unit
             }
-            C::Binary(op, a, b) => {
-                let left = self.expr(a, state)?;
-                let right = self.expr(b, state)?;
-                self.arithmetic(*op, &a.ty, left, right, &state.domain, e.span)
+            I::Device(Device::GlobalLaneId | Device::TotalLanes) => Value::Unknown(true),
+            I::MakeEnvironment(id) => {
+                let env = &t.environments[*id];
+                for cap in &env.captures {
+                    if cap.intent.access() != ParamIntent::Read {
+                        return Err(invalid(
+                            b.source.span(b.values[cap.value].origin),
+                            "tabulate captures must be read-only",
+                        ));
+                    }
+                }
+                Value::Tuple(env.captures.iter().map(|c| state.get(c.value)).collect())
             }
-            C::If(c, yes, no, _) => {
-                let CheckedCondition::Value(c) = c.as_ref() else {
-                    return Err(outside());
-                };
-                let test = self.expr(c, state)?.test();
-                let (mut y, mut n) = (state.clone(), state.clone());
-                y.partial_return = false;
-                n.partial_return = false;
-                y.divergent |= test.varies();
-                n.divergent |= test.varies();
-                test.assume(true, &mut y.domain.facts);
-                test.assume(false, &mut n.domain.facts);
-                let a = self.block(yes, &mut y)?;
-                let b = no
-                    .as_deref()
-                    .map_or(Ok(Value::Unknown(false)), |e| self.expr(e, &mut n))?;
-                match (y.returned, n.returned) {
-                    (false, true) => {
-                        *state = y;
-                        state.partial_return = true;
-                        Ok(a)
-                    }
-                    (true, false) => {
-                        *state = n;
-                        state.partial_return = true;
-                        Ok(b)
-                    }
-                    (true, true) => {
-                        state.returned = true;
-                        Ok(a.join(b, test.varies()))
-                    }
-                    (false, false) => {
-                        // Both arms reconverge, unless one contains a partial
-                        // return of its own. The branch mask alone is transient.
-                        state.divergent |=
-                            (y.partial_return && y.divergent) || (n.partial_return && n.divergent);
-                        state.partial_return |= y.partial_return || n.partial_return;
-                        for ((v, y), n) in state.locals.iter_mut().zip(y.locals).zip(n.locals) {
-                            *v = y.join(n, test.varies());
-                        }
-                        Ok(a.join(b, test.varies()))
-                    }
-                }
-            }
-            C::Transfer {
-                exit: Exit::Return,
-                value,
-                ..
-            } => {
-                let value = value
-                    .as_deref()
-                    .map_or(Ok(Value::Unknown(false)), |e| self.expr(e, state))?;
-                state.returned = true;
-                // A uniformly returned tile retains its checked workgroup shape.
-                // The caller still discards summaries with partial returns.
-                if matches!(value, Value::Tile) && !state.divergent {
-                    return Ok(value);
-                }
-                // A helper with explicit early returns has no single affine
-                // return summary. Do not infer one from its fallthrough path.
-                Ok(Value::Unknown(value.varies() || state.divergent))
-            }
-            C::Call(target, args) => self.call(target, args, state, e),
-            C::Loop(_, head, body, _) => {
-                // Comptime ranges expand after checking. Prove each iteration
-                // here with the same induction facts as an ordinary range.
-                let (pat, source) = match head.as_ref() {
-                    CheckedLoopHead::For(p, s) if matches!(p.kind, CheckedPatternKind::Bind(_)) => {
-                        (p, s)
-                    }
-                    CheckedLoopHead::ComptimeFor(p, s) if matches!(s.kind, C::Range { .. }) => {
-                        (p, s)
-                    }
-                    _ => return Err(outside()),
-                };
-                if let C::Range {
-                    inclusive,
-                    start: Some(start),
-                    end: Some(end),
-                } = &source.kind
-                {
-                    return self.bounded_range(pat, start, end, *inclusive, body, state);
-                }
-                let C::Call(CallTarget::Builtin(BuiltinOp::Gpu(GpuOp::Partition)), _) =
-                    &source.kind
-                else {
-                    return Err(outside());
-                };
-                let Value::Partition(param) = self.expr(source, state)? else {
-                    return Err(outside());
-                };
-                self.partitioned.insert(param);
-                self.record_effect(Effect {
-                    param,
-                    index: None,
-                    domain: state.domain.clone(),
-                    write: true,
-                    span: source.span,
-                })?;
-                let mut inner = state.clone();
-                inner.divergent = true; // lane partitions can have differing sizes
-                inner.partial_return = false;
-                let CheckedPatternKind::Bind(binding) = pat.kind else {
-                    return Err(outside());
-                };
-                inner.partition_binding = Some(binding);
-                Self::bind(pat, Value::Unknown(true), &mut inner)?;
-                self.block(body, &mut inner)?;
-                if inner.returned || inner.partial_return {
-                    return Err(invalid(
-                        body.span,
-                        "return from a GPU lane partition is not supported",
-                    ));
-                }
-                for (a, b) in state.locals.iter_mut().zip(inner.locals) {
-                    *a = a.clone().join(b, true);
-                }
-                Ok(Value::Unknown(false))
-            }
-            _ => Err(outside()),
-        }
-    }
-
-    fn bounded_range(
-        &mut self,
-        pattern: &CheckedPattern,
-        start: &CheckedExpr,
-        end: &CheckedExpr,
-        inclusive: bool,
-        body: &CheckedBlock,
-        state: &mut State,
-    ) -> Result<Value> {
-        let lo = self.expr(start, state)?;
-        let hi = self.expr(end, state)?;
-        let unproved = || {
-            invalid(
-                start.span,
-                "GPU for range needs a small, statically checked trip count",
-            )
+            I::Call(id) => self.call(b, &t.calls[*id], state, span)?,
+            I::Effect(op) if op.analysis_only() => unit,
+            I::Effect(
+                mir::ObligationOp::DropLocal { .. } | mir::ObligationOp::DropValue { .. },
+            ) => unit,
+            _ => return Err(outside(span)),
         };
-        let (Value::Num(lo), Value::Num(hi)) = (lo, hi) else {
-            return Err(unproved());
-        };
-        let lo = lo.as_int().ok_or_else(unproved)?;
-        let hi = hi
-            .as_int()
-            .and_then(|n| n.checked_add(i128::from(inclusive)))
-            .ok_or_else(unproved)?;
-        if hi.saturating_sub(lo) > 64 {
-            return Err(unproved());
+        if matches!(value, Value::Tile)
+            && inst.result.is_some_and(|v| {
+                b.values[v]
+                    .ty
+                    .as_value()
+                    .is_some_and(|ty| self.program.gpu.kind(ty).is_none())
+            })
+        {
+            return Ok(Value::Unknown(true));
         }
-        let prior_return = state.partial_return;
-        // Visit each bounded iteration in order, retaining loop-carried facts.
-        for i in lo..hi {
-            state.partial_return = false;
-            Self::bind(pattern, Value::Num(Affine::int(i)), state)?;
-            self.block(body, state)?;
-            if state.returned || state.partial_return {
-                return Err(invalid(
-                    body.span,
-                    "return from a bounded GPU loop is not supported",
-                ));
-            }
-        }
-        state.partial_return = prior_return;
-        Ok(Value::Unknown(false))
+        Ok(value)
     }
 
     fn arithmetic(
@@ -897,16 +1072,30 @@ impl Proof<'_> {
 
     fn call(
         &mut self,
-        target: &CallTarget,
-        args: &[CheckedArgument],
+        b: &Body,
+        call: &mir::CallPlan<Type>,
         state: &mut State,
-        e: &CheckedExpr,
+        span: Span,
     ) -> Result<Value> {
+        let args = &*call.args;
+        if let Target::Function { id, .. } = &call.target
+            && self.program.functions[id.0].params.iter().any(|p| {
+                matches!(
+                    self.program.parameter_binder(p.span),
+                    Some(ParameterBinder::Pack { .. })
+                )
+            })
+        {
+            return Err(invalid(
+                span,
+                "variadic packs are outside the GPU operational ceiling",
+            ));
+        }
         let mut values = vec![Value::Unknown(true); args.len()];
         for arg in args {
-            values[arg.parameter] = self.expr_argument(&arg.value, state)?;
+            *values.get_mut(arg.parameter).ok_or_else(|| outside(span))? = state.get(arg.value);
             if matches!(arg.acquisition, Acquisition::Mut | Acquisition::MutSpan)
-                && let C::Place(place) = &arg.value.kind
+                && let Some(place) = b.operand_place(arg.value)
                 && let Some(slot) = Self::local_slot(place, &mut state.locals)
                 && !matches!(slot, Value::Span(_))
             {
@@ -915,9 +1104,12 @@ impl Proof<'_> {
         }
         let pair =
             |a, b| Value::Tuple(vec![Value::Num(Affine::var(a)), Value::Num(Affine::var(b))]);
-        let outside = || invalid(e.span, "call is outside the GPU operational ceiling");
-        match target {
-            CallTarget::Function(id, types) => {
+        let outside = || invalid(span, "call is outside the GPU operational ceiling");
+        match &call.target {
+            Target::Function {
+                id,
+                type_args: types,
+            } => {
                 let mut caller = state.clone();
                 caller.consts = types
                     .iter()
@@ -935,9 +1127,9 @@ impl Proof<'_> {
                         Some((i, value))
                     })
                     .collect();
-                self.function(*id, &caller, values, e.span)
+                self.function(*id, &caller, values, span)
             }
-            CallTarget::TraitMethod {
+            Target::TraitMethod {
                 trait_id,
                 method_index,
                 ..
@@ -951,8 +1143,8 @@ impl Proof<'_> {
                         .params
                         .iter()
                         .any(|p| p.intent.access() == ParamIntent::Mut)
-                    || !args.iter().all(|a| transfer(&a.value.ty))
-                    || !transfer(&e.ty)
+                    || !args.iter().all(|a| transfer(b.operand_ty(a.value)))
+                    || !transfer(&call.return_ty)
                 {
                     return Err(outside());
                 }
@@ -960,129 +1152,109 @@ impl Proof<'_> {
                 // regions or collectives. Keep no affine facts about its result.
                 Ok(Value::Unknown(values.iter().any(Value::varies)))
             }
-            CallTarget::Builtin(BuiltinOp::IndexWiden) => Ok(values.remove(0)),
-            CallTarget::Builtin(
-                BuiltinOp::MulAdd | BuiltinOp::Integer(_) | BuiltinOp::ToBits | BuiltinOp::FromBits,
-            ) => Ok(Value::Unknown(values.iter().any(Value::varies))),
-            CallTarget::Builtin(BuiltinOp::Simd(SimdOp::MaskFrom)) => match values.remove(0) {
-                Value::Tuple(mut items) if e.ty == Type::Bool && items.len() == 1 => {
-                    Ok(items.remove(0))
-                }
-                Value::Tuple(items) => {
-                    Ok(Value::Mask(items.into_iter().map(Value::test).collect()))
-                }
-                other => Ok(Value::Unknown(other.varies())),
-            },
-            CallTarget::Builtin(BuiltinOp::Simd(
-                SimdOp::MaskPrefix
-                | SimdOp::MaskCount
-                | SimdOp::MaskFirst
-                | SimdOp::FromArray
-                | SimdOp::ToArray
-                | SimdOp::Widen
-                | SimdOp::RoundTo
-                | SimdOp::Splat
-                | SimdOp::Compare(_)
-                | SimdOp::Select
-                | SimdOp::Extract
-                | SimdOp::Replace
-                | SimdOp::ReduceWrappingSum
-                | SimdOp::ReduceMin
-                | SimdOp::ReduceMax,
-            )) => Ok(Value::Unknown(values.iter().any(Value::varies))),
-            CallTarget::Builtin(BuiltinOp::Simd(SimdOp::ReduceSum))
-                if matches!(e.ty, Type::F32 | Type::F64) =>
-            {
-                Ok(Value::Unknown(values[0].varies()))
-            }
-            CallTarget::Builtin(BuiltinOp::SimdPreferredWidth(_)) => Ok(Value::Unknown(false)),
-            CallTarget::Builtin(BuiltinOp::Gpu(op)) => match (op, values.as_slice()) {
-                (GpuOp::Groups, [Value::Grid]) => Ok(pair(Var::Nx, Var::Ny)),
-                (GpuOp::Block, [Value::Grid]) => Ok(Value::Block),
-                (GpuOp::Index, [Value::Block]) => Ok(pair(Var::Gx, Var::Gy)),
-                (GpuOp::Lane, [Value::Block]) => Ok(pair(Var::Lx, Var::Ly)),
-                (GpuOp::Len, [Value::Span(p)]) => Ok(Value::Num(Affine::var(Var::Length(*p)))),
-                (GpuOp::AsSpan, [v @ Value::Span(_)]) => Ok(v.clone()),
-                (GpuOp::Partition, [Value::Grid, Value::Span(p)]) => Ok(Value::Partition(*p)),
-                (GpuOp::Sync | GpuOp::Tabulate(_), _) if state.divergent => Err(invalid(
-                    e.span,
-                    "GPU collective requires workgroup-uniform participation; lane-varying control can bypass it",
-                )),
-                (GpuOp::Sync, [Value::Block]) => Ok(Value::Unknown(false)),
-                (GpuOp::Tabulate(Some(id)), [Value::Block, _]) => {
-                    let C::Closure(captures) = &args[1].value.kind else {
-                        return Err(outside());
-                    };
-                    let mut values = vec![];
-                    for cap in captures {
-                        if cap.intent.access() != ParamIntent::Read {
-                            return Err(invalid(
-                                cap.value.span,
-                                "tabulate captures must be read-only",
-                            ));
-                        }
-                        values.push(self.expr(&cap.value, state)?);
+            Target::Builtin(Builtin::Checked(op)) => match op {
+                BuiltinOp::IndexWiden => Ok(values.remove(0)),
+                BuiltinOp::MulAdd
+                | BuiltinOp::Integer(_)
+                | BuiltinOp::ToBits
+                | BuiltinOp::FromBits => Ok(Value::Unknown(values.iter().any(Value::varies))),
+                BuiltinOp::Simd(SimdOp::MaskFrom) => match values.remove(0) {
+                    Value::Tuple(mut items) if call.return_ty == Type::Bool && items.len() == 1 => {
+                        Ok(items.remove(0))
                     }
-                    values.extend([
-                        Value::Num(Affine::var(Var::Ly)),
-                        Value::Num(Affine::var(Var::Lx)),
-                    ]);
-                    let mut callback = state.clone();
-                    // A tabulation callback cannot itself start a collective.
-                    callback.divergent = true;
-                    self.function(*id, &callback, values, e.span)?;
-                    Ok(Value::Tile)
+                    Value::Tuple(items) => {
+                        Ok(Value::Mask(items.into_iter().map(Value::test).collect()))
+                    }
+                    other => Ok(Value::Unknown(other.varies())),
+                },
+                BuiltinOp::Simd(
+                    SimdOp::MaskPrefix
+                    | SimdOp::MaskCount
+                    | SimdOp::MaskFirst
+                    | SimdOp::FromArray
+                    | SimdOp::ToArray
+                    | SimdOp::Widen
+                    | SimdOp::RoundTo
+                    | SimdOp::Splat
+                    | SimdOp::Compare(_)
+                    | SimdOp::Select
+                    | SimdOp::Extract
+                    | SimdOp::Replace
+                    | SimdOp::ReduceWrappingSum
+                    | SimdOp::ReduceMin
+                    | SimdOp::ReduceMax,
+                ) => Ok(Value::Unknown(values.iter().any(Value::varies))),
+                BuiltinOp::Simd(SimdOp::ReduceSum)
+                    if matches!(call.return_ty, Type::F32 | Type::F64) =>
+                {
+                    Ok(Value::Unknown(values[0].varies()))
                 }
-                (
-                    GpuOp::MaskedLoad | GpuOp::MaskedStore,
-                    [Value::Span(p), Value::Num(base), mask, _],
-                ) => {
-                    let width = args
-                        .iter()
-                        .find(|a| a.parameter == 2)
-                        .and_then(|a| a.value.ty.mask_width())
-                        .and_then(|n| n.as_const_integer())
-                        .ok_or_else(outside)?;
-                    let tests = match mask {
-                        Value::Bool(test) => std::slice::from_ref(test),
-                        Value::Mask(tests) => tests.as_slice(),
-                        _ => &[],
-                    };
-                    for lane in 0..width {
-                        let mut active = state.clone();
-                        if let Some(test) = tests.get(lane as usize) {
-                            if *test == Test::Truth(false) {
-                                continue;
+                BuiltinOp::SimdPreferredWidth(_) => Ok(Value::Unknown(false)),
+                BuiltinOp::Gpu(op) => match (op, values.as_slice()) {
+                    (GpuOp::Groups, [Value::Grid]) => Ok(pair(Var::Nx, Var::Ny)),
+                    (GpuOp::Block, [Value::Grid]) => Ok(Value::Block),
+                    (GpuOp::Index, [Value::Block]) => Ok(pair(Var::Gx, Var::Gy)),
+                    (GpuOp::Lane, [Value::Block]) => Ok(pair(Var::Lx, Var::Ly)),
+                    (GpuOp::Len, [Value::Partition(_)]) => Ok(Value::Unknown(false)),
+                    (GpuOp::Len, [Value::Span(p)]) => Ok(Value::Num(Affine::var(Var::Length(*p)))),
+                    (GpuOp::AsSpan, [v @ Value::Span(_)]) => Ok(v.clone()),
+                    (GpuOp::Partition, [Value::Grid, Value::Span(p)]) => Ok(Value::Partition(*p)),
+                    (GpuOp::Sync, [Value::Block]) => {
+                        state.collective(span)?;
+                        Ok(Value::Unknown(false))
+                    }
+                    (GpuOp::Tabulate(Some(id)), [Value::Block, Value::Tuple(captures)]) => {
+                        state.collective(span)?;
+                        let mut values = captures.clone();
+                        values.extend([
+                            Value::Num(Affine::var(Var::Ly)),
+                            Value::Num(Affine::var(Var::Lx)),
+                        ]);
+                        let mut callback = state.clone();
+                        // A tabulation callback cannot itself start a collective.
+                        callback.divergent = true;
+                        self.function(*id, &callback, values, span)?;
+                        Ok(Value::Tile)
+                    }
+                    (
+                        GpuOp::MaskedLoad | GpuOp::MaskedStore,
+                        [Value::Span(p), Value::Num(base), mask, _],
+                    ) => {
+                        let width = args
+                            .iter()
+                            .find(|a| a.parameter == 2)
+                            .and_then(|a| b.operand_ty(a.value).mask_width())
+                            .and_then(|n| n.as_const_integer())
+                            .ok_or_else(outside)?;
+                        let tests = match mask {
+                            Value::Bool(test) => std::slice::from_ref(test),
+                            Value::Mask(tests) => tests.as_slice(),
+                            _ => &[],
+                        };
+                        for lane in 0..width {
+                            let mut active = state.clone();
+                            if let Some(test) = tests.get(lane as usize) {
+                                if *test == Test::Truth(false) {
+                                    continue;
+                                }
+                                test.assume(true, &mut active.domain.facts);
                             }
-                            test.assume(true, &mut active.domain.facts);
+                            let index = base.add(&Affine::int(lane), 1).ok_or_else(outside)?;
+                            self.access(
+                                *p,
+                                Value::Num(index),
+                                *op == GpuOp::MaskedStore,
+                                &active,
+                                span,
+                            )?;
                         }
-                        let index = base.add(&Affine::int(lane), 1).ok_or_else(outside)?;
-                        self.access(
-                            *p,
-                            Value::Num(index),
-                            *op == GpuOp::MaskedStore,
-                            &active,
-                            e.span,
-                        )?;
+                        Ok(Value::Unknown(true))
                     }
-                    Ok(Value::Unknown(true))
-                }
+                    _ => Err(outside()),
+                },
                 _ => Err(outside()),
             },
             _ => Err(outside()),
-        }
-    }
-
-    fn expr_argument(&mut self, e: &CheckedExpr, state: &mut State) -> Result<Value> {
-        match &e.kind {
-            C::Closure(_) => Ok(Value::Unknown(false)),
-            C::Array(items) => Ok(Value::Tuple(
-                items
-                    .iter()
-                    .map(|item| self.expr(item, state))
-                    .collect::<Result<_>>()?,
-            )),
-            _ => self.expr(e, state),
         }
     }
 }

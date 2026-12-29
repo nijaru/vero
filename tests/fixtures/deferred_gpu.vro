@@ -1,0 +1,40 @@
+import std.gpu
+
+struct Cell {
+    n: int
+}
+
+impl Cell {
+    accessor always value(mut self) -> mut int {
+        yield mut self.n
+    }
+}
+
+fn visit(mut c: Cell, crossing: bool, mut host: Array[u32, 2]) -> int {
+    let d = gpu.open() catch _ => trap()
+    let src = d.upload.[u32]([4u32, 9]) catch _ => trap()
+    if crossing {
+        with mut v = c.value() {
+            defer {
+                let copy = d.download_async(src.span(), mut host) catch _ => trap()
+                drop(take copy)
+            }
+            return v
+        }
+    }
+    defer {
+        let copy = d.download_async(src.span(), mut host) catch _ => trap()
+        drop(take copy)
+    }
+    return 7
+}
+
+fn main() {
+    var c = Cell { n: 42 }
+    var host = [0u32; 2]
+    assert(visit(mut c, false, mut host) == 7)
+    assert(host[0] == 4 and host[1] == 9)
+    host = [0u32; 2]
+    assert(visit(mut c, true, mut host) == 42)
+    assert(host[0] == 4 and host[1] == 9)
+}

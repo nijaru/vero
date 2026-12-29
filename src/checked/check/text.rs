@@ -947,8 +947,6 @@ impl Checker<'_> {
                 id: ExprId(self.next_expr),
                 span: builtin_span(),
                 ty: Type::Bool,
-                origins: OriginSet::new(),
-                loans: vec![],
                 acquisition: None,
                 kind: CheckedExprKind::Literal(Constant::Bool(flag)),
             },

@@ -1,3 +1,5 @@
+use crate::mir::{self, InstKind as I, MirBuiltinOp as Builtin, MirCallTarget as Target};
+type Body = mir::Body<Type, mir::Generic>;
 use super::*;
 use crate::checked::types::{enum_payload_types, find_matching_impl};
 
@@ -159,37 +161,74 @@ impl Checker<'_> {
 /// accessor activations. GPU admissions can wait directly or at lexical
 /// retirement; either route disqualifies a non-suspending Drop hook.
 pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
-    let mut callers = vec![vec![]; program.functions.len()];
+    // Test roots participate in propagation but have no exported effect contract.
+    let roots = program.functions.len() + program.mir.tests.len();
+    let mut callers = vec![vec![]; roots];
     let mut pending = Vec::new();
-    let mut causes = vec![None; program.functions.len()];
+    let mut causes = vec![None; roots];
     // Keep direct dispatch on a type parameter separate from unconditional
     // effects. A concrete caller supplies its witness; an indirect caller
     // and the generic interface must still account for any implementation.
     let mut scans = Vec::new();
     let mut dispatch = Vec::new();
-    for f in &program.functions {
+    let empty = GenericParams::default();
+    let functions = program.functions.iter().enumerate().map(|(i, f)| {
+        (
+            &f.generics,
+            program.mir.functions.get(&FnId(i)),
+            (f.boundary.abi() == CallableAbi::C).then_some(f.span),
+        )
+    });
+    let tests = program
+        .mir
+        .tests
+        .values()
+        .map(|body| (&empty, Some(body), None));
+    for (env, body, suspends) in functions.chain(tests) {
         let mut scan = Calls {
             program,
-            env: &f.generics,
-            locals: &f.locals,
-            pointers: BTreeMap::new(),
+            env,
             edges: vec![],
             direct: vec![],
             dispatch: vec![],
-            suspends: (f.boundary.abi() == CallableAbi::C).then_some(f.span),
+            suspends,
         };
-        scan.block(&f.body);
+        if let Some(b) = body {
+            scan.scan(&b.0);
+        }
         dispatch.push(std::mem::take(&mut scan.dispatch));
         scans.push(scan);
     }
+    // Forward witness requirements through generic wrappers to a fixed point.
+    // Each caller has finitely many parameter / trait slot pairs, even in cycles.
+    loop {
+        let mut changed = false;
+        for (i, scan) in scans.iter().enumerate() {
+            for (callee, site, types) in &scan.direct {
+                for (param, tr, method, _) in dispatch[callee.0].clone() {
+                    if let Some(Type::Param(p)) = types.get(param)
+                        && !dispatch[i]
+                            .iter()
+                            .any(|&(q, t, m, _)| (q, t, m) == (*p, tr, method))
+                    {
+                        dispatch[i].push((*p, tr, method, *site));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
     for (i, mut scan) in scans.into_iter().enumerate() {
-        // Resolve only the immediate edge. Further generic forwarding and
-        // calls without type arguments stay conservative, including cycles.
         for (callee, site, types) in std::mem::take(&mut scan.direct) {
             callers[callee.0].push((i, site));
             for &(param, tr, method, _) in &dispatch[callee.0] {
                 if let Some(ty) = types.get(param) {
-                    scan.trait_call(tr, method, ty, &[], site);
+                    if !matches!(ty, Type::Param(_)) {
+                        scan.trait_call(tr, method, ty, &[], site);
+                    }
                 } else {
                     scan.unknown_dispatch(site);
                 }
@@ -238,10 +277,8 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
 struct Calls<'a> {
     program: &'a CheckedProgram,
     env: &'a GenericParams,
-    locals: &'a [CheckedLocal],
-    pointers: BTreeMap<LocalId, BTreeSet<FnId>>,
     edges: Vec<(FnId, Span)>,
-    direct: Vec<(FnId, Span, &'a [Type])>,
+    direct: Vec<(FnId, Span, Vec<Type>)>,
     dispatch: Vec<(usize, TraitId, usize, Span)>,
     suspends: Option<Span>,
 }
@@ -265,35 +302,26 @@ impl<'a> Calls<'a> {
         self.trait_call(b.equal_trait, 0, key, &[], site);
     }
 
-    fn function(&mut self, id: FnId, type_args: &'a [Type], site: Span) {
+    fn function(&mut self, id: FnId, type_args: &[Type], site: Span) {
         let f = &self.program.functions[id.0];
         if f.is_builtin {
             // Resolve key effects at the concrete call rather than inheriting
             // the generic hash-table wrapper's conservative effect.
-            let operation = f.body.tail.as_deref().or(
-                if let [CheckedStmt::YieldIfPresent(expr)] = f.body.statements.as_slice() {
-                    Some(expr)
-                } else {
-                    None
-                },
-            );
-            if let Some(CheckedExprKind::Call(CallTarget::Builtin(op), args)) =
-                operation.map(|expr| &expr.kind)
+            let body = &self.program.mir.functions[&id].0;
+            if let [call] = body.semantics.calls.as_slice()
+                && let Target::Builtin(Builtin::Checked(op)) = &call.target
             {
+                let owner = || body.operand_ty(call.args[0].value);
                 match op {
                     BuiltinOp::HashTableEqual(_) => {
-                        let owner = args[0]
-                            .value
-                            .ty
+                        let owner = owner()
                             .substitute(type_args)
                             .normalize(self.program, self.env);
                         self.table_equality(&owner, site);
                         return;
                     }
                     BuiltinOp::Map(..) | BuiltinOp::Set(..) => {
-                        let key = args[0]
-                            .value
-                            .ty
+                        let key = owner()
                             .hash_table_key()
                             .substitute(type_args)
                             .normalize(self.program, self.env);
@@ -307,7 +335,7 @@ impl<'a> Calls<'a> {
         if type_args.is_empty() {
             self.edges.push((id, site));
         } else {
-            self.direct.push((id, site, type_args));
+            self.direct.push((id, site, type_args.to_vec()));
         }
     }
 
@@ -319,6 +347,20 @@ impl<'a> Calls<'a> {
             return;
         }
         let recv = &recv.normalize(self.program, self.env);
+        if id == self.program.builtins.text_sink_trait
+            && let Type::Struct(adapter, sub) = recv
+            && *adapter == self.program.builtins.writer_sink
+        {
+            self.trait_call(self.program.builtins.write_trait, 0, &sub[0], &[], site);
+            return;
+        }
+        if let Type::Param(param) = recv
+            && args.is_empty()
+            && id == self.program.builtins.write_trait
+        {
+            self.dispatch.push((*param, id, method, site));
+            return;
+        }
         if recv.has_generic()
             || matches!(recv, Type::Opaque(..))
             || args.iter().any(Type::has_generic)
@@ -332,8 +374,23 @@ impl<'a> Calls<'a> {
                 .iter()
                 .find_map(|(n, f)| (*n == definition.name).then_some(*f))
                 .or(definition.default_body);
-            self.edges
-                .push((method.expect("checked trait implementation"), site));
+            let target = method.expect("checked trait implementation");
+            // Printing and abstract Display calls account for their sink
+            // separately. The scalar intrinsic has no other effect.
+            if self.program.functions[target.0].is_builtin
+                && let [call] = self.program.mir.functions[&target]
+                    .0
+                    .semantics
+                    .calls
+                    .as_slice()
+                && matches!(
+                    call.target,
+                    Target::Builtin(Builtin::Checked(BuiltinOp::DisplayScalar(_)))
+                )
+            {
+                return;
+            }
+            self.edges.push((target, site));
         } else {
             let b = self.program.builtins;
             if id == b.partial_order_trait {
@@ -371,202 +428,97 @@ impl<'a> Calls<'a> {
         }
     }
 
-    // Keep the complete set or none of it. An unknown arm must not inherit
-    // the effects of a known sibling. expr() separately visits the work
-    // done while selecting the pointer, including guards and block statements.
-    fn callable_targets(&self, callee: &CheckedExpr) -> Option<BTreeSet<FnId>> {
-        use CheckedExprKind as C;
-        match (&callee.kind, &callee.ty) {
-            (C::FunctionAddress(id, _), _) => Some(BTreeSet::from([*id])),
-            (_, Type::Closure(shape)) => Some(BTreeSet::from([shape.function])),
-            (C::Place(place), Type::FnPointer(_)) if place.projections.is_empty() => {
-                self.pointers.get(&place.root).cloned()
-            }
-            (C::Block(block), Type::FnPointer(_)) => self.callable_targets(block.tail.as_deref()?),
-            (C::If(_, yes, Some(no), _), Type::FnPointer(_)) => {
-                let mut targets = self.callable_targets(yes.tail.as_deref()?)?;
-                targets.extend(self.callable_targets(no)?);
-                Some(targets)
-            }
-            (C::Match(_, arms), Type::FnPointer(_)) if !arms.is_empty() => {
-                let mut targets = BTreeSet::new();
-                for arm in arms {
-                    targets.extend(self.callable_targets(&arm.body)?);
-                }
-                Some(targets)
-            }
-            _ => None,
+    fn sink(&mut self, sink: &Type, site: Span) {
+        let tr = self.program.builtins.text_sink_trait;
+        if let Type::Param(p) = sink {
+            self.dispatch.push((*p, tr, 0, site));
+        } else {
+            self.trait_call(tr, 0, sink, &[], site);
         }
     }
 
-    fn callable(&mut self, callee: &CheckedExpr, direct: Option<FnId>, site: Span) {
+    fn callable(&mut self, b: &Body, callee: mir::ValueId, direct: Option<FnId>, site: Span) {
         if let Some(id) = direct {
             self.edges.push((id, site));
-        } else if let Some(targets) = self.callable_targets(callee) {
-            self.edges.extend(targets.into_iter().map(|id| (id, site)));
+        } else if let Some(ids) = targets(b, callee) {
+            self.edges.extend(ids.into_iter().map(|id| (id, site)));
         } else {
             self.unknown_dispatch(site);
         }
     }
 
-    fn block(&mut self, block: &'a CheckedBlock) {
-        for statement in &block.statements {
-            match statement {
-                CheckedStmt::Bind {
-                    pattern,
-                    value,
-                    otherwise,
-                } => {
-                    self.expr(value);
-                    // Local IDs are unique in a checked function. Only an
-                    // immutable binding keeps its initializer's targets on
-                    // every path, including loop backedges and cleanup.
-                    if let CheckedPatternKind::Bind(local) = pattern.kind
-                        && matches!(pattern.ty, Type::FnPointer(_))
-                        && !self.locals[local.0].mutable
-                        && let Some(targets) = self.callable_targets(value)
-                    {
-                        self.pointers.insert(local, targets);
+    fn scan(&mut self, b: &'a Body) {
+        use mir::ObligationOp as Effect;
+        for block in b.blocks.iter() {
+            if let mir::Terminator::OpenAccessor(id) = block.terminator {
+                let open = &b.semantics.opens[id];
+                self.function(
+                    open.accessor,
+                    &open.type_args,
+                    b.semantics.provenance.opens[&id],
+                );
+            }
+            for inst in &block.instructions {
+                let site = b.source.span(inst.origin);
+                let id = match inst.kind {
+                    I::Effect(Effect::EnterScope { .. } | Effect::DrainScope { .. })
+                    | I::JoinTask(_) => {
+                        self.suspends = Some(site);
+                        continue;
                     }
-                    if let Some(block) = otherwise {
-                        self.block(block);
+                    I::Spawn { direct, .. } => {
+                        self.edges.push((direct, site));
+                        continue;
                     }
-                }
-                CheckedStmt::Assign { place, value, .. } => {
-                    self.place(place);
-                    self.expr(value);
-                }
-                CheckedStmt::Defer(_, e)
-                | CheckedStmt::Yield(e)
-                | CheckedStmt::YieldIfPresent(e)
-                | CheckedStmt::Expression(e) => self.expr(e),
-            }
-        }
-        self.optional(block.tail.as_deref());
-    }
-
-    fn optional(&mut self, e: Option<&'a CheckedExpr>) {
-        if let Some(e) = e {
-            self.expr(e);
-        }
-    }
-
-    fn place(&mut self, p: &'a CheckedPlace) {
-        for projection in &p.projections {
-            self.projection(projection);
-        }
-    }
-
-    fn projection(&mut self, p: &'a Projection) {
-        if let Projection::Index(e) = p {
-            self.expr(e);
-        }
-    }
-
-    fn condition(&mut self, c: &'a CheckedCondition) {
-        match c {
-            CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => self.expr(e),
-            CheckedCondition::Comptime(_) => (),
-        }
-    }
-
-    fn arm(&mut self, a: &'a CheckedArm) {
-        self.optional(a.guard.as_ref());
-        self.expr(&a.body);
-    }
-
-    fn expr(&mut self, e: &'a CheckedExpr) {
-        use CheckedExprKind::*;
-        let site = e.span;
-        match &e.kind {
-            Literal(_) | Const(_) | ConstParam(_) | ConstValue(_) | FunctionAddress(..) => (),
-            Closure(captures) => captures.iter().for_each(|c| self.expr(&c.value)),
-            Place(p) => self.place(p),
-            Block(b) => self.block(b),
-            Scope {
-                registrar,
-                deadline,
-                body,
-            } => {
-                if registrar.is_some() {
-                    self.suspends = Some(site);
-                }
-                self.optional(deadline.as_deref());
-                self.block(body);
-            }
-            Spawn {
-                registrar, task, ..
-            } => {
-                self.expr(registrar);
-                self.expr(task);
-            }
-            Tuple(items) | Array(items) => items.iter().for_each(|e| self.expr(e)),
-            Record(_, fields) | Variant(_, fields) => fields.iter().for_each(|(_, e)| self.expr(e)),
-            Project(e, p) => {
-                self.expr(e);
-                self.projection(p);
-            }
-            Repeat(e, _) | Unary(_, e) | Propagate { value: e, .. } => self.expr(e),
-            Binary(_, a, b) | Coalesce(a, b) => {
-                self.expr(a);
-                self.expr(b);
-            }
-            Range { start, end, .. } => {
-                self.optional(start.as_deref());
-                self.optional(end.as_deref());
-            }
-            Catch(e, arm) => {
-                self.expr(e);
-                self.arm(arm);
-            }
-            Match(e, arms) => {
-                self.expr(e);
-                arms.iter().for_each(|a| self.arm(a));
-            }
-            If(c, yes, no, _) => {
-                self.condition(c);
-                self.block(yes);
-                self.optional(no.as_deref());
-            }
-            Loop(_, head, body, _) => {
-                match head.as_ref() {
-                    CheckedLoopHead::Loop => (),
-                    CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) => self.condition(c),
-                    CheckedLoopHead::For(_, e) => self.expr(e),
-                    CheckedLoopHead::ComptimeFor(..) => (),
-                    CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),
-                }
-                self.block(body);
-            }
-            Transfer { value, .. } => self.optional(value.as_deref()),
-            WithProjection {
-                accessor,
-                type_args,
-                args,
-                body,
-                otherwise,
-                ..
-            } => {
-                self.function(*accessor, type_args, site);
-                args.iter().for_each(|a| self.expr(&a.value));
-                self.block(body);
-                self.optional(otherwise.as_deref());
-            }
-            Call(target, args) => {
-                match target {
-                    CallTarget::Function(id, types) => self.function(*id, types, site),
-                    CallTarget::TraitMethod {
+                    I::Call(id) => id,
+                    _ => continue,
+                };
+                let call = &b.semantics.calls[id];
+                let args = &*call.args;
+                match &call.target {
+                    Target::Function { id, type_args } => self.function(*id, type_args, site),
+                    Target::TraitMethod {
                         trait_id,
                         method_index,
                         receiver_ty,
                         trait_args,
-                        ..
+                        fn_args,
                     } => {
-                        if let Type::Param(param) = receiver_ty
+                        // Method arguments carry the sink witness even when the
+                        // receiver itself is concrete (e.g. scalar Display).
+                        if !fn_args.is_empty()
+                            && !receiver_ty.has_generic()
+                            && let Some((imp, mut subst)) = find_matching_impl(
+                                self.program,
+                                self.env,
+                                *trait_id,
+                                receiver_ty,
+                                trait_args,
+                            )
+                            && let Some((_, id)) =
+                                self.program.impls[imp.0].methods.iter().find(|(name, _)| {
+                                    *name
+                                        == self.program.traits[trait_id.0].methods[*method_index]
+                                            .name
+                                })
+                        {
+                            subst.extend_from_slice(fn_args);
+                            self.function(*id, &subst, site);
+                        } else if let Type::Param(param) = receiver_ty
                             && trait_args.is_empty()
                             && *trait_id != self.program.builtins.drop_trait
                             && !self.program.traits[trait_id.0].methods[*method_index].portable
                         {
+                            let traits = self.program.builtins;
+                            if [
+                                traits.display_trait,
+                                traits.structural_debug(),
+                                traits.debug_trait,
+                            ]
+                            .contains(trait_id)
+                            {
+                                self.sink(b.operand_ty(args[1].value), site);
+                            }
                             self.dispatch.push((*param, *trait_id, *method_index, site));
                         } else {
                             self.trait_call(
@@ -578,69 +530,158 @@ impl<'a> Calls<'a> {
                             );
                         }
                     }
-                    CallTarget::Callable { callee, direct, .. } => {
-                        self.expr(callee);
-                        self.callable(callee, *direct, site);
+                    Target::Callable { callee, direct, .. } => {
+                        self.callable(b, *callee, *direct, site);
                     }
-                    CallTarget::Builtin(BuiltinOp::Net(op)) if op.may_suspend() => {
-                        self.suspends = Some(site);
-                    }
-                    CallTarget::Builtin(
-                        BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
-                        | BuiltinOp::Gpu(
-                            crate::checked::gpu::GpuOp::Wait | crate::checked::gpu::GpuOp::Download,
-                        )
-                        | BuiltinOp::GpuSubmit(..)
-                        | BuiltinOp::Compute(
-                            ComputeOp::Accelerator
-                            | ComputeOp::MapToHost { .. }
-                            | ComputeOp::MapReduce { .. }
-                            | ComputeOp::HistogramU8,
-                        )
-                        | BuiltinOp::TaskJoin
-                        | BuiltinOp::Sync(SyncOp::Hosted(
-                            HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
-                        )),
-                    ) => self.suspends = Some(site),
-                    CallTarget::Builtin(BuiltinOp::HashTableEqual(_)) => {
-                        self.table_equality(&args[0].value.ty, site);
-                    }
-                    CallTarget::Builtin(BuiltinOp::Map(..) | BuiltinOp::Set(..)) => {
-                        self.map_dispatch(args[0].value.ty.hash_table_key(), site);
-                    }
-                    CallTarget::Builtin(
-                        BuiltinOp::Traverse { .. }
-                        | BuiltinOp::HashTraverse { .. }
-                        | BuiltinOp::SimdChunksVisit { .. },
-                    ) => self.callable(&args[1].value, None, site),
-                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::Sort(..))) => self
-                        .trait_call(
-                            self.program.builtins.order_trait,
-                            0,
-                            args[0].value.ty.element().unwrap(),
-                            &[],
-                            site,
-                        ),
-                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(..))) => {
-                        self.callable(&args[1].value, None, site);
-                    }
-                    CallTarget::Builtin(BuiltinOp::Print { .. }) => {
-                        let b = self.program.builtins;
-                        for arg in args {
-                            if crate::checked::print_slot::renders(arg.parameter) {
-                                self.trait_call(b.display_trait, 0, &arg.value.ty, &[], site);
-                            } else if arg.parameter == crate::checked::print_slot::SINK {
-                                self.trait_call(b.text_sink_trait, 0, &arg.value.ty, &[], site);
-                            } else if arg.parameter == crate::checked::print_slot::WRITER {
-                                self.trait_call(b.write_trait, 0, &arg.value.ty, &[], site);
+                    Target::DynMethod { .. } => self.unknown_dispatch(site),
+                    Target::Erase(_) => (),
+                    Target::Builtin(op) => match op {
+                        Builtin::GpuSubmit { .. } | Builtin::GpuDownload { .. } => {
+                            self.suspends = Some(site)
+                        }
+                        Builtin::MapEntryFactory { direct, .. } => {
+                            self.map_dispatch(b.operand_ty(args[0].value).hash_table_key(), site);
+                            self.callable(b, args[2].value, *direct, site);
+                        }
+                        Builtin::Checked(BuiltinOp::Net(op)) if op.may_suspend() => {
+                            self.suspends = Some(site);
+                        }
+                        Builtin::Checked(
+                            BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
+                            | BuiltinOp::Gpu(
+                                crate::checked::gpu::GpuOp::Wait
+                                | crate::checked::gpu::GpuOp::Download,
+                            )
+                            | BuiltinOp::GpuSubmit(..)
+                            | BuiltinOp::Compute(
+                                ComputeOp::Accelerator
+                                | ComputeOp::MapToHost { .. }
+                                | ComputeOp::MapReduce { .. }
+                                | ComputeOp::HistogramU8,
+                            )
+                            | BuiltinOp::TaskJoin
+                            | BuiltinOp::Sync(SyncOp::Hosted(
+                                HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
+                            )),
+                        ) => self.suspends = Some(site),
+                        Builtin::Checked(BuiltinOp::HashTableEqual(_)) => {
+                            self.table_equality(b.operand_ty(args[0].value), site);
+                        }
+                        Builtin::Checked(BuiltinOp::Map(..) | BuiltinOp::Set(..)) => {
+                            self.map_dispatch(b.operand_ty(args[0].value).hash_table_key(), site);
+                        }
+                        Builtin::Checked(
+                            BuiltinOp::Traverse { .. }
+                            | BuiltinOp::HashTraverse { .. }
+                            | BuiltinOp::SimdChunksVisit { .. },
+                        ) => self.callable(b, args[1].value, None, site),
+                        Builtin::Checked(BuiltinOp::SequenceReorder(ReorderOp::Sort(..))) => self
+                            .trait_call(
+                                self.program.builtins.order_trait,
+                                0,
+                                b.operand_ty(args[0].value).element().unwrap(),
+                                &[],
+                                site,
+                            ),
+                        Builtin::Checked(BuiltinOp::SequenceReorder(ReorderOp::SortBy(..))) => {
+                            self.callable(b, args[1].value, None, site);
+                        }
+                        Builtin::Checked(BuiltinOp::DisplayScalar(_)) => {
+                            self.sink(b.operand_ty(args[1].value), site);
+                        }
+                        Builtin::Checked(BuiltinOp::WriteSink(_)) => {
+                            self.dispatch
+                                .push((0, self.program.builtins.write_trait, 0, site));
+                        }
+                        Builtin::Checked(BuiltinOp::Print { .. }) => {
+                            let traits = self.program.builtins;
+                            for arg in args {
+                                if crate::checked::print_slot::renders(arg.parameter) {
+                                    self.trait_call(
+                                        traits.display_trait,
+                                        0,
+                                        b.operand_ty(arg.value),
+                                        &[],
+                                        site,
+                                    );
+                                } else if arg.parameter == crate::checked::print_slot::SINK {
+                                    self.sink(b.operand_ty(arg.value), site);
+                                } else if arg.parameter == crate::checked::print_slot::WRITER {
+                                    self.trait_call(
+                                        traits.write_trait,
+                                        0,
+                                        b.operand_ty(arg.value),
+                                        &[],
+                                        site,
+                                    );
+                                }
                             }
                         }
-                    }
-                    CallTarget::DynMethod { .. } => self.unknown_dispatch(site),
-                    CallTarget::Builtin(_) | CallTarget::Erase(_) => (),
+                        Builtin::Checked(_) => (),
+                    },
                 }
-                args.iter().for_each(|a| self.expr(&a.value));
             }
         }
     }
+}
+
+// Follow every incoming SSA edge and immutable initializer. A single
+// unresolved arm invalidates the whole set, even through nested joins.
+fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<FnId>> {
+    let mut work = vec![callee];
+    let mut seen = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    while let Some(v) = work.pop() {
+        if !seen.insert(v) {
+            continue;
+        }
+        if let Type::Closure(shape) = b.operand_ty(v) {
+            ids.insert(shape.function);
+            continue;
+        }
+        if !matches!(b.operand_ty(v), Type::FnPointer(_)) {
+            return None;
+        }
+        let prior = work.len();
+        match b.values[v].kind {
+            mir::ValueKind::BlockParam { block, index } => {
+                for bb in b.blocks.iter() {
+                    for edge in bb.terminator.edges(&b.semantics) {
+                        if edge.target == block {
+                            work.push(*edge.arguments.get(index as usize)?);
+                        }
+                    }
+                }
+            }
+            _ => match b.definition(v)? {
+                I::Constant(c) => {
+                    let mir::MirConstantValue::FunctionAddress { id, .. } =
+                        b.semantics.constants[*c].value
+                    else {
+                        return None;
+                    };
+                    ids.insert(id);
+                    continue;
+                }
+                I::Acquire(_) | I::AddressOf(_) => {
+                    let p = b.operand_place(v)?;
+                    if !p.projections.is_empty() || b.locals[p.root].mutable {
+                        return None;
+                    }
+                    for store in b.semantics.stores.iter() {
+                        if let mir::StoreTarget::Place(place) = store.target
+                            && b.places[place].root == p.root
+                        {
+                            work.push(store.value);
+                        }
+                    }
+                }
+                _ => return None,
+            },
+        }
+        if work.len() == prior {
+            return None;
+        }
+    }
+    (!ids.is_empty()).then_some(ids)
 }

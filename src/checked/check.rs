@@ -1358,7 +1358,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             ret,
             err,
             None,
-            Some(default.id),
+            body::Owner::Function(default.id),
             f.body.as_ref().unwrap(),
         )?;
         checker.checked.functions[default.id.0].locals = locals;
@@ -1374,6 +1374,18 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         let mut env = TypeEnv::default();
         let (ret, err) = checker.result_in(result.as_ref(), &mut env)?;
         checker.require_debug(err.as_ref(), decl.span)?;
+        let module = &hir.files[&id.file].module;
+        let index = checker.checked.tests.len();
+        checker.checked.tests.push(CheckedTest {
+            name: name.clone(),
+            id_json: graph
+                .package(&hir.modules[module].package)
+                .test_id(module, name),
+            err_ty: err.clone(),
+            locals: vec![],
+            body: empty_block(decl.span),
+            span: decl.span,
+        });
         let (locals, body) = body::check(
             &mut checker,
             GenericParams::default(),
@@ -1382,22 +1394,13 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             &[],
             &[],
             ret,
-            err.clone(),
+            err,
             None,
-            None,
+            body::Owner::Test(index),
             body,
         )?;
-        let module = &hir.files[&id.file].module;
-        checker.checked.tests.push(CheckedTest {
-            name: name.clone(),
-            id_json: graph
-                .package(&hir.modules[module].package)
-                .test_id(module, name),
-            err_ty: err,
-            locals,
-            body,
-            span: decl.span,
-        });
+        checker.checked.tests[index].locals = locals;
+        checker.checked.tests[index].body = body;
     }
 
     let library_roots = native_library_roots(&checker.checked, &selected);
@@ -1425,18 +1428,16 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         );
     }
     std::mem::take(&mut checker.provider_checks).validate(&mut checker.checked)?;
+    crate::mir::lower::finish_module(&mut checker.checked);
     let t_post = std::time::Instant::now();
     gpu_graph::check(&mut checker.checked)?;
     gpu_proof::check(&mut checker.checked)?;
-    restrictions::check_portable(&checker.checked, &checker.compute_callbacks)?;
-    restrictions::check_actions(&checker.checked)?;
-    compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
+    checker.checked.portable_obligations =
+        restrictions::check_portable(&checker.checked, &checker.compute_callbacks)?;
+    checker.checked.action_obligations = restrictions::check_actions(&checker.checked)?;
+    checker.checked.wrapping_reducers =
+        compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     time::check_effects(&mut checker.checked)?;
-    // Constructor bodies determine which provider fields a downstream write may change.
-    checker.checked.body_sensitive_checks = !checker.checked.provider_invariants.is_empty()
-        || !checker.checked.action_bounds.is_empty()
-        || !checker.compute_callbacks.is_empty()
-        || !checker.checked.gpu.kernels.is_empty();
     for (span, name, binding) in &hir.import_references {
         checker.note_binding(*span, name, binding);
     }
@@ -1560,13 +1561,12 @@ fn builtin_span() -> Span {
     }
 }
 
-fn empty_block(span: Span) -> CheckedBlock {
+pub(super) fn empty_block(span: Span) -> CheckedBlock {
     CheckedBlock {
         span,
         statements: Vec::new(),
         tail: None,
         ty: Type::Void,
-        cleanup: Vec::new(),
         exit: None,
     }
 }
@@ -1820,7 +1820,7 @@ impl<'a> Checker<'a> {
             ret,
             err,
             accessor,
-            Some(pending.id),
+            body::Owner::Function(pending.id),
             source,
         )?;
         let checked = &self.checked.functions[pending.id.0];
@@ -1835,9 +1835,6 @@ impl<'a> Checker<'a> {
                 checked.span,
                 "an opaque result cannot depend on a pack visit's element type",
             ));
-        }
-        if checked.boundary == FunctionBoundary::Safe {
-            self.checked.source_index.runtime_bodies.push(body.span);
         }
         self.checked.functions[pending.id.0].locals = locals;
         self.checked.functions[pending.id.0].body = body;
@@ -2268,7 +2265,7 @@ fn collect_expr_refs(
             }
             collect_expr_refs(&arm.body, program, fns, traits);
         }
-        CheckedExprKind::If(cond, then_block, else_expr, _) => {
+        CheckedExprKind::If(cond, then_block, else_expr) => {
             collect_cond_refs(cond, program, fns, traits);
             collect_block_refs(then_block, program, fns, traits);
             if let Some(e) = else_expr {
@@ -2300,7 +2297,7 @@ fn collect_expr_refs(
                 collect_expr_refs(&arm.body, program, fns, traits);
             }
         }
-        CheckedExprKind::Loop(_, head, body, _) => {
+        CheckedExprKind::Loop(_, head, body) => {
             match head.as_ref() {
                 CheckedLoopHead::Loop => {}
                 CheckedLoopHead::While(cond) | CheckedLoopHead::Cursor(cond) => {

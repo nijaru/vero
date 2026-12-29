@@ -12,62 +12,25 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
         }
     }
 
-    pub(super) fn comptime_expr(&self, e: &CheckedExpr) -> MirComptimeExpr {
-        let mut expr = Box::new(e.clone());
-        if !self.type_subst.is_empty() {
-            self.subst_scalar(&mut expr);
-        }
-        MirComptimeExpr(expr)
-    }
-
-    // Only the scalar subset admitted in predicates and range endpoints can occur here.
-    fn subst_scalar(&self, e: &mut CheckedExpr) {
-        e.ty = self.subst_ty(&e.ty);
-        match &mut e.kind {
-            Expr::ConstParam(i) => match self.subst_ty(&Type::Param(*i)) {
-                Type::Param(j) => *i = j,
-                Type::Const(c) => e.kind = Expr::ConstValue(c),
-                _ => unreachable!(),
-            },
-            Expr::ConstValue(c) => {
-                let Type::Const(v) = self.subst_ty(&Type::Const(c.clone())) else {
-                    unreachable!()
-                };
-                *c = v;
-            }
-            Expr::Place(p) => p.ty = self.subst_ty(&p.ty),
-            Expr::Unary(_, a) => self.subst_scalar(a),
-            Expr::Binary(_, a, b) => {
-                self.subst_scalar(a);
-                self.subst_scalar(b);
-            }
-            Expr::Block(b) => self.subst_scalar(b.tail.as_mut().unwrap()),
-            Expr::If(c, y, Some(n), _) => {
-                let CheckedCondition::Value(cond) = c.as_mut() else {
-                    unreachable!()
-                };
-                self.subst_scalar(cond);
-                self.subst_scalar(y.tail.as_mut().unwrap());
-                self.subst_scalar(n);
-            }
-            Expr::Catch(v, arm) => {
-                self.subst_scalar(v);
-                arm.pattern.ty = self.subst_ty(&arm.pattern.ty);
-                self.subst_scalar(&mut arm.body);
-            }
-            Expr::Call(target, args) => {
-                if let CallTarget::Function(_, types) = target {
-                    for t in types {
-                        *t = self.subst_ty(t);
-                    }
-                }
-                for arg in args {
-                    self.subst_scalar(&mut arg.value);
+    pub(super) fn comptime_expr(&mut self, e: &CheckedExpr) -> MirComptimeExpr {
+        use crate::checked::walk::{Visitor, walk_expr};
+        struct UnsafeSites<'a>(&'a CheckedProgram, &'a mut Vec<Span>);
+        impl Visitor for UnsafeSites<'_> {
+            fn expression(&mut self, e: &mut CheckedExpr) {
+                if self.0.unsafe_blocks.contains(&e.id) {
+                    self.1.push(e.span);
                 }
             }
-            Expr::Literal(_) | Expr::Const(_) => (),
-            _ => unreachable!("checked comptime scalar"),
         }
+        let mut scalar = Box::new(e.clone());
+        walk_expr(
+            &mut scalar,
+            &mut UnsafeSites(
+                self.program,
+                &mut self.body.semantics.provenance.unsafe_sites,
+            ),
+        );
+        MirComptimeExpr(scalar)
     }
 
     pub(super) fn comptime_bound(

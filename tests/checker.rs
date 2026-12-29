@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use vero::checked::{self, Acquisition, CheckedExprKind, CleanupStep, Exit, Type};
+use vero::checked::{self, Acquisition, CheckedExprKind, Exit, Type};
 use vero::diag::SourceMap;
 use vero::pkg::{self, Mode, Target};
 use vero::util::TempDir;
@@ -86,6 +86,90 @@ fn reject(
         assert!(cause["label"].as_str().is_some_and(|s| !s.is_empty()));
         assert!(human.contains(cause["label"].as_str().unwrap()), "{human}");
     }
+}
+
+#[test]
+fn comptime_loop_compares_moves_at_the_preheader_exit() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"fn run[const N: int](take input: Text, b: bool) {
+    var x = take input
+    let y = take x
+    comptime for i in 0..N { if b { continue } }
+    x = take y
+    comptime for i in 0..N { let z = take x; x = take z; if b { continue } }
+}
+fn main() {}"#;
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+    for body in ["", "if b { continue }; x = take z"] {
+        let bad = source.replace("x = take z; if b { continue }", body);
+        reject("carried move", &bad, "V1002", "back edge", 6, None);
+    }
+}
+
+#[test]
+fn repeated_split_of_loop_carried_descriptor_converges() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for ty in ["[int]", "view [int]"] {
+        let source = format!(
+            r#"fn walk(xs: {ty}) {{
+    var rest = xs
+    for rest.len() > 0 {{ let (a, b) = rest.split_at(1); rest = b }}
+}}
+fn main() {{}}"#
+        );
+        put(tmp.path(), "main.vro", &source);
+        success(vero(tmp.path(), "check", &["main.vro"]));
+    }
+}
+
+#[test]
+fn nested_replacement_at_a_join_kills_the_common_subtree() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "main.vro",
+        r#"view struct Row { key: Str, value: Str }
+view struct Outer { row: Row }
+fn main() {
+    var old = text("old")?
+    var o = Outer { row: Row { key: "key", value: old.str() } }
+    old = text("reuse")?
+    if old.str() == "reuse" { o.row = Row { key: "new", value: "new" } }
+    else { o.row.value = "fresh" }
+    let copy = o
+}"#,
+    );
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
+fn direct_field_replacement_does_not_demand_sibling_loans() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"view struct Row { key: Str, value: Str }
+fn main() {
+    var old = text("old")?
+    var row = Row { key: "key", value: old.str() }
+    old = text("reuse")?
+    row.key = "new"
+    assert(row.key == "new")
+}"#;
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+    let replaced = source.replace(
+        "assert(row.key == \"new\")",
+        "row.value = \"fresh\"; let copy = row",
+    );
+    put(tmp.path(), "main.vro", &replaced);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+    reject(
+        "live sibling",
+        &source.replace("assert(row.key", "assert(row.value"),
+        "V1004",
+        "live loan",
+        5,
+        Some(4),
+    );
 }
 
 #[test]
@@ -1586,7 +1670,7 @@ fn module_resolution_shares_private_names_only_inside_the_module() {
 }
 
 #[test]
-fn typed_program_keeps_tests_coercions_and_exit_cleanup() {
+fn typed_program_keeps_tests_coercions_and_exits() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let path = put(
         tmp.path(),
@@ -1610,13 +1694,10 @@ test "é" -> ! Error {}
     let f = &checked.functions[checked.entry.unwrap().0];
     assert_eq!(f.return_ty, Type::I64);
     assert_eq!(f.body.exit, Some(Exit::ReturnOk));
-    assert_eq!(
-        f.body.cleanup,
-        [
-            CleanupStep::ProtectOutgoing,
-            CleanupStep::RunDefer(vero::checked::DeferId(0))
-        ]
-    );
+    assert!(matches!(
+        f.body.statements[1],
+        checked::CheckedStmt::Defer(checked::DeferId(0), _)
+    ));
     let test = &checked.tests[0];
     let canonical = path.canonicalize().unwrap();
     assert_eq!(test.id_json, json!([canonical, canonical, "é"]).to_string());
@@ -1776,6 +1857,18 @@ fn an_index_cannot_exclusively_borrow_its_already_projected_owner() {
     reject(
         "prepared box projection",
         source,
+        "V1004",
+        "live loan",
+        5,
+        Some(5),
+    );
+    let conditional = source.replace(
+        "index(mut owner)",
+        "if true { index(mut owner) } else { 0 }",
+    );
+    reject(
+        "prepared box projection across a branch",
+        &conditional,
         "V1004",
         "live loan",
         5,

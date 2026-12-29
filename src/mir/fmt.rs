@@ -8,6 +8,21 @@ use super::{
 use crate::util::sha256_hex;
 use std::fmt::Write;
 
+/// Functions and tests are ordered by their stable arena indices.
+pub fn format_module<E: MirTypeEnv, P: Phase>(
+    module: &super::MirModule<E::Ty, P>,
+    env: &E,
+) -> String {
+    module
+        .functions
+        .values()
+        .chain(module.tests.values())
+        .map(|b| format_body(&b.0, env))
+        .collect()
+}
+
+pub use dump_body as format_body;
+
 /// Deterministic human-readable dump of a MIR body, independent of checkout paths
 /// and memory addresses.
 pub fn dump_body<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> String {
@@ -32,6 +47,15 @@ pub fn dump_body<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> Str
         }
     }
 
+    if let Some(provider) = &body.semantics.provider {
+        writeln!(
+            out,
+            "  ; accessor yields {} resume ps{}",
+            env.format_ty(&provider.yielded_ty),
+            provider.pending_spec.0
+        )
+        .unwrap();
+    }
     match &body.structure {
         Structure::Structured(tree) => {
             writeln!(
@@ -77,6 +101,7 @@ pub fn dump_body<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> Str
                 LocalKind::Param { index, intent } => format!("param({index}, {intent:?})"),
                 LocalKind::User => "user".into(),
                 LocalKind::Temp => "temp".into(),
+                LocalKind::SiteTag { activation } => format!("site_tag(open#{})", activation.0),
                 LocalKind::ProjectionBinding { activation } => {
                     format!("projection(open#{})", activation.0)
                 }
@@ -145,6 +170,29 @@ pub fn dump_body<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> Str
 pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> String {
     // Replace program ordinals with indices into a body-local semantic table.
     let mut body = body.clone();
+    // Diagnostic identities and source spans are not executable inputs.
+    body.semantics.ownership = None;
+    let sites = &mut body.semantics.provenance;
+    sites.unsafe_sites.fill(NO_SPAN);
+    sites.scopes.fill(NO_SPAN);
+    sites.defers.fill(NO_SPAN);
+    sites.pattern_branches.fill(NO_SPAN);
+    for site in sites
+        .assignments
+        .values_mut()
+        .chain(sites.branches.values_mut())
+        .chain(sites.opens.values_mut())
+    {
+        *site = NO_SPAN;
+    }
+    for (_, site) in sites.transfers.values_mut() {
+        *site = NO_SPAN;
+    }
+    for site in sites.loops.values_mut() {
+        site.span = NO_SPAN;
+        site.body_span = NO_SPAN;
+        site.source_span = NO_SPAN;
+    }
     for p in body.semantics.comptime_branches.iter_mut() {
         if let super::MirComptimePredicate::Scalar(e) = &mut p.predicate {
             clear_scalar_spans(&mut e.0);
@@ -163,6 +211,7 @@ pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> S
         }
     }
     let mut targets = Vec::new();
+    let mut trait_slots = Vec::new();
     let mut canonical = |id: &mut crate::checked::FnId| {
         let key = super::lower::function_key(env, *id);
         id.0 = targets.len();
@@ -170,6 +219,22 @@ pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> S
     };
     for plan in body.semantics.calls.iter_mut() {
         match &mut plan.target {
+            MirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+                ..
+            } => {
+                let p = env.program();
+                let tr = &p.traits[trait_id.0];
+                let owner = p
+                    .modules
+                    .iter()
+                    .find(|m| m.files.contains(&tr.span.file))
+                    .map(|m| (&m.package_id, &m.module_id));
+                trait_id.0 = trait_slots.len();
+                trait_slots.push((owner, &tr.name, &tr.methods[*method_index].name));
+                *method_index = 0;
+            }
             MirCallTarget::Function { id, .. }
             | MirCallTarget::Callable {
                 direct: Some(id), ..
@@ -189,12 +254,15 @@ pub fn fingerprint<E: MirTypeEnv, P: Phase>(body: &Body<E::Ty, P>, env: &E) -> S
         }
     }
     for i in body.blocks.iter_mut().flat_map(|bb| &mut bb.instructions) {
+        if let InstKind::Effect(ObligationOp::EndStep { span, .. }) = &mut i.kind {
+            *span = NO_SPAN;
+        }
         if let InstKind::Spawn { direct, .. } = &mut i.kind {
             canonical(direct);
         }
     }
     let text = format!(
-        "mir-v2:{targets:?}:{:02x?}",
+        "mir-v3:{targets:?}:{trait_slots:?}:{:02x?}",
         (
             &body.stable_key,
             &body.return_ty,
@@ -222,6 +290,7 @@ const NO_SPAN: crate::diag::Span = crate::diag::Span {
 // The checked scalar subset retained by MIR (see lower::comptime).
 fn clear_scalar_spans(e: &mut crate::checked::CheckedExpr) {
     use crate::checked::{CheckedCondition, CheckedExprKind as Expr};
+    e.id = crate::checked::ExprId(0);
     e.span = NO_SPAN;
     match &mut e.kind {
         Expr::Place(p) => p.span = NO_SPAN,
@@ -236,7 +305,7 @@ fn clear_scalar_spans(e: &mut crate::checked::CheckedExpr) {
                 clear_scalar_spans(x);
             }
         }
-        Expr::If(c, y, n, _) => {
+        Expr::If(c, y, n) => {
             if let CheckedCondition::Value(x) = c.as_mut() {
                 clear_scalar_spans(x);
             }
@@ -387,12 +456,18 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
         InstKind::PresentAddress {
             address,
             activation,
-        } => writeln!(out, "present_address v{} open#{}", address.0, activation.0).unwrap(),
+        } => match activation {
+            Some(id) => writeln!(out, "present_address v{} open#{}", address.0, id.0).unwrap(),
+            None => writeln!(out, "present_address v{}", address.0).unwrap(),
+        },
         InstKind::AddressOf(place) => {
             writeln!(out, "addr_of {}", format_place(body, *place)).unwrap();
         }
         InstKind::Store(id) => {
             let plan = &body.semantics.stores[*id];
+            if body.semantics.tentative_stores.contains(id) {
+                out.push_str("tentative ");
+            }
             let op = plan
                 .op
                 .map(|o| format!(" {o:?}="))
@@ -594,6 +669,29 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
             ObligationOp::DropValue { value } => {
                 writeln!(out, "effect drop_value v{}", value.0).unwrap()
             }
+            ObligationOp::IterationInvariant { entry } => {
+                writeln!(out, "effect iteration_invariant bb{}", entry.0).unwrap()
+            }
+            ObligationOp::EndStep { receiver, .. } => {
+                writeln!(out, "effect end_step %{}", receiver.0).unwrap()
+            }
+            ObligationOp::BindProjection {
+                activation,
+                binding,
+                receiver,
+                map,
+            } => writeln!(
+                out,
+                "effect bind_projection open{} l{} %{} {map:?}",
+                activation.0, binding.0, receiver.0
+            )
+            .unwrap(),
+            ObligationOp::BindAlias {
+                local,
+                source,
+                from,
+            } => writeln!(out, "effect bind_alias l{} %{} {from:?}", local.0, source.0).unwrap(),
+            ObligationOp::LiveUses(values) => writeln!(out, "effect live_uses {values:?}").unwrap(),
             ObligationOp::StorageDead { local } => {
                 writeln!(out, "effect storage_dead l{}", local.0).unwrap()
             }
@@ -686,10 +784,35 @@ fn write_terminator<Ty, P: Phase>(out: &mut String, body: &Body<Ty, P>, term: &T
         }
         Terminator::OpenAccessor(id) => {
             let open = &body.semantics.opens[*id];
-            let mode = if open.needs_site_tag() {
-                "multi-yield"
-            } else {
-                "single-yield"
+            let entry = match &open.target {
+                crate::mir::OpenTarget::Call {
+                    receiver,
+                    args,
+                    hit,
+                    finish,
+                } => {
+                    write!(
+                        out,
+                        "open_accessor open#{} (fn#{}, ps{}, receiver=v{}",
+                        id.0, open.accessor.0, open.pending_spec.0, receiver.0
+                    )
+                    .unwrap();
+                    for (i, v) in args {
+                        write!(out, ", arg{i}=v{}", v.0).unwrap();
+                    }
+                    write!(out, ") -> hit {}", format_edge(hit)).unwrap();
+                    if !open.always || open.fallible {
+                        write!(out, ", miss {}", format_edge(finish)).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                    return;
+                }
+                crate::mir::OpenTarget::Inlined(entry) => entry,
+            };
+            let mode = match open.yield_site_count {
+                0 => "no-yield",
+                1 => "single-yield",
+                _ => "multi-yield",
             };
             writeln!(
                 out,
@@ -697,9 +820,23 @@ fn write_terminator<Ty, P: Phase>(out: &mut String, body: &Body<Ty, P>, term: &T
                 id.0,
                 open.accessor.0,
                 open.pending_spec.0,
-                format_edge(&open.provider_entry)
+                format_edge(entry)
             )
             .unwrap();
+        }
+        Terminator::Yield { address, resume } => writeln!(
+            out,
+            "yield v{} -> resume {}",
+            address.0,
+            format_edge(resume)
+        )
+        .unwrap(),
+        Terminator::Complete { pending, result } => {
+            write!(out, "complete pending=v{}", pending.0).unwrap();
+            if let Some(v) = result {
+                write!(out, " result=v{}", v.0).unwrap();
+            }
+            writeln!(out).unwrap();
         }
         Terminator::AccessorYield(id) => {
             let y = &body.semantics.yields[*id];
@@ -715,6 +852,18 @@ fn write_terminator<Ty, P: Phase>(out: &mut String, body: &Body<Ty, P>, term: &T
         }
         Terminator::Resume(id) => {
             let r = &body.semantics.resumes[*id];
+            if !P::IS_SPECIALIZED
+                && let [target] = &*r.targets
+            {
+                writeln!(
+                    out,
+                    "resume open#{} -> finish {}",
+                    r.activation.0,
+                    format_edge(&target.edge)
+                )
+                .unwrap();
+                return;
+            }
             let targets: Vec<_> = r
                 .targets
                 .iter()

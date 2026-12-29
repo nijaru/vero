@@ -71,8 +71,38 @@ pub(super) fn validate<T: Clone, P: Phase>(
         block(e.target)?;
         e.arguments.iter().copied().try_for_each(value)
     };
+    let sites = &s.provenance;
+    for &id in sites.assignments.keys() {
+        check(&s.stores, id)?;
+    }
+    for &id in sites.opens.keys() {
+        open(id)?;
+    }
+    for &id in sites.barrier_receivers.values() {
+        value(id)?;
+    }
+    for &id in &sites.range_steps {
+        value(id)?;
+    }
+    for &id in sites.branches.keys().chain(sites.transfers.keys()) {
+        block(id)?;
+    }
+    for (&header, site) in &sites.loops {
+        block(header)?;
+        block(site.entry)?;
+        if let Some(id) = site.binding {
+            local(id)?;
+        }
+        if let Some(id) = site.source {
+            check(&b.places, id)?;
+        }
+    }
     let ty = |t: &MirTy<T>| match t {
         MirTy::PendingExit(id) => check(&s.pending_specs, *id),
+        MirTy::SiteTag(_) if !P::IS_SPECIALIZED => Err((
+            VerifyErrorKind::ActivationAffinity,
+            "site tag in generic MIR".into(),
+        )),
         MirTy::SiteTag(id) => open(*id),
         _ => Ok(()),
     };
@@ -184,6 +214,15 @@ pub(super) fn validate<T: Clone, P: Phase>(
                 "duplicate or invalid parameter index".into(),
             ));
         }
+        if let LocalKind::SiteTag { activation } = l.kind {
+            if !P::IS_SPECIALIZED || env.checked_type(&l.ty) != &Type::I32 {
+                return Err((
+                    VerifyErrorKind::TypeMismatch,
+                    "invalid selector storage".into(),
+                ));
+            }
+            open(activation)?;
+        }
         if let LocalKind::ProjectionBinding { activation } = l.kind {
             open(activation)?
         }
@@ -287,6 +326,19 @@ pub(super) fn validate<T: Clone, P: Phase>(
             StoreTarget::Address(v) => value(v)?,
         }
     }
+    for &id in &s.tentative_stores {
+        check(&s.stores, id)?;
+        let plan = &s.stores[id];
+        if !matches!(plan.target, StoreTarget::Place(p) if b.places[p].projections.is_empty())
+            || plan.op.is_some()
+            || plan.partial_init
+        {
+            return Err((
+                VerifyErrorKind::TypeMismatch,
+                "invalid tentative pattern store".into(),
+            ));
+        }
+    }
     for p in s.calls.iter() {
         if P::IS_SPECIALIZED {
             if matches!(
@@ -347,6 +399,23 @@ pub(super) fn validate<T: Clone, P: Phase>(
             }
         }
     }
+    if let Some(provider) = &s.provider {
+        if P::IS_SPECIALIZED {
+            return Err(unspecialized("standalone accessor"));
+        }
+        check(&s.pending_specs, provider.pending_spec)?;
+        if !s.pending_specs[provider.pending_spec]
+            .routes
+            .iter()
+            .map(|r| r.route)
+            .eq([PendingRoute::Miss, PendingRoute::Normal])
+        {
+            return Err((
+                VerifyErrorKind::ActivationAffinity,
+                "invalid symbolic provider routes".into(),
+            ));
+        }
+    }
     for p in s.opens.iter() {
         if P::IS_SPECIALIZED && (!p.type_args.is_empty() || !p.callable_args.is_empty()) {
             return Err(unspecialized("accessor witnesses"));
@@ -356,7 +425,34 @@ pub(super) fn validate<T: Clone, P: Phase>(
         }
         local(p.binding)?;
         check(&s.pending_specs, p.pending_spec)?;
-        edge(&p.provider_entry)?
+        match &p.target {
+            OpenTarget::Call {
+                receiver,
+                args,
+                hit,
+                finish,
+            } if !P::IS_SPECIALIZED => {
+                value(*receiver)?;
+                if p.callable_args.iter().any(|a| !args.contains(a)) {
+                    return Err((
+                        VerifyErrorKind::ActivationAffinity,
+                        "invalid callable argument witness".into(),
+                    ));
+                }
+                for &(_, v) in args {
+                    value(v)?;
+                }
+                edge(hit)?;
+                edge(finish)?;
+            }
+            OpenTarget::Inlined(entry) if P::IS_SPECIALIZED => edge(entry)?,
+            _ => {
+                return Err((
+                    VerifyErrorKind::ActivationAffinity,
+                    "wrong accessor phase".into(),
+                ));
+            }
+        }
     }
     for p in s.yields.iter() {
         open(p.activation)?;
@@ -425,6 +521,9 @@ pub(super) fn validate<T: Clone, P: Phase>(
                     check(&s.pending_specs, to_spec)?
                 }
                 InstKind::ExtractPendingPayload { spec, .. } => check(&s.pending_specs, spec)?,
+                InstKind::Effect(ref op) if P::IS_SPECIALIZED && op.analysis_only() => {
+                    return Err(unspecialized("analysis-only effect"));
+                }
                 InstKind::Effect(ref op) => match *op {
                     ObligationOp::EnterScope { registrar, .. }
                     | ObligationOp::CancelScope { registrar }
@@ -433,6 +532,30 @@ pub(super) fn validate<T: Clone, P: Phase>(
                     | ObligationOp::DrainGpu { slot, .. }
                     | ObligationOp::EnterCancelContext { slot, .. }
                     | ObligationOp::ExitCancelContext { slot } => local(slot)?,
+                    ObligationOp::IterationInvariant { entry } => check(&b.blocks, entry)?,
+                    ObligationOp::BindProjection {
+                        activation,
+                        binding,
+                        receiver,
+                        ref map,
+                    } => {
+                        open(activation)?;
+                        local(binding)?;
+                        value(receiver)?;
+                        if let Some((place, _)) = map {
+                            check(&b.places, *place)?;
+                        }
+                    }
+                    ObligationOp::BindAlias {
+                        local: id, source, ..
+                    } => {
+                        local(id)?;
+                        value(source)?;
+                    }
+                    ObligationOp::EndStep { receiver, .. } => value(receiver)?,
+                    ObligationOp::LiveUses(ref values) => {
+                        values.iter().copied().try_for_each(value)?
+                    }
                     ObligationOp::StorageDead { local: id }
                     | ObligationOp::DropLocal { local: id } => local(id)?,
                     ObligationOp::EndProjection {
@@ -448,7 +571,16 @@ pub(super) fn validate<T: Clone, P: Phase>(
                     }
                     ObligationOp::DropValue { .. } | ObligationOp::ReportError { .. } => {}
                 },
-                InstKind::PresentAddress { activation, .. } => open(activation)?,
+                InstKind::PresentAddress { activation, .. } => match activation {
+                    Some(id) if P::IS_SPECIALIZED => open(id)?,
+                    None if s.provider.is_some() => (),
+                    _ => {
+                        return Err((
+                            VerifyErrorKind::ActivationAffinity,
+                            "invalid present address".into(),
+                        ));
+                    }
+                },
                 InstKind::Unary(..)
                 | InstKind::Binary(..)
                 | InstKind::Aggregate(..)
@@ -470,7 +602,29 @@ pub(super) fn validate<T: Clone, P: Phase>(
             }
             Terminator::Checked { operation, .. } => check(&s.checked_ops, operation)?,
             Terminator::OpenAccessor(id) => open(id)?,
-            Terminator::AccessorYield(id) => check(&s.yields, id)?,
+            Terminator::Return(_) if s.provider.is_some() => {
+                return Err((
+                    VerifyErrorKind::ActivationAffinity,
+                    "provider return bypasses completion".into(),
+                ));
+            }
+            Terminator::Yield { .. } | Terminator::Complete { .. } => {
+                if s.provider.is_none() {
+                    return Err((
+                        VerifyErrorKind::ActivationAffinity,
+                        "missing provider".into(),
+                    ));
+                }
+            }
+            Terminator::AccessorYield(id) => {
+                if !P::IS_SPECIALIZED {
+                    return Err((
+                        VerifyErrorKind::ActivationAffinity,
+                        "inlined yield in generic MIR".into(),
+                    ));
+                }
+                check(&s.yields, id)?;
+            }
             Terminator::Resume(id) => check(&s.resumes, id)?,
             Terminator::DispatchPending(id) => check(&s.dispatches, id)?,
             Terminator::Trap(id) => check(&s.traps, id)?,
@@ -485,6 +639,167 @@ pub(super) fn validate<T: Clone, P: Phase>(
             .try_for_each(value)?;
         for e in blk.terminator.edges(s) {
             edge(e)?
+        }
+    }
+    if let Some(facts) = s.ownership.as_deref() {
+        if P::IS_SPECIALIZED {
+            return Err((
+                VerifyErrorKind::MissingSemanticPlan,
+                "ownership inputs survived specialization".into(),
+            ));
+        }
+        let invalid = || {
+            (
+                VerifyErrorKind::MissingSemanticPlan,
+                "invalid ownership reference".into(),
+            )
+        };
+        for id in facts
+            .inspected_instructions
+            .keys()
+            .chain(facts.stores.keys())
+        {
+            ids.get(id).ok_or_else(invalid)?;
+        }
+        for &v in facts
+            .expressions
+            .keys()
+            .chain(facts.inspected.keys())
+            .chain(facts.guarded.iter())
+            .chain(facts.snapshots.iter())
+            .chain(facts.spawns.keys())
+        {
+            value(v)?;
+        }
+        for (&id, &l) in &facts.drop_uses {
+            ids.get(&id).ok_or_else(invalid)?;
+            local(l)?;
+        }
+        for expr in facts
+            .inspected
+            .values()
+            .flatten()
+            .chain(facts.inspected_instructions.values())
+        {
+            facts.templates.get(expr).ok_or_else(invalid)?;
+        }
+        for &l in &facts.writeback_outputs {
+            local(l)?;
+        }
+        for (&v, a) in &facts.accesses {
+            value(v)?;
+            local(a.root)?;
+        }
+        for (&(bb, pos), pins) in &facts.index_pins {
+            block(bb)?;
+            if pos > b.blocks[bb].instructions.len() {
+                return Err(invalid());
+            }
+            for (g, index) in pins {
+                local(g.root)?;
+                value(*index)?;
+            }
+        }
+        for (&v, flow) in &facts.flows {
+            value(v)?;
+            if let Some(r) = &flow.refinement {
+                value(r.source)?;
+                if let Some((root, _)) = r.place {
+                    local(root)?;
+                }
+            }
+            for (_, src, _) in &flow.inputs {
+                value(*src)?;
+            }
+        }
+        for (&v, read) in &facts.indices {
+            value(v)?;
+            check(&b.places, read.base)?;
+            if let Some(src) = read.source {
+                value(src)?;
+            }
+        }
+        for (&bb, (_, payload, _)) in &facts.exits {
+            block(bb)?;
+            if let Some(v) = payload {
+                value(*v)?;
+            }
+        }
+        for (&(bb, edge), rs) in &facts.refinements {
+            block(bb)?;
+            if edge >= b.blocks[bb].terminator.edges(s).len() {
+                return Err(invalid());
+            }
+            for r in rs {
+                value(r.source)?;
+                if let Some((l, _)) = &r.place {
+                    local(*l)?;
+                }
+            }
+        }
+        for a in facts.stores.values() {
+            local(a.root)?;
+            value(a.value)?;
+            if let Some(v) = a.replaced {
+                value(v)?;
+            }
+        }
+        for &id in facts.calls.keys() {
+            check(&s.calls, id)?;
+        }
+        for &id in facts.environments.keys() {
+            check(&s.environments, id)?;
+        }
+        for &id in facts.projections.keys() {
+            open(id)?;
+        }
+        let transfers = |ts: &[semantics::Transfer]| -> Result<(), Failure> {
+            for t in ts {
+                match t.source {
+                    semantics::Source::Value(v) => value(v)?,
+                    semantics::Source::Local(l) => local(l)?,
+                }
+                if let Some((root, _)) = &t.place {
+                    local(*root)?;
+                }
+            }
+            Ok(())
+        };
+        for op in facts
+            .calls
+            .values()
+            .chain(facts.projections.values())
+            .chain(facts.environments.values().map(|e| &e.captures))
+        {
+            for req in &op.requirements {
+                value(req.argument)?;
+                transfers(&req.allowed)?;
+            }
+            for w in op.writebacks.iter().chain(&op.release_writebacks) {
+                value(w.argument)?;
+                if let Some((l, _)) = &w.place {
+                    local(*l)?;
+                }
+                transfers(&w.incoming)?;
+            }
+            for (v, _) in &op.element_writes {
+                value(*v)?;
+            }
+            for (l, v, ts) in &op.visit_result {
+                local(*l)?;
+                value(*v)?;
+                transfers(ts)?;
+            }
+            transfers(&op.result_transfers)?;
+            if let Some((v, _)) = op.split {
+                value(v)?;
+            }
+            if let Some(v) = op.gpu_wait {
+                value(v)?;
+            }
+            if let Some(inputs) = &op.gpu_admit {
+                inputs.iter().copied().try_for_each(value)?;
+            }
         }
     }
     for (v, d) in b.values.iter_enumerated() {

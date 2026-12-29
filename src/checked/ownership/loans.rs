@@ -30,7 +30,7 @@ pub(super) fn alias_backing(origin: BackingOrigin, loan: &Loan, path: &[Part]) -
     backing
 }
 
-pub(super) fn may_own_backing(
+pub(crate) fn may_own_backing(
     program: &CheckedProgram,
     generics: &GenericParams,
     ty: &Type,
@@ -296,7 +296,7 @@ pub(super) fn dereferenced(
 // Mutating a descriptor may replace it but cannot grant write access to
 // bytes it only lends for reading. This also holds for aggregate descriptors
 // whose view-bearing components all lend shared access.
-pub(in crate::checked) fn only_shared_backing(
+pub(crate) fn only_shared_backing(
     program: &CheckedProgram,
     generics: &GenericParams,
     ty: &Type,
@@ -370,7 +370,7 @@ pub(super) fn carrier_shared_only(
 
 // A descriptor of dependent elements may also carry loans reached
 // through those elements. The outer component alone cannot distinguish them.
-pub(super) fn single_exclusive_descriptor(
+pub(crate) fn single_exclusive_descriptor(
     program: &CheckedProgram,
     generics: &GenericParams,
     ty: &Type,

@@ -10,6 +10,7 @@ pub mod device;
 pub mod fmt;
 mod lane;
 pub mod lower;
+pub mod semantics;
 pub mod verify;
 
 use crate::checked::{
@@ -378,6 +379,7 @@ pub enum LocalKind {
     User,
     Temp,
     ProjectionBinding { activation: OpenId },
+    SiteTag { activation: OpenId },
     ScopeRegistrar,
     GpuRegistrar { scope_id: usize },
     CancelContext { expr_id: ExprId },
@@ -484,7 +486,7 @@ pub enum InstKind {
     /// Refine the checked nullable address on the hit arm of a builtin accessor.
     PresentAddress {
         address: ValueId,
-        activation: OpenId,
+        activation: Option<OpenId>,
     },
     /// Store to a place (`StorePlan`).
     Store(StoreId),
@@ -590,6 +592,25 @@ pub enum ValueProjection {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObligationOp {
+    IterationInvariant {
+        entry: BlockId,
+    },
+    EndStep {
+        receiver: ValueId,
+        span: Span,
+    },
+    BindProjection {
+        activation: OpenId,
+        binding: LocalId,
+        receiver: ValueId,
+        map: Option<(PlaceId, Box<[usize]>)>,
+    },
+    BindAlias {
+        local: LocalId,
+        source: ValueId,
+        from: Box<[crate::checked::LoanProjection]>,
+    },
+    LiveUses(Box<[ValueId]>),
     /// Initialize a lexical scope or cleanup context.
     EnterScope {
         registrar: LocalId,
@@ -646,6 +667,21 @@ pub enum ObligationOp {
     },
 }
 
+impl ObligationOp {
+    pub(crate) fn analysis_only(&self) -> bool {
+        matches!(
+            self,
+            Self::StorageDead { .. }
+                | Self::ProtectPlace { .. }
+                | Self::IterationInvariant { .. }
+                | Self::EndStep { .. }
+                | Self::BindProjection { .. }
+                | Self::BindAlias { .. }
+                | Self::LiveUses(_)
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceInst {
     Barrier { workgroup: bool },
@@ -675,6 +711,15 @@ pub enum Terminator {
     },
     /// Open an affine accessor activation.
     OpenAccessor(OpenId),
+    /// Standalone provider: the caller supplies the pending exit on resumption.
+    Yield {
+        address: ValueId,
+        resume: Edge,
+    },
+    Complete {
+        pending: ValueId,
+        result: Option<ValueId>,
+    },
     /// Yield a projected place from an active accessor to its caller body.
     AccessorYield(YieldId),
     /// Resume a suspended accessor activation with a typed pending exit.
@@ -690,7 +735,8 @@ impl Terminator {
     pub fn successors(&self, tables: &SemanticTables<impl Clone>) -> Vec<BlockId> {
         let mut out = Vec::new();
         match self {
-            Self::Goto(e) => out.push(e.target),
+            Self::Goto(e) | Self::Yield { resume: e, .. } => out.push(e.target),
+            Self::Complete { .. } => {}
             Self::ComptimeBranch(id) => {
                 if let Some(p) = tables.comptime_branches.get(*id) {
                     out.extend([p.yes.target, p.no.target]);
@@ -714,7 +760,7 @@ impl Terminator {
             }
             Self::OpenAccessor(id) => {
                 if let Some(open) = tables.opens.get(*id) {
-                    out.push(open.provider_entry.target);
+                    out.extend(open.edges().map(|e| e.target));
                 }
             }
             Self::AccessorYield(id) => {
@@ -744,7 +790,8 @@ impl Terminator {
     pub fn edges<'a>(&'a self, tables: &'a SemanticTables<impl Clone>) -> Vec<&'a Edge> {
         let mut out = Vec::new();
         match self {
-            Self::Goto(e) => out.push(e),
+            Self::Goto(e) | Self::Yield { resume: e, .. } => out.push(e),
+            Self::Complete { .. } => {}
             Self::ComptimeBranch(id) => {
                 if let Some(p) = tables.comptime_branches.get(*id) {
                     out.extend([&p.yes, &p.no]);
@@ -768,7 +815,7 @@ impl Terminator {
             }
             Self::OpenAccessor(id) => {
                 if let Some(open) = tables.opens.get(*id) {
-                    out.push(&open.provider_entry);
+                    out.extend(open.edges());
                 }
             }
             Self::AccessorYield(id) => {
@@ -1001,6 +1048,65 @@ pub enum MirBuiltinOp {
     Checked(BuiltinOp),
 }
 
+impl MirBuiltinOp {
+    /// Resolved callbacks only. A GPU submission names a launch root, not a
+    /// host call to the kernel. Unresolved witnesses need phase-specific work.
+    pub(crate) fn visit_callees(&self, mut visit: impl FnMut(FnId)) {
+        use crate::checked::{ComputeOp, HashPlan, ReorderOp, gpu::GpuOp};
+        use BuiltinOp::*;
+        match self {
+            Self::MapEntryFactory { dispatch, direct } => {
+                direct.iter().copied().for_each(&mut visit);
+                if let Some((hash, equal)) = dispatch {
+                    visit(*hash);
+                    visit(*equal);
+                }
+            }
+            Self::Checked(op) => match op {
+                Compute(ComputeOp::MapToHost { map: f })
+                | Gpu(GpuOp::Tabulate(f))
+                | DisplayScalar(f)
+                | WriteSink(f)
+                | Traverse { visit: f, .. }
+                | HashTraverse { visit: f, .. }
+                | SimdChunksVisit { visit: f, .. }
+                | SequenceReorder(ReorderOp::Sort(_, f) | ReorderOp::SortBy(_, f)) => {
+                    if let Some(id) = f {
+                        visit(*id);
+                    }
+                }
+                Compute(ComputeOp::MapReduce { map, reduce }) => {
+                    map.iter().chain(reduce).copied().for_each(visit)
+                }
+                Print { write, renders, .. } => {
+                    write.iter().chain(renders).copied().for_each(visit)
+                }
+                Map(_, Some(d)) | Set(_, Some(d)) => {
+                    visit(d.hash);
+                    visit(d.equal);
+                }
+                HashTableEqual(Some((key, value))) => {
+                    visit(*key);
+                    if let Some(id) = value {
+                        visit(*id);
+                    }
+                }
+                Hash(HashPlan::Fields(fs)) => fs.iter().copied().for_each(visit),
+                Hash(HashPlan::Sum {
+                    tag_writer,
+                    variants,
+                }) => {
+                    visit(*tag_writer);
+                    variants.iter().flatten().copied().for_each(visit);
+                }
+                Hash(HashPlan::Array(f) | HashPlan::Leaf(f) | HashPlan::Box(f)) => visit(*f),
+                _ => (),
+            },
+            Self::GpuDownload { .. } | Self::GpuSubmit { .. } => (),
+        }
+    }
+}
+
 impl PartialEq for BuiltinOp {
     fn eq(&self, other: &Self) -> bool {
         format!("{self:?}") == format!("{other:?}")
@@ -1046,15 +1152,27 @@ pub enum CheckedOpKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenTarget {
+    /// The hit and optional miss edge receive implicit provider outputs.
+    Call {
+        receiver: ValueId,
+        args: Box<[(usize, ValueId)]>,
+        hit: Edge,
+        finish: Edge,
+    },
+    Inlined(Edge),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenPlan {
     pub accessor: FnId,
-    /// Instance witnesses for the inlined provider, consumed at specialization.
+    /// Instance witnesses for the standalone provider, consumed at specialization.
     pub type_args: Box<[Type]>,
     pub callable_args: Box<[(usize, ValueId)]>,
     pub binding: LocalId,
     pub always: bool,
     pub fallible: bool,
-    pub provider_entry: Edge,
+    pub target: OpenTarget,
     pub pending_spec: PendingExitId,
     /// Number of static `AccessorYield` sites in this activation.
     /// When `yield_site_count == 1`, resume requires zero site-selector tag.
@@ -1062,6 +1180,15 @@ pub struct OpenPlan {
 }
 
 impl OpenPlan {
+    pub fn edges(&self) -> impl Iterator<Item = &Edge> {
+        let (entry, miss) = match &self.target {
+            OpenTarget::Call { hit, finish, .. } => {
+                (hit, (!self.always || self.fallible).then_some(finish))
+            }
+            OpenTarget::Inlined(entry) => (entry, None),
+        };
+        std::iter::once(entry).chain(miss)
+    }
     pub fn needs_site_tag(&self) -> bool {
         self.yield_site_count > 1
     }
@@ -1177,6 +1304,17 @@ impl PartialEq for MirComptimeExpr {
 }
 impl Eq for MirComptimeExpr {}
 
+impl MirComptimeExpr {
+    pub(crate) fn evaluate(
+        &self,
+        program: &crate::checked::CheckedProgram,
+        args: &[Type],
+        induction: &BTreeMap<crate::checked::LocalId, Constant>,
+    ) -> crate::diag::Result<Constant> {
+        program.eval_scalar_with_locals(&self.0, args, induction)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MirComptimePredicate {
     Target(bool),
@@ -1212,15 +1350,57 @@ pub enum ComptimeLoopPlan {
     },
 }
 
+/// A standalone accessor's suspension interface. The symbolic pending spec
+/// distinguishes a miss from a resumed caller until it is bound at an open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderPlan<Ty> {
+    pub yielded_ty: Ty,
+    pub pending_spec: PendingExitId,
+}
+
+/// Lexical distinctions erased by CFG lowering. Consumed before specialization;
+/// like the generic block IDs, these do not cross the instance boundary.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Provenance {
+    pub unsafe_sites: Vec<Span>,
+    pub scopes: Vec<Span>,
+    pub assignments: BTreeMap<StoreId, Span>,
+    pub transfers: BTreeMap<BlockId, (Exit, Span)>,
+    pub loops: BTreeMap<BlockId, LoopOrigin>,
+    pub branches: BTreeMap<BlockId, Span>,
+    pub defers: Vec<Span>,
+    pub opens: BTreeMap<OpenId, Span>,
+    pub pattern_branches: Vec<Span>,
+    /// Compiler-generated cursor increments, not user arithmetic.
+    pub range_steps: BTreeSet<ValueId>,
+    pub barrier_receivers: BTreeMap<InstId, ValueId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopOrigin {
+    pub span: Span,
+    pub body_span: Span,
+    pub source_span: Span,
+    pub entry: BlockId,
+    pub binding: Option<LocalId>,
+    pub source: Option<PlaceId>,
+    pub bounded_range: bool,
+}
+
 /// Semantic tables attached to a MIR body. Plans record checked choices, never
 /// source syntax recovery or native-only storage strategies.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct SemanticTables<Ty> {
+    pub ownership: Option<Box<semantics::Ownership>>,
+    pub provenance: Provenance,
+    pub provider: Option<ProviderPlan<Ty>>,
     pub comptime_branches: IndexVec<ComptimeBranchId, ComptimeBranchPlan>,
     pub comptime_loops: IndexVec<ComptimeLoopId, ComptimeLoopPlan>,
     pub constants: IndexVec<ConstantId, MirConstant<Ty>>,
     pub accesses: IndexVec<AccessId, AccessPlan>,
     pub stores: IndexVec<StoreId, StorePlan>,
+    /// Guard previews initialize readable storage without transferring ownership.
+    pub tentative_stores: BTreeSet<StoreId>,
     pub calls: IndexVec<CallId, CallPlan<Ty>>,
     pub environments: IndexVec<EnvironmentId, EnvironmentPlan<Ty>>,
     pub exit_sites: IndexVec<ExitSiteId, ExitSite>,
@@ -1236,11 +1416,15 @@ pub struct SemanticTables<Ty> {
 impl<Ty> Default for SemanticTables<Ty> {
     fn default() -> Self {
         Self {
+            ownership: None,
+            provenance: Provenance::default(),
+            provider: None,
             comptime_branches: IndexVec::new(),
             comptime_loops: IndexVec::new(),
             constants: IndexVec::new(),
             accesses: IndexVec::new(),
             stores: IndexVec::new(),
+            tentative_stores: BTreeSet::new(),
             calls: IndexVec::new(),
             environments: IndexVec::new(),
             exit_sites: IndexVec::new(),
@@ -1275,7 +1459,7 @@ impl SourceInfo {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub struct StableBodyKey {
     pub module_path: String,
     pub owner_name: String,
@@ -1283,7 +1467,7 @@ pub struct StableBodyKey {
 }
 
 /// Core MIR function or test body.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Body<Ty, P: Phase> {
     pub owner: BodyOwner,
     pub stable_key: StableBodyKey,
@@ -1301,6 +1485,86 @@ pub struct Body<Ty, P: Phase> {
     pub structure: Structure,
     pub source: SourceInfo,
     pub phase: PhantomData<P>,
+}
+
+impl<P: Phase> Body<Type, P> {
+    /// Arithmetic (including comparisons) requires strict binary32 semantics;
+    /// bit transport does not. Generic witnesses may specialize to binary32.
+    pub fn strict_f32(&self) -> bool {
+        use crate::checked::SimdOp;
+        let f32 = |t: &Type| {
+            matches!(t, Type::F32 | Type::Param(_) | Type::AssocProj { .. })
+                || matches!(t, Type::Simd(e, _) if **e == Type::F32 || e.has_generic())
+        };
+        let value =
+            |v| matches!(&self.values[v].ty, MirTy::Value(t) | MirTy::PlaceRef(t) if f32(t));
+        self.blocks.iter().any(|bb| {
+            if let Terminator::Checked { operation, .. } = bb.terminator
+                && self.semantics.checked_ops[operation]
+                    .operands
+                    .first()
+                    .is_some_and(|a| value(*a))
+            {
+                return true;
+            }
+            bb.instructions.iter().any(|i| match i.kind {
+                InstKind::Binary(_, v, _) | InstKind::Unary(_, v) => value(v),
+                InstKind::Store(s) => {
+                    let s = &self.semantics.stores[s];
+                    s.op.is_some() && value(s.value)
+                }
+                InstKind::Call(id) => {
+                    let p = &self.semantics.calls[id];
+                    let MirCallTarget::Builtin(MirBuiltinOp::Checked(op)) = &p.target else {
+                        return false;
+                    };
+                    matches!(
+                        op,
+                        BuiltinOp::Math(_)
+                            | BuiltinOp::MulAdd
+                            | BuiltinOp::Min
+                            | BuiltinOp::Max
+                            | BuiltinOp::Simd(
+                                SimdOp::Compare(_)
+                                    | SimdOp::Widen
+                                    | SimdOp::Exact
+                                    | SimdOp::RoundTo
+                                    | SimdOp::ReduceSum
+                                    | SimdOp::ReduceMin
+                                    | SimdOp::ReduceMax
+                            )
+                    ) && (f32(&p.return_ty) || p.args.iter().any(|a| value(a.value)))
+                }
+                _ => false,
+            })
+        })
+    }
+}
+
+impl Body<Type, Generic> {
+    pub(crate) fn operand_ty(&self, value: ValueId) -> &Type {
+        match &self.values[value].ty {
+            MirTy::Value(t) | MirTy::PlaceRef(t) => t,
+            _ => unreachable!("internal control value used as an operand"),
+        }
+    }
+
+    pub(crate) fn definition(&self, value: ValueId) -> Option<&InstKind> {
+        let ValueKind::Inst { block, inst } = self.values[value].kind else {
+            return None;
+        };
+        let instructions = &self.blocks[block].instructions;
+        let index = instructions.binary_search_by_key(&inst, |i| i.id).ok()?;
+        Some(&instructions[index].kind)
+    }
+
+    pub(crate) fn operand_place(&self, value: ValueId) -> Option<&Place<Type>> {
+        match self.definition(value)? {
+            InstKind::Acquire(a) => Some(&self.places[self.semantics.accesses[*a].place]),
+            InstKind::AddressOf(p) => Some(&self.places[*p]),
+            _ => None,
+        }
+    }
 }
 
 impl<Ty, P: Phase> Body<Ty, P> {
@@ -1355,11 +1619,11 @@ impl<Ty, P: Phase> Body<Ty, P> {
 
 /// Wrapper enforcing structured region preservation (used before host legalization
 /// and for all device/portable paths).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct StructuredBody<Ty, P: Phase>(pub Body<Ty, P>);
 
 /// Wrapper representing host-legalized MIR (`Structure::General`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct HostBody<Ty, P: Phase>(pub Body<Ty, P>);
 
 /// Convert a structured specialized body into a host body by dropping the

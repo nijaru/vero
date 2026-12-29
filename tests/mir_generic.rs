@@ -2,13 +2,12 @@
 mod stage1;
 use vero::checked::{self, CheckedProgram, Type};
 use vero::mir::{
-    lower::build_generic_module,
     verify::{Verify, VerifyContext},
     *,
 };
 
 fn verify(program: &CheckedProgram) -> MirModule<Type, Generic> {
-    let m = build_generic_module(program);
+    let m = program.mir.clone();
     let env = GenericTypeEnv::new(program);
     for b in m.functions.values().chain(m.tests.values()) {
         if let Err(errors) = b.verify(&VerifyContext::structured(&env)) {
@@ -33,6 +32,291 @@ fn body<'a>(m: &'a MirModule<Type, Generic>, name: &str) -> &'a Body<Type, Gener
 }
 
 #[test]
+fn ownership_uses_acquired_snapshots_and_stops_at_specialization() {
+    let (program, _) = stage1::check(
+        r#"
+fn exchange(mut dst: view [int] <= next, next: [int]) -> view [int] from dst {
+    return replace(mut dst, next)
+}
+fn main() {
+    var a = [1]
+    var b = [2]
+    var slot = a[..]
+    let old = exchange(mut slot, b[..])
+    let read = || old[0]
+    assert(read() == 1)
+    assert(slot[0] == 2)
+}
+test "borrow" { var a = [1]; var v = a[..]; let old = exchange(mut v, a[..]); assert(old[0] == 1) }
+"#,
+    );
+    let m = verify(&program);
+    assert_eq!(m.tests.len(), 1);
+    assert!(m.tests[&0].0.semantics.ownership.is_some());
+    let exchange = body(&m, "exchange");
+    let facts = exchange.semantics.ownership.as_ref().unwrap();
+    let (&site, store) = facts
+        .stores
+        .iter()
+        .find(|(_, s)| s.replaced.is_some())
+        .unwrap();
+    let inst = exchange
+        .blocks
+        .iter()
+        .flat_map(|b| &b.instructions)
+        .find(|i| i.id == site)
+        .unwrap();
+    assert_eq!(store.replaced, inst.result);
+    assert!(store.requires_live);
+    let main = body(&m, "main");
+    let facts = main.semantics.ownership.as_ref().unwrap();
+    let (&id, op) = facts
+        .calls
+        .iter()
+        .find(|(_, op)| !op.writebacks.is_empty() && !op.result_transfers.is_empty())
+        .unwrap();
+    let args = &main.semantics.calls[id].args;
+    assert_eq!(op.writebacks[0].argument, args[0].value);
+    assert_eq!(
+        op.writebacks[0].incoming[0].source,
+        semantics::Source::Value(args[1].value)
+    );
+    assert!(facts.inspected.contains_key(&args[0].value));
+    assert!(!facts.environments.is_empty());
+    let native = vero::lower::specialize(&program).unwrap();
+    assert!(
+        native
+            .mir
+            .functions
+            .values()
+            .all(|b| b.0.semantics.ownership.is_none())
+    );
+}
+
+#[test]
+fn inspection_joins_origins_and_loans_at_a_block_parameter() {
+    let (program, _) = stage1::check(
+        r#"
+fn choose(flag: bool, a: [int], b: [int]) -> int {
+    let selected = if flag { a } else { b }
+    return selected[0]
+}
+fn main() {}
+"#,
+    );
+    let b = body(&program.mir, "choose");
+    let facts = b.semantics.ownership.as_ref().unwrap();
+    let span = b
+        .blocks
+        .iter()
+        .flat_map(|block| &block.params)
+        .flat_map(|v| facts.inspected.get(v).into_iter().flatten())
+        .map(|id| &facts.templates[id])
+        .find(|e| matches!(e.ty, Type::Span(_)))
+        .unwrap()
+        .span;
+    let inspected = program
+        .inspected_exprs
+        .iter()
+        .find(|e| e.span == span)
+        .unwrap();
+    assert_eq!(
+        inspected.origins,
+        [checked::Origin::Param(1), checked::Origin::Param(2)].into()
+    );
+    assert_eq!(inspected.loans.len(), 2);
+}
+
+#[test]
+fn ownership_marks_only_the_store_that_restores_a_hole() {
+    let (program, _) = stage1::check(
+        r#"
+struct Pair { left: Text, right: Text }
+fn restore(take input: Pair, flag: bool) {
+    var pair = take input
+    if flag { drop(take pair.left) }
+    pair.left = text("restored") catch _ => trap()
+    pair.left = text("replaced") catch _ => trap()
+}
+fn main() {}
+"#,
+    );
+    let module = verify(&program);
+    let b = body(&module, "restore");
+    let facts = b.semantics.ownership.as_ref().unwrap();
+    let stores: Vec<_> = b
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter(|inst| facts.stores.contains_key(&inst.id))
+        .map(|inst| {
+            let InstKind::Store(id) = inst.kind else {
+                panic!("expected a field store")
+            };
+            b.semantics.stores[id].partial_init
+        })
+        .collect();
+    assert_eq!(stores, [true, false]);
+}
+
+#[test]
+fn ownership_acquisitions_and_release_sites() {
+    let m = module(
+        r#"
+fn finish(f: own once () -> int) -> int { return f() }
+fn read_first_step(mut scan: dyn Cursor[view [u8]]) -> int {
+    for bytes in mut scan { return bytes.len() }
+    return 0
+}
+fn main() {
+    var a = [1,2]
+    var xs = mut a[..]
+    var (left,right) = mut xs.split_at(1)
+    left[0] += right[0]
+    var map = Map.[int, Str].new()
+    with mut v = map.entry_or_insert(1, "old") { v = "new" } catch _ => trap()
+}
+"#,
+    );
+    let finish = body(&m, "finish");
+    let facts = finish.semantics.ownership.as_ref().unwrap();
+    let (value, access) = finish
+        .blocks
+        .iter()
+        .flat_map(|b| &b.instructions)
+        .find_map(|i| match i.kind {
+            InstKind::Acquire(id) => Some((i.result.unwrap(), id)),
+            _ => None,
+        })
+        .unwrap();
+    // A stale physical Copy would drop the consumed environment twice.
+    assert_eq!(
+        finish.semantics.accesses[access].acquisition,
+        checked::Acquisition::Move
+    );
+    assert_eq!(
+        facts.accesses[&value].accesses[0].acquisition,
+        checked::Acquisition::Move
+    );
+    let first = body(&m, "read_first_step");
+    assert!(
+        first
+            .blocks
+            .iter()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(i.kind, InstKind::Effect(ObligationOp::EndStep { .. })))
+    );
+    let main = body(&m, "main");
+    let facts = main.semantics.ownership.as_ref().unwrap();
+    assert!(
+        facts
+            .calls
+            .values()
+            .any(|op| matches!(op.split, Some((_, Some(1)))))
+    );
+    assert!(facts.projections.values().any(|op| {
+        op.release_writebacks
+            .iter()
+            .any(|w| matches!(w.incoming[0].source, semantics::Source::Local(_)))
+    }));
+    assert!(main.blocks.iter().flat_map(|b| &b.instructions).any(|i|matches!(&i.kind,InstKind::Effect(ObligationOp::LiveUses(values)) if values.iter().any(|v|facts.accesses.contains_key(v)))));
+}
+
+#[test]
+fn checked_contracts_survive_independent_generic_lowering() {
+    let (p, _) = stage1::check(
+        r#"
+trait Feed { fn next(mut self) -> Option[Result[Str, Str]] from self }
+view struct Words { slot: Text, route: Str, key: Str }
+impl Feed for Words {
+    fn next(mut self) -> Option[Result[Str, Str]] from self {
+        if self.key == "" { return Some(Ok(self.slot.str())) }
+        return Some(Err(self.route))
+    }
+}
+fn words(route: Str, key: Str) -> Words from (value route, value key)
+    lends(next.Some.Err from value route) {
+    return Words { slot: text("inline") catch _ => trap(), key, route }
+}
+fn consume(take q: Words lends(next.Some.Err from value q)) {}
+struct Ledger { amount: int, limit: int, region data { amount } region policy { limit } }
+impl Ledger {
+    fn charge(mut(data) read(policy) self) { self.amount += self.limit }
+}
+fn run[const N: int](mut ledger: Ledger) -> void ! SpawnError {
+    comptime for i in 0..N { ledger.charge() }
+    scope s { s.spawn(|| { defer ledger.charge() })?; }
+}
+fn main() { consume(words("r", "k")) }
+"#,
+    );
+    // No ownership checker runs when rebuilding from the resolved functions.
+    for m in [&p.mir, &lower::build_generic_module(&p)] {
+        let facts = |name| body(m, name).semantics.ownership.as_deref().unwrap();
+        let record = facts("words")
+            .flows
+            .values()
+            .find_map(|f| f.record.as_ref())
+            .unwrap();
+        assert_eq!(record.1.len(), 3);
+        assert!(record.1[&2].start < record.1[&1].start);
+        let main = facts("main");
+        assert!(
+            main.calls
+                .values()
+                .any(|op| !op.result_transfers.is_empty() && !op.carriers.is_empty())
+        );
+        let requirement = main
+            .calls
+            .values()
+            .flat_map(|op| &op.requirements)
+            .next()
+            .unwrap();
+        assert_eq!(
+            requirement.allowed[0].source,
+            semantics::Source::Value(requirement.argument)
+        );
+        let run = facts("run");
+        assert!(
+            run.accesses.values().any(|g| g.accesses.len() == 2
+                && g.accesses.iter().all(|a| a.loan && !a.path.is_empty()))
+        );
+        assert!(run.environments.values().any(|env| env.dependent));
+        assert_eq!(run.spawns.len(), 1);
+        assert!(
+            run.spawns
+                .values()
+                .next()
+                .unwrap()
+                .external_backing
+                .is_none()
+        );
+        assert!(
+            body(m, "run")
+                .blocks
+                .iter()
+                .flat_map(|b| &b.instructions)
+                .any(|i| matches!(
+                    i.kind,
+                    InstKind::Effect(ObligationOp::IterationInvariant { .. })
+                ))
+        );
+        let closure = m
+            .functions
+            .values()
+            .find(|b| {
+                matches!(&b.0.owner,BodyOwner::Function{name,..} if name.starts_with("closure@"))
+                    && !b.0.semantics.provenance.defers.is_empty()
+            })
+            .unwrap();
+        let f = closure.0.semantics.ownership.as_ref().unwrap();
+        let receiver = f.accesses.values().find(|g| g.accesses.len() == 2).unwrap();
+        assert_ne!(closure.0.locals[receiver.root].ty, Type::Void);
+        assert!(f.templates.contains_key(&receiver.expr));
+    }
+}
+
+#[test]
 fn specialization_uses_supplied_mir_and_replicates_accessor_plans() {
     let (mut program, _) = stage1::check(
         r#"
@@ -50,13 +334,41 @@ fn main() { var c = Cell { n: 0 }; bump.[3](mut c); assert(c.n == 5) }
 "#,
     );
     let generic = verify(&program);
+    let caller = body(&generic, "bump");
+    let ops = caller
+        .blocks
+        .iter()
+        .flat_map(|b| &b.instructions)
+        .map(|i| &i.kind);
+    assert_eq!(
+        ops.clone()
+            .filter(|k| matches!(k, InstKind::Effect(ObligationOp::IterationInvariant { .. })))
+            .count(),
+        2
+    );
+    assert!(ops.clone().any(|k| matches!(
+        k,
+        InstKind::Effect(ObligationOp::BindProjection {
+            activation: OpenId(0),
+            ..
+        })
+    )));
+    let open = &caller.semantics.opens[OpenId(0)];
+    let OpenTarget::Call { hit, finish, .. } = &open.target else {
+        panic!()
+    };
+    assert_eq!(
+        Terminator::OpenAccessor(OpenId(0)).successors(&caller.semantics),
+        [hit.target, finish.target]
+    );
+    assert!(caller.semantics.yields.is_empty());
     for f in &mut program.functions {
         f.locals.clear();
         f.body.statements.clear();
         f.body.tail = None;
         f.body.exit = None;
     }
-    let native = vero::lower::specialize_from_generic(&program, &generic, false).unwrap();
+    let native = vero::lower::specialize(&program).unwrap();
     let b = &native
         .mir
         .functions
@@ -64,6 +376,20 @@ fn main() { var c = Cell { n: 0 }; bump.[3](mut c); assert(c.n == 5) }
         .find(|b| b.0.stable_key.owner_name == "bump")
         .unwrap()
         .0;
+    assert!(
+        !b.blocks
+            .iter()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(
+                i.kind,
+                InstKind::Effect(
+                    ObligationOp::BindProjection { .. }
+                        | ObligationOp::StorageDead { .. }
+                        | ObligationOp::IterationInvariant { .. }
+                        | ObligationOp::LiveUses(_)
+                )
+            ))
+    );
     assert_eq!(b.semantics.opens.len(), 3);
     assert_eq!(b.semantics.resumes.len(), 3);
     assert!(b.semantics.comptime_loops.is_empty() && b.semantics.comptime_branches.is_empty());
@@ -77,6 +403,28 @@ fn main() { var c = Cell { n: 0 }; bump.[3](mut c); assert(c.n == 5) }
             .iter()
             .all(|f| f.locals.is_empty() && f.body.statements.is_empty() && f.body.tail.is_none())
     );
+}
+
+#[test]
+fn strict_f32_tracks_comparison_operands_not_bit_transport() {
+    let (program, _) = stage1::check(
+        r#"import std.simd.{Simd, Mask}
+fn compare(a: Simd[f32, 4], b: Simd[f32, 4]) -> Mask[4] { return a < b }
+fn bits(x: u32) -> u32 { return f32.from_bits(x).to_bits() }
+fn main() { let v = Simd.[f32, 4].splat(1.0); let _ = compare(v, v); let _ = bits(1) }
+"#,
+    );
+    let native = vero::lower::specialize(&program).unwrap();
+    for (name, strict) in [("compare", true), ("bits", false)] {
+        assert_eq!(body(&program.mir, name).strict_f32(), strict);
+        let (_, instance) = native
+            .mir
+            .functions
+            .iter()
+            .find(|(id, _)| native.checked.functions[id.0].name == name)
+            .unwrap();
+        assert_eq!(instance.0.strict_f32(), strict);
+    }
 }
 
 #[test]
@@ -96,6 +444,22 @@ fn main() -> ! gpu.Error {
     var xs = mut data.span()
     d.submit(apply, gpu.linear(1), mut xs)?.wait()?
 }"#,
+    );
+    let host = body(&program.mir, "main");
+    let facts = host.semantics.ownership.as_ref().unwrap();
+    let inputs = facts
+        .calls
+        .values()
+        .find_map(|op| op.gpu_admit.as_ref())
+        .unwrap();
+    assert_eq!(inputs.len(), 1);
+    assert!(facts.accesses[&inputs[0]].accesses[0].loan);
+    assert!(facts.calls.values().any(|op| op.gpu_wait.is_some()));
+    assert!(
+        host.blocks
+            .iter()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(i.kind, InstKind::Effect(ObligationOp::DrainGpu { .. })))
     );
     let native = vero::lower::specialize(&program).unwrap();
     let m = &native.mir;
@@ -155,6 +519,11 @@ test "sum" { assert(sum.[3]() == 4) }
         body(&m, "main").semantics.comptime_branches[ComptimeBranchId(0)].predicate,
         MirComptimePredicate::Target(_)
     ));
+    let pack = body(&m, "visit");
+    let facts = pack.semantics.ownership.as_ref().unwrap();
+    assert!(pack.blocks.iter().flat_map(|b| &b.instructions).any(|i|matches!(
+        i.kind, InstKind::Effect(ObligationOp::BindAlias { source, .. }) if facts.snapshots.contains(&source)
+    )));
     let sum = body(&m, "sum");
     assert!(
         sum.blocks
@@ -189,8 +558,118 @@ test "sum" { assert(sum.[3]() == 4) }
 }
 
 #[test]
-fn generic_accessor() {
+fn lexical_drops_use_the_declaring_functions_copy_bounds() {
     let m = module(
+        r#"
+struct Cell[T] { n: T }
+impl[T: Copy] Cell[T] {
+    accessor always value(mut self) -> mut T {
+        let saved = self.n
+        yield mut self.n
+    }
+}
+fn visit[U](mut c: Cell[int], take x: U) {
+    with mut v = c.value() { v += 1 }
+    let owner = take x
+}
+fn bounded[T: Copy](take x: T) { let saved = x }
+fn main() {}
+"#,
+    );
+    let drops = |name| {
+        let b = body(&m, name);
+        b.blocks
+            .iter()
+            .flat_map(|bb| &bb.instructions)
+            .filter_map(|inst| match inst.kind {
+                InstKind::Effect(ObligationOp::DropLocal { local }) => {
+                    Some(b.locals[local].name.as_str())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(drops("bounded").is_empty());
+    let mut actual = drops("visit");
+    actual.sort_unstable();
+    assert_eq!(actual, ["owner", "x"]);
+}
+
+#[test]
+fn deferred_gpu_drains_keep_the_return_and_accessor_receipts() {
+    let (p, _) = stage1::check(include_str!("fixtures/deferred_gpu.vro"));
+    let m = verify(&p);
+    let b = body(&m, "visit");
+    let mut specs = std::collections::BTreeSet::new();
+    for inst in b.blocks.iter().flat_map(|bb| &bb.instructions) {
+        if let InstKind::Effect(ObligationOp::DrainGpu { slot, pending }) = inst.kind {
+            let MirTy::PendingExit(spec) = b.values[pending.unwrap()].ty else {
+                panic!()
+            };
+            assert!(
+                b.semantics.pending_specs[spec]
+                    .allowed_gpu_slots
+                    .contains(&slot)
+            );
+            specs.insert(spec);
+        }
+    }
+    assert_eq!(specs.len(), 2);
+    assert!(specs.contains(&b.semantics.opens[OpenId(0)].pending_spec));
+    let native = vero::lower::specialize_from_generic(&p, &m, false).unwrap();
+    let env = ConcreteTypeEnv::new(&native.checked);
+    for b in native.mir.functions.values() {
+        b.verify(&VerifyContext::structured(&env)).unwrap();
+    }
+}
+
+#[test]
+fn caller_only_gpu_receipt_excludes_local_loop_exits() {
+    let m = module(
+        r#"import std.gpu
+struct Cell { n: int }
+impl Cell { accessor always value(mut self) -> mut int { yield mut self.n } }
+fn visit(mut c: Cell) {
+    with mut v = c.value() {
+        for i in 0..2 { if i == 0 { continue }; break }
+        var host = [0u32; 2]
+        let d = gpu.open() catch _ => trap()
+        let src = d.upload.[u32]([4u32, 9]) catch _ => trap()
+        let copy = d.download_async(src.span(), mut host) catch _ => trap()
+        drop(take copy)
+        v += 1
+        return
+    }
+}
+fn main() {}
+"#,
+    );
+    let b = body(&m, "visit");
+    let spec = &b.semantics.pending_specs[b.semantics.opens[OpenId(0)].pending_spec];
+    assert!(spec.is_singleton());
+    assert_eq!(
+        spec.routes[0].route,
+        PendingRoute::Exit(checked::Exit::Return)
+    );
+    assert_eq!(spec.allowed_gpu_slots.len(), 1);
+    let slots = b
+        .blocks
+        .iter()
+        .flat_map(|bb| &bb.instructions)
+        .filter_map(|i| match i.kind {
+            InstKind::Effect(ObligationOp::InitGpuScope { slot }) => Some(slot),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        slots,
+        spec.allowed_gpu_slots.iter().copied().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn generic_accessor() {
+    let (p, _) = stage1::check(
         r#"
 struct Cell[T, const N: int] { n: T, data: Array[int,N] }
 impl[T, const N: int] Cell[T,N] {
@@ -204,11 +683,80 @@ fn bump(mut c: Cell[int,3]) { with mut v = c.value() { v += 1 } }
 fn main() { var c = Cell { n: 10, data: [0;3] }; bump(mut c) }
 "#,
     );
+    let m = verify(&p);
     let b = body(&m, "bump");
     assert_eq!(b.semantics.opens.len(), 1);
     assert!(b.locals.iter().all(|l| !l.ty.has_generic()));
+    let open = &b.semantics.opens[OpenId(0)];
+    let OpenTarget::Call {
+        receiver,
+        hit,
+        finish,
+        ..
+    } = &open.target
+    else {
+        panic!()
+    };
+    assert!(matches!(b.values[*receiver].ty, MirTy::PlaceRef(_)));
+    assert_eq!(
+        Terminator::OpenAccessor(OpenId(0)).successors(&b.semantics),
+        [hit.target]
+    );
+    let [address] = b.blocks[hit.target].params.as_slice() else {
+        panic!()
+    };
+    assert_eq!(b.values[*address].ty, MirTy::PlaceRef(Type::Int));
+    assert!(b.semantics.comptime_branches.is_empty());
+    assert!(b.semantics.yields.is_empty());
+    let resume = &b.semantics.resumes[ResumeId(0)];
+    assert!(resume.site_tag.is_none());
+    assert_eq!(resume.targets[0].edge.target, finish.target);
+    assert!(matches!(
+        b.blocks[finish.target].terminator,
+        Terminator::DispatchPending(_)
+    ));
+    let provider = &m.functions[&open.accessor].0;
+    assert_eq!(provider.semantics.comptime_branches.len(), 1);
     assert!(
-        b.blocks
+        provider
+            .blocks
+            .iter()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(
+                i.kind,
+                InstKind::Aggregate(AggregateKind::Repeat(RepeatLen::Symbolic(_)), _)
+            ))
+    );
+    assert!(
+        provider
+            .blocks
+            .iter()
+            .any(|b| matches!(b.terminator, Terminator::Yield { .. }))
+    );
+    assert!(
+        provider
+            .blocks
+            .iter()
+            .any(|b| matches!(b.terminator, Terminator::Complete { .. }))
+    );
+    let env = GenericTypeEnv::new(&p);
+    let dump = fmt::format_body(b, &env);
+    assert!(dump.contains("receiver=v") && dump.contains("-> hit bb"));
+    assert!(!dump.contains("site#"));
+    assert!(fmt::format_body(provider, &env).contains("-> resume bb"));
+    let mut bad = b.clone();
+    bad.semantics.resumes[ResumeId(0)].targets[0].edge.target = hit.target;
+    assert!(bad.verify(&VerifyContext::structured(&env)).is_err());
+    let native = vero::lower::specialize(&p).unwrap();
+    let bump = &native
+        .mir
+        .functions
+        .values()
+        .find(|b| b.0.stable_key.owner_name == "bump")
+        .unwrap()
+        .0;
+    assert!(
+        bump.blocks
             .iter()
             .flat_map(|b| &b.instructions)
             .any(|i| matches!(
@@ -216,17 +764,91 @@ fn main() { var c = Cell { n: 10, data: [0;3] }; bump(mut c) }
                 InstKind::Aggregate(AggregateKind::Repeat(RepeatLen::Concrete(3)), _)
             ))
     );
-    let MirComptimePredicate::Scalar(e) =
-        &b.semantics.comptime_branches[ComptimeBranchId(0)].predicate
-    else {
-        unreachable!()
-    };
-    let checked::CheckedExprKind::Binary(_, left, _) = &e.0.kind else {
-        unreachable!()
-    };
     assert!(
-        matches!(&left.kind,checked::CheckedExprKind::ConstValue(c) if c.kind==checked::ConstExprKind::Integer(3))
+        fmt::format_module(&native.mir, &ConcreteTypeEnv::new(&native.checked))
+            .contains("accessor_yield open#")
     );
+}
+
+#[test]
+fn nested_multi_site_selectors_dominate_resumes() {
+    let (p, _) = stage1::check(include_str!("fixtures/nested_selectors.vro"));
+    let native = vero::lower::specialize_from_generic(&p, &verify(&p), false).unwrap();
+    let b = &native.mir.functions[&native.mir.entry.unwrap()];
+    assert_eq!(
+        b.0.semantics
+            .opens
+            .iter()
+            .filter(|o| o.needs_site_tag())
+            .count(),
+        2
+    );
+    b.verify(&VerifyContext::structured(&ConcreteTypeEnv::new(
+        &native.checked,
+    )))
+    .unwrap();
+}
+
+#[test]
+fn nested_provider_return_erases_only_the_empty_payload() {
+    let (p, _) = stage1::check(
+        r#"
+struct Cell { n: int }
+impl Cell {
+    accessor always value(mut self) -> mut int { yield mut self.n }
+    accessor maybe(mut self) -> mut int { if self.n > 0 { yield mut self.n } }
+}
+struct Pair { a: Cell, b: Cell }
+impl Pair {
+    accessor always selected(mut self) -> mut int {
+        if let mut a = self.a.maybe() {
+            with mut b = self.b.value() { yield mut b; return }
+        }
+        yield mut self.b.n
+    }
+}
+fn main() {
+    var p = Pair { a: Cell { n: 1 }, b: Cell { n: 2 } }
+    with mut x = p.selected() { x += 1 }
+    assert(p.b.n == 3)
+}
+"#,
+    );
+    let generic = verify(&p);
+    let nested = generic
+        .functions
+        .values()
+        .find(|b| b.0.semantics.opens.len() == 2)
+        .unwrap();
+    assert_eq!(
+        nested
+            .0
+            .semantics
+            .ownership
+            .as_ref()
+            .unwrap()
+            .projections
+            .len(),
+        2
+    );
+    let mut binds = 0;
+    let mut ends = 0;
+    for inst in nested.0.blocks.iter().flat_map(|b| &b.instructions) {
+        match inst.kind {
+            InstKind::Effect(ObligationOp::BindProjection { .. }) => binds += 1,
+            InstKind::Effect(ObligationOp::EndProjection { .. }) => ends += 1,
+            _ => (),
+        }
+    }
+    assert_eq!((binds, ends), (2, 2));
+    let native = vero::lower::specialize(&p).unwrap();
+    let b = &native.mir.functions[&native.mir.entry.unwrap()].0;
+    assert_eq!(b.semantics.opens.len(), 3);
+    for open in b.semantics.opens.iter() {
+        if open.always {
+            assert!(b.semantics.pending_specs[open.pending_spec].is_empty_singleton());
+        }
+    }
 }
 
 #[test]
@@ -349,7 +971,7 @@ fn main() {}"#,
         let CheckedStmt::Expression(loop_expr) = &mut f.body.statements[0] else {
             unreachable!()
         };
-        let Expr::Loop(_, head, _, _) = &mut loop_expr.kind else {
+        let Expr::Loop(_, head, _) = &mut loop_expr.kind else {
             unreachable!()
         };
         let CheckedLoopHead::For(pattern, src) = head.as_mut() else {
@@ -368,6 +990,7 @@ fn main() {}"#,
             projections: vec![],
         });
     }
+    p.mir = lower::build_generic_module(&p);
     let m = verify(&p);
     for name in ["indexed_array", "indexed_vector", "indexed_mask"] {
         let b = body(&m, name);
@@ -391,7 +1014,12 @@ fn ordinary_checked_callers() {
     verify(&stage1::callback().0);
     for src in [
         stage1::MAPPER,
+        stage1::SINGLETON,
+        stage1::FALLBACK,
+        stage1::ELSE_ONLY_FALLBACK,
+        &stage1::nested(),
         "trait Read { fn get(self) -> int }\nstruct Cell { x: int }\nimpl Read for Cell { fn get(self) -> int { return self.x } }\nfn read(x: dyn Read) -> int { return x.get() }\nfn main() { assert(read(Cell { x: 4 }) == 4) }",
+        "fn main() { var map = Map.[int, int].new(); with mut v = map.entry_or_insert(1, 2) { v += 1 } catch _ => trap() }",
         stage1::GPU_PROPAGATE,
         stage1::PORTABLE,
         "fn main() { let a = [1, 2]; var sum = 0; for x in a { sum += x }; assert(sum==3) }",

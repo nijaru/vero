@@ -1,7 +1,7 @@
 use super::*;
 use crate::checked::regions::{check_access, definition};
 
-pub(super) fn call_parameter<'a>(
+pub(crate) fn call_parameter<'a>(
     program: &'a CheckedProgram,
     target: &CallTarget,
     parameter: usize,
@@ -45,183 +45,7 @@ pub(super) fn call_writebacks<'a>(
     }
 }
 
-impl Builder<'_> {
-    pub(super) fn acquire_argument(
-        &mut self,
-        arg: &mut CheckedArgument,
-        borrow: bool,
-        param: Option<&CheckedParam>,
-    ) {
-        let Some(param) = param.filter(|param| param.name == "self") else {
-            self.acquire(&mut arg.value, arg.acquisition, borrow);
-            return;
-        };
-        let accesses = receiver_accesses(&param.regions, arg.value.span);
-        // A non-place expression still needs normal evaluation and temporary
-        // storage. For a place, keep only the declared loans through the call.
-        if arg.value.place().is_some() {
-            let borrower = (borrow || !accesses.is_empty()).then_some(arg.value.id);
-            self.acquire_with(&mut arg.value, arg.acquisition, borrower, &accesses, true);
-        } else {
-            self.acquire(&mut arg.value, arg.acquisition, borrow);
-        }
-    }
-
-    // A helper or scoped callback may rebind an element through a
-    // writable descriptor, even when it takes the descriptor by value.
-    pub(super) fn rebind_elements(
-        &mut self,
-        value: &CheckedExpr,
-        acquisition: Acquisition,
-        grants: &[RegionGrant],
-    ) {
-        if !matches!(
-            acquisition,
-            Acquisition::Mut | Acquisition::Move | Acquisition::MutSpan
-        ) {
-            return;
-        }
-        for (path, elem) in loans::mutable_elements(self.program, self.generics, &value.ty) {
-            if elem.may_carry_view(self.program, self.generics) {
-                let sources = if grants.is_empty() {
-                    Vec::new()
-                } else {
-                    let Some(grant) = grants.iter().find(|g| {
-                        g.intent == ProjectionIntent::Mut
-                            && paths_overlap(self.program, &[Part::Region(g.region)], &path)
-                    }) else {
-                        continue;
-                    };
-                    if grant.writeback_from.is_empty() {
-                        grants.iter().map(|g| g.region).collect()
-                    } else {
-                        vec![grant.region]
-                    }
-                };
-                self.emit(Event::RebindElements {
-                    sources,
-                    argument: value.id,
-                    path,
-                    elem,
-                    span: value.span,
-                    recurse: true,
-                });
-            }
-        }
-    }
-
-    pub(super) fn capture_writeback(&mut self, capture: &Capture, captures: &[Capture]) {
-        self.rebind_elements(&capture.value, capture.formation, &[]);
-        let moved = capture.formation == Acquisition::Move;
-        if (capture.formation == Acquisition::Mut || (moved && !capture.writebacks.is_empty()))
-            && !matches!(capture.value.ty, Type::Callable(_) | Type::Closure(_))
-        {
-            let place = self.places[&capture.value.id].clone();
-            let incoming = capture
-                .writebacks
-                .iter()
-                .map(|wb| {
-                    let source = &captures[wb.param].value;
-                    Transfer {
-                        slot: Slot::Expr(source.id),
-                        component: Vec::new(),
-                        mode: wb.mode.clone(),
-                        place: self.places.get(&source.id).cloned(),
-                        window: Some((None, None)),
-                        coerced: false,
-                    }
-                })
-                .collect();
-            // The scoped callback may run before its loan is released. Account
-            // for its possible writeback now, without assuming it is invoked.
-            if let Some(mut event) =
-                self.writeback_event(place, &capture.value, &capture.accesses, incoming, !moved)
-            {
-                if moved
-                    && let Event::MutateArg {
-                        place,
-                        descriptor,
-                        captured_assignment,
-                        ..
-                    } = &mut event
-                {
-                    if !*descriptor {
-                        return;
-                    }
-                    // Only the incoming descriptor's referents survive the move.
-                    *place = None;
-                    *captured_assignment = Some(capture.writebacks.iter().any(|w| w.assignment));
-                }
-                self.emit(event);
-            }
-        }
-    }
-
-    pub(super) fn writeback(
-        &mut self,
-        place: Footprint,
-        value: &CheckedExpr,
-        accesses: &[CaptureAccess],
-        incoming: Vec<Transfer>,
-        rebind: bool,
-    ) {
-        if let Some(event) = self.writeback_event(place, value, accesses, incoming, rebind) {
-            self.emit(event);
-        }
-    }
-
-    pub(super) fn writeback_event(
-        &self,
-        place: Footprint,
-        value: &CheckedExpr,
-        accesses: &[CaptureAccess],
-        incoming: Vec<Transfer>,
-        rebind: bool,
-    ) -> Option<Event> {
-        let ty = &value.ty;
-        let carriers = if accesses.is_empty() {
-            carrier_paths(self.program, self.generics, ty)
-        } else {
-            accesses
-                .iter()
-                .filter(|access| access.acquisition == Acquisition::Mut)
-                .flat_map(|access| {
-                    writeback_carriers(self.program, self.generics, ty, &access.path)
-                })
-                .collect()
-        };
-        if !carriers.is_empty() {
-            let sources = accesses.iter().map(|access| access.path.clone()).collect();
-            Some(Event::MutateArg {
-                captured_assignment: None,
-                place: Some(place),
-                argument: Slot::Expr(value.id),
-                rebind: rebind.then_some(value.id),
-                // Replacing a view may change its backing, but cannot publish
-                // the new backing into scalar cells of the old range.
-                descriptor: matches!(ty, Type::Table(TableKind::Exclusive, _))
-                    || loans::mutable_elements(self.program, self.generics, ty).any(
-                        |(path, elem)| {
-                            elem.may_carry_view(self.program, self.generics)
-                                && carriers
-                                    .iter()
-                                    .any(|c| paths_overlap(self.program, c, &path))
-                        },
-                    ),
-                deref_projections: self
-                    .deref_projections(value.place().expect("checked writeback place")),
-                carriers,
-                sources,
-                incoming,
-                span: value.span,
-            })
-        } else {
-            None
-        }
-    }
-}
-
-pub(super) fn receiver_accesses(grants: &[RegionGrant], span: Span) -> Vec<CaptureAccess> {
+pub(crate) fn receiver_accesses(grants: &[RegionGrant], span: Span) -> Vec<CaptureAccess> {
     grants
         .iter()
         .map(|grant| CaptureAccess {
@@ -237,7 +61,7 @@ pub(super) fn receiver_accesses(grants: &[RegionGrant], span: Span) -> Vec<Captu
 
 // An exclusive view outside the grant cannot supply a backing to this access.
 // For non-regional projections keep the whole-value proof.
-pub(super) fn shared_access(
+pub(crate) fn shared_access(
     program: &CheckedProgram,
     generics: &GenericParams,
     ty: &Type,
@@ -267,7 +91,7 @@ impl Analyzer<'_> {
     // through one solved dataflow view.
     pub(super) fn shared_visit_fields(
         &self,
-        states: &[Option<State>],
+        states: &States,
         source: usize,
         param: &CheckedParam,
         accesses: &[CaptureAccess],
@@ -293,11 +117,11 @@ impl Analyzer<'_> {
                 .iter()
                 .any(|&i| paths_overlap(self.program, path, &[Part::Field(i)]))
         };
-        for (node, state) in states.iter().enumerate() {
-            let Some(state) = state else { continue };
-            // A projected alias writes through its own local rather than the
-            // receiver's stored field facts.
-            if matches!(self.graph[node].event, Event::BindProjection { .. }) {
+        for (&node, state) in states {
+            if matches!(
+                self.body.inst(node).map(|i| &i.kind),
+                Some(InstKind::Effect(ObligationOp::BindProjection { .. }))
+            ) {
                 return None;
             }
             let mut after = state.clone();
@@ -336,87 +160,6 @@ impl Analyzer<'_> {
     }
 }
 
-pub(super) fn access_set(
-    program: &CheckedProgram,
-    generics: &GenericParams,
-    ty: &Type,
-    out: Slot,
-    base: Access,
-    requested: &[CaptureAccess],
-) -> Event {
-    let accesses = requested
-        .iter()
-        .map(|request| {
-            let mut access = base.clone();
-            access.place.path.extend_from_slice(&request.path);
-            access.acquisition = request.acquisition;
-            access.shared_backing = shared_access(program, generics, ty, &request.path);
-            access.span = request.span;
-            access.descriptor &= request.path.is_empty();
-            access.loan = true;
-            access
-        })
-        .collect();
-    Event::AccessSet {
-        out,
-        base_len: base.place.path.len(),
-        accesses,
-    }
-}
-
-impl Analyzer<'_> {
-    pub(super) fn apply_access_set(
-        &self,
-        node: Node,
-        state: &mut State,
-        all_states: Option<&[Option<State>]>,
-        out: Slot,
-        base_len: usize,
-        accesses: &[Access],
-    ) -> Result<()> {
-        // An argument or capture can hold several loans in one pointer. All
-        // borrows in the set see the incoming state, never one another.
-        let mut combined = Dependencies::new();
-        for access in accesses {
-            debug_assert!(matches!(
-                access.acquisition,
-                Acquisition::Read | Acquisition::Mut
-            ));
-            self.apply_event(
-                node,
-                state,
-                all_states,
-                &Event::Access {
-                    out,
-                    access: access.clone(),
-                    whole_receiver: false,
-                },
-            )?;
-            // The environment stores the receiver address, not a tuple of
-            // flattened results. Restore each subplace's path relative to
-            // that address so result selectors can find the stored views.
-            let relative = &access.place.path[base_len..];
-            let prefix = match relative.split_last() {
-                Some((Part::Region(_), fields)) => fields,
-                _ => relative,
-            };
-            combined.extend(
-                state
-                    .values
-                    .remove(&out)
-                    .unwrap()
-                    .into_iter()
-                    .map(|mut dep| {
-                        dep.component.splice(..0, prefix.iter().copied());
-                        dep
-                    }),
-            );
-        }
-        state.values.insert(out, combined);
-        Ok(())
-    }
-}
-
 pub(super) fn conflict_message(
     program: &CheckedProgram,
     actual: &Footprint,
@@ -437,26 +180,150 @@ pub(super) fn conflict_message(
         .unwrap_or_else(|| message.into())
 }
 
+// Grant checking is structural. Keep the exact MIR acquisitions where they
+// exist and supplement them at the checked-body boundary, before discarding
+// statements and defers which have no executable expansion.
+pub(in crate::checked) fn record_grants(
+    program: &CheckedProgram,
+    params: &[CheckedParam],
+    block: &mut CheckedBlock,
+    body: &mut Body,
+) {
+    let Some(receiver) = params.iter().find(|p| !p.regions.is_empty()) else {
+        return;
+    };
+    record_omitted(program, block, body, &|id| id == receiver.local);
+}
+
+pub(super) fn record_omitted(
+    program: &CheckedProgram,
+    block: &mut CheckedBlock,
+    body: &mut Body,
+    include: &dyn Fn(LocalId) -> bool,
+) {
+    struct Grants<'a> {
+        program: &'a CheckedProgram,
+        include: &'a dyn Fn(LocalId) -> bool,
+        seen: BTreeSet<ExprId>,
+        stores: BTreeSet<ExprId>,
+        omitted: &'a mut Vec<(LocalId, CaptureAccess, bool)>,
+    }
+    impl Grants<'_> {
+        fn record(
+            &mut self,
+            place: &CheckedPlace,
+            mode: Acquisition,
+            receiver: bool,
+            requests: &[CaptureAccess],
+        ) {
+            if !(self.include)(place.root) {
+                return;
+            }
+            let path: Path = place
+                .projections
+                .iter()
+                .map(|p| part(self.program, p))
+                .collect();
+            let out = &mut self.omitted;
+            if requests.is_empty() {
+                out.push((
+                    place.root,
+                    CaptureAccess {
+                        path,
+                        acquisition: mode,
+                        span: place.span,
+                    },
+                    receiver,
+                ));
+            } else {
+                for request in requests {
+                    let mut access = request.clone();
+                    access.path.splice(..0, path.iter().copied());
+                    out.push((place.root, access, false));
+                }
+            }
+        }
+        fn place_expr(
+            &mut self,
+            e: &CheckedExpr,
+            mode: Acquisition,
+            receiver: bool,
+            requests: &[CaptureAccess],
+        ) {
+            if let CheckedExprKind::Place(p) = &e.kind
+                && self.seen.insert(e.id)
+            {
+                self.record(p, mode, receiver, requests);
+            }
+        }
+        fn argument(&mut self, arg: &CheckedArgument, param: Option<&CheckedParam>) {
+            let receiver = param.filter(|p| p.name == "self");
+            let requests = receiver
+                .map(|p| receiver_accesses(&p.regions, arg.value.span))
+                .unwrap_or_default();
+            self.place_expr(&arg.value, arg.acquisition, receiver.is_some(), &requests);
+        }
+    }
+    impl walk::Visitor for Grants<'_> {
+        fn expression(&mut self, e: &mut CheckedExpr) {
+            match &e.kind {
+                CheckedExprKind::Call(target, args) => {
+                    for arg in args {
+                        self.argument(arg, call_parameter(self.program, target, arg.parameter));
+                    }
+                }
+                CheckedExprKind::WithProjection { accessor, args, .. } => {
+                    for arg in args {
+                        self.argument(
+                            arg,
+                            self.program.functions[accessor.0].params.get(arg.parameter),
+                        );
+                    }
+                }
+                CheckedExprKind::Closure(captures) => {
+                    for c in captures {
+                        self.place_expr(&c.value, c.formation, false, &c.accesses);
+                    }
+                }
+                CheckedExprKind::Place(_) => {
+                    self.place_expr(e, e.acquisition.unwrap_or(Acquisition::Read), false, &[])
+                }
+                _ => (),
+            }
+        }
+        fn assignment(&mut self, place: &CheckedPlace, value: ExprId) {
+            if !self.stores.contains(&value) {
+                self.record(place, Acquisition::Mut, false, &[]);
+            }
+        }
+    }
+    let facts = body.semantics.ownership.as_mut().unwrap();
+    let mut grants = Grants {
+        program,
+        include,
+        seen: facts.accesses.values().map(|g| g.expr).collect(),
+        stores: facts.stores.values().map(|s| s.expr).collect(),
+        omitted: &mut facts.omitted_grants,
+    };
+    walk::walk_block(block, &mut grants);
+}
+
 pub(super) fn check_grants(
     program: &CheckedProgram,
     params: &[CheckedParam],
-    graph: &[Instruction],
+    body: &crate::mir::Body<Type, crate::mir::Generic>,
 ) -> Result<()> {
     if let Some((index, _)) = program.pack(params) {
-        for instruction in graph {
-            if let Event::Access {
-                out: Slot::Expr(id),
-                access,
-                ..
-            } = &instruction.event
-                && access.place.root == params[index].local
-                && !program.pack_uses.contains(id)
+        for (place, _, _, span, id) in uses(body) {
+            if let Some(id) = id
+                && place.root == params[index].local
+                && !program.pack_uses.contains(&id)
             {
                 return Err(Diagnostic::invalid(
                     "V1010",
                     "a pack can only be spread or visited by comptime for",
                 )
-                .at(access.span));
+                .at(span));
             }
         }
     }
@@ -476,26 +343,11 @@ pub(super) fn check_grants(
         }
         Ok(())
     };
-    for instruction in graph {
-        match &instruction.event {
-            Event::Access {
-                access,
-                whole_receiver,
-                ..
-            } => check(
-                &access.place,
-                access.acquisition,
-                *whole_receiver,
-                access.span,
-            )?,
-            Event::AccessSet { accesses, .. } => {
-                for access in accesses {
-                    check(&access.place, access.acquisition, false, access.span)?;
-                }
-            }
-            Event::Assign { place, span, .. } => check(place, Acquisition::Mut, false, *span)?,
-            _ => {}
-        }
+    for (place, mode, whole, span, _) in uses(body) {
+        check(&place, mode, whole, span)?;
+    }
+    for (_, a, whole) in &body.facts().omitted_grants {
+        check_access(program, receiver, &a.path, a.acquisition, *whole, a.span)?;
     }
     Ok(())
 }
@@ -507,7 +359,7 @@ pub(super) fn alias_allows(origin: BackingOrigin, loan: &Loan, exclusive: bool) 
 }
 
 // A regional writeback can target only members of its mutable footprint.
-fn writeback_carriers(
+pub(super) fn writeback_carriers(
     program: &CheckedProgram,
     generics: &GenericParams,
     ty: &Type,
@@ -601,8 +453,51 @@ pub(super) fn projected_access(
 // Capture stable addresses, not synthetic region addresses. When one use
 // requires the address of an aggregate, other uses below it share that pointer
 // (and the same logical root in the closure body), but retain their own loans.
+fn uses(
+    body: &crate::mir::Body<Type, crate::mir::Generic>,
+) -> impl Iterator<Item = (Footprint, Acquisition, bool, Span, Option<ExprId>)> {
+    let facts = body.semantics.ownership.as_deref().unwrap();
+    let root = |local: crate::mir::LocalId| body.locals[local].checked_local.unwrap();
+    body.blocks
+        .iter()
+        .flat_map(|b| &b.instructions)
+        .flat_map(move |inst| {
+            let reads = inst
+                .result
+                .and_then(|v| facts.accesses.get(&v))
+                .into_iter()
+                .flat_map(move |group| {
+                    group.accesses.iter().map(move |a| {
+                        (
+                            Footprint {
+                                root: root(group.root),
+                                path: a.path.clone(),
+                            },
+                            a.acquisition,
+                            group.whole_receiver,
+                            a.span,
+                            Some(group.expr),
+                        )
+                    })
+                });
+            let write = facts.stores.get(&inst.id).map(|s| {
+                (
+                    Footprint {
+                        root: root(s.root),
+                        path: s.path.clone(),
+                    },
+                    Acquisition::Mut,
+                    false,
+                    s.span,
+                    None,
+                )
+            });
+            reads.chain(write)
+        })
+}
+
 pub(super) fn capture_profile<'a>(
-    graph: Vec<Instruction>,
+    body: &crate::mir::Body<Type, crate::mir::Generic>,
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
     named: impl Iterator<Item = (LocalId, Span)>,
@@ -635,19 +530,18 @@ pub(super) fn capture_profile<'a>(
         Acquisition::Mut | Acquisition::MutSpan => ParamIntent::Mut,
         _ => ParamIntent::Read,
     };
-    for instruction in graph {
-        match instruction.event {
-            Event::Access { access, .. } => {
-                record(access.place, intent(access.acquisition), access.span)
-            }
-            Event::AccessSet { accesses, .. } => {
-                for access in accesses {
-                    record(access.place, intent(access.acquisition), access.span);
-                }
-            }
-            Event::Assign { place, span, .. } => record(place, ParamIntent::Mut, span),
-            _ => {}
-        }
+    for (place, mode, _, span, _) in uses(body) {
+        record(place, intent(mode), span);
+    }
+    for (root, a, _) in &body.facts().omitted_grants {
+        record(
+            Footprint {
+                root: *root,
+                path: a.path.clone(),
+            },
+            intent(a.acquisition),
+            a.span,
+        );
     }
     // take(x) selects storage at formation, even for an unused binding.
     // Merge field uses under x without making invocation consume it.

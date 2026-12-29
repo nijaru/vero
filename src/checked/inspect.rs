@@ -6,6 +6,7 @@ use crate::diag::{Diagnostic, Result, SourceMap};
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod representation;
 mod source;
 pub(crate) use source::*;
 
@@ -20,8 +21,9 @@ pub enum Selection<'a> {
     },
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
 pub enum Format {
+    Mir { json: bool, opt: Option<u8> },
     Human,
     Json,
     Api,
@@ -40,6 +42,9 @@ pub fn render(
         .iter()
         .find(|m| m.path == module)
         .ok_or_else(|| Diagnostic::invalid("V1020", "checked module is absent"))?;
+    if let Format::Mir { json, opt } = format {
+        return representation::render(program, module, selection, json, opt);
+    }
     if let Selection::Position { file, line, col } = selection {
         if matches!(format, Format::Api) {
             return Err(Diagnostic::invalid(
@@ -358,24 +363,113 @@ fn declarations(program: &CheckedProgram, module: &CheckedModule) -> Vec<(String
         add(item.span, &item.name, Declaration::Const(ConstId(i)));
     }
     for (i, item) in program.functions.iter().enumerate() {
-        if item.is_builtin || item.impl_trait.is_some() {
+        if item.is_builtin {
             continue;
         }
-        let name = item.inherent_on.as_ref().map_or_else(
-            || item.name.clone(),
-            |ty| {
-                let owner_name = match ty {
-                    Type::Struct(id, _) => program.structs[id.0].name.clone(),
-                    Type::Enum(id, _) => program.enums[id.0].name.clone(),
-                    _ => ty.display_in(program, &item.generics),
-                };
-                format!("{owner_name}.{}", item.name)
-            },
-        );
+        let name = function_name(program, FnId(i));
         add(item.span, &name, Declaration::Function(FnId(i)));
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     entries
+}
+
+pub(crate) fn function_name(program: &CheckedProgram, id: FnId) -> String {
+    function_name_with(program, id, 0)
+}
+
+pub(crate) fn module_function_names(
+    program: &CheckedProgram,
+    module: &CheckedModule,
+) -> std::collections::BTreeMap<FnId, String> {
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut ids = Vec::new();
+    for (i, item) in program.functions.iter().enumerate() {
+        if item.is_builtin || !module.files.contains(&item.span.file) {
+            continue;
+        }
+        let id = FnId(i);
+        let base = function_name(program, id);
+        *counts.entry(base).or_default() += 1;
+        ids.push(id);
+    }
+    let mut qualified_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for &id in &ids {
+        let base = function_name(program, id);
+        if counts[&base] > 1 {
+            *qualified_counts
+                .entry(function_name_with(program, id, 1))
+                .or_default() += 1;
+        }
+    }
+    let mut result = std::collections::BTreeMap::new();
+    for id in ids {
+        let base = function_name(program, id);
+        let name = if counts[&base] > 1 {
+            let mod_qualified = function_name_with(program, id, 1);
+            if qualified_counts[&mod_qualified] > 1 {
+                function_name_with(program, id, 2)
+            } else {
+                mod_qualified
+            }
+        } else {
+            base
+        };
+        result.insert(id, name);
+    }
+    result
+}
+
+fn function_name_with(program: &CheckedProgram, id: FnId, qualify_trait: u8) -> String {
+    let item = &program.functions[id.0];
+    let trait_label = |tr: &CheckedTrait, args: &[Type]| -> String {
+        let base = match qualify_trait {
+            0 => tr.name.clone(),
+            1 => module_for_file(program, tr.span.file).map_or_else(
+                || tr.name.clone(),
+                |owner| format!("{}.{}", owner.module_id, tr.name),
+            ),
+            _ => module_for_file(program, tr.span.file).map_or_else(
+                || tr.name.clone(),
+                |owner| {
+                    format!(
+                        "{}::{}.{}",
+                        owner.package_id.display(),
+                        owner.module_id,
+                        tr.name
+                    )
+                },
+            ),
+        };
+        if args.is_empty() {
+            base
+        } else {
+            let rendered = args
+                .iter()
+                .map(|a| a.display_in(program, &item.generics))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{base}[{rendered}]")
+        }
+    };
+    let name = match program.function_owner(id) {
+        FunctionOwner::Free => return item.name.clone(),
+        FunctionOwner::Default(tr) => trait_label(tr, &[]),
+        FunctionOwner::Implementation(imp) => {
+            let tr = &program.traits[imp.trait_ref.trait_id.0];
+            format!(
+                "{} for {}",
+                trait_label(tr, &imp.trait_ref.args),
+                imp.target_ty.display_in(program, &item.generics)
+            )
+        }
+        FunctionOwner::Inherent(ty) => match ty {
+            Type::Struct(id, _) => program.structs[id.0].name.clone(),
+            Type::Enum(id, _) => program.enums[id.0].name.clone(),
+            _ => ty.display_in(program, &item.generics),
+        },
+    };
+    format!("{name}.{}", item.name)
 }
 
 fn module_for_file(program: &CheckedProgram, file: FileId) -> Option<&CheckedModule> {

@@ -1,25 +1,15 @@
 use super::*;
 impl Instance<'_, '_> {
-    // A shared resume can reach the continuation of a provider in another
-    // arm before traversal visits its OpenAccessor. Reserve its identity now.
-    pub(super) fn activation(&mut self, id: OpenId) -> OpenId {
-        *self.frame.opens.entry(id).or_insert_with(|| {
-            self.out
-                .semantics
-                .opens
-                .push(self.input.semantics.opens[id].clone())
-        })
-    }
     pub(super) fn terminator(&mut self, mut t: Terminator) -> Result<Terminator> {
         use Terminator::*;
-        let s = &self.input.semantics;
+        let s = &self.cx.input.semantics;
         if let ComptimeBranch(id) = t {
             let p = &s.comptime_branches[id];
             let take = match &p.predicate {
                 MirComptimePredicate::Target(b) => *b,
                 MirComptimePredicate::Capability(ty, w) => {
                     let empty = GenericParams::default();
-                    let w = w.substitute_and_normalize(self.spec.src, &empty, &self.frame.subst);
+                    let w = w.substitute_and_normalize(self.spec.src, &empty, &self.cx.frame.subst);
                     self.concrete(ty)
                         .implements_trait(self.spec.src, &empty, &w)
                 }
@@ -57,6 +47,7 @@ impl Instance<'_, '_> {
                 trap,
             } => {
                 let mut op = s.checked_ops[*operation].clone();
+                op.origin = self.cx.origin(op.origin);
                 for v in &mut op.operands {
                     *v = self.val(*v)
                 }
@@ -64,61 +55,26 @@ impl Instance<'_, '_> {
                 self.edge(trap);
                 self.edge(success)
             }
-            OpenAccessor(id) => {
-                let mut p = s.opens[*id].clone();
-                self.edge(&mut p.provider_entry);
-                p.pending_spec = self.pending(p.pending_spec);
-                let n = self.activation(*id);
-                let args = std::mem::take(&mut p.type_args)
-                    .iter()
-                    .map(|t| self.concrete(t))
-                    .collect();
-                let f = &self.spec.src.functions[p.accessor.0];
-                let shapes = std::mem::take(&mut p.callable_args)
-                    .iter()
-                    .map(|(index, v)| (f.params[*index].local, self.src(self.val(*v))))
-                    .collect();
-                p.accessor = self
-                    .spec
-                    .request_shaped_fn(p.accessor, args, shapes, BTreeMap::new());
-                p.binding = self.local(p.binding);
-                self.out.locals[p.binding].kind = LocalKind::ProjectionBinding { activation: n };
-                self.out.semantics.opens[n] = p;
-                for o in self.input.obligations.iter() {
-                    if o.kind == ObligationKind::AccessorActivation(*id) {
-                        self.out.obligations.push(Obligation {
-                            scope: o.scope,
-                            kind: ObligationKind::AccessorActivation(n),
-                        });
-                    }
-                }
-                *id = n
+            OpenAccessor(id) => *id = self.inline_accessor(*id)?,
+            Yield { address, resume } => return self.suspend(*address, resume.target),
+            Complete { pending, result } => {
+                let mut args = self
+                    .optional(Some(*pending))
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                args.extend(result.map(|v| self.val(v)));
+                let finish = self.cx.inline.as_ref().unwrap().finish.unwrap_or_else(|| {
+                    let end = self.fresh();
+                    self.cx.inline.as_mut().unwrap().finish = Some(end);
+                    end
+                });
+                return Ok(Goto(Edge::with_args(finish, args)));
             }
-            AccessorYield(id) => {
-                let mut p = s.yields[*id].clone();
-                // Resolve the provider continuation in this iteration, not in
-                // the shared caller's frame. A diverging caller may have no resume.
-                let target = s
-                    .resumes
-                    .iter()
-                    .find(|r| r.activation == p.activation)
-                    .and_then(|r| r.targets.iter().find(|t| t.site_index == p.site_index))
-                    .map(|t| t.edge.target);
-                p.activation = self.activation(p.activation);
-                let sites = self.sites.entry(p.activation).or_default();
-                p.site_index = sites.len() as u32;
-                if let Some(target) = target {
-                    self.frame.waiting.push((p.activation, sites.len(), target));
-                }
-                sites.push((self.block, None));
-                p.address = self.val(p.address);
-                p.caller_body = Edge::with_args(self.schedule(p.caller_body.target), [p.address]);
-                *id = self.out.semantics.yields.push(p)
-            }
+            AccessorYield(_) => unreachable!("already specialized"),
             Resume(id) => {
                 let mut p = s.resumes[*id].clone();
-                p.activation = self.activation(p.activation);
-                p.pending = p.pending.map(|v| self.val(v));
+                p.activation = self.cx.frame.opens[&p.activation];
+                p.pending = self.optional(p.pending);
                 self.resumed.insert(p.activation);
                 p.site_tag = None;
                 p.targets = Box::new([]);
@@ -127,14 +83,15 @@ impl Instance<'_, '_> {
             DispatchPending(id) => {
                 let mut p = s.dispatches[*id].clone();
                 p.spec = self.pending(p.spec);
-                p.pending = p.pending.map(|v| self.val(v));
+                p.pending = self.optional(p.pending);
                 for arm in &mut p.arms {
                     self.edge(&mut arm.edge)
                 }
                 *id = self.out.semantics.dispatches.push(p)
             }
             Return(v) => *v = v.map(|v| self.val(v)),
-            Trap(_) | Unreachable => (),
+            Trap(id) => *id = self.cx.trap(*id),
+            Unreachable => (),
             ComptimeBranch(_) => unreachable!(),
         }
         Ok(t)
@@ -205,6 +162,59 @@ impl Instance<'_, '_> {
                 })
                 .collect();
         }
+        if tags.len() > 1 {
+            self.spill_suspended_tags();
+        }
+    }
+
+    // A different site of an enclosing provider can enter the shared caller
+    // without passing through this activation. Its resume switch therefore
+    // breaks SSA dominance even though only the matching site can return here.
+    fn spill_suspended_tags(&mut self) {
+        let dom = crate::mir::verify::Dominators::compute(&self.out);
+        let mut slots = BTreeMap::new();
+        for n in 0..self.out.blocks.len() {
+            let block = BlockId::new(n);
+            let Terminator::Resume(id) = self.out.blocks[block].terminator else {
+                continue;
+            };
+            let resume = &self.out.semantics.resumes[id];
+            let Some(tag) = resume.site_tag else { continue };
+            let ValueKind::BlockParam { block: caller, .. } = self.out.values[tag].kind else {
+                unreachable!()
+            };
+            if dom.dominates(caller, block) {
+                continue;
+            }
+            let activation = resume.activation;
+            self.cx.origin = self.out.values[tag].origin;
+            let place = *slots.entry(activation).or_insert_with(|| {
+                let local = self.out.locals.push(Local {
+                    name: format!("__site_{}", activation.0),
+                    ty: Type::I32,
+                    kind: LocalKind::SiteTag { activation },
+                    checked_local: None,
+                    mutable: true,
+                    borrowed: false,
+                    origin: self.cx.origin,
+                });
+                let place = self.root(local);
+                self.cx.block = caller;
+                self.store(place, tag);
+                place
+            });
+            self.cx.block = block;
+            let access = self.out.semantics.accesses.push(AccessPlan {
+                place,
+                acquisition: Acquisition::Read,
+            });
+            let live = self.emit(
+                InstKind::Acquire(access),
+                MirTy::SiteTag(activation),
+                Type::I32,
+            );
+            self.out.semantics.resumes[id].site_tag = Some(live);
+        }
     }
     pub(super) fn effect(&mut self, op: &mut ObligationOp) {
         use ObligationOp::*;
@@ -224,21 +234,26 @@ impl Instance<'_, '_> {
             | CancelScope { registrar: slot }
             | DrainScope { registrar: slot }
             | InitGpuScope { slot }
-            | DropLocal { local: slot }
-            | StorageDead { local: slot } => *slot = self.local(*slot),
+            | DropLocal { local: slot } => *slot = self.local(*slot),
             DrainGpu { slot, pending } => {
                 *slot = self.local(*slot);
-                *pending = pending.map(|v| self.val(v))
+                *pending = self.optional(*pending)
             }
             DropValue { value } | ReportError { value } => *value = self.val(*value),
             EndProjection {
                 activation,
                 binding,
             } => {
-                *activation = self.activation(*activation);
+                *activation = self.cx.frame.opens[activation];
                 *binding = self.local(*binding)
             }
-            ProtectPlace { place, .. } => *place = self.place(*place),
+            StorageDead { .. }
+            | ProtectPlace { .. }
+            | IterationInvariant { .. }
+            | EndStep { .. }
+            | BindProjection { .. }
+            | BindAlias { .. }
+            | LiveUses(_) => unreachable!("analysis-only effect"),
         }
     }
 }

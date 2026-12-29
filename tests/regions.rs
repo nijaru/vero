@@ -161,6 +161,30 @@ fn rejects_invalid_region_declarations_and_signatures() {
 fn regional_self_checks_direct_transitive_and_captured_access() {
     for (method, message) in [
         (
+            "fn bad(mut(accounting) self) { return; self.set_limit(5) }",
+            "requires mut(policy)",
+        ),
+        (
+            "fn bad(mut(accounting) self) { run_two(|| { return; self.limit = 5 }, || {}) }",
+            "requires mut(policy)",
+        ),
+        (
+            "fn bad(mut(accounting) self) { run_two(|| { defer { self.balance += self.limit }; trap() }, || {}) }",
+            "requires read(policy)",
+        ),
+        (
+            "fn bad(mut(accounting) self) { return; self.limit = 5 }",
+            "requires mut(policy)",
+        ),
+        (
+            "fn bad(mut(accounting) self) { return; self.balance += self.limit }",
+            "requires read(policy)",
+        ),
+        (
+            "fn bad(mut(accounting) self) { defer { self.balance += self.limit }; trap() }",
+            "requires read(policy)",
+        ),
+        (
             "fn bad(mut(accounting) self) -> int { return self.limit }",
             "requires read(policy)",
         ),

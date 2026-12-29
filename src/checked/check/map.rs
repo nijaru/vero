@@ -294,8 +294,6 @@ impl Checker<'_> {
                 span: f.span,
                 ty: Type::Param(1),
                 acquisition: Some(Acquisition::Move),
-                origins: OriginSet::new(),
-                loans: vec![],
                 kind: CheckedExprKind::Call(target, vec![]),
             };
             self.next_expr += 1;
@@ -309,8 +307,6 @@ impl Checker<'_> {
                 span: f.span,
                 ty: Type::CaptureAddress,
                 acquisition: None,
-                origins: OriginSet::new(),
-                loans: vec![],
                 kind: CheckedExprKind::Block(block),
             }));
             self.next_expr += 1;

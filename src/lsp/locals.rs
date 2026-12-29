@@ -116,13 +116,13 @@ impl Path {
                 self.bindings.extend(registrar);
                 self.block(body);
             }
-            E::If(cond, body, other, _) => {
+            E::If(cond, body, other) => {
                 self.condition(cond, body);
                 if let Some(other) = other {
                     self.expr(other);
                 }
             }
-            E::Loop(_, head, body, _) => match head.as_ref() {
+            E::Loop(_, head, body) => match head.as_ref() {
                 CheckedLoopHead::While(cond) | CheckedLoopHead::Cursor(cond) => {
                     self.condition(cond, body)
                 }

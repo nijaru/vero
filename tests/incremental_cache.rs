@@ -479,6 +479,181 @@ pub fn message(problem: Fault) -> Str from problem { return problem.excerpt.str(
     assert_eq!(baseline, inspect(false));
 }
 
+fn dependency_edit(caller: &str, before: &str, after: &str, rejection: Option<&str>) {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    );
+    write(root, "lib/vero.toml", "[package]\nname = 'lib'\n");
+    write(root, "src/main.vro", caller);
+    let dep = write(root, "lib/src/lib.vro", before);
+    success(root, &["check"]);
+    let record = check_record(root);
+    age(&record);
+    fs::write(dep, after).unwrap();
+    if let Some(needle) = rejection {
+        let cached = vero(root, &["check"]);
+        let fresh = vero(root, &["check", "--no-cache"]);
+        assert_eq!(cached.stderr, fresh.stderr, "{cached:?} {fresh:?}");
+        assert_eq!(cached.status.code(), Some(1));
+        assert_eq!(fresh.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&cached.stderr).contains(needle),
+            "{cached:?}"
+        );
+    } else {
+        success(root, &["check"]);
+        assert!(reused(&record));
+    }
+}
+
+#[test]
+fn gpu_dependency_edits_recheck_direct_and_transitive_helpers() {
+    for name in ["h", "forward"] {
+        let caller = format!(
+            "import std.gpu\nimport lib.{name}\nkernel[gpu] fn apply(grid: gpu.Grid[1, 1], x: int) {{ let _ = {name}(x) }}\nfn main() {{}}\n"
+        );
+        let dep =
+            "pub fn h(x: int) -> int { return x }\npub fn forward(x: int) -> int { return h(x) }\n";
+        dependency_edit(
+            &caller,
+            dep,
+            &dep.replace("return x", "return 1 / x"),
+            Some("GPU"),
+        );
+    }
+}
+
+#[test]
+fn static_helper_owners_distinguish_gpu_and_reducer_dependencies() {
+    let dep = r#"pub struct A {}
+pub struct B {}
+impl A { pub fn step(x: int) -> int { return x } }
+impl B { pub fn step(x: int) -> int { return x } }
+"#;
+    dependency_edit(
+        "import std.gpu\nimport lib.{A, B}\nkernel[gpu] fn apply(grid: gpu.Grid[1, 1], x: int) { let _ = A.step(x); let _ = B.step(x) }\nfn main() {}\n",
+        dep,
+        &dep.replacen("return x", "return 1 / x", 1),
+        Some("GPU"),
+    );
+    let dep = r#"struct A {}
+struct B {}
+impl A { portable fn step(a: u32, b: u32) -> u32 { return a.wrapping_add(b) } }
+impl B { portable fn step(a: u32, b: u32) -> u32 { return a } }
+pub portable fn wrap(a: u32, b: u32) -> u32 { return A.step(a, b) }
+"#;
+    dependency_edit(
+        "import std.compute\nimport lib.wrap\nportable fn id(x: u32) -> u32 { return x }\nfn main() -> ! compute.Error { let t = compute.Tensor.from_span([1u32; 4])?; let _ = compute.map_reduce(.Cpu, t, id, wrap, seed: 0u32, policy: .WrappingSum)? }",
+        dep,
+        &dep.replace("A.step", "B.step"),
+        Some("WrappingSum"),
+    );
+}
+
+#[test]
+fn private_generic_effects_invalidate_drop_through_public_wrapper() {
+    let dep = r#"import std.time.{Duration, sleep}
+struct Sink {}
+impl TextSink for Sink {
+    type Error = int
+    fn write_str(mut self, s: Str) -> ! int {}
+}
+fn helper[T: Display](x: T) { var s = Sink {}; x.display(mut s) catch _ => {} }
+pub fn show[T: Display](x: T) { helper(x) }
+"#;
+    dependency_edit(
+        "import lib.show\nstruct Token {}\nimpl Drop for Token { fn drop(mut self) { show(42) } }\nfn main() {}\n",
+        dep,
+        &dep.replace("var s", "sleep(Duration.ns(0)) catch _ => {}; var s"),
+        Some("Drop.drop must be non-suspending"),
+    );
+}
+
+#[test]
+fn private_layout_edits_recheck_transfer_and_purity() {
+    for (before, after, body, needle) in [
+        (
+            "u8",
+            "u64",
+            "fn require[T: Transfer]() {}\nfn main() { require.[(u8, Cell)]() }",
+            "Transfer",
+        ),
+        (
+            "int",
+            "f32",
+            "pure fn consume(take c: Cell) {}\nfn main() {}",
+            "pure",
+        ),
+    ] {
+        let dep = format!("pub struct Cell {{ hidden: {before} }}\n");
+        dependency_edit(
+            &format!("import lib.Cell\n{body}\n"),
+            &dep,
+            &dep.replace(before, after),
+            Some(needle),
+        );
+        let dep = format!(
+            "struct Hidden[A, B] {{ first: A }}\npub struct Cell {{ hidden: Hidden[{before}, {after}] }}\n"
+        );
+        dependency_edit(
+            &format!("import lib.Cell\n{body}\n"),
+            &dep,
+            &dep.replace("[A, B]", "[B, A]"),
+            Some(needle),
+        );
+    }
+}
+
+#[test]
+fn unrelated_edit_preserves_comptime_and_wrapping_reducer_checks() {
+    for (caller, decl) in [
+        (
+            "import lib.choose\nfn main() { choose.[2]() }",
+            "pub fn choose[const N: int]() { comptime if N > 0 {} }",
+        ),
+        (
+            "import std.compute\nimport lib.wrap\nportable fn id(x: u32) -> u32 { return x }\nfn main() -> ! compute.Error { let t = compute.Tensor.from_span([1u32; 4])?; let _ = compute.map_reduce(.Cpu, t, id, wrap, seed: 0u32, policy: .WrappingSum)? }",
+            "pub portable fn wrap(a: u32, b: u32) -> u32 { return a.wrapping_add(b) }",
+        ),
+    ] {
+        let dep = format!("fn helper() -> int {{ return 1 }}\n{decl}\n");
+        dependency_edit(caller, &dep, &dep.replace("return 1", "return 1 + 1"), None);
+    }
+}
+
+#[test]
+fn dependency_const_mir_ignores_locations_but_rechecks_caller_evaluation() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    );
+    write(root, "lib/vero.toml", "[package]\nname = 'lib'\n");
+    let caller = write(
+        root,
+        "src/main.vro",
+        "import lib.square\nconst Ratio = 1 / (square(2) - 3)\nfn main() { assert(Ratio == 1) }\n",
+    );
+    let source =
+        "fn helper() -> int { return 1 }\npub const fn square(n: int) -> int { return n * n }\n";
+    let dep = write(root, "lib/src/lib.vro", source);
+    success(root, &["check"]);
+    let record = check_record(root);
+    age(&record);
+    let shifted = source.replace("return 1", "return 200");
+    fs::write(&dep, &shifted).unwrap();
+    success(root, &["check"]);
+    assert!(reused(&record));
+    fs::write(&dep, shifted.replace("n * n", "n + 1")).unwrap();
+    same_error(root, &["check"], &caller);
+}
+
 #[test]
 fn inspection_reuses_only_the_exact_query_and_current_sources() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
@@ -513,6 +688,14 @@ fn inspection_reuses_only_the_exact_query_and_current_sources() {
         &["inspect", "--json"],
         &["inspect", "--json", "--decl", "one"],
         &["inspect", "--json", "--decl", "two"],
+        &["inspect", "--mir"],
+        &["inspect", "--mir", "--json"],
+        &["inspect", "--mir", "--opt", "2"],
+        &["inspect", "--mir", "--opt", "2", "--json"],
+        &["inspect", "--mir", "--opt", "3", "--json"],
+        &[
+            "inspect", "--mir", "--opt", "3", "--json", "--decl", "price",
+        ],
         &["inspect", "src/a.vro", "--json", "--at", "1:23"],
         &["inspect", "src/b.vro", "--json", "--at", "1:23"],
     ] {
@@ -546,4 +729,53 @@ fn inspection_reuses_only_the_exact_query_and_current_sources() {
     fs::write(&dep, "pub fn rate() -> int { return false }\n").unwrap();
     same_error(root, &["inspect", "--api"], &dep);
     same_error(root, &["check"], &dep);
+}
+
+#[test]
+fn cached_private_generic_closure_suspension_edit_invalidates_drop() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    );
+    write(root, "lib/vero.toml", "[package]\nname = 'lib'\n");
+    let helper_src = r#"import std.io.Write
+import std.time.{Duration, sleep}
+fn noop() {}
+fn wait() { sleep(Duration.ns(1)) catch _ => {} }
+fn inner[W: Write](mut w: W) -> ! W.Error {
+    let f: fn() -> void = || { noop() }
+    f()
+    print(42, to: mut w)?;
+}
+pub fn emit[W: Write](mut w: W) -> ! W.Error {
+    inner(mut w)?;
+}
+"#;
+    let dep = write(root, "lib/src/lib.vro", helper_src);
+    let main = write(
+        root,
+        "src/main.vro",
+        r#"import std.io.Write
+import lib.emit
+struct Quiet {}
+impl Write for Quiet {
+    type Error = int
+    fn write_all(mut self, data: [u8]) -> ! int {}
+}
+struct Guard {}
+impl Drop for Guard {
+    fn drop(mut self) {
+        var q = Quiet {}
+        emit(mut q) catch _ => {}
+    }
+}
+fn main() { let _ = Guard {} }
+"#,
+    );
+    success(root, &["check"]);
+    fs::write(&dep, helper_src.replace("{ noop() }", "{ wait() }")).unwrap();
+    same_diagnostic(root, &["check"], &main, "V1010");
 }

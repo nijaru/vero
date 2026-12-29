@@ -236,8 +236,6 @@ impl Checker<'_> {
                         id,
                         span,
                         ty: Type::Enum(order, vec![]),
-                        origins: OriginSet::new(),
-                        loans: vec![],
                         acquisition: None,
                         kind: CheckedExprKind::Variant(VariantId::Enum(order, 4), vec![]),
                     },

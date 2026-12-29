@@ -844,8 +844,6 @@ impl Checker<'_> {
                 id,
                 span,
                 ty: ty.clone(),
-                origins: OriginSet::new(),
-                loans: vec![],
                 acquisition,
                 kind,
             }
@@ -902,8 +900,6 @@ impl Checker<'_> {
                 id,
                 span,
                 ty,
-                origins: OriginSet::new(),
-                loans: Vec::new(),
                 acquisition: acq,
                 kind,
             };
@@ -993,7 +989,6 @@ impl Checker<'_> {
             CheckedExprKind::Propagate {
                 value: Box::new(outcome_place),
                 failure: Some(Exit::Fail),
-                cleanup: Vec::new(),
             },
         );
         let accepted_tail = make_expr(
@@ -1089,11 +1084,11 @@ impl Checker<'_> {
                 statements: vec![bind_stmt, CheckedStmt::Expression(prop_expr)],
                 tail: Some(Box::new(accepted_tail)),
                 ty: Type::Int,
-                cleanup: Vec::new(),
                 exit: Some(Exit::ReturnOk),
             },
             boundary: FunctionBoundary::Safe,
             may_suspend: false,
+            closure: None,
             once_captures: Vec::new(),
             span,
         });

@@ -36,6 +36,8 @@ pub(crate) struct GpuProgram {
     pub types: BTreeMap<StructId, (GpuType, Vec<Type>)>,
     pub kernels: BTreeMap<FnId, Kernel>,
     pub portable_headers: BTreeMap<FnId, Span>,
+    /// All kernel proof inputs, including helpers also callable on the host.
+    pub reachable_functions: std::collections::BTreeSet<FnId>,
     pub device_functions: std::collections::BTreeSet<FnId>,
     pub strict_functions: std::collections::BTreeSet<FnId>,
     pub compute_runtime: bool,

@@ -147,6 +147,86 @@ fn main() {{
 }
 
 #[test]
+fn drop_resolves_forwarded_generic_writer_dispatch() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let src = r#"import std.io.Write
+import std.time.{Duration, sleep}
+struct Writer {}
+impl Write for Writer {
+    type Error = int
+    fn write_all(mut self, bytes: [u8]) -> ! int { EFFECT }
+}
+fn show[W: Write](mut w: W) -> ! W.Error { print(42, to: mut w)? }
+fn forward[W: Write](mut w: W) -> ! W.Error { show(mut w)? }
+struct Token {}
+impl Drop for Token { fn drop(mut self) {
+    var w = Writer {}
+    forward(mut w) catch _ => {}
+} }
+fn main() {}
+"#;
+    source(root, &src.replace("EFFECT", ""));
+    success(vero(root, &["check", "main.vro"]));
+    source(
+        root,
+        &src.replace("EFFECT", "sleep(Duration.ns(0)) catch _ => {}"),
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "Drop.drop must be non-suspending",
+    );
+}
+
+#[test]
+fn drop_tracks_implicit_display_and_debug_sink_dispatch() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let template = r#"import std.time.{Duration, sleep}
+struct Sink {}
+impl TextSink for Sink {
+    type Error = int
+    fn write_str(mut self, s: Str) -> ! int { sleep(Duration.ns(0)) catch _ => {} }
+}
+@derive(Debug)
+struct Pair { a: int, b: bool }
+fn show[S: TextSink](mut sink: S) -> ! S.Error { 42.display(mut sink)? }
+fn render[T: Display, S: TextSink](x: T, mut sink: S) -> ! S.Error { x.display(mut sink)? }
+fn forward[S: TextSink](mut sink: S) -> ! S.Error { show(mut sink)? }
+struct Token {}
+impl Drop for Token { fn drop(mut self) {
+    var sink = Sink {}
+    CALL catch _ => {}
+} }
+fn main() {}
+"#;
+    for call in [
+        "42.display(mut sink)",
+        "42.debug(mut sink)",
+        "\"hi\".display(mut sink)",
+        "Display.display(42, mut sink)",
+        "forward(mut sink)",
+        "render(42, mut sink)",
+        "Pair { a: 1, b: true }.debug(mut sink)",
+    ] {
+        let src = template.replace("CALL", call);
+        source(root, &src);
+        let out = vero(root, &["check", "main.vro"]);
+        assert!(
+            !out.status.success()
+                && String::from_utf8_lossy(&out.stderr)
+                    .contains("Drop.drop must be non-suspending"),
+            "{call}: {out:?}"
+        );
+        source(
+            root,
+            &src.replace("sleep(Duration.ns(0)) catch _ => {}", ""),
+        );
+        success(vero(root, &["check", "main.vro"]));
+    }
+}
+
+#[test]
 fn suspension_is_transitive_and_public_and_drop_cannot_suspend() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

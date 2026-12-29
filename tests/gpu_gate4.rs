@@ -7,6 +7,28 @@ mod gpu;
 use gpu::{gpu_command, gpu_required};
 use vero::util::TempDir;
 
+#[test]
+fn gpu_pack_calls_and_unsafe_comptime_operands_are_rejected() {
+    for (tail, call) in [
+        ("", "visit()"),
+        (", n: int", "visit(n: 0)"),
+        ("", "visit(1, 2)"),
+    ] {
+        let src = format!(
+            "import std.gpu\nfn visit[...T: Display](xs: ...T{tail}) {{}}\nkernel[gpu] fn bad(grid: gpu.Grid[1, 1]) {{ {call} }}\nfn main() {{}}\n"
+        );
+        Fixture::new(&src, "").reject("main.vro", call, "variadic packs");
+    }
+    for decl in [
+        "pure fn bad() { comptime if unsafe { true } {} }",
+        "portable fn bad() { comptime for i in 0..(unsafe { 2 }) {} }",
+        "kernel[gpu] fn bad(grid: gpu.Grid[1, 1]) { comptime for i in (unsafe { 0 })..2 {} }",
+    ] {
+        Fixture::new(&format!("import std.gpu\n{decl}\nfn main() {{}}\n"), "")
+            .reject("main.vro", "unsafe", "unsafe");
+    }
+}
+
 const MAIN: &str = include_str!("specimens/gpu-transpose/main.vro");
 const KERNELS: &str = include_str!("specimens/gpu-transpose/kernels/lib.vro");
 const MANIFEST: &str = include_str!("specimens/gpu-transpose/vero.toml");
@@ -181,6 +203,12 @@ fn main() -> ! gpu.Error {
 }
 
 #[test]
+fn deferred_gpu_readbacks_complete_on_return_and_accessor_exit() {
+    let f = Fixture::new(include_str!("fixtures/deferred_gpu.vro"), "");
+    ok(f.cli(&["run"]));
+}
+
+#[test]
 fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
     let main = MAIN.replace("    host[0] = 0.0\n", "");
     let fixture = Fixture::new(&main, KERNELS);
@@ -314,6 +342,18 @@ fn collectives_require_uniform_participation_across_calls() {
         "block.sync()",
         "workgroup-uniform participation",
     );
+    let output = fixture.cli(&["check", "--message-format", "json"]);
+    let diagnostic: Value = serde_json::from_slice(&output.stderr).unwrap();
+    let branch = &diagnostic["related"][0];
+    let caller = fixture
+        .0
+        .path()
+        .join("kernels/lib.vro")
+        .canonicalize()
+        .unwrap();
+    assert_eq!(branch["file"].as_str(), caller.to_str());
+    let source = fs::read_to_string(caller).unwrap();
+    assert_eq!(branch["byte_start"], source.find("if lx == 0").unwrap());
     let reconverged = imported.replace(
         "    barrier(block)",
         "    if lx == 0 { let _ = tile[lx][ly] }\n    barrier(block)",
