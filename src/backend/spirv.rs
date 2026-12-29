@@ -454,6 +454,7 @@ struct Tile {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Val {
+    UnboundStatic,
     Tile(Tile),
     Row(Tile, Id),
     Environment(usize),
@@ -1171,6 +1172,7 @@ fn is_scalar(ty: &Type) -> bool {
 impl Body<'_, '_> {
     fn read_place(&mut self, p: Place, ty: &Type) -> Result<Val> {
         Ok(match p {
+            Place::Static(Val::UnboundStatic) => return Err(unsupported(self.span)),
             Place::Static(v) => v,
             Place::Storage(view, ix, offset) => Val::Data(self.read_at(view, ix, offset, ty)?),
             Place::Local(ptr) | Place::Shared(ptr) => {
@@ -2229,6 +2231,148 @@ fn main() -> ! gpu.Error {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn unbound_descriptor_read_is_rejected() {
+        use crate::mir::LocalKind;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut native = checked(&root.join("tests/specimens/gpu-transpose/main.vro"));
+        let p = &native.checked;
+        let id = *p
+            .gpu
+            .kernels
+            .keys()
+            .find(|id| p.functions[id.0].name == "square")
+            .unwrap();
+        kernel(p, &native.mir, id).unwrap();
+        // Remove the incoming view while retaining its partition read.
+        let b = &mut native.mir.functions.get_mut(&id).unwrap().0;
+        let view = b
+            .locals
+            .iter_mut()
+            .find(|l| {
+                p.gpu.kind(&l.ty) == Some(GpuType::MutSpan)
+                    && matches!(l.kind, LocalKind::Param { .. })
+            })
+            .unwrap();
+        view.kind = LocalKind::Temp;
+        assert!(kernel(p, &native.mir, id).is_err());
+    }
+
+    #[test]
+    fn loop_header_with_argument_bearing_exit() {
+        use crate::mir::{
+            Block, Edge, LoopBound, MirTy, Region, Structure, Terminator, VariantEdge,
+        };
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        fs::write(
+            &path,
+            r#"import std.compute
+portable fn pick(x: int) -> int {
+    let opt: Option[int] = Some(x)
+    return if x < 0 { 10 } else { x }
+}
+fn main() -> ! compute.Error {
+    let Some(target) = compute.accelerator() else { trap() }
+    let input = compute.Tensor.from_span([0, 1])?
+    let out = compute.map_to_host(target, input, pick)?
+    assert(out[0] == 0 and out[1] == 1)
+}
+"#,
+        )
+        .unwrap();
+        for switch in [false, true] {
+            let (mut native, sources) = checked_with_sources(&path);
+            let p = &native.checked;
+            let id = FnId(p.functions.iter().position(|f| f.name == "pick").unwrap());
+            let b = &mut native.mir.functions.get_mut(&id).unwrap().0;
+            let Structure::Structured(tree) = &mut b.structure else {
+                unreachable!()
+            };
+            let Region::Selection { merge } = tree.markers.remove(&b.entry).unwrap() else {
+                unreachable!()
+            };
+            let Terminator::Branch { condition, yes, no } = b.blocks[b.entry].terminator.clone()
+            else {
+                unreachable!()
+            };
+            let continuing = b.blocks.push(Block {
+                params: vec![],
+                instructions: vec![],
+                terminator: Terminator::Unreachable,
+            });
+            let Terminator::Goto(exit) = b.blocks[no.target].terminator.clone() else {
+                unreachable!()
+            };
+            // Keep the load of x in the preheader so it dominates the exit copy.
+            let header = b.blocks.push(Block {
+                params: vec![],
+                instructions: vec![],
+                terminator: if switch {
+                    let value = b.blocks[b.entry]
+                        .instructions
+                        .iter()
+                        .filter_map(|i| i.result)
+                        .find(|&v| matches!(b.values[v].ty, MirTy::Value(Type::Option(_))))
+                        .unwrap();
+                    Terminator::SwitchVariant {
+                        value,
+                        arms: Box::new([VariantEdge {
+                            variant: VariantId::Some,
+                            edge: exit,
+                        }]),
+                        default: Some(yes.clone()),
+                    }
+                } else {
+                    Terminator::Branch {
+                        condition,
+                        yes: yes.clone(),
+                        no: exit,
+                    }
+                },
+            });
+            b.blocks[b.entry].terminator = Terminator::Goto(no.clone());
+            b.blocks[no.target].terminator = Terminator::Goto(Edge::goto(header));
+            b.blocks[yes.target].terminator = Terminator::Goto(Edge::goto(continuing));
+            b.blocks[continuing].terminator = Terminator::Goto(Edge::goto(header));
+            tree.markers.insert(
+                header,
+                Region::Loop {
+                    continuing,
+                    merge,
+                    bound: LoopBound::Unbounded,
+                },
+            );
+            let words = compute(
+                p,
+                &native.mir,
+                ComputeOp::MapToHost { map: Some(id) },
+                &Type::Int,
+                &Type::Int,
+                p.functions[id.0].span,
+            )
+            .unwrap();
+            let ins = inspect("loop_exit", &words, [COMPUTE_WIDTH, 1]);
+            assert!(ins.windows(5).any(|w| {
+                w.iter().map(|i| i.0).eq([
+                    Op::LoopMerge,
+                    Op::Branch,
+                    Op::Label,
+                    Op::SelectionMerge,
+                    if switch {
+                        Op::Switch
+                    } else {
+                        Op::BranchConditional
+                    },
+                ]
+                .map(|op| op as u32))
+            }));
+            if std::env::var_os("VERO_TEST_VULKAN").is_some() {
+                crate::backend::run_device_mir(&native, &sources, dir.path(), "vulkan");
+            }
+        }
     }
 
     #[test]

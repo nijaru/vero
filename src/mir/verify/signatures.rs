@@ -364,6 +364,12 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                             MirTy::Value(t)
                                 if !indirect
                                     || matches!(expected, Type::MutSpan(_))
+                                    || (!P::IS_SPECIALIZED
+                                        && matches!(expected, Type::Callable(_))
+                                        && matches!(
+                                            self.env.checked_type(t),
+                                            Type::FnPointer(_)
+                                        ))
                                     || self.symbolic(expected) =>
                             {
                                 self.env.checked_type(t)
@@ -375,20 +381,15 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         }
                         match (actual, expected) {
                             (Type::MutSpan(a), Type::Span(b)) => a == b,
-                            (Type::Closure(shape), Type::Callable(sig)) if !P::IS_SPECIALIZED => {
-                                let actual = &shape.signature;
-                                let compatible = |a: &Type, b: &Type| {
-                                    a == b || self.symbolic(a) || self.symbolic(b)
+                            (source, Type::Callable(sig)) if !P::IS_SPECIALIZED => {
+                                let actual = match source {
+                                    Type::Closure(shape) => &shape.signature,
+                                    Type::FnPointer(ptr) => ptr,
+                                    _ => return false,
                                 };
-                                actual.mode <= sig.mode
-                                    && actual.abi == sig.abi
-                                    && actual.params.len() == sig.params.len()
-                                    && actual
-                                        .params
-                                        .iter()
-                                        .zip(&sig.params)
-                                        .all(|((i, a), (j, b))| i == j && compatible(a, b))
-                                    && compatible(&actual.result, &sig.result)
+                                sig.accepts_with(actual, |a, b| {
+                                    a == b || self.symbolic(a) || self.symbolic(b)
+                                })
                             }
                             (Type::FnPointer(a), Type::FnPointer(b))
                                 if a.abi == crate::checked::CallableAbi::Native

@@ -400,11 +400,24 @@ impl CallableSignature {
     }
 
     pub fn accepts(&self, source: &Self) -> bool {
+        self.accepts_with(source, Type::eq)
+    }
+
+    pub(crate) fn accepts_with(
+        &self,
+        source: &Self,
+        compatible: impl Fn(&Type, &Type) -> bool,
+    ) -> bool {
         self.abi == source.abi
             && (!self.owned || source.owned)
             && source.mode <= self.mode
-            && self.params == source.params
-            && self.result == source.result
+            && self.params.len() == source.params.len()
+            && self
+                .params
+                .iter()
+                .zip(&source.params)
+                .all(|((i, a), (j, b))| i == j && compatible(a, b))
+            && compatible(&self.result, &source.result)
             && self.effects.covers(&source.effects)
     }
 }

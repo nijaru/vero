@@ -27,12 +27,17 @@ impl Frame<'_> {
         // not a reaching-definition analysis: require one immutable identity.
         if matches!(value, Val::View(_) | Val::Tile(_) | Val::Row(..)) {
             match self.locals[local] {
-                Place::Static(Val::Void) => {
+                Place::Static(Val::UnboundStatic) => {
                     self.descriptors.insert(local, self.current);
                 }
                 Place::Static(old) if old == value => return Ok(()),
                 _ => return Err(unsupported(span)),
             }
+        } else if matches!(
+            self.locals[local],
+            Place::Static(Val::UnboundStatic | Val::View(_) | Val::Tile(_) | Val::Row(..))
+        ) {
+            return Err(unsupported(span));
         }
         self.locals[local] = Place::Static(value);
         Ok(())
@@ -84,20 +89,26 @@ impl Body<'_, '_> {
             _ => Val::Data(id),
         })
     }
+    fn descriptor_type(&self, ty: &Type) -> bool {
+        matches!(
+            self.m.program.gpu.kind(ty),
+            Some(
+                GpuType::Span
+                    | GpuType::MutSpan
+                    | GpuType::Partition
+                    | GpuType::Tile
+                    | GpuType::TileRow
+            )
+        )
+    }
     fn static_type(&self, ty: &Type) -> bool {
         matches!(
             ty,
             Type::Void | Type::Never | Type::Closure(_) | Type::CaptureAddress
         ) || matches!(
             self.m.program.gpu.kind(ty),
-            Some(
-                GpuType::Grid
-                    | GpuType::Block
-                    | GpuType::Partition
-                    | GpuType::Span
-                    | GpuType::MutSpan
-            )
-        )
+            Some(GpuType::Grid | GpuType::Block)
+        ) || self.descriptor_type(ty)
     }
     pub(super) fn emit_mir(&mut self, id: FnId, args: &[Val]) -> Result<()> {
         let source = self
@@ -154,12 +165,13 @@ impl Body<'_, '_> {
                 LocalKind::Param { index, .. } => Some(args[index]),
                 _ => None,
             };
-            let place = if backings.contains(&id)
-                || self.static_type(&local.ty)
-                || matches!(
-                    self.m.program.gpu.kind(&local.ty),
-                    Some(GpuType::Tile | GpuType::TileRow)
-                ) {
+            let place = if self.descriptor_type(&local.ty) {
+                match input {
+                    None => Place::Static(Val::UnboundStatic),
+                    Some(v @ (Val::View(_) | Val::Tile(_) | Val::Row(..))) => Place::Static(v),
+                    _ => return Err(unsupported(self.span)),
+                }
+            } else if backings.contains(&id) || self.static_type(&local.ty) {
                 Place::Static(input.unwrap_or(Val::Void))
             } else {
                 let ty = self.m.ty(&local.ty, self.span)?;
@@ -177,7 +189,9 @@ impl Body<'_, '_> {
         for block in body.blocks.iter() {
             f.labels.push(self.m.id());
             for &v in &block.params {
-                if !self.static_type(f.ty(v)) {
+                if self.descriptor_type(f.ty(v)) {
+                    f.values[v] = Val::UnboundStatic;
+                } else if !self.static_type(f.ty(v)) {
                     let ty = self.m.ty(f.ty(v), self.span)?;
                     f.params.insert(v, self.slot(ty));
                 }
@@ -259,6 +273,8 @@ impl Body<'_, '_> {
                     let ty = self.m.ty(f.ty(v), self.span)?;
                     let value = self.load(ty, slot);
                     f.values[v] = self.typed(f.ty(v), value)?;
+                } else if matches!(f.values[v], Val::UnboundStatic) {
+                    return Err(unsupported(self.span));
                 }
             }
             for i in &block.instructions {
@@ -283,11 +299,19 @@ impl Body<'_, '_> {
             let mut trampolines = Vec::new();
             let mut bindings = Vec::new();
             let mut target = |s: &mut Self, edge: &mir::Edge, dest: Id| -> Result<Id> {
+                if body.blocks[edge.target].params.len() != edge.arguments.len() {
+                    return Err(unsupported(s.span));
+                }
                 let mut copies = Vec::new();
                 for (&v, &arg) in body.blocks[edge.target].params.iter().zip(&edge.arguments) {
                     if let Some(&slot) = f.params.get(&v) {
                         copies.push((slot, f.values[arg].data(s.span)?));
                     } else {
+                        if s.descriptor_type(f.ty(v))
+                            && !matches!(f.values[arg], Val::View(_) | Val::Tile(_) | Val::Row(..))
+                        {
+                            return Err(unsupported(s.span));
+                        }
                         bindings.push((v, f.values[arg]));
                     }
                 }
@@ -302,7 +326,38 @@ impl Body<'_, '_> {
                     Ok(dest)
                 }
             };
-            let merge = |s: &mut Self| match marker {
+            // A split exit no longer names the loop merge or continue label.
+            // Give the conditional its own selection inside the loop; paths
+            // through exit trampolines break directly out of that selection.
+            let mut dead_merge = None;
+            let mut merge = |s: &mut Self| match marker {
+                Some(Region::Loop {
+                    continuing, merge, ..
+                }) if split => {
+                    let edges = block.terminator.edges(&body.semantics);
+                    let boundary = |b| b == *merge || b == *continuing;
+                    let dispatch = matches!(block.terminator, Terminator::SwitchVariant { .. })
+                        || edges.iter().any(|e| !e.arguments.is_empty())
+                        || !edges.iter().any(|e| boundary(e.target));
+                    s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]);
+                    if dispatch {
+                        let test = s.m.id();
+                        s.jump(test);
+                        s.label(test);
+                        let bodies: BTreeSet<_> = edges
+                            .iter()
+                            .map(|e| e.target)
+                            .filter(|&b| !boundary(b))
+                            .collect();
+                        let join = if bodies.len() == 1 {
+                            label(*bodies.first().unwrap())
+                        } else {
+                            // All arms leave through an enclosing loop boundary.
+                            *dead_merge.insert(s.m.id())
+                        };
+                        s.raw(Op::SelectionMerge, &[join, 0]);
+                    }
+                }
                 Some(Region::Loop {
                     continuing, merge, ..
                 }) => s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]),
@@ -392,8 +447,12 @@ impl Body<'_, '_> {
                 }
                 _ => return Err(unsupported(self.span)),
             }
+            if let Some(join) = dead_merge {
+                self.label(join);
+                self.terminate(Op::Unreachable, &[]);
+            }
             for (v, value) in bindings {
-                if !matches!(f.values[v], Val::Void) && f.values[v] != value {
+                if !matches!(f.values[v], Val::UnboundStatic | Val::Void) && f.values[v] != value {
                     return Err(unsupported(self.span));
                 }
                 f.values[v] = value;
@@ -817,6 +876,8 @@ fn static_descriptors_require_one_dominating_identity() {
     };
     for ((place, value), other) in places.into_iter().zip(descriptors(2)).zip(descriptors(3)) {
         let local = b.places[place].root;
+        let unbound = emitter.place(&frame, place).unwrap();
+        assert!(emitter.read_place(unbound, &b.places[place].ty).is_err());
         frame.current = arm;
         frame.bind_static(local, value, span).unwrap();
         assert!(emitter.place(&frame, place).is_ok());

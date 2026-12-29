@@ -402,9 +402,85 @@ fn ordinary_checked_callers() {
 
 #[test]
 fn scoped_closure_argument() {
-    module(
+    let (p, _) = stage1::check(
         "fn apply(f: (int) -> int) -> int { return f(1) }\nfn main() { assert(apply(|x| x + 1) == 2) }",
     );
+    let mut m = verify(&p);
+    let b = m.functions.get_mut(&p.entry.unwrap()).unwrap();
+    let arg = b.0.semantics.calls[CallId(0)].args[0].value;
+    let MirTy::PlaceRef(Type::Closure(shape)) = &mut b.0.values[arg].ty else {
+        panic!("{:?}", b.0.values[arg])
+    };
+    shape
+        .signature
+        .effects
+        .from
+        .push(checked::DependencySource::broad(0));
+    let env = GenericTypeEnv::new(&p);
+    let errors = b.verify(&VerifyContext::structured(&env)).unwrap_err();
+    assert!(
+        errors.iter().any(|e| e.message.contains("Call")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn pointer_as_callable_argument() {
+    module(
+        "fn apply(f: (int) -> int) -> int { return f(1) }
+fn via_pointer(f: fn(int) -> int) -> int { return apply(f) }
+fn inc(x: int) -> int { return x + 1 }
+fn main() { assert(via_pointer(inc) == 2) }",
+    );
+}
+
+#[test]
+fn shared_pending_cleanup_across_expansion() {
+    let (p, _) = stage1::check(
+        r#"fn run(stop: int) -> int {
+    defer { print("done") catch _ => trap() }
+    comptime if false { return 9 }
+    comptime for i in 0..2 {
+        if i == stop { return i }
+    }
+    return -1
+}
+fn main() { assert(run(1) == 1) }"#,
+    );
+    let native = vero::lower::specialize_from_generic(&p, &verify(&p), false).unwrap();
+    let env = ConcreteTypeEnv::new(&native.checked);
+    for b in native.mir.functions.values() {
+        b.verify(&VerifyContext::structured(&env)).unwrap();
+    }
+}
+
+#[test]
+fn diverging_caller_does_not_activate_provider_cleanup() {
+    let src = r#"struct Cell { x: int }
+impl Cell {
+    accessor always value(mut self) -> mut int {
+        defer { comptime for i in 0..16385 { self.x += i } }
+        yield mut self.x
+    }
+}
+fn main() {
+    var c = Cell { x: 1 }
+    with mut v = c.value() { trap() }
+}"#;
+    let (p, _) = stage1::check(src);
+    let native = vero::lower::specialize_from_generic(&p, &verify(&p), false).unwrap();
+    assert!(
+        native
+            .mir
+            .functions
+            .values()
+            .all(|b| b.0.semantics.resumes.is_empty())
+    );
+    let (p, _) = stage1::check(&src.replace("trap()", "v += 1"));
+    let err = vero::lower::specialize_from_generic(&p, &verify(&p), false)
+        .err()
+        .unwrap();
+    assert_eq!(err.code, "V0610");
 }
 
 #[test]
@@ -634,6 +710,9 @@ fn reject_unspecialized_plans() {
         direct: None,
     }));
     for op in [
+        B::Raw(checked::RawOp::Offset(Type::Param(0))),
+        B::Gpu(checked::GpuOp::Download),
+        B::Gpu(checked::GpuOp::Submit(FnId(0))),
         B::DisplayScalar(None),
         B::WriteSink(None),
         B::Print {

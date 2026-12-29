@@ -18,8 +18,9 @@ struct Frame {
     expansion: Option<Expansion>,
     work: Vec<BlockId>,
     opens: BTreeMap<OpenId, OpenId>,
-
     pending: BTreeMap<PendingExitId, PendingExitId>,
+    // Keep provider targets in the frame that owns their substitutions.
+    waiting: Vec<(OpenId, usize, BlockId)>,
 }
 
 struct Expansion {
@@ -30,7 +31,54 @@ struct Expansion {
     merge: BlockId,
 }
 
+impl Expansion {
+    fn owns(&self, b: BlockId) -> bool {
+        b == self.entry || self.inner.contains(&b.index())
+    }
+}
+
+// Include references without an SSA payload (notably singleton dispatches).
+fn pending_blocks(input: &Body<Type, Generic>) -> BTreeMap<PendingExitId, BTreeSet<BlockId>> {
+    let mut uses = BTreeMap::<_, BTreeSet<_>>::new();
+    let s = &input.semantics;
+    if s.comptime_loops.is_empty() || s.pending_specs.is_empty() {
+        return uses;
+    }
+    for (bb, block) in input.blocks.iter_enumerated() {
+        let mut record = |id| {
+            uses.entry(id).or_default().insert(bb);
+        };
+        for &param in &block.params {
+            if let MirTy::PendingExit(id) = input.values[param].ty {
+                record(id);
+            }
+        }
+        for inst in &block.instructions {
+            match inst.kind {
+                InstKind::BeginExit { spec, .. } | InstKind::ExtractPendingPayload { spec, .. } => {
+                    record(spec)
+                }
+                InstKind::ForwardPending {
+                    from_spec, to_spec, ..
+                } => {
+                    record(from_spec);
+                    record(to_spec);
+                }
+                _ => (),
+            }
+        }
+        match block.terminator {
+            Terminator::OpenAccessor(id) => record(s.opens[id].pending_spec),
+            Terminator::DispatchPending(id) => record(s.dispatches[id].spec),
+            _ => (),
+        }
+    }
+    uses
+}
+
 struct Instance<'s, 'p> {
+    pending_blocks: BTreeMap<PendingExitId, BTreeSet<BlockId>>,
+    resumed: BTreeSet<OpenId>,
     emitted: BTreeSet<BlockId>,
     sites: BTreeMap<OpenId, Vec<(BlockId, Option<BlockId>)>>,
     spec: &'s mut Specializer<'p>,
@@ -65,6 +113,8 @@ impl<'p> Specializer<'p> {
         out.semantics.exit_sites = input.semantics.exit_sites.clone();
         out.semantics.traps = input.semantics.traps.clone();
         let mut i = Instance {
+            pending_blocks: pending_blocks(input),
+            resumed: BTreeSet::new(),
             emitted: BTreeSet::new(),
             sites: BTreeMap::new(),
             spec: self,
@@ -268,9 +318,29 @@ impl Instance<'_, '_> {
         }
         self.concrete(&p.ty)
     }
+    fn in_parent<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let mut expansion = self.frame.expansion.take().unwrap();
+        std::mem::swap(&mut self.frame, &mut expansion.parent);
+        let result = f(self);
+        std::mem::swap(&mut self.frame, &mut expansion.parent);
+        self.frame.expansion = Some(expansion);
+        result
+    }
     fn pending(&mut self, id: PendingExitId) -> PendingExitId {
         if let Some(&n) = self.frame.pending.get(&id) {
             return n;
+        }
+        // A discarded branch may have interned the cleanup outside this
+        // iteration without ever materializing its pending type there.
+        if let Some(e) = &self.frame.expansion
+            && self
+                .pending_blocks
+                .get(&id)
+                .is_some_and(|blocks| blocks.iter().any(|&b| !e.owns(b)))
+        {
+            let mapped = self.in_parent(|s| s.pending(id));
+            self.frame.pending.insert(id, mapped);
+            return mapped;
         }
         let mut spec = self.input.semantics.pending_specs[id].clone();
         for r in &mut spec.routes {
@@ -337,7 +407,7 @@ impl Instance<'_, '_> {
                 }
                 return mapped;
             }
-            if b == e.entry || e.inner.contains(&b.index()) {
+            if e.owns(b) {
                 break;
             }
             frame = &mut e.parent;
@@ -366,6 +436,46 @@ impl Instance<'_, '_> {
         t
     }
     fn run(&mut self) -> Result<()> {
+        loop {
+            self.drain_blocks()?;
+            if self.frame.waiting.is_empty() {
+                return Ok(());
+            }
+            // The shared caller may live outside several provider loops.
+            // Keep this iteration alive until its caller's reachability is known.
+            if self
+                .frame
+                .waiting
+                .iter()
+                .any(|(id, ..)| !self.resumed.contains(id))
+            {
+                self.drain_callers()?;
+            }
+            for (open, index, target) in std::mem::take(&mut self.frame.waiting) {
+                if self.resumed.contains(&open) {
+                    let mapped = self.schedule(target);
+                    self.sites.get_mut(&open).unwrap()[index].1 = Some(mapped);
+                } else {
+                    self.frame.waiting.push((open, index, target));
+                }
+            }
+            if self.frame.work.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+    fn drain_callers(&mut self) -> Result<()> {
+        if self.frame.expansion.is_some() {
+            self.in_parent(|s| {
+                if !s.frame.work.is_empty() {
+                    s.run()?;
+                }
+                s.drain_callers()
+            })?;
+        }
+        Ok(())
+    }
+    fn drain_blocks(&mut self) -> Result<()> {
         let input = self.input;
         let Structure::Structured(tree) = &input.structure else {
             unreachable!()
@@ -506,7 +616,6 @@ impl Instance<'_, '_> {
                 locals: parent.locals.clone(),
                 values: parent.values.clone(),
                 opens: parent.opens.clone(),
-                pending: parent.pending.clone(),
                 expansion: Some(Expansion {
                     parent,
                     entry,

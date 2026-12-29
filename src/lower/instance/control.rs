@@ -103,11 +103,14 @@ impl Instance<'_, '_> {
                     .iter()
                     .find(|r| r.activation == p.activation)
                     .and_then(|r| r.targets.iter().find(|t| t.site_index == p.site_index))
-                    .map(|t| self.schedule(t.edge.target));
+                    .map(|t| t.edge.target);
                 p.activation = self.activation(p.activation);
                 let sites = self.sites.entry(p.activation).or_default();
                 p.site_index = sites.len() as u32;
-                sites.push((self.block, target));
+                if let Some(target) = target {
+                    self.frame.waiting.push((p.activation, sites.len(), target));
+                }
+                sites.push((self.block, None));
                 p.address = self.val(p.address);
                 p.caller_body = Edge::with_args(self.schedule(p.caller_body.target), [p.address]);
                 *id = self.out.semantics.yields.push(p)
@@ -116,6 +119,7 @@ impl Instance<'_, '_> {
                 let mut p = s.resumes[*id].clone();
                 p.activation = self.activation(p.activation);
                 p.pending = p.pending.map(|v| self.val(v));
+                self.resumed.insert(p.activation);
                 p.site_tag = None;
                 p.targets = Box::new([]);
                 *id = self.out.semantics.resumes.push(p)

@@ -36,6 +36,7 @@ fn unresolved_builtin(op: &MirBuiltinOp) -> bool {
     match op {
         MirBuiltinOp::GpuSubmit { types, .. } => !types.is_empty(),
         MirBuiltinOp::MapEntryFactory { dispatch, .. } => dispatch.is_none(),
+        MirBuiltinOp::Checked(B::Raw(crate::checked::RawOp::Offset(ty))) => unresolved(ty),
         MirBuiltinOp::Checked(B::Print { sink, write, .. }) => {
             write.is_none() || sink.as_ref().is_none_or(unresolved)
         }
@@ -49,7 +50,7 @@ fn unresolved_builtin(op: &MirBuiltinOp) -> bool {
             | B::Map(_, None)
             | B::SequenceReorder(ReorderOp::Sort(_, None))
             | B::SimdPreferredWidth(None)
-            | B::Gpu(GpuOp::Tabulate(None)),
+            | B::Gpu(GpuOp::Download | GpuOp::Submit(_) | GpuOp::Tabulate(None)),
         ) => true,
         _ => false,
     }

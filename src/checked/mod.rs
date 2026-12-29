@@ -5,6 +5,7 @@ pub(crate) use check::intrinsic_names;
 mod const_eval;
 mod const_expr;
 pub(crate) mod gpu;
+pub use gpu::GpuOp;
 pub mod inspect;
 mod math;
 mod operators;
