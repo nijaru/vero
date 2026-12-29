@@ -134,9 +134,10 @@ impl Body<'_, '_> {
     pub(super) fn expr_inner(
         &mut self,
         expr: &ast::Expr,
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         exclusive: bool,
     ) -> Result<CheckedExpr> {
+        let expected = context.exact();
         let span = expr.span;
         let (ty, kind) = match &expr.kind {
             E::Scope {
@@ -150,7 +151,11 @@ impl Body<'_, '_> {
             }
             E::Interpolated(parts) => self.interpolate(parts, span, expected)?,
             E::Group(inner) => {
-                let mut resolved = self.expr_with_access(inner, expected, exclusive)?;
+                let mut resolved = if matches!(context, CallHint::Closure(..)) {
+                    self.expr_inner(inner, context, exclusive)?
+                } else {
+                    self.expr_with_access(inner, expected, exclusive)?
+                };
                 resolved.span = span;
                 return Ok(resolved);
             }
@@ -194,7 +199,28 @@ impl Body<'_, '_> {
             {
                 (ty.clone(), C::ConstParam(index))
             }
-            E::Name(_) | E::Case(_) => return self.named(expr, expected),
+            E::Name(_) | E::Case(_) => return self.named(expr, context),
+            E::Closure { .. } if let CallHint::Closure(want, solved) = context => {
+                let value = self.partial_closure(expr, want, &mut solved.to_vec())?;
+                let Type::Closure(shape) = &value.ty else {
+                    unreachable!()
+                };
+                if !shape.fields.is_empty() {
+                    if want.owned && shape.signature.owned {
+                        return Ok(value);
+                    }
+                    return Err(invalid(
+                        span,
+                        "a native function pointer requires a capture-free closure",
+                    ));
+                }
+                let pointer = closure::pointer_signature(shape.signature.clone(), want, span)?;
+                return Ok(self.node(
+                    span,
+                    pointer,
+                    C::FunctionAddress(shape.function, shape.type_args.clone()),
+                ));
+            }
             E::Closure {
                 captures,
                 mode,
@@ -242,7 +268,7 @@ impl Body<'_, '_> {
                     self.lookup_decl(expr)?,
                     Some(Declaration::Const(_) | Declaration::Function(_) | Declaration::Math(_))
                 ) {
-                    return self.named(expr, expected);
+                    return self.named(expr, context);
                 }
                 if self.enum_head_expr(base)?.is_some() {
                     return self.variant_value(expr, expected, None);
@@ -274,7 +300,7 @@ impl Body<'_, '_> {
             E::Specialize(base, args)
                 if let Some(Declaration::Function(id)) = self.lookup_decl(base)? =>
             {
-                return self.specialized_function_value(id, args, expected, span);
+                return self.specialized_function_value(id, args, context, span);
             }
             E::Specialize(base, _) => {
                 if let E::Name(name) = &base.kind
@@ -436,7 +462,7 @@ impl Body<'_, '_> {
                     }
                     "~" if operand.integer_bounds().is_some() => UnaryOp::BitNot,
                     "not" if inner.ty == Type::Bool => UnaryOp::Not,
-                    "-" | "~" if !matches!(ty, Type::Simd(..)) && !is_number(&ty) => {
+                    "-" | "~" if !is_number(operand) => {
                         let op = if *op == "-" {
                             UnaryOp::Negate
                         } else {
@@ -558,9 +584,10 @@ impl Body<'_, '_> {
                 return self.catch(value, handler, CallHint::Exact(expected), span);
             }
             E::Unsafe(b) => self.unsafe_block(b, expected)?,
-            E::Comptime(form) => self.comptime(form, expected)?,
+            E::Comptime(form) => self.comptime(form, context)?,
             E::Block(b) => {
-                let b = self.block(b, expected, true)?;
+                let pointer = super::join::callable_join(expected);
+                let b = self.join_block(b, context, pointer.as_ref().or(expected))?;
                 (b.ty.clone(), C::Block(b))
             }
             E::With {
@@ -637,23 +664,23 @@ impl Body<'_, '_> {
                 } else {
                     self.condition(condition)?
                 };
-                let (body, otherwise) =
-                    self.if_arms(outer, body, otherwise.as_deref(), expected)?;
+                let (body, otherwise) = self.if_arms(outer, body, otherwise.as_deref(), context)?;
                 let ty = self.join(
                     &body.ty,
                     otherwise.as_ref().map_or(&Type::Void, |e| &e.ty),
+                    expected,
                     span,
                 )?;
                 (ty, C::If(Box::new(condition), body, otherwise))
             }
             E::Match { scrutinee, arms } => {
                 let scrutinee = self.pattern_value(scrutinee, None, true)?;
-                let (ty, checked) = self.match_arms(&scrutinee, arms, expected)?;
+                let (ty, checked) = self.match_arms(&scrutinee, arms, context)?;
                 self.exhaustive(&scrutinee.ty, &checked, span, "non-exhaustive match")?;
                 (ty, C::Match(Box::new(scrutinee), checked))
             }
             E::For { label, head, body } => {
-                return self.for_expr(label, head, body, span, expected);
+                return self.for_expr(label, head, body, span, context);
             }
             E::Transfer { kind, label, value } => {
                 return self.transfer(kind, label.as_deref(), value.as_deref(), span);
@@ -673,8 +700,9 @@ impl Body<'_, '_> {
         head: &ForHead,
         body: &ast::Block,
         span: Span,
-        expected: Option<&Type>,
+        context: CallHint<'_>,
     ) -> Result<CheckedExpr> {
+        let expected = context.exact();
         let id = LoopId(self.next_loop);
         self.next_loop += 1;
         self.scopes.push(BTreeMap::new());
@@ -720,15 +748,20 @@ impl Body<'_, '_> {
                 cursor = binding;
             }
         }
-        let result = match head {
-            ForHead::Repeat => expected.cloned(),
-            _ => Some(Type::Void),
+        let hint = match (head, context) {
+            (ForHead::Repeat, CallHint::Closure(sig, solved)) => {
+                BreakHint::Closure(Box::new(sig.clone()), solved.to_vec())
+            }
+            (ForHead::Repeat, _) => {
+                BreakHint::Exact(super::join::callable_join(expected).or_else(|| expected.cloned()))
+            }
+            _ => BreakHint::Exact(Some(Type::Void)),
         };
         self.loops.push(LoopContext {
             id,
             label: label.clone(),
-            breaks: false,
-            result,
+            expected: hint,
+            result: None,
             induction: None,
             index_bounds: BTreeMap::new(),
         });
@@ -761,11 +794,13 @@ impl Body<'_, '_> {
         let body = self.block(body, Some(&Type::Void), true)?;
         self.scopes.pop();
         let context = self.loops.pop().unwrap();
-        let ty = if matches!(head, CheckedLoopHead::Loop) && !context.breaks {
-            Type::Never
-        } else {
-            context.result.unwrap_or(Type::Void)
-        };
+        let ty = context
+            .result
+            .unwrap_or(if matches!(head, CheckedLoopHead::Loop) {
+                Type::Never
+            } else {
+                Type::Void
+            });
         let kind = C::Loop(id, Box::new(head), body);
         let (ty, kind) = if let Some(binding) = cursor {
             let mut block = empty_block(span);
@@ -1040,9 +1075,29 @@ impl Body<'_, '_> {
         }
     }
 
-    pub(super) fn join(&self, left: &Type, right: &Type, span: Span) -> Result<Type> {
+    pub(super) fn join(
+        &self,
+        left: &Type,
+        right: &Type,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type> {
         if *left == Type::Never {
             return Ok(right.clone());
+        }
+        if let (Type::FnPointer(a), Type::FnPointer(b)) = (left, right) {
+            if a.accepts_pointer(b) {
+                return Ok(left.clone());
+            }
+            if b.accepts_pointer(a) {
+                return Ok(right.clone());
+            }
+            if let Some(Type::Callable(want) | Type::FnPointer(want)) = expected
+                && want.accepts_pointer(a)
+                && want.accepts_pointer(b)
+            {
+                return Ok(want.clone().into_pointer());
+            }
         }
         self.expect(span, right, Some(left))?;
         Ok(left.clone())
@@ -1064,18 +1119,19 @@ impl Body<'_, '_> {
                 Type::Never
             });
         }
-        let lane = match left {
-            Type::Simd(elem, _) => Some(elem.as_ref()),
-            _ => None,
-        };
+        if (matches!(left, Type::Simd(..)) || (!is_number(left) && self.is_simd_lane(left)))
+            && !comparison(op)
+            && !matches!(op, And | Or)
+        {
+            self.require_operator(Operator::Binary(op), left, span)?;
+            return Ok(left.clone());
+        }
         let valid = match op {
             Eq | Ne | Lt | Le | Gt | Ge => {
                 self.is_simd_lane(left) || matches!(left, Type::Bool | Type::Str)
             }
-            Add | Sub | Mul | Div => lane.is_some() || self.is_simd_lane(left),
-            Rem | Shl | Shr | BitAnd | BitOr | BitXor => {
-                lane.unwrap_or(left).integer_bounds().is_some()
-            }
+            Add | Sub | Mul | Div => self.is_simd_lane(left),
+            Rem | Shl | Shr | BitAnd | BitOr | BitXor => left.integer_bounds().is_some(),
             And | Or => *left == Type::Bool,
         };
         if !valid {
@@ -1091,7 +1147,8 @@ impl Body<'_, '_> {
         })
     }
 
-    fn named(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
+    fn named(&mut self, expr: &ast::Expr, context: CallHint<'_>) -> Result<CheckedExpr> {
+        let expected = context.exact();
         match self.lookup_decl(expr)? {
             Some(Declaration::Const(id)) => {
                 let (ty, kind) = if let Some(constant) = self.program().consts.get(id.0) {
@@ -1107,7 +1164,7 @@ impl Body<'_, '_> {
             }
             Some(Declaration::Function(id)) => {
                 self.checker.prepare_const_header(id)?;
-                return self.function_value(id, vec![], expected, expr.span);
+                return self.function_value(id, vec![], context, expr.span);
             }
             Some(Declaration::Math(_)) => {
                 return Err(unsupported(expr.span, "builtin function values"));
@@ -1124,7 +1181,7 @@ impl Body<'_, '_> {
         &mut self,
         id: FnId,
         args: &[ast::TypeArgument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<CheckedExpr> {
         let mut args = self
@@ -1137,16 +1194,17 @@ impl Body<'_, '_> {
                 args.push(self.normalize(&default.substitute(&args)));
             }
         }
-        self.function_value(id, args, expected, span)
+        self.function_value(id, args, context, span)
     }
 
     fn function_value(
         &mut self,
         id: FnId,
         args: Vec<Type>,
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<CheckedExpr> {
+        let expected = context.exact();
         let f = &self.program().functions[id.0];
         if self.checker.reporting_entry == Some(id) {
             return Err(invalid(
@@ -1176,7 +1234,15 @@ impl Body<'_, '_> {
         }
         let mut signature = super::super::ffi::function_signature(f)
             .map_types(|ty| self.normalize(&ty.substitute(&args)));
-        if let Some(Type::Callable(want) | Type::FnPointer(want)) = expected {
+        // Partial hints constrain effects, but their unsolved types belong to the callee.
+        let contract = match context {
+            CallHint::Closure(want, _) => Some(want),
+            CallHint::Exact(Some(Type::Callable(want) | Type::FnPointer(want))) => {
+                Some(want.as_ref())
+            }
+            _ => None,
+        };
+        if let Some(want) = contract {
             if want.effects.pure
                 && !matches!(
                     self.program().action_bounds.get(&id),
@@ -1203,7 +1269,7 @@ impl Body<'_, '_> {
                     span,
                     format!(
                         "function value would erase a {dependency} dependency: expected {}, found {}",
-                        display(want.clone()),
+                        display(Box::new(want.clone())),
                         display(Box::new(signature)),
                     ),
                 ));

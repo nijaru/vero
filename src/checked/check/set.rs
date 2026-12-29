@@ -106,7 +106,7 @@ impl Checker<'_> {
                 default: None,
             })
             .collect(),
-            predicates: vec![],
+            ..Default::default()
         }
     }
 
@@ -340,7 +340,7 @@ impl Checker<'_> {
                 const_ty: None,
                 default: None,
             }],
-            predicates: vec![],
+            ..Default::default()
         };
         let t = Type::Param(0);
         for (name, intent, ret) in [("swap", Mut, Type::Void), ("replace", Take, t.clone())] {

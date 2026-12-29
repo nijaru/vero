@@ -1,5 +1,5 @@
 use super::*;
-use crate::checked::{BinaryOp as B, Type, UnaryOp, VariantId, VariantPayload};
+use crate::checked::{BinaryOp as B, Operator, TraitRef, Type, UnaryOp, VariantId, VariantPayload};
 use crate::mir::{Inst, MirConstantValue as C, StoreTarget};
 
 fn integer(t: &Type) -> bool {
@@ -18,9 +18,6 @@ fn integer(t: &Type) -> bool {
             | Type::Index(_)
     )
 }
-fn integer_vector(t: &Type) -> bool {
-    matches!(t,Type::Simd(elem,_) if integer(elem))
-}
 fn element(t: &Type) -> Option<&Type> {
     match t {
         Type::Mask(_) => Some(&Type::Bool),
@@ -35,6 +32,50 @@ fn element(t: &Type) -> Option<&Type> {
 }
 
 impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
+    fn vector_operator(&self, vector: &Type, op: Operator, bb: BlockId, dom: &Dominators) -> bool {
+        let Type::Simd(lane, _) = vector else {
+            return false;
+        };
+        let program = self.env.program();
+        let Some(trait_id) = program.builtins.operator_trait(op) else {
+            return false;
+        };
+        let empty = crate::checked::GenericParams::default();
+        let generics = match self.body.owner {
+            crate::mir::BodyOwner::Function { id, .. } if self.env.is_generic() => {
+                program.functions.get(id.0).map_or(&empty, |f| &f.generics)
+            }
+            _ => &empty,
+        };
+        let bound = TraitRef {
+            trait_id,
+            args: vec![],
+        };
+        let supports = |env| {
+            lane.is_simd_lane_in(program, env) && vector.implements_trait(program, env, &bound)
+        };
+        if supports(generics) {
+            return true;
+        }
+        if !self.symbolic(lane) {
+            return false;
+        }
+        // Capability evidence is scoped to the true edge. The checker may
+        // have learned both SimdLane and the operator in enclosing arms.
+        let mut local = generics.clone();
+        for plan in self.body.semantics.comptime_branches.iter() {
+            if let crate::mir::MirComptimePredicate::Capability(ty, witness) = &plan.predicate
+                && plan.yes.target != plan.no.target
+                && dom.dominates(plan.yes.target, bb)
+                && dom.predecessors(plan.yes.target).len() == 1
+                && !matches!(ty, Type::Param(i) if *i >= local.params.len())
+            {
+                local.assume_trait(ty, witness);
+            }
+        }
+        supports(&local)
+    }
+
     fn symbolic(&self, t: &Type) -> bool {
         self.env.is_generic() && super::intrinsics::symbolic(t)
     }
@@ -141,23 +182,21 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             (source, Type::Callable(sig)) if !P::IS_SPECIALIZED => {
                 let actual = match source {
                     Type::Closure(shape) => &shape.signature,
-                    Type::FnPointer(ptr) => ptr,
+                    Type::FnPointer(ptr) => &crate::checked::CallableSignature {
+                        owned: true,
+                        ..(**ptr).clone()
+                    },
                     _ => return false,
                 };
                 sig.accepts_with(actual, |a, b| a == b || symbolic(a) || symbolic(b))
             }
-            (Type::FnPointer(a), Type::FnPointer(b))
-                if a.abi == crate::checked::CallableAbi::Native
-                    && b.abi == crate::checked::CallableAbi::Unsafe =>
-            {
-                let mut widened = a.clone();
-                widened.abi = b.abi;
-                widened == *b
+            _ => {
+                intent.access() != crate::checked::ParamIntent::Mut
+                    && expected.widens_pointer(actual)
             }
-            _ => false,
         }
     }
-    pub(super) fn valid_signature(&self, i: &Inst) -> bool {
+    pub(super) fn valid_signature(&self, i: &Inst, bb: BlockId, dom: &Dominators) -> bool {
         let b = self.body;
         let s = &b.semantics;
         let ty = |v: ValueId| &b.values[v].ty;
@@ -210,20 +249,18 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             InstKind::Unary(op, v) => {
                 out == val(*v)
                     && out.is_some_and(|t| {
+                        if matches!(t, Type::Simd(..)) {
+                            return self.vector_operator(t, Operator::Unary(*op), bb, dom);
+                        }
                         self.symbolic(t)
                             || match op {
                                 UnaryOp::Not => matches!(t, Type::Bool | Type::Mask(_)),
                                 UnaryOp::BitNot => {
-                                    integer(t)
-                                        || integer_vector(t)
-                                        || matches!(t, Type::Mask(_) | Type::Bool)
+                                    integer(t) || matches!(t, Type::Mask(_) | Type::Bool)
                                 }
                                 UnaryOp::Negate => {
                                     integer(t)
-                                        || matches!(
-                                            t,
-                                            Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
-                                        )
+                                        || matches!(t, Type::F32 | Type::F64 | Type::Param(_))
                                 }
                             }
                     })
@@ -236,24 +273,21 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 match op {
                     B::And | B::Or => a == z && *a == Type::Bool && out == boolean,
                     B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => a == z && out == boolean,
-                    B::Shl | B::Shr => {
-                        (numeric(a) && numeric(z) || a == z && integer_vector(a)) && out == Some(a)
+                    _ if matches!(a, Type::Simd(..)) => {
+                        a == z
+                            && out == Some(a)
+                            && self.vector_operator(a, Operator::Binary(*op), bb, dom)
                     }
+                    B::Shl | B::Shr => numeric(a) && numeric(z) && out == Some(a),
                     B::BitAnd | B::BitOr | B::BitXor => {
                         a == z
-                            && (numeric(a)
-                                || integer_vector(a)
-                                || matches!(a, Type::Mask(_) | Type::Bool))
+                            && (numeric(a) || matches!(a, Type::Mask(_) | Type::Bool))
                             && out == Some(a)
                     }
                     _ => {
                         a == z
                             && out == Some(a)
-                            && (numeric(a)
-                                || matches!(
-                                    a,
-                                    Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
-                                ))
+                            && (numeric(a) || matches!(a, Type::F32 | Type::F64 | Type::Param(_)))
                     }
                 }
             }
@@ -293,7 +327,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                                 && ty(plan.value) == &MirTy::SiteTag(activation);
                         }
                         plan.op.is_none()
-                            && (val(plan.value) == Some(place(p))
+                            && (self.accepts_value(&dst.ty, ty(plan.value))
                                 || (dst.projections.is_empty()
                                     && (b.locals[dst.root].borrowed
                                         || matches!(
@@ -303,7 +337,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                                     && matches!(ty(plan.value),MirTy::PlaceRef(t) if t==&dst.ty)))
                     }
                     StoreTarget::Address(v) => {
-                        matches!(ty(v),MirTy::PlaceRef(t) if ty(plan.value).as_value()==Some(t))
+                        matches!(ty(v),MirTy::PlaceRef(t) if self.accepts_value(t, ty(plan.value)))
                     }
                 }
             }

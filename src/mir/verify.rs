@@ -178,7 +178,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         self.verify_ssa(&dom);
 
         // 4. Verify instruction & terminator semantic completeness, types, and GPU drain rules.
-        self.verify_instructions_and_drains();
+        self.verify_instructions_and_drains(&dom);
         self.verify_flow(&dom);
 
         // 5. Verify accessor activation affinity and continuation proofs.
@@ -329,6 +329,13 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         }
     }
 
+    // Widen only the contract of a copied pointer, never the type of storage
+    // reached through a reference. The representation and invocation ABI agree.
+    fn accepts_value(&self, expected: &E::Ty, actual: &MirTy<E::Ty>) -> bool {
+        matches!(actual, MirTy::Value(src) if src == expected
+            || self.env.checked_type(expected).widens_pointer(self.env.checked_type(src)))
+    }
+
     fn check_edge(
         &mut self,
         dom: &Dominators,
@@ -363,7 +370,11 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         }
         for (&arg, &param) in edge.arguments.iter().zip(&target.params) {
             self.check_dominates(dom, defined, arg, pred, None);
-            if self.body.values[arg].ty != self.body.values[param].ty {
+            let actual = &self.body.values[arg].ty;
+            let expected = &self.body.values[param].ty;
+            if actual != expected
+                && !matches!(expected, MirTy::Value(dst) if self.accepts_value(dst, actual))
+            {
                 self.err(
                     VerifyErrorKind::TypeMismatch,
                     Some(pred),
@@ -381,11 +392,11 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
         }
     }
 
-    fn verify_instructions_and_drains(&mut self) {
+    fn verify_instructions_and_drains(&mut self, dom: &Dominators) {
         let sem = &self.body.semantics;
         for (bb, block) in self.body.blocks.iter_enumerated() {
             for inst in &block.instructions {
-                if !self.valid_signature(inst) {
+                if !self.valid_signature(inst, bb, dom) {
                     self.err(
                         VerifyErrorKind::TypeMismatch,
                         Some(bb),
@@ -745,7 +756,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 }
                 Terminator::Return(val) | Terminator::Complete { result: val, .. } => match val {
                     Some(v) => {
-                        if self.body.values[*v].ty != MirTy::Value(self.body.return_ty.clone()) {
+                        if !self.accepts_value(&self.body.return_ty, &self.body.values[*v].ty) {
                             self.err(
                                 VerifyErrorKind::TypeMismatch,
                                 Some(bb),

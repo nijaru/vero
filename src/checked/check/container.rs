@@ -151,7 +151,7 @@ impl Checker<'_> {
                     default: None,
                 })
                 .collect(),
-            predicates: vec![],
+            ..Default::default()
         };
         self.register_intrinsic(
             name,

@@ -241,11 +241,29 @@ fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'
     }
 }
 
+// A labelled break may occur under another loop or a traversal callback.
+// Keep the caller's partial substitution with its target until we see a value.
+#[derive(Clone)]
+enum BreakHint {
+    Exact(Option<Type>),
+    Closure(Box<CallableSignature>, Vec<Option<Type>>),
+}
+
+impl BreakHint {
+    fn context(&self) -> call::CallHint<'_> {
+        match self {
+            Self::Exact(ty) => call::CallHint::Exact(ty.as_ref()),
+            Self::Closure(sig, solved) => call::CallHint::Closure(sig, solved),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct LoopContext {
     id: LoopId,
     label: Option<String>,
-    breaks: bool,
+    // The context constrains each exit, but is not an incoming value.
+    expected: BreakHint,
     result: Option<Type>,
     induction: Option<LocalId>,
     index_bounds: BTreeMap<LocalId, IndexBounds>,
@@ -493,11 +511,35 @@ impl Body<'_, '_> {
                 .callable
                 .as_ref()
                 .map(|(_, sig)| sig.clone()),
+            // A function pointer can satisfy an owned contract without
+            // changing its representation (including on incoming join edges).
+            Type::FnPointer(sig) => Some(CallableSignature {
+                owned: true,
+                ..(**sig).clone()
+            }),
             _ => callable_signature(ty).cloned(),
         }
     }
 
     fn expect(&self, span: Span, actual: &Type, expected: Option<&Type>) -> Result<()> {
+        if matches!(expected, Some(Type::Callable(want)) if want.owned)
+            && closure::is_scoped_callable(actual)
+        {
+            return Err(call::owned_callback_error(span));
+        }
+        if matches!(expected, Some(Type::FnPointer(_))) && closure::is_scoped_callable(actual) {
+            return Err(Diagnostic::invalid(
+                "V1005",
+                "scoped callable cannot escape as a function pointer",
+            )
+            .at(span));
+        }
+        if let Some(Type::FnPointer(want)) = expected
+            && want.owned
+            && matches!(actual, Type::Closure(_) | Type::Opaque(..))
+        {
+            return self.expect(span, actual, Some(&Type::Callable(want.clone())));
+        }
         if let Some(Type::Callable(want)) = expected
             && let Some(got) = self.callable_signature(actual)
             && want

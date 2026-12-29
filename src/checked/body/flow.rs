@@ -346,16 +346,31 @@ impl Body<'_, '_> {
             if kind == "continue" {
                 return Ok(self.route_exit(span, Exit::Continue(id), None));
             }
-            let hint = self.loops[index].result.clone();
+            let context = &self.loops[index];
+            let hint = context.expected.clone();
+            let sibling = context.result.clone();
+            let call = hint.context();
             let value = value
-                .map(|value| self.value(value, hint.as_ref()))
+                .map(|value| {
+                    let expected = call
+                        .exact()
+                        .or_else(|| super::join::sibling_hint(sibling.as_ref()?, value));
+                    self.join_value(value, call, expected)
+                })
                 .transpose()?
                 .map(Box::new);
             let ty = value.as_ref().map_or(&Type::Void, |value| &value.ty);
-            self.expect(span, ty, hint.as_ref())?;
             if *ty != Type::Never {
-                self.loops[index].breaks = true;
-                self.loops[index].result = Some(ty.clone());
+                // Checking the operand may itself have added another exit.
+                let context = &self.loops[index];
+                self.expect(span, ty, call.exact())?;
+                let result = self.join(
+                    context.result.as_ref().unwrap_or(&Type::Never),
+                    ty,
+                    call.exact(),
+                    span,
+                )?;
+                self.loops[index].result = Some(result);
             }
             return Ok(self.route_exit(span, Exit::Break(id), value));
         }

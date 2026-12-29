@@ -415,6 +415,85 @@ impl Checker<'_> {
         });
     }
 
+    fn visible_path(
+        &self,
+        span: Span,
+        name: &str,
+        selected: impl Fn(Declaration) -> bool,
+    ) -> Option<String> {
+        let resolves = |path: &[&str]| {
+            self.lookup_decl(span, path)
+                .ok()
+                .flatten()
+                .is_some_and(&selected)
+        };
+        let file = self.hir.files.get(&span.file)?;
+        if resolves(&[name]) {
+            return Some(name.to_owned());
+        }
+        let module = &self.hir.modules[&file.module];
+        let bindings = file
+            .local_imports(span.start)
+            .flat_map(|scope| &scope.bindings)
+            .chain(&file.imports)
+            .chain(&module.exports);
+        for (alias, _) in bindings {
+            if resolves(&[alias]) {
+                return Some(alias.clone());
+            }
+            if resolves(&[alias, name]) {
+                return Some(format!("{alias}.{name}"));
+            }
+        }
+        None
+    }
+
+    pub(in crate::checked) fn function_path(&self, span: Span, id: FnId) -> String {
+        let name = &self.checked.functions[id.0].name;
+        self.visible_path(
+            span,
+            name,
+            |d| matches!(d, Declaration::Function(f) if f == id),
+        )
+        .unwrap_or_else(|| name.clone())
+    }
+
+    /// Return the call-site spelling and any import needed to introduce it.
+    pub(in crate::checked) fn trait_path(
+        &self,
+        span: Span,
+        id: TraitId,
+    ) -> (String, Option<String>) {
+        let name = &self.checked.traits[id.0].name;
+        if let Some(path) = self.visible_path(
+            span,
+            name,
+            |d| matches!(d, Declaration::Trait(t) if t == id),
+        ) {
+            return (path, None);
+        }
+        // Implied bounds need not have an import (e.g. Real implies std.ops.Add).
+        for (module, members) in &self.standard {
+            if matches!(members.get(name), Some(Declaration::Trait(t)) if *t == id) {
+                let mut alias = format!("Std{name}");
+                let mut suffix = 2;
+                while !matches!(self.lookup(span, std::iter::once(alias.as_str())), Ok(None)) {
+                    alias = format!("Std{name}{suffix}");
+                    suffix += 1;
+                }
+                let import = format!("import std.{module}.{{{name} as {alias}}}");
+                return (alias, Some(import));
+            }
+        }
+        let definition = &self.checked.traits[id.0];
+        if let Some(file) = self.hir.files.get(&definition.span.file)
+            && let Some(module) = file.module.file_stem()
+        {
+            return (format!("{}.{name}", module.to_string_lossy()), None);
+        }
+        (name.clone(), None)
+    }
+
     /// Collect all traits currently in scope for dot-method resolution in `file`.
     /// Note (Ch 1): A module alias alone brings none of its traits into scope.
     pub(in crate::checked) fn traits_in_scope(&self, file: FileId) -> Vec<TraitId> {

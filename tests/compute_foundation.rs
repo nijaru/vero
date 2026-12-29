@@ -38,6 +38,441 @@ fn expect_failure(out: Output, needle: &str) {
 }
 
 #[test]
+fn imported_polynomial_accepts_nominals_scalars_and_multiple_vector_widths() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/math")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'app'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/math/lib.vro"),
+        r#"import std.ops.{Add, Mul}
+pub fn poly[T: Add + Mul](x: T, a: T, b: T, c: T) -> T { return (a * x + b) * x + c }
+"#,
+    )
+    .unwrap();
+    fs::write(root.join("src/main.vro"), r#"import .math.poly
+import std.ops.{Add, Sub, Mul, Div, Neg, BitAnd}
+import std.simd.{Simd, SimdLane}
+struct Dual { v: int, d: int }
+impl Add for Dual { fn add(self, y: Self) -> Self { return Dual { v: self.v + y.v, d: self.d + y.d } } }
+impl Mul for Dual { fn mul(self, y: Self) -> Self { return Dual { v: self.v * y.v, d: self.d * y.v + self.v * y.d } } }
+struct Complex { r: int, i: int }
+impl Add for Complex { fn add(self, y: Self) -> Self { return Complex { r: self.r + y.r, i: self.i + y.i } } }
+impl Mul for Complex { fn mul(self, y: Self) -> Self { return Complex { r: self.r * y.r - self.i * y.i, i: self.i * y.r + self.r * y.i } } }
+fn supports_add[T]() -> bool { return comptime if T implements Add { true } else { false } }
+fn eval_w[const N: int](x: Simd[f32, N]) -> Simd[f32, N] { return poly(x, x, x, x) }
+fn via_real[T: Real](x: T) -> T { return poly(x, x, x, x) }
+fn real_ops[T: Real](x: T) -> T { return Neg.neg(Div.div(Sub.sub(x, x), x)) }
+portable fn square[T: Real](x: T) -> T { return x * x }
+fn lanes[T: SimdLane, const N: int](x: Simd[T, N]) -> Simd[T, N] { return Div.div(Sub.sub(poly(x, x, x, x), x), x) }
+fn bits[T: SimdLane + BitAnd, const N: int](x: Simd[T, N]) -> Simd[T, N] { return BitAnd.bit_and(x, x) }
+fn main() {
+    assert(poly(2.0f64, 1.0, 2.0, 3.0) == 11.0)
+    let d = poly(Dual { v: 2, d: 1 }, Dual { v: 1, d: 0 }, Dual { v: 2, d: 0 }, Dual { v: 3, d: 0 })
+    assert(d.v == 11 and d.d == 6)
+    let z = poly(Complex { r: 0, i: 1 }, Complex { r: 1, i: 0 }, Complex { r: 2, i: 0 }, Complex { r: 3, i: 0 })
+    assert(z.r == 2 and z.i == 2)
+    assert(supports_add.[Simd[f32, 1]]() and supports_add.[Simd[f32, 4]]())
+    assert(not supports_add.[bool]())
+    assert(eval_w.[1](2.0f32) == 14.0)
+    assert((eval_w.[3](Simd.splat(2.0)) == 14.0).all())
+    let v = Simd.[f32, 4].splat(2.0)
+    assert((eval_w(v) == 14.0).all())
+    assert((eval_w.[64](Simd.splat(2.0)) == 14.0).all())
+    assert(via_real(2.0) == 14.0 and (via_real(v) == 14.0).all())
+    assert((real_ops(v) == 0.0).all() and (square(v) == 4.0).all())
+    let i = Simd.[i32, 4].splat(2)
+    assert((lanes(i) == 6).all() and (bits(i) == i).all())
+}
+"#).unwrap();
+    for action in ["check", "run"] {
+        expect_success(
+            Command::new(env!("CARGO_BIN_EXE_vero"))
+                .current_dir(root)
+                .arg(action)
+                .output()
+                .unwrap(),
+        );
+    }
+}
+
+#[test]
+fn homogeneous_operator_witnesses_match_direct_lane_operations() {
+    let ops = [
+        ("Add", "add", "+"),
+        ("Sub", "sub", "-"),
+        ("Mul", "mul", "*"),
+        ("Div", "div", "/"),
+        ("Neg", "neg", "-"),
+        ("Rem", "rem", "%"),
+        ("BitAnd", "bit_and", "&"),
+        ("BitOr", "bit_or", "|"),
+        ("BitXor", "bit_xor", "^"),
+        ("BitNot", "bit_not", "~"),
+        ("Shl", "shl", "<<"),
+        ("Shr", "shr", ">>"),
+    ];
+    let mut source = String::from(
+        "import std.simd.Simd\nimport std.ops.{Add, Sub, Mul, Div, Neg, Rem, BitAnd, BitOr, BitXor, BitNot, Shl, Shr}\n",
+    );
+    for (tr, method, op) in ops {
+        let expr = if matches!(tr, "Neg" | "BitNot") {
+            format!("{op}x")
+        } else {
+            format!("x {op} y")
+        };
+        source.push_str(&format!(
+            "fn via_{method}[T: {tr}](x: T, y: T) -> T {{ return {expr} }}\n"
+        ));
+    }
+    source.push_str("fn main() {\n");
+    for (lane, width) in [
+        ("f32", 4),
+        ("f64", 2),
+        ("i32", 1),
+        ("i32", 3),
+        ("i32", 4),
+        ("i32", 64),
+        ("u8", 4),
+    ] {
+        let float = lane.starts_with('f');
+        let suffix = if float { ".0" } else { "" };
+        source.push_str(&format!("{{ let x = Simd.[{lane}, {width}].splat(7{suffix}); let y = Simd.[{lane}, {width}].splat(2{suffix})\n"));
+        for (tr, method, op) in ops {
+            if (float && !matches!(tr, "Add" | "Sub" | "Mul" | "Div" | "Neg"))
+                || (lane == "u8" && tr == "Neg")
+            {
+                continue;
+            }
+            let (expr, args) = if matches!(tr, "Neg" | "BitNot") {
+                (format!("{op}x"), "x")
+            } else {
+                (format!("x {op} y"), "x, y")
+            };
+            let all = if width == 1 { "" } else { ".all()" };
+            source.push_str(&format!("assert(({tr}.{method}({args}) == ({expr})){all})\nassert((via_{method}(x, y) == ({expr})){all})\n"));
+        }
+        source.push_str("}\n");
+    }
+    source.push_str("}\n");
+    for action in ["check", "run"] {
+        expect_success(invoke(action, &source, &[]));
+    }
+}
+
+#[test]
+fn generic_lane_syntax_and_dot_lookup_use_operator_evidence() {
+    let mut source = String::from(
+        r#"import std.simd.{Simd, SimdLane}
+import std.ops.{Add, Sub, Mul, Div, Neg, Rem, BitAnd, BitOr, BitXor, BitNot, Shl, Shr}
+fn one[T: SimdLane](x: Simd[T, 1]) { let _ = Add.add(x, x) }
+fn three[T: SimdLane](x: Simd[T, 3]) { let _ = Add.add(x, x) }
+fn many[T: SimdLane, const N: int](x: Simd[T, N]) { let _ = Add.add(x, x) }
+fn lane[T: SimdLane](x: T) -> T { return x.add(x).sub(x).mul(x).div(x) }
+fn real[T: Real](x: T) -> T { return x.add(x).sub(x).mul(x).div(x).neg() }
+fn bits[T: SimdLane + BitAnd](x: Simd[T, 4]) -> Simd[T, 4] { return x & x }
+"#,
+    );
+    let mut main = String::from(
+        r#"fn main() {
+    let x = Simd.[i32, 4].splat(2)
+    one.[i32](2); three(Simd.[i32, 3].splat(2)); many(x)
+    assert(lane(2) == 2 and real(2.0) == -2.0)
+    assert((bits(x) == x).all())
+"#,
+    );
+    for (tr, op) in [
+        ("Neg", "-"),
+        ("BitNot", "~"),
+        ("Rem", "%"),
+        ("BitAnd", "&"),
+        ("BitOr", "|"),
+        ("BitXor", "^"),
+        ("Shl", "<<"),
+        ("Shr", ">>"),
+    ] {
+        let unary = matches!(tr, "Neg" | "BitNot");
+        let expr = if unary {
+            format!("{op}x")
+        } else {
+            format!("x {op} x")
+        };
+        let update = if unary {
+            String::new()
+        } else {
+            format!("var y = x; y {op}= x; assert((y == ({expr})).all());")
+        };
+        source.push_str(&format!("fn use_{tr}[T: SimdLane + {tr}](x: Simd[T, 4]) -> Simd[T, 4] {{ {update} return {expr} }}\n"));
+        main.push_str(&format!("assert((use_{tr}(x) == ({expr})).all())\n"));
+    }
+    source.push_str(&main);
+    source.push('}');
+    expect_success(invoke("inspect", &source, &["--mir"]));
+    for tool in ["check", "run"] {
+        expect_success(invoke(tool, &source, &[]));
+    }
+}
+
+#[test]
+fn branch_local_lane_operators_specialize_for_vectors_and_scalars() {
+    let source = r#"import std.simd.{Simd, SimdLane}
+import std.ops.BitAnd
+fn bits[T: SimdLane, const N: int](x: Simd[T, N], y: T) -> Simd[T, N] {
+    comptime if T implements BitAnd {
+        var z = x & x
+        z &= z
+        z &= y
+        return z
+    } else { return x }
+}
+fn one[T: SimdLane](x: Simd[T, 1], y: T) -> T {
+    return comptime if T implements BitAnd { x & y } else { x }
+}
+fn on_vector[T: SimdLane](x: Simd[T, 4]) -> Simd[T, 4] {
+    return comptime if Simd.[T, 4] implements BitAnd { x & x } else { x }
+}
+fn conditional[T](x: T) {
+    comptime if T implements SimdLane {
+        var v = Simd.[T, 4].splat(x)
+        v += v
+        comptime if T implements BitAnd { v &= v }
+    }
+}
+fn main() {
+    assert((on_vector(Simd.[i32, 4].splat(2)) == 2).all())
+    assert((on_vector(Simd.[f32, 4].splat(2.0)) == 2.0).all())
+    conditional(3i32)
+    conditional(2.0f32)
+    conditional(true)
+    assert((bits(Simd.[i32, 4].splat(6), 3) == 2).all())
+    assert((bits(Simd.[f32, 4].splat(6.0), 3.0) == 6.0).all())
+    assert(bits.[i32, 1](6, 3) == 2)
+    assert(bits.[f32, 1](6.0, 3.0) == 6.0)
+    assert(one.[i32](6, 3) == 2)
+    assert(one.[f32](6.0, 3.0) == 6.0)
+}"#;
+    expect_success(invoke("inspect", source, &["--mir"]));
+    expect_success(invoke("run", source, &[]));
+    for ty in ["Simd[f32, 4]", "Simd[f32, 1]", "Simd[T, 4]", "Simd[T, 1]"] {
+        let bad = format!(
+            "import std.simd.{{Simd, SimdLane}}\nfn bad[T: SimdLane](x: {ty}) {{ let _ = x & x }}\nfn main() {{}}"
+        );
+        expect_failure(invoke("check", &bad, &[]), "operator is not available");
+    }
+}
+
+#[test]
+fn simd_operator_witnesses_keep_checked_arithmetic_and_trait_limits() {
+    for (call, trap) in [
+        ("Add.add(x, Simd.[i32, 4].splat(1))", "integer overflow"),
+        (
+            "Shl.shl(x, Simd.[i32, 4].splat(32))",
+            "shift count out of bounds",
+        ),
+    ] {
+        let source = format!(
+            "import std.simd.Simd\nimport std.ops.{{Add, Shl}}\nfn main() {{ let x = Simd.[i32, 4].splat(i32.max); let _ = {call} }}"
+        );
+        expect_success(invoke("check", &source, &[]));
+        expect_failure(invoke("run", &source, &[]), trap);
+    }
+    for (lane, tr) in [
+        ("u8", "Neg"),
+        ("f32", "Rem"),
+        ("f32", "BitAnd"),
+        ("f32", "Equal"),
+        ("f32", "Order"),
+        ("f32", "PartialOrder"),
+    ] {
+        let source = format!(
+            "import std.simd.Simd\nimport std.ops.{tr}\nfn need[T: {tr}](x: T) {{}}\nfn bad(x: Simd[{lane}, 4]) {{ need(x) }}\nfn main() {{}}"
+        );
+        expect_failure(
+            invoke("check", &source, &[]),
+            &format!("does not implement {tr}"),
+        );
+    }
+    for (limit, reason) in [
+        ("portable", "no supported portable storage"),
+        ("pure", "requires a pure contract"),
+    ] {
+        let source = format!(
+            "import std.ops.{{Add, Mul}}\n{limit} fn poly[T: Add + Mul](x: T) -> T {{ return x * x + x }}\nfn main() {{}}"
+        );
+        expect_failure(invoke("check", &source, &[]), reason);
+    }
+    expect_failure(
+        invoke(
+            "check",
+            "import std.simd.Simd\nimport std.ops.Add\nimpl Add for Simd[f32, 4] { fn add(self, other: Self) -> Self { return self } }\nfn main() {}",
+            &[],
+        ),
+        "orphan",
+    );
+}
+
+#[test]
+fn comptime_width_evidence_is_local_and_specializes_only_live_chunks() {
+    let source = r#"
+import std.simd.Simd
+fn declared[const W: int](x: Simd[f32, const W + 1], xs: [f32]) {
+    let _ = xs.simd_chunks.[const W + 1]()
+}
+fn hull[const B: bool](xs: [f32]) {
+    let _ = xs.simd_chunks.[const if B { 1 } else { 64 }]()
+}
+fn run[const W: int](mut xs: [f32]) {
+    comptime if W >= 1 and W <= 64 {
+        var (c, t) = xs.simd_chunks.[W]()
+        for mut v in c { v = v + 1.0 }
+    }
+}
+fn nested[const W: int](mut xs: [f32]) {
+    comptime if W >= 1 { comptime if W <= 64 {
+        var (c, t) = xs.simd_chunks.[W]()
+        for mut v in c { v = v + 1.0 }
+    } }
+    comptime if W == 4 {
+        var (c, t) = xs.simd_chunks.[W]()
+        for mut v in c { v = v + 1.0 }
+    }
+    comptime if W < 1 or W > 64 { return } else {
+        var (c, t) = xs.simd_chunks.[W]()
+        for mut v in c { v = v + 1.0 }
+    }
+}
+fn indexed[const W: Index[64]](mut xs: [f32]) -> int {
+    var (c, t) = xs.simd_chunks.[const W + 1]()
+    var count = 0
+    for mut v in c { v = v + 1.0; count += 1 }
+    return count
+}
+fn twice[const W: int](mut xs: [f32]) {
+    comptime if W >= 1 and W <= 32 {
+        var (c, t) = xs.simd_chunks.[const W * 2]()
+        for mut v in c { v = v + 1.0 }
+    }
+}
+fn reversed[const W: int](xs: [f32]) {
+    let _ = xs.simd_chunks.[const if W == 0 { 1 } else { 4 }]()
+    comptime if W != 0 and W >= 0 and W <= 64 { let _ = xs.simd_chunks.[W]() }
+    comptime if W >= 0 and W != 0 and W <= 64 { let _ = xs.simd_chunks.[W]() }
+    comptime if not (W == 0 or W < 0 or W > 64) { let _ = xs.simd_chunks.[W]() }
+    comptime for i in 0..3 {
+        comptime if W >= 1 and W <= 64 and i == 1 { let _ = xs.simd_chunks.[W]() }
+    }
+    comptime if not (0 > W or 64 < W) and W != 0 { let _ = xs.simd_chunks.[W]() }
+    comptime if 1 <= W and 64 >= W { let _ = xs.simd_chunks.[const 65 - W]() }
+    comptime if W + 0 == 4 { let _ = xs.simd_chunks.[const W + 0]() }
+    comptime if W >= 1 and W <= 64 { let _ = xs.simd_chunks.[const -W + 65]() }
+}
+fn main() {
+    var xs: Array[f32, 64] = [0.0; 64]
+    run.[0](mut xs)
+    run.[65](mut xs)
+    assert(xs[0] == 0.0)
+    run.[4](mut xs)
+    nested.[4](mut xs)
+    twice.[2](mut xs)
+    reversed.[4](xs)
+    declared.[3](Simd.splat(1.0), xs)
+    hull.[true](xs)
+    hull.[false](xs)
+    assert(xs[63] == 5.0)
+    assert(indexed.[0](mut xs) == 64)
+    assert(indexed.[3](mut xs) == 16)
+    assert(indexed.[63](mut xs) == 1)
+    assert(xs[0] == 8.0)
+}
+"#;
+    for action in ["check", "run"] {
+        expect_success(invoke(action, source, &[]));
+    }
+}
+
+#[test]
+fn conflicting_singleton_widths_reject_both_comparison_orders() {
+    for (v, comparison) in [
+        (0, "V == W"),
+        (0, "W == V"),
+        (0, "V > W"),
+        (0, "W < V"),
+        (4, "V != W"),
+        (4, "W != V"),
+    ] {
+        let source = format!(
+            "fn bad[const W: int, const V: int](xs: [f32]) {{
+                comptime if W == 4 and V == {v} and {comparison} {{
+                    let _ = xs.simd_chunks.[W]()
+                }}
+            }}\nfn main() {{}}"
+        );
+        let out = invoke("check", &source, &[]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("SIMD width"),
+            "{source}: {err}"
+        );
+    }
+}
+
+#[test]
+fn insufficient_or_contradictory_width_evidence_fails_before_specialization() {
+    for (ty, guard, width) in [
+        ("int", "", "W"),
+        ("int", "comptime if W >= 0 and W <= 64", "W"),
+        ("int", "comptime if W >= 1 and W <= 65", "W"),
+        ("int", "comptime if W >= 1", "W"),
+        ("int", "comptime if W == 0", "W"),
+        ("int", "comptime if W == 65", "W"),
+        ("int", "comptime if W == 0 and W == 4", "W"),
+        ("int", "comptime if W == 4 and 0 == W", "W"),
+        ("int", "comptime if W == 4 and 0 + 0 == W", "W"),
+        ("int", "comptime if W == 4 and (0 / 1) == W", "W"),
+        ("int", "comptime if W == 4 and (0 % 1) == W", "W"),
+        ("int", "comptime if W == 4 and (0 & 1) == W", "W"),
+        ("int", "comptime if W == 4 and W == 0 + 0", "W"),
+        ("int", "", "const if W + 1 == 0 { 1 } else { 4 }"),
+        ("int", "", "const if 1 / W == 0 { 1 } else { 4 }"),
+        ("int", "", "const if 1 % W == 0 { 1 } else { 4 }"),
+        ("int", "", "const if 1 << W == 0 { 1 } else { 4 }"),
+        ("int", "", "const if W == 4 { 4 } else { 65 }"),
+        ("Index[64]", "", "const W + 0"),
+        ("int", "comptime if W == 4 {} else", "W"),
+        ("int", "comptime if W == 4 {};", "W"),
+        ("Index[64]", "", "W"),
+        ("Index[65]", "", "const W + 1"),
+        ("int", "comptime if W >= 0", "const W + 1"),
+        ("int", "comptime if W >= 0", "const (W + 1) * 0 + 4"),
+        ("int", "if W >= 1 and W <= 64", "W"),
+    ] {
+        let stmt = format!("let _ = xs.simd_chunks.[{width}]()");
+        let body = if guard.is_empty() {
+            stmt
+        } else {
+            format!("{guard} {{ {stmt} }}")
+        };
+        for call in ["", "bad.[4]([1.0])"] {
+            let source =
+                format!("fn bad[const W: {ty}](xs: [f32]) {{ {body} }}\nfn main() {{ {call} }}");
+            let out = invoke("check", &source, &[]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success()
+                    && err.contains("V1010")
+                    && (err.contains("SIMD width")
+                        || (ty == "Index[64]" && err.contains("expected int, found Index[64]"))),
+                "{source}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn physics_table_energy_runs_natively() {
     let specimen = include_str!("specimens/physics-table/main.vro");
     let energy = specimen.split("portable fn energy").nth(1).unwrap();

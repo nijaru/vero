@@ -287,7 +287,7 @@ impl Instance<'_, '_> {
                     .spec
                     .call_site
                     .replace(self.cx.input.source.span(inst.origin));
-                let p = self.call(&s.calls[*id]);
+                let p = self.call(&s.calls[*id])?;
                 self.spec.call_site = old;
                 let never = p.return_ty == Type::Never;
                 let unit = p.return_ty == Type::Void;

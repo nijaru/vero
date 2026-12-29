@@ -178,6 +178,10 @@ as `T.name(...)` when `T`'s declared bounds uniquely provide it; the call is
 checked once against those bounds and dispatched per instantiation. A method
 with a receiver is called on a value, or qualified with the trait name and an
 explicit receiver. An ambiguous or undeclared associated name rejects.
+Dot lookup does not choose between trait implementations by typing the
+remaining arguments. If both `Encode[u8]` and `Encode[int]` supply `code`,
+write `Encode.[u8].code(s, 3)` to give `3` the intended type. Spell the
+receiver access explicitly, as in `Write.[int].put(mut s, 3)`.
 
 An implementation belongs in the defining module of the trait or the nominal
 type. Aliases do not change ownership of an implementation. Implementations
@@ -217,8 +221,9 @@ method is an ordinary call, not a traversal implementation. Built-in
 storage and range traversal need no cursor implementation.
 
 Advance once per step until `None`. `Some(item)` enters the body. With
-`Cursor[Result[T, E]]`, even `Some(Err(e))` is an item: use `let x = item?`
-to propagate or match it to recover. The producer specifies whether an
+`Cursor[Result[T, E]]`, even `Some(Err(e))` is an item. Use
+`let x = (take item)?` to propagate or match it to recover. `item?` alone
+requires a `Copy` result. The producer specifies whether an
 error advances. A method returning `Item? ! E` instead needs an explicit
 head such as `for let Some(x) = scan.next()? { ... }`.
 
@@ -275,7 +280,16 @@ bound without fixing its associated error. See [core traits](../stdlib/core.md#c
 `BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl`, and `Shr`.
 For nominal operands these are homogeneous operations on `Storable`
 values. There is no overload search, implicit conversion or arbitrary
-output type. Built-in scalar, Index and SIMD rules are unchanged.
+output type. `Simd[T, N]` implements the homogeneous arithmetic and bit
+traits of its lane `T`. Every `SimdLane` supports `Add`, `Sub`, `Mul` and
+`Div` as a scalar and in a vector. The sealed `Real` bound implies those
+four traits and `Neg` for both scalars and vectors. Open operator bounds alone do not
+promise `pure` or `portable` implementations.
+
+Vector comparisons produce `Mask[N]`, not a scalar answer. They do not
+supply `Equal`, `PartialOrder` or `Order`. At width one the ordinary
+scalar rules apply because `Simd[T, 1]` is `T`.
+
 Compound assignment evaluates its left place once before the right operand.
 The right operand may read that place (`x += x`, `i += offsets[i]`) but
 cannot move it, change it, or invalidate its storage. The write requires
@@ -309,7 +323,17 @@ compile time reports `implementation_limit`.
 
 The checker checks both arms once under the facts established by their
 outcomes. For example, the true arm of `comptime if T implements Copy` can
-use `T: Copy`.
+use `T: Copy`. Integer comparisons can establish an inclusive range
+or an exact value inside an arm. A true `and` establishes both operands;
+a false `or` establishes both negations. `not` reverses the outcome.
+For example, `W >= 1 and W <= 64` proves a valid SIMD width in the true
+arm. An ordinary runtime `if` does not provide this evidence.
+
+A bounded parameter also supplies a range: `const W: Index[64]` makes
+`const W + 1` a valid width. The proof requires a nonempty range and
+representable intermediate results. Specialization selects the arm
+without rechecking the generic body.
+
 Each arm satisfies the surrounding access and result contract. Only the
 selected arm executes or contributes code.
 

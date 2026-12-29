@@ -325,8 +325,8 @@ impl Body<'_, '_> {
             child.loops.push(LoopContext {
                 id,
                 label: label.clone(),
-                breaks: false,
-                result: Some(Type::Void),
+                expected: BreakHint::Exact(Some(Type::Void)),
+                result: None,
                 induction: None,
                 index_bounds: BTreeMap::new(),
             });

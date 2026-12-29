@@ -37,6 +37,357 @@ fn reject(source: &str, code: &str, diagnostic: &str) {
 }
 
 #[test]
+fn callback_joins_check_modes_before_pointer_formation() {
+    reject(
+        "fn save(f: own () -> int) {}\nfn main() { save({ || 1 }) }",
+        "V1005",
+        "expected owned callable",
+    );
+    for arg in [
+        "{ once || 1 }",
+        "if b { own once || 1 } else { inc }",
+        "if b { own mut || 1 } else { inc }",
+    ] {
+        reject(
+            &format!(
+                "fn twice(f: () -> int) -> int {{ return f() + f() }}\nfn inc() -> int {{ return 2 }}\nfn bad(b: bool) {{ let _ = twice({arg}) }}\nfn main() {{}}"
+            ),
+            "V1010",
+            "invocation mode",
+        );
+    }
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"fn inc() -> int { return 2 }
+fn run_once(f: once () -> int) -> int { return f() }
+fn run_mut(f: own mut () -> int) -> int { return f() + f() }
+fn test(b: bool) {
+    assert(run_once(if b { once || 1 } else { inc }) == 1)
+    assert(run_mut(if b { own mut || 1 } else { inc }) == 2)
+}
+fn main() { test(true) }"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn owned_joins_keep_one_environment_or_select_a_pointer() {
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"fn inc(x: int) -> int { return x + 1 }
+fn dec(x: int) -> int { return x - 1 }
+fn own_it(f: own (int) -> int) -> int { return f(1) }
+fn make(n: int) -> (int) -> int { return { take(n) |x| x + n } }
+fn guarded(n: int, b: bool) -> (int) -> int { return if b { take(n) |x| x + n } else { trap() } }
+fn make_fn(b: bool) -> (int) -> int { return if b { inc } else { dec } }
+fn main() {
+    assert(own_it(if true { inc } else { inc }) == 2)
+    assert(own_it(if false { inc } else { dec }) == 0)
+    assert(own_it({ inc }) == 2)
+    assert(make(3)(1) == 4 and guarded(4, true)(1) == 5)
+    assert(make_fn(false)(1) == 0)
+}"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["check", "main.vro"]));
+    success(vero(
+        dir.path(),
+        &["inspect", "--mir", "--decl", "main", "main.vro"],
+    ));
+    success(vero(dir.path(), &["run", "main.vro"]));
+    reject(
+        "fn make(n: int, b: bool) -> (int) -> int { return if b { take(n) |x| x + n } else { take(n) |x| x - n } }\nfn main() {}",
+        "V1010",
+        "expected",
+    );
+}
+
+#[test]
+fn loop_callback_contract_is_not_a_concrete_exit_type() {
+    for (first, last) in [("inc", "own |x| x + k"), ("own |x| x + k", "inc")] {
+        reject(
+            &format!(
+                r#"fn inc(x: int) -> int {{ return x + 1 }}
+fn apply(f: own (int) -> int) -> int {{ return f(1) }}
+fn bad(k: int, b: bool) -> int {{
+    return apply({{ for {{ if b {{ break {first} }}; break {last} }} }})
+}}
+fn main() {{}}"#
+            ),
+            "V1010",
+            "expected",
+        );
+    }
+    inspect_and_run(
+        r#"fn apply(f: own (int) -> int) -> int { return f(1) }
+fn exercise(k: int) -> int { return apply({ for { break own |x| x + k } }) }
+fn main() { assert(exercise(3) == 4) }"#,
+        "exercise",
+    );
+}
+
+#[test]
+fn mutable_accessor_pointer_slots_are_invariant() {
+    for result in [
+        "fn(s: Str) -> Str from value s",
+        "unsafe fn(s: Str) -> Str from ()",
+    ] {
+        reject(
+            &format!(
+                r#"struct Cell {{ f: fn(s: Str) -> Str from () }}
+impl Cell {{ accessor always slot(mut self) -> mut {result} {{ yield mut self.f }} }}
+fn main() {{}}"#
+            ),
+            "V1010",
+            "exact signature",
+        );
+    }
+}
+
+#[test]
+fn loop_pointer_joins_retain_dependencies_in_both_orders() {
+    for (first, last) in [("w", "n"), ("n", "w")] {
+        reject(
+            &format!(
+                r#"fn bad(b: bool, s: Str, w: fn(s: Str) -> Str from value s, n: fn(s: Str) -> Str from ()) -> Str from () {{
+    let f = for {{ if b {{ break {first} }}; break {last} }}
+    return f(s)
+}}
+fn main() {{}}"#
+            ),
+            "V1005",
+            "returned view",
+        );
+    }
+}
+
+fn inspect_and_run(source: &str, decl: &str) {
+    let dir = temp();
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    success(vero(
+        dir.path(),
+        &["inspect", "--mir", "--decl", decl, "main.vro"],
+    ));
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn pointer_join_edges_widen_to_sibling_or_callback_contract() {
+    inspect_and_run(
+        r#"fn empty(s: Str) -> Str from () { return "" }
+fn id(s: Str) -> Str from value s { return s }
+fn left(x: Str, y: Str) -> Str from value x { return x }
+fn right(x: Str, y: Str) -> Str from value y { return y }
+fn apply(f: (x: Str, y: Str) -> Str from (value x, value y)) -> Str from () { return f("L", "R") }
+fn exercise(b: bool) {
+    let n: fn(s: Str) -> Str from () = empty
+    let w: fn(s: Str) -> Str from value s = id
+    let f = if b { n } else { w }
+    let g = if b { w } else { n }
+    let h = for { if b { break n }; break w }
+    assert(f("a") == (if b { "" } else { "a" }))
+    assert(g("a") == (if b { "a" } else { "" }))
+    assert(h("a") == f("a"))
+    let l: fn(x: Str, y: Str) -> Str from value x = left
+    let r: fn(x: Str, y: Str) -> Str from value y = right
+    assert(apply(if b { l } else { r }) == (if b { "L" } else { "R" }))
+}
+fn main() { exercise(true); exercise(false) }"#,
+        "exercise",
+    );
+}
+
+#[test]
+fn partial_callback_hints_preserve_named_function_purity() {
+    let source = r#"pure fn inc(x: int) -> int { return x + 1 }
+pure fn dec(x: int) -> int { return x - 1 }
+fn use_it[R](f: pure (int) -> R) -> R { return f(2) }
+fn exercise(b: bool) {
+    let single = use_it({ inc })
+    let chosen = use_it(if b { inc } else { dec })
+    assert(single == 3 and chosen == (if b { 3 } else { 1 }))
+    let p: fn(int) -> int = inc
+    let q = if b { p } else { |x| x - 1 }
+    assert(q(2) == chosen)
+    let r = if b { p } else { if b { |x| x + 1 } else { |x| x - 1 } }
+    assert(r(2) == chosen)
+}
+fn main() { exercise(true); exercise(false) }"#;
+    inspect_and_run(source, "exercise");
+    for name in ["inc", "dec"] {
+        reject(
+            &source.replace(&format!("pure fn {name}"), &format!("fn {name}")),
+            "V1010",
+            "function declared pure",
+        );
+    }
+}
+
+#[test]
+fn pointer_value_widening_survives_mir_stores_and_returns() {
+    inspect_and_run(
+        r#"fn empty(s: Str) -> Str from () { return "" }
+fn widen(p: fn(s: Str) -> Str from ()) -> fn(s: Str) -> Str from value s {
+    var local: fn(s: Str) -> Str from value s = p
+    local = p
+    assert(local("abc") == "")
+    return p
+}
+fn main() { assert(widen(empty)("xyz") == "") }"#,
+        "widen",
+    );
+}
+
+#[test]
+fn pointer_dependencies_widen_only_as_values() {
+    let dir = temp();
+    let prefix = r#"fn empty(s: Str) -> Str from () { return "" }
+fn use_it(f: (x: Str) -> Str from value x) {}
+"#;
+    fs::write(dir.path().join("main.vro"), format!("{prefix}fn main() {{ let p: fn(s: Str) -> Str from () = empty; use_it(p); use_it({{ p }}); use_it(if true {{ p }} else {{ p }}) }}")).unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+    reject(
+        &format!(
+            "{prefix}fn update(mut f: fn(s: Str) -> Str from value s) {{}}\nfn main() {{ var p: fn(s: Str) -> Str from () = empty; update(mut p) }}"
+        ),
+        "V1010",
+        "exact signature",
+    );
+}
+
+#[test]
+fn partial_callback_hints_reach_only_value_tails() {
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"fn use_it[R](f: (int) -> R) -> R { return f(2) }
+fn check_only[R](f: (int) -> R) {}
+fn verify[const B: bool]() {
+    check_only(if true { |x| x + 1 } else { |x| x - 1 })
+    assert(use_it(if true { |x| x + 1 } else { |x| x - 1 }) == 3)
+    assert(use_it(match 1 { 0 => |x| x + 1, _ => |x| x - 1 }) == 1)
+    assert(use_it(comptime if B { |x| x + 1 } else { |x| x - 1 }) == 3)
+    assert(use_it({ |x| x + 1 }) == 3)
+    let repeated = use_it({ for { break |x| x + 1 } })
+    let direct = use_it(for { break |x| x - 1 })
+    assert(repeated == 3 and direct == 1)
+}
+fn main() { verify.[true]() }"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+    for (arm, reason) in [("x + k", "capture-free"), ("true", "expected")] {
+        reject(
+            &format!(
+                "fn use_it[R](f: (int) -> R) {{}}\nfn main() {{ let k = 3; use_it(if true {{ |x| {arm} }} else {{ |x| x - 1 }}) }}"
+            ),
+            "V1010",
+            reason,
+        );
+    }
+}
+
+#[test]
+fn inline_callback_joins_preserve_the_interface() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'calls'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/actions")).unwrap();
+    fs::write(
+        root.join("src/actions/lib.vro"),
+        r#"pub fn apply(n: int, f: (int) -> int) -> int { return f(n) }
+pub fn clean(f: pure (int) -> int) -> int { return f(10) }
+pub fn mobile(f: (own (int) -> int) + Send) -> int { return f(10) }
+pub fn owned(f: own (int) -> int) -> int { return f(10) }
+pub fn single(f: once (int) -> int) -> int { return f(10) }
+pub fn lend(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { return f(s) }
+pub fn independent(f: (x: Str) -> Str from ()) {}
+"#,
+    )
+    .unwrap();
+    let prefix = r#"import .actions.{apply, clean, mobile, owned, single, lend, independent}
+pure fn inc(x: int) -> int { return x + 1 }
+pure fn dec(x: int) -> int { return x - 1 }
+fn id(x: Str) -> Str from value x { return x }
+fn empty(x: Str) -> Str from () { return "" }
+"#;
+    let path = root.join("src/main.vro");
+    let caller = r#"fn selected[const B: bool]() -> int { return apply(10, comptime if B { inc } else { dec }) }
+fn verify(b: bool, k: int, want: int) {
+    let op = if b { inc } else { dec }
+    assert(apply(10, inc) == 11)
+    assert(apply(10, op) == want)
+    assert(apply(10, if b { inc } else { dec }) == want)
+    assert(apply(10, match k { 0 => inc, _ => dec }) == want)
+    assert(apply(10, { inc }) == 11)
+    assert(apply(10, if b { |x| x + 1 } else { dec }) == want)
+    assert(apply(10, if b { |x| x + 1 } else { |x| x - 1 }) == want)
+    assert(clean(if b { inc } else { dec }) == want)
+    assert(mobile(if b { inc } else { dec }) == want)
+    assert(owned(if b { inc } else { dec }) == want)
+    assert(single(if b { inc } else { dec }) == want)
+    assert(lend("word", if b { id } else { empty }) == (if b { "word" } else { "" }))
+}
+fn main() {
+    verify(true, 0, 11)
+    verify(false, 1, 9)
+    assert(selected.[true]() == 11 and selected.[false]() == 9)
+}
+"#;
+    fs::write(&path, format!("{prefix}{caller}")).unwrap();
+    success(vero(root, &["check"]));
+    success(vero(root, &["run"]));
+    for (body, reason) in [
+        (
+            "let k = 5; return apply(10, if b { |x| x + k } else { inc })",
+            "capture-free",
+        ),
+        ("return apply(10, { let y = 1; |x| x + y })", "capture-free"),
+        ("return apply(10, if b { f } else { inc })", "V1005"),
+        (
+            "let k = 5; let local = |x: int| x + k; return apply(10, if b { local } else { inc })",
+            "V1005",
+        ),
+        (
+            "return clean(if b { impure } else { inc })",
+            "declared pure",
+        ),
+        ("return apply(10, if b { update } else { inc })", "expected"),
+        (
+            "return apply(10, if b { flag } else { inc })",
+            "expected fn(int) -> int",
+        ),
+        (
+            "independent(if b { id } else { empty }); return 0",
+            "dependency",
+        ),
+        ("let op: (int) -> int = inc; return op(10)", "V0501"),
+    ] {
+        let caller = format!(
+            "{prefix}fn impure(x: int) -> int {{ return x }}
+fn update(mut x: int) -> int {{ return x }}
+fn flag(x: int) -> bool {{ return x > 0 }}
+fn bad(f: (int) -> int, b: bool) -> int {{ {body} }}
+fn main() {{}}"
+        );
+        fs::write(&path, caller).unwrap();
+        let out = vero(root, &["check"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains(reason),
+            "{body}: {err}"
+        );
+    }
+}
+
+#[test]
 fn independent_results_survive_helper_extraction_and_callback_adaptation() {
     let dir = temp();
     let root = dir.path();

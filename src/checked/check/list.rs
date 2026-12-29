@@ -219,6 +219,7 @@ impl Checker<'_> {
                 .into_iter()
                 .map(|id| (elem.clone(), vec![trait_ref(id)]))
                 .collect(),
+            ..Default::default()
         };
         let read = ("self", Read, owner.clone());
         let write = ("self", Mut, owner.clone());
@@ -418,7 +419,7 @@ impl Checker<'_> {
                 }
                 GenericParams {
                     params,
-                    predicates: vec![],
+                    ..Default::default()
                 }
             };
             self.collection_method(

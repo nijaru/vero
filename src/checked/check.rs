@@ -1674,7 +1674,7 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
     }
     Ok(GenericParams {
         params,
-        predicates: Vec::new(),
+        ..Default::default()
     })
 }
 #[derive(Clone)]
@@ -1734,7 +1734,7 @@ pub(super) fn expect_in(
         let expected_n = expected.normalize(program, generics);
         if actual_n != expected_n
             && actual_n != Type::Never
-            && !ffi::widens_safety(&expected_n, &actual_n)
+            && !expected_n.widens_pointer(&actual_n)
         {
             let mut error = invalid(
                 span,

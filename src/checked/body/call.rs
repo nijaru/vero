@@ -1637,47 +1637,16 @@ impl Body<'_, '_> {
         source: &ast::Expr,
         solved: &mut [Option<Type>],
     ) -> Result<CheckedArgument> {
-        let (mut operand, written) = argument_intent(source);
-        let arg = if let Type::Callable(sig) = &param.ty
-            && sig.owned
-        {
-            // A plain function has an empty environment. Check the invocation
-            // contract first, then establish ownership without adapting any
-            // borrowing closure or weakening its effects.
-            let mut invocation = param.clone();
-            let Type::Callable(hint) = &mut invocation.ty else {
-                unreachable!()
-            };
-            hint.owned = false;
-            let mut arg = self.check_trait_argument(&invocation, source, solved)?;
-            while let E::Group(inner) = &operand.kind {
-                operand = inner;
-            }
-            match &mut arg.value.ty {
-                Type::FnPointer(actual) => actual.owned = true,
-                Type::Closure(shape)
-                    if matches!(arg.value.kind, C::Closure(_))
-                        && shape.fields.is_empty()
-                        && matches!(
-                            operand.kind,
-                            E::Name(_) | E::Field(..) | E::Specialize(..)
-                        ) =>
-                {
-                    shape.signature.owned = true
-                }
-                _ => (),
-            }
-            if !self
+        let (_, written) = argument_intent(source);
+        let arg = self.check_trait_argument(param, source, solved)?;
+        if matches!(&param.ty, Type::Callable(sig) if sig.owned)
+            && (!self
                 .callable_signature(&arg.value.ty)
                 .is_some_and(|sig| sig.owned)
-                || matches!(&arg.value.ty, Type::Opaque(id, _) if self.program().opaques[id.0].dependent)
-            {
-                return Err(Diagnostic::invalid("V1005", "owned callable parameter requires an owned closure or plain function; a scoped callable cannot escape").at(source.span));
-            }
-            arg
-        } else {
-            self.check_trait_argument(param, source, solved)?
-        };
+                || matches!(&arg.value.ty, Type::Opaque(id, _) if self.program().opaques[id.0].dependent))
+        {
+            return Err(owned_callback_error(source.span));
+        }
         // Check escape permission before suggesting a transfer. Taking a
         // scoped loan cannot make its environment independent.
         if arg.acquisition == Acquisition::Move && matches!(param.ty, Type::Callable(_)) {
@@ -1686,7 +1655,7 @@ impl Body<'_, '_> {
         Ok(arg)
     }
 
-    fn partial_closure(
+    pub(super) fn partial_closure(
         &mut self,
         source: &ast::Expr,
         sig: &CallableSignature,
@@ -1742,6 +1711,36 @@ impl Body<'_, '_> {
             };
             let value = match &inner.kind {
                 E::Closure { .. } => self.partial_closure(inner, sig, solved)?,
+                // A lone owned literal already has a storable shape. Keep its
+                // identity so portable callers can check both preparation and
+                // invocation, rather than erasing it to an indirect pointer.
+                E::Block(source)
+                    if let Some(tail) = source.tail.as_deref()
+                        && matches!(
+                            tail.kind,
+                            E::Closure {
+                                mode: Some("own" | "own mut" | "own once"),
+                                ..
+                            }
+                        ) =>
+                {
+                    let block = self.block_statements(source)?;
+                    let literal = self.partial_closure(tail, sig, solved)?;
+                    if !sig.owned
+                        && matches!(&literal.ty, Type::Closure(shape) if !shape.fields.is_empty())
+                    {
+                        return Err(invalid(
+                            tail.span,
+                            "a native function pointer requires a capture-free closure",
+                        ));
+                    }
+                    let value = self.own(literal)?;
+                    let block = self.complete_block(block, value, None, source.span)?;
+                    self.node(inner.span, block.ty.clone(), C::Block(block))
+                }
+                E::Block(_) | E::If { .. } | E::Match { .. } | E::Comptime(_) | E::For { .. } => {
+                    self.expr_inner(inner, CallHint::Closure(sig, solved), false)?
+                }
                 _ if constructor => {
                     let result = partial_subst_and_norm(
                         self.program(),
@@ -1759,9 +1758,14 @@ impl Body<'_, '_> {
                 }
                 _ => {
                     let hint = match self.lookup_decl(inner)? {
-                        Some(Declaration::Function(id)) => Some(Type::Callable(Box::new(
-                            super::super::ffi::function_signature(&self.program().functions[id.0]),
-                        ))),
+                        Some(Declaration::Function(id)) => {
+                            Some(Type::Callable(Box::new(CallableSignature {
+                                owned: sig.owned,
+                                ..super::super::ffi::function_signature(
+                                    &self.program().functions[id.0],
+                                )
+                            })))
+                        }
                         _ => None,
                     };
                     self.expr(inner, hint.as_ref())?
@@ -1902,6 +1906,24 @@ impl Body<'_, '_> {
             .transpose()
     }
 
+    pub(super) fn check_pointer_slot(
+        &self,
+        intent: ParamIntent,
+        value: &CheckedExpr,
+        expected: Option<&Type>,
+    ) -> Result<()> {
+        if intent == ParamIntent::Mut
+            && let Some(want @ Type::FnPointer(_)) = expected
+            && self.normalize(want) != self.normalize(&value.ty)
+        {
+            return Err(invalid(
+                value.span,
+                "mutable function pointer slot requires an exact signature",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn verify_arg_type(
         &self,
         arg: &CheckedArgument,
@@ -1930,6 +1952,7 @@ impl Body<'_, '_> {
             _ => false,
         };
         if !coerced {
+            self.check_pointer_slot(intent.access(), &arg.value, Some(want))?;
             self.expect(arg.value.span, &arg.value.ty, Some(want))?;
         }
         Ok(())
@@ -2129,6 +2152,7 @@ impl Body<'_, '_> {
         })?;
         if intent == ParamIntent::Mut {
             value.require_storage()?;
+            self.check_pointer_slot(intent, &value, expected)?;
             if written.is_none()
                 && (matches!(value.kind, C::Place(_) | C::Project(..))
                     || matches!(expected, Some(Type::Callable(_) | Type::Dyn(_))))
@@ -2411,6 +2435,12 @@ fn with_related(mut error: Diagnostic, span: Span, label: String) -> Diagnostic 
         error.related.push((span, label));
     }
     error
+}
+
+pub(super) fn owned_callback_error(span: Span) -> Diagnostic {
+    Diagnostic::invalid("V1005", "expected owned callable, found scoped callable")
+        .at(span)
+        .hint("This contract requires an owned closure or plain function; a scoped callable cannot escape.")
 }
 
 fn attach_param(error: Diagnostic, param_decl: Option<(Span, &str)>) -> Diagnostic {

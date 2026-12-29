@@ -43,7 +43,7 @@ impl Checker<'_> {
         TypeEnv::from_generics(
             GenericParams {
                 params,
-                predicates: Vec::new(),
+                ..Default::default()
             },
             Some(Type::Param(0)),
         )

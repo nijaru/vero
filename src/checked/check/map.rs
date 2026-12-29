@@ -65,7 +65,7 @@ impl Checker<'_> {
                             const_ty: None,
                             default: None,
                         }],
-                        predicates: vec![],
+                        ..Default::default()
                     },
                     params: vec![
                         param(0, "self", ParamIntent::Read, Type::Param(0)),

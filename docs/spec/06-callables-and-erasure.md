@@ -211,6 +211,20 @@ or through a pointer.
 
 A function supplies a pointer of the same signature, ABI, and safety.
 A capture-free closure can supply a matching safe native pointer.
+A block tail, `if`, `match`, `comptime if` or loop `break` supplying a
+callback must produce a storable value. For example,
+`apply(10, if b { |x| x + 1 } else { dec })` uses the callback signature
+to infer `x` and selects a function pointer. A scoped callable parameter
+or a closure that borrows its environment cannot escape this way. An
+owned callback can instead carry one concrete environment, but different
+environments cannot join as a pointer.
+
+A pointer value can widen its declared set of result sources. For example,
+a pointer returning `Str from ()` can supply a callback that allows the
+result to depend on its input. A writable pointer slot requires an exact
+signature: widening it would let the callee store a function that breaks
+the original contract.
+
 A safe native pointer can also coerce to a matching unsafe native
 pointer. Converting an unsafe native or C pointer to a safe native
 pointer rejects. Differing ABIs never coerce.

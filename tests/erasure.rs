@@ -192,7 +192,7 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
         ),
         (
             "fn bad() -> Box[own () -> int] { let n = 1; return Box.new(|| n) catch _ => trap() }",
-            "found closure ()",
+            "expected owned callable, found scoped callable",
             "|| n",
         ),
         (

@@ -445,7 +445,7 @@ impl Body<'_, '_> {
                 .fold(original.ty.clone(), |ty, index| {
                     ty.project_field(child.program(), &child.env.generics, *index)
                 });
-            if matches!(expected, Some(Type::FnPointer(_))) {
+            if matches!(expected, Some(Type::FnPointer(want)) if !want.owned || !owned) {
                 return Err(invalid(
                     site,
                     "a native function pointer requires a capture-free closure",
@@ -697,7 +697,9 @@ impl Body<'_, '_> {
             }
         }
         let fun = FnId(child.checker.checked.functions.len());
-        let generics = child.env.generics.clone();
+        let mut generics = child.env.generics.clone();
+        generics.const_bounds.clear();
+        generics.const_ne.clear();
         let type_args = generics
             .params
             .iter()
@@ -779,12 +781,10 @@ impl Body<'_, '_> {
                 .action_bounds
                 .insert(fun, ActionBound::Pure);
         }
-        if matches!(expected, Some(Type::FnPointer(_))) {
-            let ty = Type::FnPointer(Box::new(CallableSignature {
-                owned: false,
-                mode: CallableMode::Serial,
-                ..signature
-            }));
+        if let Some(Type::FnPointer(want)) = expected
+            && env_len == 0
+        {
+            let ty = pointer_signature(signature, want, span)?;
             child.expect(span, &ty, expected)?;
             return Ok(child.node(span, ty, C::FunctionAddress(fun, type_args)));
         }
@@ -840,6 +840,23 @@ impl Body<'_, '_> {
             true
         }
     }
+}
+
+pub(super) fn pointer_signature(
+    signature: CallableSignature,
+    want: &CallableSignature,
+    span: Span,
+) -> Result<Type> {
+    if want.owned && !signature.owned {
+        return Err(super::call::owned_callback_error(span));
+    }
+    if signature.mode > want.mode {
+        return Err(invalid(
+            span,
+            "closure invocation mode does not satisfy the requested callback",
+        ));
+    }
+    Ok(signature.into_pointer())
 }
 
 pub(super) fn callable_signature(ty: &Type) -> Option<&CallableSignature> {

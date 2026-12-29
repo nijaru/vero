@@ -29,6 +29,12 @@ impl Body<'_, '_> {
             .map(Some)
     }
 
+    fn diagnostic_argument(&self, arg: &Type, span: Span) -> String {
+        arg.display_argument(self.program(), &self.env.generics, &|id| {
+            self.checker.function_path(span, id)
+        })
+    }
+
     fn resolve_method_generics(
         &mut self,
         params: &[GenericParam],
@@ -499,10 +505,60 @@ impl Body<'_, '_> {
             ));
         }
         if candidates.len() > 1 {
+            let mut choices = Vec::new();
+            let mut imports = std::collections::BTreeSet::new();
+            for (tr, index) in candidates {
+                let method = &self.program().traits[tr.trait_id.0].methods[index];
+                let access = match method.params[0].intent {
+                    ParamIntent::Mut | ParamIntent::RangeMut => "mut ",
+                    ParamIntent::Take => "take ",
+                    ParamIntent::Read | ParamIntent::RangeRead => "",
+                };
+                let rest = if method.params.len() > 1 { ", ..." } else { "" };
+                let (path, import) = self.checker.trait_path(span, tr.trait_id);
+                imports.extend(import);
+                let label = tr.display_with(&|_| path.clone(), &|arg| {
+                    self.diagnostic_argument(arg, span)
+                });
+                let path = label.replacen('[', ".[", 1);
+                let suffix = if let Some(written) = explicit_fn_args {
+                    let params = method.generics.params.clone();
+                    let prefix = std::iter::once(Some(recv_ty.clone()))
+                        .chain(tr.args.into_iter().map(Some))
+                        .collect::<Vec<_>>();
+                    match self.resolve_method_generics(&params, written, &prefix, span) {
+                        Ok(args) => format!(
+                            ".[{}]",
+                            args.iter()
+                                .map(|arg| self.diagnostic_argument(arg, span))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Err(_) => ".[ ... ]".to_owned(),
+                    }
+                } else {
+                    String::new()
+                };
+                choices.push((
+                    label,
+                    format!("{path}.{name}{suffix}({access}receiver{rest})"),
+                ));
+            }
+            choices.sort();
+            // dot_trait_candidates already deduplicates by TraitRef, not spelling.
+            let (labels, calls): (Vec<_>, Vec<_>) = choices.into_iter().unzip();
             return Err(invalid(
                 span,
-                format!("ambiguous trait method {name}; qualify with Trait.{name}(...)"),
-            ));
+                format!(
+                    "ambiguous trait method {name}; matches {}",
+                    labels.join(", ")
+                ),
+            )
+            .hint({
+                let mut steps: Vec<_> = imports.into_iter().collect();
+                steps.push(format!("qualify the call: {}", calls.join(" or ")));
+                steps.join("; ")
+            }));
         }
         let (trait_ref, method_index) = candidates.pop().unwrap();
         if trait_ref.trait_id == self.program().builtins.drop_trait {

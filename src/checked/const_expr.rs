@@ -24,7 +24,113 @@ pub enum ConstExprKind {
     Call(FnId, Vec<Type>, Vec<(usize, ConstExpr)>),
 }
 
+pub(super) fn const_integer_interval(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+) -> Option<(i128, i128)> {
+    let Type::Const(expr) = ty else { return None };
+    expr.integer_interval(program, env)
+}
+
 impl ConstExpr {
+    /// Prove every intermediate representable before using facts about its result.
+    pub(super) fn integer_interval(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+    ) -> Option<(i128, i128)> {
+        use ConstExprKind::*;
+        let child = |e: &ConstExpr| e.integer_interval(program, env);
+        let checked = |lo, hi| {
+            let (min, max) = self.ty.integer_bounds()?;
+            (min <= lo && hi <= max).then_some((lo, hi))
+        };
+        let width_bound = |tr: &TraitRef| tr.trait_id == program.builtins.simd_width_trait;
+        let declared_width = env.predicates.iter().any(|(ty, bounds)| {
+            matches!(ty, Type::Const(e) if **e == *self) && bounds.iter().any(width_bound)
+        });
+        let (mut lo, mut hi) = match &self.kind {
+            Integer(n) => (*n, *n),
+            Param(i) => {
+                let param = env.params.get(*i)?;
+                let (lo, hi) = match param.const_ty.as_ref()? {
+                    Type::Index(bound) => (0, bound.as_const_integer()?.checked_sub(1)?),
+                    ty => ty.integer_bounds()?,
+                };
+                if declared_width || param.bounds.iter().any(width_bound) {
+                    (lo.max(1), hi.min(64))
+                } else {
+                    (lo, hi)
+                }
+            }
+            // A signature such as Simd[f32, const W + 1] requires callers
+            // to prove the entire expression, not a range for W itself.
+            _ if declared_width => (1, 64),
+            Call(id, _, _) if *id == program.builtins.simd_preferred_width => (1, 64),
+            Convert(inner) => {
+                let (a, b) = child(inner)?;
+                checked(a, b)?
+            }
+            Unary(UnaryOp::Negate, inner) => {
+                let (a, b) = child(inner)?;
+                checked(b.checked_neg()?, a.checked_neg()?)?
+            }
+            Binary(op, a, b) => {
+                let (l, h) = child(a)?;
+                let (r, s) = child(b)?;
+                match op {
+                    BinaryOp::Add => checked(l.checked_add(r)?, h.checked_add(s)?)?,
+                    BinaryOp::Sub => checked(l.checked_sub(s)?, h.checked_sub(r)?)?,
+                    BinaryOp::Mul => {
+                        let products = [
+                            l.checked_mul(r)?,
+                            l.checked_mul(s)?,
+                            h.checked_mul(r)?,
+                            h.checked_mul(s)?,
+                        ];
+                        checked(*products.iter().min()?, *products.iter().max()?)?
+                    }
+                    _ => return None,
+                }
+            }
+            If(cond, yes, no) if cond.total_condition(program, env) => {
+                let (a, b) = child(yes)?;
+                let (c, d) = child(no)?;
+                (a.min(c), b.max(d))
+            }
+            _ => return None,
+        };
+        for (expr, lower, upper) in &env.const_bounds {
+            if expr == self {
+                lo = lo.max(*lower);
+                hi = hi.min(*upper);
+            }
+        }
+        // Exclusions can become endpoints only after later comparisons.
+        let excluded = |n| env.const_ne.iter().any(|(e, x)| e == self && *x == n);
+        while lo <= hi && excluded(lo) {
+            lo += 1;
+        }
+        while lo <= hi && excluded(hi) {
+            hi -= 1;
+        }
+        (lo <= hi).then_some((lo, hi))
+    }
+
+    fn total_condition(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        use BinaryOp::*;
+        use ConstExprKind::*;
+        let total = |e: &ConstExpr| e.total_condition(program, env);
+        match &self.kind {
+            Bool(_) | Param(_) if self.ty == Type::Bool => true,
+            Unary(UnaryOp::Not, e) => total(e),
+            Binary(And | Or | Eq | Ne | Lt | Le | Gt | Ge, a, b) => total(a) && total(b),
+            If(cond, a, b) if self.ty == Type::Bool => total(cond) && total(a) && total(b),
+            _ => self.integer_interval(program, env).is_some(),
+        }
+    }
+
     pub(crate) fn typed_argument(ty: Type, kind: ConstExprKind) -> Type {
         Type::Const(Box::new(Self { ty, kind }))
     }
@@ -82,8 +188,17 @@ impl ConstExpr {
     }
 
     pub(crate) fn display(&self, program: &CheckedProgram, env: &GenericParams) -> String {
+        self.display_with(program, env, &|id| program.functions[id.0].name.clone())
+    }
+
+    fn display_with(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        function: &dyn Fn(FnId) -> String,
+    ) -> String {
         use ConstExprKind::*;
-        let name = |e: &ConstExpr| e.display(program, env);
+        let name = |e: &ConstExpr| e.display_with(program, env, function);
         match &self.kind {
             Integer(n) => n.to_string(),
             Bool(b) => b.to_string(),
@@ -111,16 +226,16 @@ impl ConstExpr {
                     String::new()
                 } else {
                     format!(
-                        "[{}]",
+                        ".[{}]",
                         args.iter()
-                            .map(|t| t.display_in(program, env))
+                            .map(|t| t.display_argument(program, env, function))
                             .collect::<Vec<_>>()
                             .join(", ")
                     )
                 };
                 format!(
                     "{}{generic}({})",
-                    program.functions[id.0].name,
+                    function(*id),
                     operands
                         .iter()
                         .map(|(_, e)| name(e))
@@ -133,6 +248,24 @@ impl ConstExpr {
 }
 
 impl Type {
+    /// Source spelling in a generic argument list, including nested const calls.
+    pub(super) fn display_argument(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        function: &dyn Fn(FnId) -> String,
+    ) -> String {
+        let Type::Const(expr) = self else {
+            return self.display_in(program, env);
+        };
+        let text = expr.display_with(program, env, function);
+        if expr.literal().is_none() && !matches!(expr.kind, ConstExprKind::Param(_)) {
+            format!("const {text}")
+        } else {
+            text
+        }
+    }
+
     pub fn const_integer(n: i128) -> Self {
         ConstExpr::typed_argument(Type::Int, ConstExprKind::Integer(n))
     }

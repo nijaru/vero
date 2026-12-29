@@ -39,7 +39,7 @@ impl Builtins {
         self.compound_updates[index]
     }
 
-    pub(super) fn operator_trait(&self, op: Operator) -> Option<TraitId> {
+    pub(crate) fn operator_trait(&self, op: Operator) -> Option<TraitId> {
         OPERATORS
             .iter()
             .position(|entry| entry.2 == op)
@@ -55,11 +55,18 @@ impl Operator {
         )
     }
 
+    pub(super) fn all_lanes(self) -> bool {
+        matches!(self, Binary(Add | Sub | Mul | Div))
+    }
+
+    pub(super) fn real(self) -> bool {
+        self.all_lanes() || self == Unary(UnaryOp::Negate)
+    }
+
     pub(super) fn scalar(self, ty: &Type) -> bool {
         if let Some((min, _)) = ty.integer_bounds() {
             return self != Unary(UnaryOp::Negate) || min < 0;
         }
-        matches!(ty, Type::F32 | Type::F64)
-            && matches!(self, Binary(Add | Sub | Mul | Div) | Unary(UnaryOp::Negate))
+        matches!(ty, Type::F32 | Type::F64) && self.real()
     }
 }

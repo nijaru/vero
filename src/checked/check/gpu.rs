@@ -57,7 +57,7 @@ impl Checker<'_> {
         };
         let generic = |params| GenericParams {
             params,
-            predicates: vec![],
+            ..Default::default()
         };
         let empty = generic(vec![]);
         let t = Type::Param(0);

@@ -117,12 +117,6 @@ pub(super) fn function_signature(f: &CheckedFunction) -> CallableSignature {
     }
 }
 
-pub(super) fn widens_safety(want: &Type, got: &Type) -> bool {
-    matches!((want, got), (Type::FnPointer(w), Type::FnPointer(g))
-        if w.abi == CallableAbi::Unsafe && g.abi == CallableAbi::Native
-            && w.params == g.params && w.result == g.result && w.effects == g.effects)
-}
-
 pub(super) fn validate_header(f: &ast::Function, method: bool, span: Span) -> Result<()> {
     let reserved =
         f.name == "main" || f.name.starts_with("vero_fn_") || f.name.starts_with("__vero_");

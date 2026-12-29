@@ -1024,7 +1024,7 @@ impl Checker<'_> {
                     const_ty: None,
                     default: None,
                 }],
-                predicates: Vec::new(),
+                ..Default::default()
             },
             params: vec![
                 CheckedParam {

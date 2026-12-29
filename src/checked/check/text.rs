@@ -48,7 +48,7 @@ impl Checker<'_> {
                 const_ty: None,
                 default: None,
             }],
-            predicates: vec![],
+            ..Default::default()
         };
         let sink_method =
             |receiver: Type| params(&[("self", Mut, receiver), ("text", Read, Type::Str)]);

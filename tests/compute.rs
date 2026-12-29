@@ -179,6 +179,13 @@ fn main() -> ! compute.Error {
     OPERATION
 }
 "#;
+    success(source(
+        CHECK,
+        &base.replace(
+            "OPERATION",
+            "let _ = compute.map_to_host(.Cpu, input, { own |v: f32| v })?",
+        ),
+    ));
     for (operation, message) in [
         (
             "let _ = compute.map_to_host(.Cpu, input, ordinary)?",

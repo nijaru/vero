@@ -106,8 +106,9 @@ impl Specializer<'_> {
         args: &[CallArg],
         types: &[Type],
         src_subst: &[Type],
-    ) -> BuiltinOp {
-        match op {
+    ) -> Result<BuiltinOp> {
+        let span = self.call_site.unwrap_or_else(|| self.src.const_span());
+        Ok(match op {
             BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Tabulate(_)) => {
                 let Type::Closure(shape) = types[1].clone() else {
                     unreachable!()
@@ -226,7 +227,7 @@ impl Specializer<'_> {
                 crate::checked::BuiltinOp::SimdPreferredWidth(Some(16 / bytes.size))
             }
             crate::checked::BuiltinOp::SimdChunks { mutable, .. } => {
-                let width = self.concrete(&src_subst[1], &[]).array_length();
+                let width = self.repeat_length(&self.concrete(&src_subst[1], &[]), span)?;
                 crate::checked::BuiltinOp::SimdChunks {
                     mutable: *mutable,
                     width,
@@ -236,7 +237,7 @@ impl Specializer<'_> {
                 let Type::Struct(_, element_args) = &types[0] else {
                     unreachable!()
                 };
-                let width = element_args[1].array_length();
+                let width = self.repeat_length(&element_args[1], span)?;
                 let visit = match types[1].clone() {
                     Type::Closure(shape) => Some(self.request_closure(*shape)),
                     Type::FnPointer(_) | Type::Box(_) => None,
@@ -308,6 +309,6 @@ impl Specializer<'_> {
                 ))
             }
             other => other.clone(),
-        }
+        })
     }
 }

@@ -438,17 +438,21 @@ impl Body<'_, '_> {
                 E::Call(..) | E::Propagate(_) | E::Catch { .. }
                     if normalized.boxed_callable().is_some() =>
                 {
-                    return self.expr_inner(expr, Some(expected), exclusive);
+                    return self.expr_inner(
+                        expr,
+                        super::call::CallHint::Exact(Some(expected)),
+                        exclusive,
+                    );
                 }
                 E::Block(_) | E::Group(_) | E::If { .. } | E::Match { .. } | E::Scope { .. } => {
                     Some(expected)
                 }
                 _ => None,
             };
-            let value = self.expr_inner(expr, hint, exclusive)?;
+            let value = self.expr_inner(expr, super::call::CallHint::Exact(hint), exclusive)?;
             return self.erase_owner(value, expected);
         }
-        let value = self.expr_inner(expr, expected, exclusive)?;
+        let value = self.expr_inner(expr, super::call::CallHint::Exact(expected), exclusive)?;
         if self.widen_index_at == Some(expr.span)
             && expected.is_some_and(|ty| self.normalize(ty) == Type::Int)
         {

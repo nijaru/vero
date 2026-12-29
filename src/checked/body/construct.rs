@@ -49,7 +49,7 @@ impl Body<'_, '_> {
                 (
                     GenericParams {
                         params: f.generics.params[f.impl_generic_count..].to_vec(),
-                        predicates: vec![],
+                        ..Default::default()
                     },
                     false,
                 )

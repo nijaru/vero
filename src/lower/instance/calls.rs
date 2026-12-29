@@ -22,7 +22,7 @@ impl Instance<'_, '_> {
                     )
                 })
     }
-    pub(super) fn call(&mut self, p: &CallPlan<Type>) -> CallPlan<Type> {
+    pub(super) fn call(&mut self, p: &CallPlan<Type>) -> Result<CallPlan<Type>> {
         use MirCallTarget::*;
         let mut args = vec![];
         for a in &p.args {
@@ -53,11 +53,11 @@ impl Instance<'_, '_> {
         if let Function { id, .. } = p.target
             && self.empty_collection(id, &args)
         {
-            return CallPlan {
+            return Ok(CallPlan {
                 target: Builtin(MirBuiltinOp::Checked(BuiltinOp::EmptyCollection)),
                 args: Box::new([]),
                 return_ty: self.mono(&p.return_ty),
-            };
+            });
         }
         let types: Vec<_> = args.iter().map(|a| self.src(a.value)).collect();
         let subst = &self.cx.frame.subst;
@@ -176,7 +176,7 @@ impl Instance<'_, '_> {
                     }
                 }
                 MirBuiltinOp::Checked(op) => {
-                    MirBuiltinOp::Checked(self.spec.builtin(op, &args, &types, subst))
+                    MirBuiltinOp::Checked(self.spec.builtin(op, &args, &types, subst)?)
                 }
             }),
         };
@@ -222,10 +222,10 @@ impl Instance<'_, '_> {
             };
             a.value = self.normalize(a.value, indirect);
         }
-        CallPlan {
+        Ok(CallPlan {
             target,
             args: args.into(),
             return_ty: self.mono(&p.return_ty),
-        }
+        })
     }
 }

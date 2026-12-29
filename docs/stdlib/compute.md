@@ -5,8 +5,9 @@
 ## `std.simd`
 
 `Real` is a sealed bound for `f32`, `f64` and SIMD vectors of those
-lanes. Generic same-type `+` and `*` specialize to scalar or lane
-arithmetic; this does not authorize reassociation or relaxed rounding.
+lanes. A `T: Real` caller can pass `T` to code requiring `Add`, `Sub`,
+`Mul`, `Div` or `Neg`. These operations specialize to scalar or lane
+arithmetic without authorizing reassociation or relaxed rounding.
 
 ```vero,check
 fn square[T: Real](x: T) -> T { return x * x }
@@ -19,6 +20,13 @@ The sealed lane trait, representation, and arithmetic follow
 [portable SIMD](../spec/07-numerics-and-text.md#portable-simd). It is
 `Copy`, `Transfer`, and `Zeroable`. `Mask[N]` is a `Copy` value
 with one boolean per lane.
+
+`Simd[T, N]` supports the same homogeneous `std.ops` arithmetic and bit
+traits as `T`. All lanes support `Add`, `Sub`, `Mul` and `Div`. Signed
+integers and floats also support `Neg`. Only integers support `Rem`,
+`BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl` and `Shr`. The same checked
+arithmetic applies through a trait call. Vector comparisons return
+`Mask[N]`; they do not implement `Equal`, `PartialOrder` or `Order`.
 
 `Mask[N]` supports lane-wise `&`, `|`, `^`, and `~` and these operations:
 
@@ -46,9 +54,10 @@ the number of true lanes; `first` returns the lowest true lane index or
 
 Integer vectors provide [wrapping arithmetic and `count_ones`](core.md#numeric-methods)
 lane by lane. Binary operators (`+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`,
-`>>`, `==`, `!=`, `<`, `<=`, `>`, `>=`), compound assignments, and `wrapping_*`
-methods also accept a scalar of the exact lane type `T` on either side,
-broadcasting it across all lanes. Lane comparisons return `Mask[N]`.
+`>>`, `==`, `!=`, `<`, `<=`, `>`, `>=`) broadcast a scalar of the exact lane
+type `T` on either side of a vector. Compound assignments require a vector
+destination and `wrapping_*` methods a vector receiver; both can broadcast
+the right operand. Lane comparisons return `Mask[N]`.
 These operations take O(N) work and allocate no storage on the heap.
 
 ```vero
@@ -95,6 +104,13 @@ lends read access and returns a `view [T]` tail. Exclusive traversal lends
 writable groups and returns a disjoint `view mut [T]` tail. These groups
 are storage projections, not a promise of a user-callable `next`.
 
+For an unrestricted `const W: int`, guard `xs.simd_chunks.[W]()` with
+`comptime if W >= 1 and W <= 64`. The checker uses that range only in
+the true arm. `comptime if W == 4` also suffices. With `const W: Index[64]`,
+`xs.simd_chunks.[const W + 1]()` needs no guard: adding one maps `0..=63`
+to `1..=64`. The compiler checks the generic body once and
+specializes only the selected arm.
+
 The tail has `len() % N` elements. Splitting does not allocate or require
 per-group bounds checks. Since `Simd[T, 1] == T`, one width-generic function
 can process both groups and individual remaining elements:
@@ -126,7 +142,7 @@ fn main() {
 }
 ```
 
-Use `Simd.splat(value)` or `Simd.[T, N].load(src, base)` when the expected
+Use `Simd.[T, N].splat(value)` or `Simd.[T, N].load(src, base)` when the expected
 vector type does not already supply `T` and `N`. For example, with
 `v: Simd[u64, N]`, `v >> 64` traps, whereas `v.wrapping_shr(64)` returns `v`.
 
@@ -225,6 +241,13 @@ error after submission is not a refusal. Choose `.Cpu` explicitly. `compute.acce
 does not guarantee admission for a later operation. `.Tensor` and its
 opaque `TensorTarget` selector are reserved for future placement; there
 is no TPU discovery or execution yet.
+
+`VERO_GPU_BACKEND` selects the runtime backend for `compute.accelerator()`
+and `gpu.open()`. The default, `auto`, tries CUDA first on Linux, then
+Vulkan if CUDA fails to open. On macOS with Apple silicon, `auto` tries
+only Metal. To require one backend, set `cuda` (Linux), `metal` (macOS with
+Apple silicon) or `vulkan` (either platform). An explicit choice never falls
+back. Unknown values and unsupported choices make the GPU unavailable.
 
 `map_to_host` and `map_reduce` borrow the host tensor and complete before
 returning. GPU placement includes the transfers and does not silently fall

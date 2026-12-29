@@ -399,6 +399,27 @@ impl CallableSignature {
         }
     }
 
+    /// Only the invocation ABI and effects belong to the pointer value.
+    /// Ownership, mode and concurrency markers constrain the callback use.
+    pub(super) fn into_pointer(self) -> Type {
+        Type::FnPointer(Box::new(Self {
+            owned: false,
+            send: false,
+            share: false,
+            mode: CallableMode::Serial,
+            ..self
+        }))
+    }
+
+    /// Pointers have no environment and can be copied for each invocation.
+    pub(crate) fn accepts_pointer(&self, source: &Self) -> bool {
+        (self.abi == source.abi
+            || (self.abi == CallableAbi::Unsafe && source.abi == CallableAbi::Native))
+            && self.params == source.params
+            && self.result == source.result
+            && self.effects.covers(&source.effects)
+    }
+
     pub fn accepts(&self, source: &Self) -> bool {
         self.accepts_with(source, Type::eq)
     }
@@ -535,6 +556,9 @@ impl GenericParam {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GenericParams {
+    /// Inclusive scalar evidence local to a checked `comptime if` arm.
+    pub const_bounds: Vec<(super::ConstExpr, i128, i128)>,
+    pub const_ne: Vec<(super::ConstExpr, i128)>,
     pub params: Vec<GenericParam>,
     pub predicates: Vec<(Type, Vec<TraitRef>)>,
 }
@@ -613,6 +637,11 @@ impl ParamIntent {
 }
 
 impl Type {
+    /// Value conversion only: a mutable pointer slot is invariant.
+    pub(crate) fn widens_pointer(&self, source: &Type) -> bool {
+        matches!((self, source), (Self::FnPointer(want), Self::FnPointer(got)) if want.accepts_pointer(got))
+    }
+
     pub(crate) fn boxed_callable(&self) -> Option<&CallableSignature> {
         if let Self::Box(elem) = self
             && let Self::Callable(sig) = elem.as_ref()
@@ -1685,6 +1714,17 @@ pub fn collect_bound_traits(
                 args: vec![],
             });
         }
+        let builtins = &program.builtins;
+        if tr.trait_id == builtins.real_trait || tr.trait_id == builtins.simd_lane_trait {
+            for (_, _, op) in super::operators::OPERATORS {
+                if op.all_lanes() || (tr.trait_id == builtins.real_trait && op.real()) {
+                    queue.push(TraitRef {
+                        trait_id: builtins.operator_trait(op).expect("builtin operator"),
+                        args: vec![],
+                    });
+                }
+            }
+        }
         let trait_def = &program.traits[tr.trait_id.0];
         let mut sub = Vec::with_capacity(1 + tr.args.len());
         sub.push(ty.clone());
@@ -1710,10 +1750,10 @@ fn implements_trait_depth(
     let target = target.normalize(program, env);
 
     if target.args.is_empty()
-        && program
-            .builtins
-            .operator(target.trait_id)
-            .is_some_and(|op| op.scalar(&ty))
+        && let Some(op) = program.builtins.operator(target.trait_id)
+        && (op.scalar(&ty)
+            || matches!(&ty, Type::Simd(lane, _) if
+                implements_trait_depth(program, env, lane, &target, depth + 1)))
     {
         return true;
     }
@@ -1756,20 +1796,8 @@ fn implements_trait_depth(
         return ty.is_storable(program, env);
     }
     if target.args.is_empty() && target.trait_id == program.builtins.simd_width_trait {
-        return match ty.as_const_integer() {
-            Some(n) => (1..=64).contains(&n),
-            None => {
-                matches!(
-                    &ty,
-                    Type::Const(expr)
-                        if matches!(
-                            &expr.kind,
-                            super::ConstExprKind::Call(id, _, _)
-                                if *id == program.builtins.simd_preferred_width
-                        )
-                ) || collect_bound_traits(program, env, &ty).contains(&target)
-            }
-        };
+        return super::const_expr::const_integer_interval(program, env, &ty)
+            .is_some_and(|(lo, hi)| lo <= hi && lo >= 1 && hi <= 64);
     }
     if target.args.is_empty() && target.trait_id == program.builtins.simd_lane_trait {
         return ty.is_simd_lane_in(program, env);

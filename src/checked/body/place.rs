@@ -169,6 +169,7 @@ impl Body<'_, '_> {
                 )
             })?;
         if contract.intent == ProjectionIntent::Mut {
+            self.check_pointer_slot(ParamIntent::Mut, &value, Some(&contract.ty))?;
             self.writable(place)?;
         }
         value.acquisition = Some(match contract.intent {

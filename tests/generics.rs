@@ -359,6 +359,165 @@ fn aliases_bound_expansion_before_materializing_nested_substitutions() {
 }
 
 #[test]
+fn ambiguous_methods_keep_aliases_and_explicit_arguments() {
+    let source = r#"trait Add { fn add(self, x: Self) -> Self }
+fn test[T: Real + Add](x: T) { let _ = x.add(x) }
+fn main() {}"#;
+    let dir = temp();
+    for (prefix, import, path) in [
+        ("", "import std.ops.{Add as StdAdd}", "StdAdd"),
+        (
+            "trait StdAdd {}\n",
+            "import std.ops.{Add as StdAdd2}",
+            "StdAdd2",
+        ),
+        ("import std.ops as ops\n", "", "ops.Add"),
+    ] {
+        let source = format!("{prefix}{source}");
+        let hint = format!("qualify the call: Add.add(receiver, ...) or {path}.add(receiver, ...)");
+        let hint = if import.is_empty() {
+            hint
+        } else {
+            format!("{import}; {hint}")
+        };
+        expect_reject("implied operator", &source, "V1010", &hint);
+        let fixed = source.replace("x.add(x)", &format!("{path}.add(x, x)"));
+        write(dir.path(), "main.vro", &format!("{import}\n{fixed}"));
+        expect_ok(vero(dir.path(), &["check", "main.vro"]));
+    }
+    expect_reject(
+        "aliased operator",
+        r#"import std.ops.{Add as Plus}
+trait Add { fn add(self, x: Self) -> Self }
+fn test[T: Plus + Add](x: T) { let _ = x.add(x) }
+fn main() {}"#,
+        "V1010",
+        "Add.add(receiver, ...) or Plus.add(receiver, ...)",
+    );
+    expect_reject(
+        "generic method",
+        r#"trait A { fn pick[U](self) -> U }
+trait B { fn pick[U](self) -> U }
+fn test[T: A + B](x: T) { let _ = x.pick.[int]() }
+fn main() {}"#,
+        "V1010",
+        "A.pick.[int](receiver) or B.pick.[int](receiver)",
+    );
+}
+
+#[test]
+fn computed_const_method_suggestions_type_check() {
+    let source = r#"import .helper.{next as bump}
+trait A { fn pick[const I: int](self) -> int }
+trait B { fn pick[const I: int](self) -> int }
+fn test[T: A + B, const N: int](receiver: T) { let _ = CALL }
+fn main() {}"#;
+    let dir = temp();
+    write(
+        dir.path(),
+        "vero.toml",
+        "[package]\nname = 'client'\nentry = 'src'\n",
+    );
+    write(
+        dir.path(),
+        "src/helper/lib.vro",
+        "pub const fn next[const N: int]() -> int { return N + 1 }\n",
+    );
+    for expr in ["(N + 1)", "bump.[N]()", "bump.[const (N + 1)]()"] {
+        let suffix = format!("pick.[const {expr}]");
+        let calls = format!("A.{suffix}(receiver) or B.{suffix}(receiver)");
+        let ambiguous = source.replace("CALL", &format!("receiver.{suffix}()"));
+        write(dir.path(), "src/main.vro", &ambiguous);
+        let out = vero(dir.path(), &["check"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("V1010") && err.contains(&calls),
+            "{err}"
+        );
+        for call in calls.split(" or ") {
+            write(dir.path(), "src/main.vro", &source.replace("CALL", call));
+            expect_ok(vero(dir.path(), &["check"]));
+        }
+    }
+}
+
+#[test]
+fn ambiguous_trait_calls_suggest_the_receiver_and_exact_witness() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'lookup'\nentry = 'src'\n",
+    );
+    write(
+        root,
+        "src/helper/lib.vro",
+        r#"pub struct S { pub n: int }
+pub trait Encode[T] { fn code(self, x: T) -> int }
+impl Encode[u8] for S { fn code(self, x: u8) -> int { return 8 } }
+impl Encode[int] for S { fn code(self, x: int) -> int { return 64 } }
+pub trait Write[T] { fn put(mut self, x: T) }
+impl Write[int] for S { fn put(mut self, x: int) { self.n = x } }
+impl Write[bool] for S { fn put(mut self, x: bool) { self.n = 0 } }
+pub trait B { fn ping(self); fn finish(take self) }
+pub trait A { fn ping(self); fn finish(take self) }
+impl B for S { fn ping(self) {}; fn finish(take self) {} }
+impl A for S { fn ping(self) {}; fn finish(take self) {} }
+"#,
+    );
+    let caller = |body: &str| {
+        write(
+            root,
+            "src/main.vro",
+            &format!(
+                "import .helper.{{S, Encode, Write, B, A}}\nfn main() {{ var s = S {{ n: 0 }}; {body} }}\n"
+            ),
+        );
+    };
+    for (method, args, hint) in [
+        (
+            "code",
+            "3",
+            "Encode.[int].code(receiver, ...) or Encode.[u8].code(receiver, ...)",
+        ),
+        (
+            "put",
+            "3",
+            "Write.[bool].put(mut receiver, ...) or Write.[int].put(mut receiver, ...)",
+        ),
+        (
+            "finish",
+            "",
+            "A.finish(take receiver) or B.finish(take receiver)",
+        ),
+        ("ping", "", "A.ping(receiver) or B.ping(receiver)"),
+    ] {
+        caller(&format!("s.{method}({args})"));
+        let out = vero(root, &["check"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && err.contains("V1010")
+                && err.contains(&format!("ambiguous trait method {method}"))
+                && err.contains(hint),
+            "{err}"
+        );
+    }
+    caller(
+        r#"assert(Encode.[u8].code(s, 3) == 8)
+    assert(Encode.[int].code(s, 3) == 64)
+    Write.[int].put(mut s, 3)
+    assert(s.n == 3)
+    A.ping(s)
+    B.ping(s)
+    B.finish(take s)"#,
+    );
+    expect_ok(vero(root, &["check"]));
+    expect_ok(vero(root, &["run"]));
+}
+
+#[test]
 fn dot_calls_require_a_unique_receiver_member_before_arguments() {
     let dir = temp();
     let root = dir.path();

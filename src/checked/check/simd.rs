@@ -63,6 +63,7 @@ impl Checker<'_> {
         let generics = GenericParams {
             params: vec![lane_param, width_param],
             predicates: vec![(width.clone(), vec![io::trait_ref(b.simd_width_trait)])],
+            ..Default::default()
         };
         let args = vec![Type::Param(0), width.clone()];
         for (mutable, struct_name, receiver_intent) in [

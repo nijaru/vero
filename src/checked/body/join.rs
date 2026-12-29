@@ -1,7 +1,41 @@
 //! Local result inference for branches and arrays. Only effect-free tails can wait
 //! for a sibling. Keep their checked statements and lexical bindings.
+use super::call::CallHint;
 use super::*;
 use crate::syntax::lexer::Literal;
+
+// A sibling pointer can supply closure parameter types, but must not
+// constrain an already typed pointer before the two signatures are joined.
+pub(super) fn sibling_hint<'a>(ty: &'a Type, source: &ast::Expr) -> Option<&'a Type> {
+    fn closure_tail(expr: &ast::Expr) -> bool {
+        match &expr.kind {
+            E::Closure { .. } => true,
+            E::Group(inner) | E::Comptime(inner) => closure_tail(inner),
+            E::Block(block) => block.tail.as_deref().is_some_and(closure_tail),
+            E::If {
+                body, otherwise, ..
+            } => {
+                body.tail.as_deref().is_some_and(closure_tail)
+                    || otherwise.as_deref().is_some_and(closure_tail)
+            }
+            E::Match { arms, .. } => arms.iter().any(|arm| closure_tail(&arm.body)),
+            _ => false,
+        }
+    }
+    (ty != &Type::Never && (!matches!(ty, Type::FnPointer(_)) || closure_tail(source)))
+        .then_some(ty)
+}
+
+// A value crossing a join needs one storable representation, independent
+// of which function was selected. Direct arguments retain their shape.
+pub(super) fn callable_join(expected: Option<&Type>) -> Option<Type> {
+    let Type::Callable(want) = expected? else {
+        return None;
+    };
+    // Retain the invocation contract until each literal has been checked.
+    // Only a capture-free result is canonicalized to a plain pointer.
+    Some(Type::FnPointer(want.clone()))
+}
 
 enum Evidence {
     Independent,
@@ -52,6 +86,40 @@ enum Branch<'a> {
 }
 
 impl Body<'_, '_> {
+    // Only result expressions inherit a partial callback hint. Unsolved
+    // callee parameters are never types in the caller's environment.
+    pub(super) fn join_value(
+        &mut self,
+        expr: &ast::Expr,
+        context: CallHint<'_>,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        if matches!(context, CallHint::Closure(..)) {
+            let value = self.expr_inner(expr, context, false)?;
+            self.own(value)
+        } else {
+            self.value(expr, expected)
+        }
+    }
+
+    pub(super) fn join_block(
+        &mut self,
+        source: &ast::Block,
+        context: CallHint<'_>,
+        expected: Option<&Type>,
+    ) -> Result<CheckedBlock> {
+        let block = self.block_statements(source)?;
+        if matches!(context, CallHint::Closure(..))
+            && block.ty != Type::Never
+            && let Some(tail) = &source.tail
+        {
+            let value = self.join_value(tail, context, None)?;
+            self.complete_block(block, value, None, source.span)
+        } else {
+            self.finish_block(block, source, expected, true)
+        }
+    }
+
     fn evidence(&self, expr: &ast::Expr) -> Result<Evidence> {
         use Evidence::*;
         Ok(match &expr.kind {
@@ -357,8 +425,18 @@ impl Body<'_, '_> {
         outer: usize,
         body: &ast::Block,
         otherwise: Option<&ast::Expr>,
-        expected: Option<&Type>,
+        hint: CallHint<'_>,
     ) -> Result<(CheckedBlock, Option<Box<CheckedExpr>>)> {
+        if matches!(hint, CallHint::Closure(..))
+            && let Some(other) = otherwise
+        {
+            let body = self.join_block(body, hint, None)?;
+            self.scopes.pop();
+            return Ok((body, Some(Box::new(self.join_value(other, hint, None)?))));
+        }
+        let expected = hint.exact();
+        let pointer = otherwise.and_then(|_| callable_join(expected));
+        let expected = pointer.as_ref().or(expected);
         let block = self.block_statements(body)?;
         let mut context = JoinContext::default();
         Ok(
@@ -387,10 +465,8 @@ impl Body<'_, '_> {
                 };
                 let body = self.finish_block(block, body, hint, true)?;
                 self.scopes.pop();
-                let fallback = expected.or_else(|| (body.ty != Type::Never).then_some(&body.ty));
                 let otherwise = otherwise
-                    .as_ref()
-                    .map(|expr| self.value(expr, fallback))
+                    .map(|expr| self.value(expr, expected.or_else(|| sibling_hint(&body.ty, expr))))
                     .transpose()?
                     .map(Box::new);
                 (body, otherwise)
@@ -402,17 +478,24 @@ impl Body<'_, '_> {
         &mut self,
         scrutinee: &CheckedExpr,
         arms: &[ast::Arm],
-        expected: Option<&Type>,
+        call_hint: CallHint<'_>,
     ) -> Result<(Type, Vec<CheckedArm>)> {
+        let expected = call_hint.exact();
         let mut ty = Type::Never;
         let mut context = JoinContext::default();
+        let pointer = callable_join(expected);
+        let expected = pointer.as_ref().or(expected);
         let mut pending = Vec::with_capacity(arms.len());
         for arm in arms {
             let (pattern, guard) = self.arm_head(arm, &scrutinee.ty, scrutinee)?;
-            let hint = expected.or_else(|| (ty != Type::Never).then_some(&ty));
-            let value = self.prepare_branch(&arm.body, hint, &mut context)?;
+            let hint = expected.or_else(|| sibling_hint(&ty, &arm.body));
+            let value = if matches!(call_hint, CallHint::Closure(..)) {
+                Branch::Checked(Box::new(self.join_value(&arm.body, call_hint, None)?))
+            } else {
+                self.prepare_branch(&arm.body, hint, &mut context)?
+            };
             if let Branch::Checked(body) = &value {
-                ty = self.join(&ty, &body.ty, body.span)?;
+                ty = self.join(&ty, &body.ty, expected, body.span)?;
             }
             self.scopes.pop();
             pending.push((pattern, guard, value));

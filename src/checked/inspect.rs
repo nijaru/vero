@@ -1138,7 +1138,7 @@ fn declaration(
                         "may_suspend": !m.portable,
                         "default_may_suspend": m.default_body.map(|id| program.functions[id.0].may_suspend),
                         "generics": generics,
-                        "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone() }),
+                        "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone(), ..Default::default() }),
                         "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": p.intent.parameter_type(&p.ty, |ty| display_with(&mscope, ty))})).collect::<Vec<_>>(),
                         "from": m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>(),
                         "from_params": m.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(),

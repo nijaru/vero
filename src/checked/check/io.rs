@@ -78,7 +78,7 @@ pub(super) fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
             const_ty: None,
             default: None,
         }],
-        predicates: vec![],
+        ..Default::default()
     }
 }
 

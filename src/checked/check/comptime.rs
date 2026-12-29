@@ -8,8 +8,9 @@ impl Body<'_, '_> {
     pub(super) fn comptime(
         &mut self,
         form: &ast::Expr,
-        expected: Option<&Type>,
+        context: super::call::CallHint<'_>,
     ) -> Result<(Type, CheckedExprKind)> {
+        let expected = context.exact();
         match &form.kind {
             E::If {
                 condition,
@@ -23,35 +24,33 @@ impl Body<'_, '_> {
                     ));
                 };
                 let predicate = self.comptime_predicate(condition)?;
+                let pointer = otherwise
+                    .as_ref()
+                    .and_then(|_| super::join::callable_join(expected));
+                let expected = pointer.as_ref().or(expected);
                 let then_hint = if otherwise.is_some() {
                     expected
                 } else {
                     Some(&Type::Void)
                 };
-                let then = if let ComptimePredicate::Capability(ty, witness) = &predicate {
-                    // This evidence is local to the true arm. In particular, it
-                    // must not become a constraint on calls of the generic.
-                    let mut outer = self.env.generics.clone();
-                    self.env.generics.assume_trait(ty, witness);
-                    let checked = self.block(body, then_hint, true);
-                    // Visit witnesses are lexical types needed by ownership
-                    // even after the branch's temporary evidence is gone.
-                    outer
-                        .params
-                        .extend_from_slice(&self.env.generics.params[outer.params.len()..]);
-                    self.env.generics = outer;
-                    checked?
-                } else {
-                    self.block(body, then_hint, true)?
-                };
-                let else_hint = expected.or_else(|| (then.ty != Type::Never).then_some(&then.ty));
+                let then = self.comptime_arm(&predicate, true, |this| {
+                    this.join_block(body, context, then_hint)
+                })?;
                 let otherwise = otherwise
                     .as_deref()
-                    .map(|expr| self.value(expr, else_hint).map(Box::new))
+                    .map(|expr| {
+                        let else_hint =
+                            expected.or_else(|| super::join::sibling_hint(&then.ty, expr));
+                        self.comptime_arm(&predicate, false, |this| {
+                            this.join_value(expr, context, else_hint)
+                        })
+                        .map(Box::new)
+                    })
                     .transpose()?;
                 let ty = self.join(
                     &then.ty,
                     otherwise.as_ref().map_or(&Type::Void, |expr| &expr.ty),
+                    expected,
                     form.span,
                 )?;
                 Ok((
@@ -74,6 +73,36 @@ impl Body<'_, '_> {
             }
             _ => Err(invalid(form.span, "comptime requires if or for")),
         }
+    }
+
+    fn comptime_arm<T>(
+        &mut self,
+        predicate: &ComptimePredicate,
+        positive: bool,
+        check: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let mut outer = self.env.generics.clone();
+        match predicate {
+            ComptimePredicate::Capability(ty, witness) if positive => {
+                self.env.generics.assume_trait(ty, witness)
+            }
+            ComptimePredicate::Scalar(pred) => {
+                refine(
+                    &self.checker.checked,
+                    &mut self.env.generics,
+                    pred,
+                    positive,
+                );
+            }
+            _ => return check(self),
+        }
+        let result = check(self);
+        // Keep lexical visit witnesses for ownership, but discard arm evidence.
+        outer
+            .params
+            .extend_from_slice(&self.env.generics.params[outer.params.len()..]);
+        self.env.generics = outer;
+        result
     }
 
     fn comptime_predicate(&mut self, expr: &ast::Expr) -> Result<ComptimePredicate> {
@@ -175,8 +204,8 @@ impl Body<'_, '_> {
         self.loops.push(LoopContext {
             id,
             label: label.clone(),
-            breaks: false,
-            result: Some(Type::Void),
+            expected: BreakHint::Exact(Some(Type::Void)),
+            result: None,
             induction,
             index_bounds: BTreeMap::new(),
         });
@@ -368,6 +397,72 @@ impl Body<'_, '_> {
                 "expected a compile-time scalar expression",
             )),
         }
+    }
+}
+
+fn refine(program: &CheckedProgram, env: &mut GenericParams, pred: &CheckedExpr, positive: bool) {
+    use super::super::constant::expression_term;
+    use BinaryOp::*;
+    use CheckedExprKind::{Binary, Unary};
+    let (op, a, b) = match &pred.kind {
+        Unary(UnaryOp::Not, inner) => return refine(program, env, inner, !positive),
+        Binary(op @ (And | Or), a, b) if (*op == And) == positive => {
+            refine(program, env, a, positive);
+            return refine(program, env, b, positive);
+        }
+        Binary(op, a, b) => (*op, a, b),
+        _ => return,
+    };
+    let operand = |expr: &CheckedExpr| {
+        let term = Type::Const(Box::new(expression_term(program, expr).ok()?));
+        let term = if term.has_generic() {
+            term
+        } else {
+            program.eval_const_type(&term, expr.span).ok()?
+        };
+        let Type::Const(term) = term else { return None };
+        Some(*term)
+    };
+    let (Some(a), Some(b)) = (operand(a), operand(b)) else {
+        return;
+    };
+    let (Some(left), Some(right)) = (
+        a.integer_interval(program, env),
+        b.integer_interval(program, env),
+    ) else {
+        return;
+    };
+    // Both sides may be singletons from earlier conjuncts. Refine each
+    // against the original intervals so a contradiction invalidates both.
+    let reversed = match op {
+        Lt => Gt,
+        Le => Ge,
+        Gt => Lt,
+        Ge => Le,
+        _ => op,
+    };
+    for (expr, (lo, hi), (n, end), op) in [(a, left, right, op), (b, right, left, reversed)] {
+        if n != end
+            || expr
+                .integer_interval(program, &GenericParams::default())
+                .is_some_and(|(l, h)| l == h)
+        {
+            continue;
+        }
+        // Vero integers have at most 64 bits; strict endpoints fit in i128.
+        let bounds = match (op, positive) {
+            (Eq, true) | (Ne, false) => (n, n),
+            (Ne, true) | (Eq, false) => {
+                env.const_ne.push((expr, n));
+                continue;
+            }
+            (Ge, true) | (Lt, false) => (n, hi),
+            (Gt, true) | (Le, false) => (n + 1, hi),
+            (Le, true) | (Gt, false) => (lo, n),
+            (Lt, true) | (Ge, false) => (lo, n - 1),
+            _ => return,
+        };
+        env.const_bounds.push((expr, bounds.0, bounds.1));
     }
 }
 
