@@ -537,6 +537,8 @@ pub struct LlvmModule {
     globals: BTreeMap<Vec<u8>, String>,
     pub(super) external_tables: BTreeMap<usize, usize>,
     pub(super) export_tables: bool,
+    pub(super) trap_table: Option<(String, Vec<usize>)>,
+    pub(super) exported_trap_tables: Vec<(String, Vec<usize>)>,
     pub(super) pointer_tables: BTreeMap<String, Vec<String>>,
     pub(super) box_sentinels: std::collections::BTreeSet<u64>,
     decls: BTreeMap<String, LlvmDecl>,
@@ -551,6 +553,8 @@ impl LlvmModule {
             globals: BTreeMap::new(),
             external_tables: Default::default(),
             export_tables: false,
+            trap_table: None,
+            exported_trap_tables: Vec::new(),
             pointer_tables: BTreeMap::new(),
             box_sentinels: Default::default(),
             decls: BTreeMap::new(),
@@ -637,6 +641,26 @@ impl LlvmModule {
 
         for align in &self.box_sentinels {
             writeln!(out, "@box_zst_{align} = private global i8 0, align {align}").unwrap();
+        }
+        if let Some((name, sites)) = &self.trap_table
+            && !sites.is_empty()
+        {
+            writeln!(
+                out,
+                "@{name} = external hidden constant [{} x i64]",
+                sites.len()
+            )
+            .unwrap();
+        }
+        for (name, values) in &self.exported_trap_tables {
+            write!(out, "@{name} = hidden constant [{} x i64] [", values.len()).unwrap();
+            for (i, value) in values.iter().enumerate() {
+                if i != 0 {
+                    out.push_str(", ");
+                }
+                write!(out, "i64 {value}").unwrap();
+            }
+            out.push_str("]\n");
         }
         for (index, len) in &self.external_tables {
             writeln!(

@@ -291,9 +291,15 @@ specialized functions into stable, weighted codegen units, with a separate
 unit for glue code.
 It estimates compilation cost from MIR operations and control flow, favors
 nearby callers and callbacks, and splits large groups by stable symbol
-identity. A single file can span several units. Recursive callers and
-helpers with indirect parameters can share a unit across modules so LLVM
-can analyze stack use.
+identity. A single file can span several units. Recursive callers share a
+unit with their direct helpers that take arguments by address. Optimized
+builds follow those helper calls transitively so LLVM can analyze stack
+use across modules.
+
+In split level 0 builds, the glue unit stores trap line and column numbers.
+Moving code to a different line can then reuse the function’s object file
+while updating the location reported by a trap. The file name and trap
+message still contribute to the function’s unit.
 
 In split builds, a unit can include small scalar functions and primitive
 mask operators for inlining. Imported bodies contribute to the unit's cache

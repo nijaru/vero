@@ -201,7 +201,7 @@ pub(super) fn partition(
     opt: u8,
 ) -> Vec<(String, Vec<usize>)> {
     let budget = match opt {
-        0 => 8192,
+        0 => 4096,
         1 => 12288,
         _ => 16384,
     };

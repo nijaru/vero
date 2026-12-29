@@ -355,6 +355,73 @@ fn native_reuse_preserves_trap_locations_after_line_edits() {
 }
 
 #[test]
+fn split_line_and_column_edits_rebuild_only_glue_and_report_fresh_traps() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let (lib, app) = pair(
+        temp.path(),
+        "",
+        "import lib.{value, other}\nimport std.env.args\nfn main() -> i64 {\n    if args().len() == 0 { return value(0) }\n    return other(0)\n}",
+    );
+    // The two functions start with identical coordinates in the same unit.
+    // Moving only one must not change the slots used by the other.
+    fs::write(
+        lib.with_file_name("other.vro"),
+        "pub fn other(n: i64) -> i64 { return (n + 10) / n }",
+    )
+    .unwrap();
+    for (line, spaces) in [(1, 0), (4, 0), (4, 7)] {
+        let source = format!(
+            "{}pub fn value(n: i64) -> i64 {{ return {}(n + 10) / n }}",
+            "\n".repeat(line - 1),
+            " ".repeat(spaces)
+        );
+        fs::write(&lib, &source).unwrap();
+        let build = vero(
+            &app,
+            &[
+                "build",
+                "--opt",
+                "0",
+                "-o",
+                "cached",
+                "--timings",
+                "--message-format",
+                "json",
+            ],
+        );
+        assert!(build.status.success(), "{build:?}");
+        let t: Value = serde_json::from_slice(&build.stderr).unwrap();
+        assert!(t["total_cgus"].as_u64().unwrap() >= 3);
+        if line != 1 {
+            assert_eq!(t["changed_cgus"], 1, "{t}");
+            assert_eq!(t["cgu_cache_hits"].as_u64().unwrap() + 1, t["total_cgus"]);
+        }
+        success(vero(
+            &app,
+            &["build", "--opt", "0", "-o", "fresh", "--no-cache"],
+        ));
+        for (arg, origin) in [
+            (None, format!("lib.vro:{line}:{}", 38 + spaces)),
+            (Some("other"), "other.vro:1:38".to_owned()),
+        ] {
+            let run = |name| Command::new(app.join(name)).args(arg).output().unwrap();
+            let cached = run("cached");
+            let fresh = run("fresh");
+            assert!(!cached.status.success());
+            assert_eq!(cached.status, fresh.status);
+            assert_eq!(cached.stderr, fresh.stderr);
+            let error = String::from_utf8_lossy(&cached.stderr);
+            assert!(
+                error
+                    .trim_end()
+                    .ends_with(&format!("{origin}: trap: division by zero")),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
 fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let lib_v1 = "fn hidden() -> i64 { return 17 }\npub fn value() -> i64 { return hidden() }\n";

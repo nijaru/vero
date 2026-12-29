@@ -798,19 +798,30 @@ impl ModuleEmitter<'_> {
             let (line, col) = source.position(span.start);
             (source.path.as_os_str().as_encoded_bytes(), line, col)
         };
+        // At O0 a line edit should recompile glue, not every later function.
+        // Slots follow emission order within this unit only. Even identical
+        // coordinates need separate slots: they can move independently.
+        let (line, col) = if let Some((name, sites)) = &mut self.llvm.trap_table {
+            let base = LlvmVal::global_sym(name.clone());
+            let mut coordinate = |value| {
+                let offset = LlvmVal::int(64, sites.len() as i128);
+                sites.push(value);
+                let slot = func.gep_elem(bb, &LlvmType::I64, &base, &offset);
+                func.load(bb, &slot, LlvmType::I64)
+            };
+            (coordinate(line), coordinate(col))
+        } else {
+            (
+                LlvmVal::int(64, line as i128),
+                LlvmVal::int(64, col as i128),
+            )
+        };
         let (file_ptr, file_len) = self.llvm.intern_bytes(path);
         let (msg_ptr, msg_len) = self.llvm.intern_bytes(message.as_bytes());
         func.call(
             bb,
             "@__vero_trap",
-            &[
-                msg_ptr,
-                msg_len,
-                file_ptr,
-                file_len,
-                LlvmVal::int(64, line as i128),
-                LlvmVal::int(64, col as i128),
-            ],
+            &[msg_ptr, msg_len, file_ptr, file_len, line, col],
             LlvmType::Void,
         );
         func.unreachable(bb);

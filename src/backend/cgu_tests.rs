@@ -40,14 +40,11 @@ fn main() { assert(run(1) == run(true)) }
     let after = split_units(root, &input, None);
     for ((stem, ir), (new_stem, new_ir)) in before.iter().zip(&after) {
         assert_eq!(stem, new_stem);
-        // A checked add or assertion can carry a source line in its trap.
-        let symbols = |ir: &str| {
-            ir.split("@__vero_f_")
-                .skip(1)
-                .map(|s| s.split('(').next().unwrap().to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(symbols(ir), symbols(new_ir));
+        if stem == "cgu_glue" {
+            assert_ne!(ir, new_ir, "shifted traps must update their coordinates");
+        } else {
+            assert_eq!(ir, new_ir, "line-only edit invalidated {stem}");
+        }
     }
     assert_eq!(before.len(), after.len());
 }
@@ -344,6 +341,31 @@ fn main() {{ drop(left(2)) }}
     let (_, ir) = units.iter().find(|(_, ir)| ir.contains("2345678")).unwrap();
     assert!(ir.contains("1234567") && ir.contains("3456789"));
     assert_eq!(ir.lines().filter(|l| l.starts_with("define ")).count(), 3);
+}
+
+#[test]
+fn recursive_stack_helper_visibility_follows_optimization() {
+    let dir = optimized_package(
+        r#"import .helper.{step, separate}
+fn next(mut x: int) { step(mut x); x = x.wrapping_add(111111) }
+fn walk(n: int) -> int {
+    var x = n
+    next(mut x)
+    if n == 0 { return x.wrapping_add(222222) }
+    return walk(n.wrapping_sub(1))
+}
+fn main() { drop(separate(walk(2))) }"#,
+        r#"pub fn step(mut x: int) { x = x.wrapping_add(333333) }
+pub fn separate(x: int) -> int { return x.wrapping_add(444444) }"#,
+    );
+    let root = dir.path();
+    let runtime = Sysroot::discover().unwrap();
+    for profile in [None, Some(&runtime)] {
+        let units = split_units(root, &root.join("src/main.vro"), profile);
+        let (_, walk) = units.iter().find(|(_, ir)| ir.contains("222222")).unwrap();
+        assert!(walk.contains("111111"));
+        assert_eq!(walk.contains("333333"), profile.is_some());
+    }
 }
 
 #[test]

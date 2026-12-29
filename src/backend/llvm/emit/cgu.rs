@@ -183,13 +183,16 @@ fn builtin_callbacks_and_dispatch_are_host_edges() {
 // An opaque call taking a local by address can keep its stack frame live
 // across a later recursive call. Give LLVM the actual bodies to analyze;
 // never promise nocapture or a tail call on the strength of a signature.
-// Follow indirect-parameter edges transitively. Shared helpers connect
-// roots so that each function still has exactly one definition.
+// Shared helpers connect roots so each function has one definition.
+// Only the optimizing pipeline can propagate capture facts through a
+// helper chain. At O0 keep the SCC and its direct helpers together without
+// pulling in the rest of every subsystem reached through those helpers.
 fn recursive_unit_owners(
     program: &CheckedProgram,
     edges: &[BTreeSet<usize>],
     cyclic: &[bool],
     components: &[usize],
+    optimized: bool,
 ) -> Vec<usize> {
     let mut neighbors = vec![Vec::new(); edges.len()];
     for (node, &root) in components.iter().enumerate() {
@@ -206,10 +209,10 @@ fn recursive_unit_owners(
             if program.functions[callee].params.iter().any(indirect) {
                 neighbors[caller].push(callee);
                 neighbors[callee].push(caller);
-                if !seen[callee] {
-                    seen[callee] = true;
+                if optimized && !seen[callee] {
                     pending.push(callee);
                 }
+                seen[callee] = true;
             }
         }
     }
@@ -528,7 +531,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
 
     let edges = call_graph(mir, program.functions.len());
     let (cyclic, components) = call_components(&edges);
-    let owners = recursive_unit_owners(program, &edges, &cyclic, &components);
+    let owners = recursive_unit_owners(program, &edges, &cyclic, &components, opt > 0);
     let symbols = stable_fn_symbols(mir, edges.len());
     let groups = cluster::partition(
         mir,
@@ -569,6 +572,9 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
         }
         let mut unit = new_unit();
         unit.glue_unit = Some(glue);
+        if opt == 0 {
+            unit.llvm.trap_table = Some((format!("vero_sites_{stem}"), Vec::new()));
+        }
         let mut defined = BTreeSet::new();
         for index in ids {
             let id = FnId(index);
@@ -620,6 +626,11 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
             unit.llvm.select_definitions(&names);
         }
         units.push((stem, unit.finish_unit(&defined)));
+        if let Some(table) = unit.llvm.trap_table
+            && !table.1.is_empty()
+        {
+            glue.llvm.exported_trap_tables.push(table);
+        }
     }
     if declaration.is_some() {
         return Ok((units, String::new()));
@@ -632,7 +643,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
     Ok((units, adapters))
 }
 impl ModuleEmitter<'_> {
-    fn finish_unit(mut self, defined: &BTreeSet<FnId>) -> String {
+    fn finish_unit(&mut self, defined: &BTreeSet<FnId>) -> String {
         for id in self.referenced.difference(defined) {
             let f = &self.program.functions[id.0];
             self.llvm.declare(
