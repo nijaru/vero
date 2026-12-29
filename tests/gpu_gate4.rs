@@ -82,6 +82,12 @@ fn refused(output: Output, expected: &str) {
 }
 
 #[test]
+fn tile_row_join_preserves_lane_offsets() {
+    let fixture = Fixture::new(include_str!("support/gpu_row_join.vro"), "");
+    ok(fixture.cli(&[if gpu_required() { "run" } else { "check" }]));
+}
+
+#[test]
 fn unchanged_specimen_qualifies_and_exports_admission() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let specimen = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/gpu-transpose");

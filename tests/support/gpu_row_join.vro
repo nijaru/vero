@@ -1,0 +1,34 @@
+import std.gpu
+import std.compute.DeviceMutSpan
+
+kernel[gpu] fn select_row(grid: gpu.Grid[2, 2], mut dst: DeviceMutSpan[int]) {
+    let block = grid.block()
+    let (lx, ly) = block.lane()
+    let tile = block.tabulate(|r, c| {
+        return 10 + r * 2 + c
+    })
+    let selected = if lx == 0 {
+        tile[lx]
+    } else {
+        tile[ly]
+    }
+    let value = selected[ly]
+    block.sync()
+    let (bx, by) = block.index()
+    let row = bx * 2 + lx
+    let col = by * 2 + ly
+    let i = row * 2 + col
+    if row < 2 and col < 2 and i < dst.len() {
+        dst[i] = value
+    }
+}
+
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var output = d.allocate_zeroed.[int](4)?
+    var dst = mut output.span()
+    d.submit(select_row, gpu.tiled.[2, 2]((1, 1)), mut dst)?.wait()?
+    var host: Array[int, 4] = [0; 4]
+    d.download_async(output.span(), mut host)?.wait()?
+    assert(host[0] == 10 and host[1] == 11 and host[2] == 10 and host[3] == 13)
+}

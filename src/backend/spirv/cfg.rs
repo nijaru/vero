@@ -18,29 +18,56 @@ struct Frame<'a> {
     descriptors: BTreeMap<LocalId, BlockId>,
     locals: IndexVec<LocalId, Place>,
     values: IndexVec<ValueId, Val>,
-    params: BTreeMap<ValueId, Id>,
+    params: BTreeMap<ValueId, Place>,
     environments: Vec<Vec<Val>>,
 }
+impl Place {
+    // A row can move within one tile. Only its offset travels at runtime.
+    fn slot_copy(&mut self, value: Val, span: Span) -> Result<(Id, Id)> {
+        if let Self::Local(slot) = self {
+            return Ok((*slot, value.data(span)?));
+        }
+        let (Self::Row { slot, backing }, Val::Row(tile, offset)) = (self, value) else {
+            return Err(unsupported(span));
+        };
+        if *backing.get_or_insert(tile) != tile {
+            return Err(unsupported(span));
+        }
+        Ok((*slot, offset))
+    }
+}
 impl Frame<'_> {
-    fn bind_static(&mut self, local: LocalId, value: Val, span: Span) -> Result<()> {
+    fn bind_descriptor(
+        &mut self,
+        local: LocalId,
+        value: Val,
+        span: Span,
+    ) -> Result<Option<(Id, Id)>> {
+        if let Place::Row { backing, .. } = self.locals[local] {
+            let copy = self.locals[local].slot_copy(value, span)?;
+            if backing.is_none() {
+                self.descriptors.insert(local, self.current);
+            }
+            return Ok(Some(copy));
+        }
         // Static descriptors have no slot or runtime phi. Emission order is
         // not a reaching-definition analysis: require one immutable identity.
-        if matches!(value, Val::View(_) | Val::Tile(_) | Val::Row(..)) {
+        if matches!(value, Val::View(_) | Val::Tile(_)) {
             match self.locals[local] {
                 Place::Static(Val::UnboundStatic) => {
                     self.descriptors.insert(local, self.current);
                 }
-                Place::Static(old) if old == value => return Ok(()),
+                Place::Static(old) if old == value => return Ok(None),
                 _ => return Err(unsupported(span)),
             }
         } else if matches!(
             self.locals[local],
-            Place::Static(Val::UnboundStatic | Val::View(_) | Val::Tile(_) | Val::Row(..))
+            Place::Static(Val::UnboundStatic | Val::View(_) | Val::Tile(_))
         ) {
             return Err(unsupported(span));
         }
         self.locals[local] = Place::Static(value);
-        Ok(())
+        Ok(None)
     }
     fn address(&self, v: ValueId, span: Span) -> Result<PlaceId> {
         match self.values[v] {
@@ -92,14 +119,20 @@ impl Body<'_, '_> {
     fn descriptor_type(&self, ty: &Type) -> bool {
         matches!(
             self.m.program.gpu.kind(ty),
-            Some(
-                GpuType::Span
-                    | GpuType::MutSpan
-                    | GpuType::Partition
-                    | GpuType::Tile
-                    | GpuType::TileRow
-            )
+            Some(GpuType::Span | GpuType::MutSpan | GpuType::Partition | GpuType::Tile)
         )
+    }
+    fn slot_place(&mut self, ty: &Type) -> Result<Place> {
+        let st = self.m.ty(ty, self.span)?;
+        let slot = self.slot(st);
+        Ok(if self.m.program.gpu.kind(ty) == Some(GpuType::TileRow) {
+            Place::Row {
+                slot,
+                backing: None,
+            }
+        } else {
+            Place::Local(slot)
+        })
     }
     fn static_type(&self, ty: &Type) -> bool {
         matches!(
@@ -168,18 +201,18 @@ impl Body<'_, '_> {
             let place = if self.descriptor_type(&local.ty) {
                 match input {
                     None => Place::Static(Val::UnboundStatic),
-                    Some(v @ (Val::View(_) | Val::Tile(_) | Val::Row(..))) => Place::Static(v),
+                    Some(v @ (Val::View(_) | Val::Tile(_))) => Place::Static(v),
                     _ => return Err(unsupported(self.span)),
                 }
             } else if backings.contains(&id) || self.static_type(&local.ty) {
                 Place::Static(input.unwrap_or(Val::Void))
             } else {
-                let ty = self.m.ty(&local.ty, self.span)?;
-                let ptr = self.slot(ty);
+                let mut place = self.slot_place(&local.ty)?;
                 if let Some(x) = input {
-                    self.store(ptr, x.data(self.span)?);
+                    let (slot, value) = place.slot_copy(x, self.span)?;
+                    self.store(slot, value);
                 }
-                Place::Local(ptr)
+                place
             };
             f.locals.push(place);
         }
@@ -192,8 +225,7 @@ impl Body<'_, '_> {
                 if self.descriptor_type(f.ty(v)) {
                     f.values[v] = Val::UnboundStatic;
                 } else if !self.static_type(f.ty(v)) {
-                    let ty = self.m.ty(f.ty(v), self.span)?;
-                    f.params.insert(v, self.slot(ty));
+                    f.params.insert(v, self.slot_place(f.ty(v))?);
                 }
             }
         }
@@ -215,6 +247,13 @@ impl Body<'_, '_> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        let inside =
+            |dom: &Dominators, bb, (h, _, m)| dom.dominates(h, bb) && !dom.dominates(m, bb);
+        let boundary = |dom: &Dominators, bb, target| {
+            loops
+                .iter()
+                .any(|&l @ (_, c, m)| (target == c || target == m) && inside(dom, bb, l))
+        };
         // Nested pattern failures share a MIR continuation. Route each failure
         // through the innermost enclosing merge, then out one level at a time.
         struct Join {
@@ -225,11 +264,7 @@ impl Body<'_, '_> {
         let mut joins = BTreeMap::<BlockId, Vec<Join>>::new();
         for &h in &order {
             if let Some(&Region::Selection { merge }) = tree.markers.get(&h)
-                && !loops.iter().any(|&(header, c, m)| {
-                    (merge == c || merge == m)
-                        && f.dom.dominates(header, h)
-                        && !f.dom.dominates(m, h)
-                })
+                && !boundary(&f.dom, h, merge)
             {
                 let chain = joins.entry(merge).or_default();
                 let parent = chain
@@ -261,18 +296,13 @@ impl Body<'_, '_> {
                 }
             }
             let block = &body.blocks[bb];
-            let enclosing = loops
-                .iter()
-                .filter(|&&(h, _, m)| f.dom.dominates(h, bb) && !f.dom.dominates(m, bb));
-            self.loop_depth = inherited + enclosing.count();
+            self.loop_depth = inherited + loops.iter().filter(|&&l| inside(&f.dom, bb, l)).count();
             let marker = tree.markers.get(&bb);
 
             self.label(f.labels[bb]);
             for &v in &block.params {
-                if let Some(&slot) = f.params.get(&v) {
-                    let ty = self.m.ty(f.ty(v), self.span)?;
-                    let value = self.load(ty, slot);
-                    f.values[v] = self.typed(f.ty(v), value)?;
+                if let Some(&place) = f.params.get(&v) {
+                    f.values[v] = self.read_place(place, f.ty(v))?;
                 } else if matches!(f.values[v], Val::UnboundStatic) {
                     return Err(unsupported(self.span));
                 }
@@ -304,14 +334,9 @@ impl Body<'_, '_> {
                 }
                 let mut copies = Vec::new();
                 for (&v, &arg) in body.blocks[edge.target].params.iter().zip(&edge.arguments) {
-                    if let Some(&slot) = f.params.get(&v) {
-                        copies.push((slot, f.values[arg].data(s.span)?));
+                    if let Some(place) = f.params.get_mut(&v) {
+                        copies.push(place.slot_copy(f.values[arg], s.span)?);
                     } else {
-                        if s.descriptor_type(f.ty(v))
-                            && !matches!(f.values[arg], Val::View(_) | Val::Tile(_) | Val::Row(..))
-                        {
-                            return Err(unsupported(s.span));
-                        }
                         bindings.push((v, f.values[arg]));
                     }
                 }
@@ -330,45 +355,62 @@ impl Body<'_, '_> {
             // Give the conditional its own selection inside the loop; paths
             // through exit trampolines break directly out of that selection.
             let mut dead_merge = None;
-            let mut merge = |s: &mut Self| match marker {
-                Some(Region::Loop {
+            let mut merge = |s: &mut Self| {
+                let header = matches!(marker, Some(Region::Loop { .. }));
+                if let Some(Region::Loop {
                     continuing, merge, ..
-                }) if split => {
-                    let edges = block.terminator.edges(&body.semantics);
-                    let boundary = |b| b == *merge || b == *continuing;
-                    let dispatch = matches!(block.terminator, Terminator::SwitchVariant { .. })
-                        || edges.iter().any(|e| !e.arguments.is_empty())
-                        || !edges.iter().any(|e| boundary(e.target));
-                    s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]);
-                    if dispatch {
-                        let test = s.m.id();
-                        s.jump(test);
-                        s.label(test);
-                        let bodies: BTreeSet<_> = edges
-                            .iter()
-                            .map(|e| e.target)
-                            .filter(|&b| !boundary(b))
-                            .collect();
-                        let join = if bodies.len() == 1 {
-                            label(*bodies.first().unwrap())
-                        } else {
-                            // All arms leave through an enclosing loop boundary.
-                            *dead_merge.insert(s.m.id())
-                        };
-                        s.raw(Op::SelectionMerge, &[join, 0]);
-                    }
-                }
-                Some(Region::Loop {
-                    continuing, merge, ..
-                }) => s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]),
-                Some(Region::Selection { merge })
-                    if joins
-                        .get(merge)
-                        .is_some_and(|chain| chain.iter().any(|j| j.header == bb)) =>
+                }) = marker
                 {
-                    s.raw(Op::SelectionMerge, &[label(*merge), 0])
+                    s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]);
+                } else if let Some(Region::Selection { merge }) = marker
+                    && joins
+                        .get(merge)
+                        .is_some_and(|chain| chain.iter().any(|j| j.header == bb))
+                {
+                    s.raw(Op::SelectionMerge, &[label(*merge), 0]);
+                    return;
                 }
-                _ => (),
+                if !split {
+                    return;
+                }
+                let edges = block.terminator.edges(&body.semantics);
+                let boundary = |b| boundary(&f.dom, bb, b);
+                let switch = matches!(block.terminator, Terminator::SwitchVariant { .. });
+                if header {
+                    if !switch
+                        && edges.iter().all(|e| e.arguments.is_empty())
+                        && edges.iter().any(|e| boundary(e.target))
+                    {
+                        return;
+                    }
+                    let test = s.m.id();
+                    s.jump(test);
+                    s.label(test);
+                } else if !edges
+                    .iter()
+                    .any(|e| boundary(e.target) && (switch || !e.arguments.is_empty()))
+                {
+                    return;
+                }
+                // A loop boundary cannot also be a selection merge. Rejoin at
+                // the sole interior successor, or end an all-exit selection
+                // with a private unreachable merge.
+                let bodies: BTreeSet<_> = edges
+                    .iter()
+                    .map(|e| e.target)
+                    .filter(|&b| !boundary(b))
+                    .collect();
+                let join = match bodies.first() {
+                    Some(&b)
+                        if bodies.len() == 1
+                            && f.dom.dominates(bb, b)
+                            && !joins.contains_key(&b) =>
+                    {
+                        label(b)
+                    }
+                    _ => *dead_merge.insert(s.m.id()),
+                };
+                s.raw(Op::SelectionMerge, &[join, 0]);
             };
             match &block.terminator {
                 // A match starts with a single edge into a chain of tests.
@@ -452,6 +494,9 @@ impl Body<'_, '_> {
                 self.terminate(Op::Unreachable, &[]);
             }
             for (v, value) in bindings {
+                if self.descriptor_type(f.ty(v)) && !matches!(value, Val::View(_) | Val::Tile(_)) {
+                    return Err(unsupported(self.span));
+                }
                 if !matches!(f.values[v], Val::UnboundStatic | Val::Void) && f.values[v] != value {
                     return Err(unsupported(self.span));
                 }
@@ -580,8 +625,14 @@ impl Body<'_, '_> {
                     StoreTarget::Address(v) => f.address(v, span)?,
                 };
                 let p = &b.places[id];
-                if p.projections.is_empty() && matches!(f.locals[p.root], Place::Static(_)) {
-                    f.bind_static(p.root, f.values[s.value], span)?;
+                if p.projections.is_empty()
+                    && matches!(f.locals[p.root], Place::Static(_) | Place::Row { .. })
+                {
+                    if let Some((slot, value)) =
+                        f.bind_descriptor(p.root, f.values[s.value], span)?
+                    {
+                        self.store(slot, value);
+                    }
                     return Ok(Val::Void);
                 }
                 let p = self.place(f, id)?;
@@ -746,18 +797,17 @@ impl Body<'_, '_> {
         Self: 'a,
     {
         let program = self.m.program;
-        if let (Place::Static(value), Some((_, [elem, dims @ ..]))) =
-            (p, program.gpu.descriptor(ty))
-        {
-            return Ok(match value {
+        if let Some((_, [elem, dims @ ..])) = program.gpu.descriptor(ty) {
+            return Ok(match self.read_place(p, ty)? {
                 Val::View(view) => {
                     let i = self.narrow(index);
                     (Place::Storage(view, index, self.byte_index(i, elem)?), elem)
                 }
                 Val::Tile(tile) => {
-                    let i = self.narrow(index);
-                    let row = self.word_const(Op::IMul, i, dims[1].array_length() as u32);
-                    let base = self.word(Op::IAdd, tile.base, row);
+                    let cols = self.m.i64(dims[1].array_length());
+                    let row = self.long(Op::IMul, index, cols);
+                    let start = self.widen(tile.base);
+                    let base = self.long(Op::IAdd, start, row);
                     (Place::Static(Val::Row(tile, base)), ty)
                 }
                 Val::Row(tile, base) => (
@@ -879,10 +929,10 @@ fn static_descriptors_require_one_dominating_identity() {
         let unbound = emitter.place(&frame, place).unwrap();
         assert!(emitter.read_place(unbound, &b.places[place].ty).is_err());
         frame.current = arm;
-        frame.bind_static(local, value, span).unwrap();
+        frame.bind_descriptor(local, value, span).unwrap();
         assert!(emitter.place(&frame, place).is_ok());
         frame.current = join;
         assert!(emitter.place(&frame, place).is_err());
-        assert!(frame.bind_static(local, other, span).is_err());
+        assert!(frame.bind_descriptor(local, other, span).is_err());
     }
 }

@@ -206,7 +206,8 @@ impl<'p> Module<'p> {
         if let Some(kind) = self.program.gpu.kind(t) {
             return match kind {
                 GpuType::Grid | GpuType::Block => self.ty(&Type::Void, span),
-                GpuType::Tile | GpuType::TileRow => Ok(self.int(false, false)),
+                GpuType::Tile => Ok(self.int(false, false)),
+                GpuType::TileRow => Ok(self.int(true, true)),
                 _ => Err(unsupported(span)),
             };
         }
@@ -482,6 +483,7 @@ impl Val {
 #[derive(Clone, Copy)]
 enum Place {
     Local(Id),
+    Row { slot: Id, backing: Option<Tile> },
     Static(Val),
     // The element index guards the complete root access. The byte offset
     // additionally incorporates any checked field and array projections.
@@ -1172,7 +1174,16 @@ fn is_scalar(ty: &Type) -> bool {
 impl Body<'_, '_> {
     fn read_place(&mut self, p: Place, ty: &Type) -> Result<Val> {
         Ok(match p {
-            Place::Static(Val::UnboundStatic) => return Err(unsupported(self.span)),
+            Place::Row {
+                slot,
+                backing: Some(tile),
+            } => {
+                let st = self.m.ty(ty, self.span)?;
+                Val::Row(tile, self.load(st, slot))
+            }
+            Place::Static(Val::UnboundStatic) | Place::Row { backing: None, .. } => {
+                return Err(unsupported(self.span));
+            }
             Place::Static(v) => v,
             Place::Storage(view, ix, offset) => Val::Data(self.read_at(view, ix, offset, ty)?),
             Place::Local(ptr) | Place::Shared(ptr) => {
@@ -1197,8 +1208,8 @@ impl Body<'_, '_> {
     }
     fn tile_ptr(&mut self, elem: &Type, var: Id, base: Id, index: Id) -> Result<Id> {
         let st = self.m.ty(elem, self.span)?;
+        let index = self.long(Op::IAdd, base, index);
         let index = self.narrow(index);
-        let index = self.word(Op::IAdd, base, index);
         Ok(self.access(WORKGROUP, st, var, &[index]))
     }
     fn sum(
@@ -2234,6 +2245,28 @@ fn main() -> ! gpu.Error {
     }
 
     #[test]
+    fn tile_row_join_requires_one_backing_not_one_offset() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        let source = include_str!("../../tests/support/gpu_row_join.vro");
+        let emit = |source: &str| {
+            fs::write(&path, source).unwrap();
+            let native = checked(&path);
+            let p = &native.checked;
+            let id = *p.gpu.kernels.keys().next().unwrap();
+            kernel(p, &native.mir, id)
+        };
+        inspect("row_join", &emit(source).unwrap(), [2, 2]);
+        // Both tiles share a Workgroup variable, but not a base offset.
+        let two_tiles = source.replace(
+            "    let selected",
+            "    let other = block.tabulate(|r, c| { return 20 + r * 2 + c })\n    let selected",
+        );
+        emit(&two_tiles).unwrap();
+        assert!(emit(&two_tiles.replace("tile[ly]", "other[ly]")).is_err());
+    }
+
+    #[test]
     fn unbound_descriptor_read_is_rejected() {
         use crate::mir::LocalKind;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -2261,10 +2294,11 @@ fn main() -> ! gpu.Error {
     }
 
     #[test]
-    fn loop_header_with_argument_bearing_exit() {
+    fn loop_header_and_nested_selection_with_argument_bearing_exits() {
         use crate::mir::{
             Block, Edge, LoopBound, MirTy, Region, Structure, Terminator, VariantEdge,
         };
+        use ExitSite::*;
         let dir = TempDir::new(&std::env::temp_dir()).unwrap();
         let path = dir.path().join("main.vro");
         fs::write(
@@ -2272,7 +2306,7 @@ fn main() -> ! gpu.Error {
             r#"import std.compute
 portable fn pick(x: int) -> int {
     let opt: Option[int] = Some(x)
-    return if x < 0 { 10 } else { x }
+    return if x >= 0 { 10 } else { x }
 }
 fn main() -> ! compute.Error {
     let Some(target) = compute.accelerator() else { trap() }
@@ -2283,7 +2317,13 @@ fn main() -> ! compute.Error {
 "#,
         )
         .unwrap();
-        for switch in [false, true] {
+        #[derive(Clone, Copy)]
+        enum ExitSite {
+            Header,
+            NestedBreak,
+            NestedContinue,
+        }
+        let check = |site: ExitSite, switch: bool| {
             let (mut native, sources) = checked_with_sources(&path);
             let p = &native.checked;
             let id = FnId(p.functions.iter().position(|f| f.name == "pick").unwrap());
@@ -2303,11 +2343,17 @@ fn main() -> ! compute.Error {
                 instructions: vec![],
                 terminator: Terminator::Unreachable,
             });
-            let Terminator::Goto(exit) = b.blocks[no.target].terminator.clone() else {
+            let Terminator::Goto(mut exit) = b.blocks[no.target].terminator.clone() else {
                 unreachable!()
             };
+            let boundary = if matches!(site, NestedContinue) {
+                continuing
+            } else {
+                merge
+            };
+            exit.target = boundary;
             // Keep the load of x in the preheader so it dominates the exit copy.
-            let header = b.blocks.push(Block {
+            let test = b.blocks.push(Block {
                 params: vec![],
                 instructions: vec![],
                 terminator: if switch {
@@ -2328,15 +2374,53 @@ fn main() -> ! compute.Error {
                 } else {
                     Terminator::Branch {
                         condition,
-                        yes: yes.clone(),
-                        no: exit,
+                        yes: exit,
+                        no: yes.clone(),
                     }
                 },
             });
+            let header = if matches!(site, Header) {
+                test
+            } else {
+                tree.markers
+                    .insert(test, Region::Selection { merge: boundary });
+                b.blocks.push(Block {
+                    params: vec![],
+                    instructions: vec![],
+                    terminator: Terminator::Goto(Edge::goto(test)),
+                })
+            };
             b.blocks[b.entry].terminator = Terminator::Goto(no.clone());
             b.blocks[no.target].terminator = Terminator::Goto(Edge::goto(header));
-            b.blocks[yes.target].terminator = Terminator::Goto(Edge::goto(continuing));
-            b.blocks[continuing].terminator = Terminator::Goto(Edge::goto(header));
+            if matches!(site, NestedContinue) {
+                // The continuing block receives either x or 10. For both test
+                // inputs x >= 0 is true, so its first visit exits the loop.
+                let param = b.blocks[merge].params.pop().unwrap();
+                b.values[param].kind = crate::mir::ValueKind::BlockParam {
+                    block: continuing,
+                    index: 0,
+                };
+                b.blocks[continuing].params.push(param);
+                let Terminator::Goto(other) = &mut b.blocks[yes.target].terminator else {
+                    unreachable!()
+                };
+                other.target = continuing;
+                let latch = b.blocks.push(Block {
+                    params: vec![],
+                    instructions: vec![],
+                    terminator: Terminator::Goto(Edge::goto(header)),
+                });
+                tree.markers
+                    .insert(continuing, Region::Selection { merge: latch });
+                b.blocks[continuing].terminator = Terminator::Branch {
+                    condition,
+                    yes: Edge::goto(merge),
+                    no: Edge::goto(latch),
+                };
+            } else {
+                b.blocks[yes.target].terminator = Terminator::Goto(Edge::goto(continuing));
+                b.blocks[continuing].terminator = Terminator::Goto(Edge::goto(header));
+            }
             tree.markers.insert(
                 header,
                 Region::Loop {
@@ -2355,22 +2439,30 @@ fn main() -> ! compute.Error {
             )
             .unwrap();
             let ins = inspect("loop_exit", &words, [COMPUTE_WIDTH, 1]);
-            assert!(ins.windows(5).any(|w| {
-                w.iter().map(|i| i.0).eq([
-                    Op::LoopMerge,
-                    Op::Branch,
-                    Op::Label,
-                    Op::SelectionMerge,
-                    if switch {
-                        Op::Switch
-                    } else {
-                        Op::BranchConditional
-                    },
-                ]
-                .map(|op| op as u32))
+            let mut expected = vec![Op::LoopMerge, Op::Branch, Op::Label];
+            if switch && !matches!(site, Header) {
+                expected.push(Op::CompositeExtract);
+            }
+            expected.extend([
+                Op::SelectionMerge,
+                if switch {
+                    Op::Switch
+                } else {
+                    Op::BranchConditional
+                },
+            ]);
+            assert!(ins.windows(expected.len()).any(|w| {
+                w.iter()
+                    .map(|i| i.0)
+                    .eq(expected.iter().map(|&op| op as u32))
             }));
             if std::env::var_os("VERO_TEST_VULKAN").is_some() {
                 crate::backend::run_device_mir(&native, &sources, dir.path(), "vulkan");
+            }
+        };
+        for site in [Header, NestedBreak, NestedContinue] {
+            for switch in [false, true] {
+                check(site, switch);
             }
         }
     }
