@@ -134,6 +134,19 @@ or completes immediately. It neither grants access nor shortens a loan.
   publishes to the receive that observes a closed, empty channel. After
   receiver close, that observation gives no sender-wide guarantee.
   Neither form of closure waits for work after a sender's release.
+- Every `Atomic[T]` location has a single modification order covering its
+  writes. A write with `.Release`, `.AcqRel`, or `.SeqCst` (a `store` or
+  a writing read-modify-write) publishes preceding effects to an acquire
+  read of that same atomic (a `load`, a read-modify-write with `.Acquire`,
+  `.AcqRel`, or `.SeqCst`, or a failing `compare_exchange` with `.Acquire`
+  or `.SeqCst` failure ordering) when that read observes either that write
+  or a later write in an unbroken chain of atomic read-modify-writes
+  starting from it. Any plain atomic `store` breaks that chain.
+  Publication depends on observing a write in that chain, not merely
+  reading an equal value written elsewhere. `.Relaxed` orders only that
+  location's modification order and does not publish other effects.
+  `.SeqCst` operations additionally participate in a single total order
+  consistent with each location's modification order and happens-before.
 
 Cancellation, timeout, scheduling, refused admission and dropping a task
 handle do not by themselves publish unrelated data.

@@ -123,10 +123,16 @@ return the previous value and wrap the result modulo `2^width` in
 two's-complement representation, using the target width for `int` and
 `uint`.
 
-`.Relaxed` guarantees atomicity and per-location modification order.
-`.Acquire` and `.Release` apply acquire and release synchronization,
-`.AcqRel` applies both. `.SeqCst` applies acquire to reads and release to
-writes and participates in the single sequentially consistent order.
+`.Relaxed` guarantees atomicity and per-location modification order
+without publishing writes to other locations. `.Release`, `.AcqRel`, and
+`.SeqCst` writes publish preceding effects to an acquire read (`.Acquire`,
+`.AcqRel`, or `.SeqCst` on a read or read-modify-write, or `.Acquire` or
+`.SeqCst` failure ordering on a failing `compare_exchange`) that observes
+the write or an unbroken chain of atomic read-modify-writes from it; any
+plain atomic `store` breaks that chain, and reading an equal value from an
+unrelated write does not publish. `.SeqCst` additionally participates in a
+single total order across all `.SeqCst` operations. See
+[host visibility](../spec/08-concurrency-and-compute.md#host-visibility).
 Loads accept `.Relaxed`, `.Acquire`,
 and `.SeqCst`. Stores accept `.Relaxed`, `.Release`, and `.SeqCst`.
 Read-modify-write operations accept all five orderings on success.
