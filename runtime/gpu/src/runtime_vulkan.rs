@@ -596,7 +596,7 @@ impl Drop for Pipeline {
 }
 impl Pipeline {
     fn compile(queue: &Arc<Queue>, source: &[u8], shape: [u32; 3]) -> Result<Arc<Self>, i32> {
-        // MLIR embeds byte strings, which need not be aligned as uint32_t.
+        // LLVM IR embeds byte strings, which need not be aligned as uint32_t.
         let (bytes, rest) = source.as_chunks::<4>();
         if !rest.is_empty() {
             return Err(ADMISSION);

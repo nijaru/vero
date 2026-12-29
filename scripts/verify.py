@@ -12,8 +12,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE_TOOLS = ("mlir-translate", "clang")
-LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "opt", "llvm-ar")
+NATIVE_TOOLS = ("opt", "clang")
+LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "llvm-ar")
 GPU_SUITES = ("gpu_gate4", "gpu_compute")
 SANITIZER_SUITES = (
     "drop",
@@ -563,7 +563,9 @@ def main():
             return sanitizers(Path(temp))
         if args.doctests:
             return run(sys.executable, "tests/check_doctests.py")
-        if os.environ.get("VERO_TEST_VULKAN") and shutil.which("vulkaninfo"):
+        if args.cpu_only:
+            os.environ["VERO_CPU_ONLY"] = "1"
+        elif os.environ.get("VERO_TEST_VULKAN") and shutil.which("vulkaninfo"):
             run("vulkaninfo", "--summary")
         if args.suite:
             return run("cargo", "test", "--locked", "--test", args.suite)

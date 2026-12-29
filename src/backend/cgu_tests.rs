@@ -26,7 +26,9 @@ fn main() { assert(run(1) == run(true)) }
     assert!(before.len() >= 3);
     let mut definitions = std::collections::BTreeSet::new();
     for line in before.iter().flat_map(|(_, ir)| ir.lines()) {
-        if let Some(def) = line.trim().strip_prefix("llvm.func @vero_f_")
+        if line.starts_with("define ")
+            && !line.contains("available_externally")
+            && let Some((_, def)) = line.split_once("@vero_f_")
             && def.ends_with('{')
         {
             assert!(definitions.insert(def.split_once('(').unwrap().0));
@@ -62,7 +64,7 @@ fn only_argv_consumers_initialize_the_entry_arguments() {
         assert_eq!(
             units
                 .iter()
-                .any(|(_, ir)| ir.contains("llvm.call @__vero_env_init(")),
+                .any(|(_, ir)| ir.contains("call void @__vero_env_init(")),
             argv,
             "{expr}"
         );
@@ -116,7 +118,7 @@ define i32 @caller() {{
                 sysroot.triple()
             );
             fs::write(&path, &ir).unwrap();
-            let runtime = sysroot.select([ir.as_str()], opt, false, true).unwrap();
+            let runtime = sysroot.select([ir.as_str()], opt, false).unwrap();
             let input = runtime
                 .prepare_ir(&path, &ir, opt, false, &mut runtime.tools.command("clang"))
                 .unwrap();
@@ -192,21 +194,24 @@ fn ledger_imports_getters_and_links_only_hot_units() {
     // Entry.cents is the model unit's only pointer-to-i64 getter.
     let symbol = before
         .iter()
-        .find(|(_, ir)| ir.contains("llvm.call @__vero_parse_int("))
+        .find(|(_, ir)| {
+            ir.lines()
+                .any(|line| line.contains("call ") && line.contains("@__vero_parse_int("))
+        })
         .unwrap()
         .1
         .lines()
         .find_map(|line| {
             line.trim()
-                .strip_prefix("llvm.func @")?
-                .strip_suffix("(%arg0: !llvm.ptr) -> i64 {")
+                .strip_prefix("define i64 @")?
+                .strip_suffix("(ptr %arg0) {")
         })
         .unwrap();
     let mut callers = 0;
     let mut linked = 0;
     let mut parsed = false;
     for (stem, ir) in &before {
-        let runtime = runtime.select([ir.as_str()], 1, false, false).unwrap();
+        let runtime = runtime.select([ir.as_str()], 1, false).unwrap();
         compile_cgu_object(&runtime, stem, ir, root, 1).unwrap();
         let inline = root.join(format!("{stem}.inline.ll"));
         let input = if inline.exists() {
@@ -215,12 +220,14 @@ fn ledger_imports_getters_and_links_only_hot_units() {
         } else {
             root.join(format!("{stem}.ll"))
         };
-        let parse = ir.contains("llvm.call @__vero_parse_int(");
+        let parse = ir
+            .lines()
+            .any(|line| line.contains("call ") && line.contains("@__vero_parse_int("));
         if parse {
             parsed = true;
             assert!(input.ends_with(format!("{stem}.inline.ll")));
         }
-        let calls_getter = ir.contains(&format!("llvm.call @{symbol}("));
+        let calls_getter = ir.contains(&format!("call i64 @{symbol}("));
         if !parse && !calls_getter {
             continue;
         }
@@ -237,7 +244,7 @@ fn ledger_imports_getters_and_links_only_hot_units() {
         assert!(!optimized.contains("@__vero_parse_int("));
         if calls_getter {
             callers += 1;
-            assert!(ir.contains(&format!("llvm.func available_externally @{symbol}(")));
+            assert!(ir.contains(&format!("define available_externally i64 @{symbol}(")));
             let changed = &after.iter().find(|(name, _)| name == stem).unwrap().1;
             assert_ne!(ir, changed);
             assert!(!optimized.contains(symbol));

@@ -19,10 +19,10 @@ fn native_refcount_cleanup_and_allocation_refusal() {
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let mono = crate::lower::specialize(&checked).unwrap();
     let runtime = qualification();
-    let mlir = mlir::lower(
+    let ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
-        mlir::Entry::Executable(mono.checked.entry.unwrap()),
+        Entry::Executable(mono.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
@@ -39,23 +39,23 @@ fn native_refcount_cleanup_and_allocation_refusal() {
         .iter()
         .position(|f| f.name == "race")
         .unwrap();
-    let mlir = mlir
+    let ir = ir
         .replacen(
-            '\n',
-            "\n  llvm.func @__vero_probe_sync_observe(i64)\n  llvm.func @__vero_probe_sync_race()\n  llvm.func @__vero_probe_sync_cancel_sleep(i64) -> i1\n",
+            "\n\n",
+            "\n  declare void @__vero_probe_sync_observe(i64)\n  declare void @__vero_probe_sync_race()\n  declare i1 @__vero_probe_sync_cancel_sleep(i64)\n",
             1,
         )
         .replace(
-            &format!("llvm.call @vero_fn_{observer}("),
-            "llvm.call @__vero_probe_sync_observe(",
+            &format!("call void @vero_fn_{observer}("),
+            "call void @__vero_probe_sync_observe(",
         )
         .replace(
-            &format!("llvm.call @vero_fn_{race}("),
-            "llvm.call @__vero_probe_sync_race(",
+            &format!("call void @vero_fn_{race}("),
+            "call void @__vero_probe_sync_race(",
         )
-        .replace("llvm.call @__vero_sleep_ns(", "llvm.call @__vero_probe_sync_cancel_sleep(")
-        .replace("llvm.call @__vero_sleep_until_ns(", "llvm.call @__vero_probe_sync_cancel_sleep(");
-    let bin = compile_mlir(&runtime, &mlir, root, None).unwrap();
+        .replace("call i1 @__vero_sleep_ns(", "call i1 @__vero_probe_sync_cancel_sleep(")
+        .replace("call i1 @__vero_sleep_until_ns(", "call i1 @__vero_probe_sync_cancel_sleep(");
+    let bin = compile_llvm_ir(&runtime, &ir, root, None).unwrap();
     let result = Command::new(bin).output().unwrap();
     assert!(
         result.status.success() && result.stderr.is_empty(),

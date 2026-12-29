@@ -1,9 +1,9 @@
-//! LLVM 23 native qualification. The control uses the production MLIR pipeline.
+//! Qualify direct LLVM IR and native execution at O0 and O2.
 mod stage1;
 
 use std::path::Path;
 use std::process::{Command, Output};
-use vero::backend::{self, NativeOptions, Tools, llvm};
+use vero::backend::{NativeOptions, Tools, llvm};
 use vero::util::TempDir;
 
 fn run(binary: &Path, case: Case) -> Output {
@@ -60,14 +60,8 @@ enum Case {
 
 fn qualify((program, sources): stage1::Program, case: Case) -> String {
     let required = std::env::var("VERO_REQUIRE_LLVM").as_deref() == Ok("1");
-    let only = std::env::var("VERO_LLVM_ONLY").as_deref() == Ok("1");
-    if let Err(reason) = llvm::discover_tools() {
+    if let Err(reason) = Tools::discover() {
         assert!(!required, "{reason}");
-        eprintln!("skipping native qualification: {reason}");
-        return llvm::lower_to_llvm_ir(&program, &sources, "", "").unwrap();
-    }
-    if !only && let Err(reason) = Tools::discover() {
-        assert!(!required, "MLIR control required: {reason}");
         eprintln!("skipping native qualification: {reason}");
         return llvm::lower_to_llvm_ir(&program, &sources, "", "").unwrap();
     }
@@ -103,13 +97,15 @@ fn qualify((program, sources): stage1::Program, case: Case) -> String {
                 "{direct:?}"
             );
             assert!(
-                String::from_utf8_lossy(&direct.stderr[report.len()..]).contains("explicit trap"),
+                direct.stderr[report.len()..].ends_with(b": trap: explicit trap\n"),
                 "{direct:?}"
             );
         } else if let Case::Trap(message) = case {
             assert!(!direct.status.success());
             assert!(
-                String::from_utf8_lossy(&direct.stderr).contains(message),
+                direct
+                    .stderr
+                    .ends_with(format!(": trap: {message}\n").as_bytes()),
                 "{direct:?}"
             );
         } else {
@@ -118,28 +114,6 @@ fn qualify((program, sources): stage1::Program, case: Case) -> String {
                 "-O{level}: {direct:?}"
             );
         }
-        if only {
-            continue;
-        }
-        let mlir = TempDir::new(temp.path()).unwrap();
-        let control = if let Some(indices) = tests {
-            backend::build_test_harness(
-                &program,
-                &sources,
-                &[],
-                indices,
-                mlir.path(),
-                &compiler,
-                None,
-            )
-            .unwrap()
-        } else {
-            let control = mlir.path().join("control");
-            backend::build_with_artifact(&program, &sources, &[], &control, &compiler, None)
-                .unwrap();
-            control
-        };
-        assert_eq!(direct, run(&control, case), "-O{level}");
     }
     unoptimized
 }
@@ -152,12 +126,9 @@ fn hello() {
 #[test]
 fn checked_loop() {
     let (program, sources) = stage1::check(stage1::LOOP);
-    let mlir = backend::emit_mlir(&program, &sources).unwrap();
-    let llvm = qualify((program, sources), Case::Success);
-    for ir in [mlir, llvm] {
-        assert!(!ir.contains("@__vero_env_init"));
-        assert!(!ir.contains("@__vero_report_status"));
-    }
+    let ir = qualify((program, sources), Case::Success);
+    assert!(!ir.contains("@__vero_env_init"));
+    assert!(!ir.contains("@__vero_report_status"));
 }
 #[test]
 fn bounds_trap() {
@@ -228,7 +199,8 @@ fn download() -> int {
 }
 fn main() { assert(download() == 37) }
 test "early" { assert(download() == 37) }"#;
-    let ir = if Path::new(LAVAPIPE).exists() {
+    let ir = if std::env::var_os("VERO_CPU_ONLY").is_none() && Path::new(LAVAPIPE).exists() {
+        qualify(stage1::check(stage1::GPU_PROPAGATE), Case::Receipt("error"));
         // The retirement probe holds read 1 until reads 2 and 3 have completed.
         // A pre-cancelled crossing must pass reason 2, not the ordinary zero.
         let cancelled = source
@@ -626,6 +598,109 @@ fn checked_arithmetic() {
             case,
         );
     }
+}
+
+#[test]
+fn indirect_read_forwarded_view() {
+    qualify(
+        stage1::check(
+            r#"struct Packet { data: Array[u8, 8] }
+fn bytes(p: Packet) -> view [u8] from p { return p.data[..] }
+fn forward(p: Packet) -> view [u8] from p { return bytes(p) }
+fn main() {
+    let p = Packet { data: [1u8, 2, 3, 4, 5, 6, 7, 8] }
+    let xs = forward(p)
+    assert(xs.len() == 8 and xs[0] == 1 and xs[7] == 8)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn indirect_read_inline_atomic() {
+    qualify(
+        stage1::check(
+            r#"import std.sync.Atomic
+struct Counter { n: Atomic[int] }
+fn bump(c: Counter) { assert(c.n.fetch_add(2) == 40) }
+fn main() {
+    let c = Counter { n: Atomic.new(40) }
+    bump(c)
+    assert(c.n.load() == 42)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn nested_accessor_yielding_fallback() {
+    qualify(stage1::check(stage1::FALLBACK), Case::Success);
+}
+
+#[test]
+fn nested_accessor_yielding_only_in_else() {
+    qualify(stage1::check(stage1::ELSE_ONLY_FALLBACK), Case::Success);
+}
+
+#[test]
+fn tagged_empty_return() {
+    qualify(
+        stage1::check(
+            r#"struct Cell { n: int }
+impl Cell {
+    accessor always value(mut self) -> mut int {
+        defer { self.n += 1 }
+        yield mut self.n
+    }
+}
+fn read(mut c: Cell, early: bool) -> Array[u8, 0] {
+    with mut v = c.value() {
+        if early { return [0u8; 0] }
+        v += 10
+    }
+    return [0u8; 0]
+}
+fn main() {
+    var c = Cell { n: 1 }
+    assert(read(mut c, true).len() == 0 and c.n == 2)
+    assert(read(mut c, false).len() == 0 and c.n == 13)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn lane_receiver_traps_first() {
+    qualify(
+        stage1::check(
+            r#"import std.simd.Simd
+fn update(i: int, divisor: int) {
+    var rows = [Simd.[int, 2].splat(0); 1]
+    let lane = Index.[2].new(0).or_trap()
+    rows[i] = rows[i].replace(lane, 1 / divisor)
+}
+fn main() { update(1, 0) }"#,
+        ),
+        Case::Trap("index out of bounds"),
+    );
+}
+
+#[test]
+fn same_width_widen() {
+    qualify(
+        stage1::check(
+            r#"import std.simd.Simd
+fn main() {
+    let lane = Index.[2].new(1).or_trap()
+    assert(Simd.[int, 2].splat(-3).widen.[i64]().extract(lane) == -3)
+    assert(Simd.[uint, 2].splat(5).widen.[u64]().extract(lane) == 5)
+}"#,
+        ),
+        Case::Success,
+    );
 }
 
 #[test]

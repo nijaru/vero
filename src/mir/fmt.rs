@@ -364,10 +364,8 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
             };
             writeln!(
                 out,
-                "store_index({mode}) {}[v{}] = v{}",
-                format_place(body, *base),
-                index.0,
-                value.0
+                "store_index({mode}) v{}[v{}] = v{}",
+                base.0, index.0, value.0
             )
             .unwrap();
         }
@@ -396,6 +394,8 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
                 MirCallTarget::Callable { callee, direct } => {
                     format!("callable(v{}, direct={direct:?})", callee.0)
                 }
+                MirCallTarget::Erase(kind) => format!("erase({kind:?})"),
+                MirCallTarget::DynMethod { slot, .. } => format!("dyn#{slot}"),
                 MirCallTarget::Builtin(op) => format!("builtin({op:?})"),
             };
             let args: Vec<_> = plan

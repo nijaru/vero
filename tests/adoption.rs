@@ -731,7 +731,7 @@ fn bundled_specializations_and_trace_isolation() {
         "import std.json\nimport std.path\nimport std.fmt\nfn identity[T](take x: T) -> T from value x { return take x }\nfn main() { let _ = identity(3)\n}\n",
     );
 }
-// The device branch must pass MLIR verification even though the CPU
+// The device branch must pass LLVM IR verification even though the CPU
 // control deliberately never opens a device. Both exits resume the same
 // conditional accessor and the control checks its deferred side effect.
 fn accessor_program(full: bool, cancel: bool) -> String {

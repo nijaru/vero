@@ -15,7 +15,7 @@ class NativeToolchain(unittest.TestCase):
             patch.object(sys, "platform", "linux"),
             patch.object(sys, "argv", ["verify.py", "--doctests"]),
             patch.object(verify, "output", side_effect=FileNotFoundError("missing")),
-            self.assertRaisesRegex(SystemExit, "/usr/lib/llvm/23/bin: mlir-translate"),
+            self.assertRaisesRegex(SystemExit, "/usr/lib/llvm/23/bin: opt"),
         ):
             verify.main()
 
@@ -27,7 +27,7 @@ class NativeToolchain(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "expected LLVM 23, got LLVM version 22"),
         ):
             verify.main()
-        probe.assert_called_once_with(Path("/wrong/mlir-translate"), "--version")
+        probe.assert_called_once_with(Path("/wrong/opt"), "--version")
 
 
 class LinuxBackendSelection(unittest.TestCase):

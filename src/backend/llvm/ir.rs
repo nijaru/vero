@@ -1,7 +1,7 @@
 //! Typed LLVM 23 IR representation and deterministic textual `.ll` emitter.
 //!
 //! Emits standard LLVM 23 IR directly using opaque pointers (`ptr`), typed
-//! instructions, and explicit `phi` nodes—never MLIR dialect syntax.
+//! instructions, and explicit `phi` nodes.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write};
@@ -15,6 +15,8 @@ pub enum LlvmType {
     Double,
     Ptr,
     Array(u64, Box<LlvmType>),
+    /// Packed SSA only. Vero memory and call boundaries use arrays.
+    Vector(u64, Box<LlvmType>),
     Struct(Vec<LlvmType>),
 }
 
@@ -24,6 +26,13 @@ impl LlvmType {
     pub const I16: Self = Self::Int(16);
     pub const I32: Self = Self::Int(32);
     pub const I64: Self = Self::Int(64);
+
+    fn predicate(&self) -> Self {
+        match self {
+            Self::Vector(n, _) => Self::Vector(*n, Box::new(Self::I1)),
+            _ => Self::I1,
+        }
+    }
 
     pub fn is_void(&self) -> bool {
         matches!(self, Self::Void)
@@ -48,6 +57,7 @@ impl fmt::Display for LlvmType {
             Self::Double => f.write_str("double"),
             Self::Ptr => f.write_str("ptr"),
             Self::Array(len, elem) => write!(f, "[{len} x {elem}]"),
+            Self::Vector(len, elem) => write!(f, "<{len} x {elem}>"),
             Self::Struct(fields) => {
                 f.write_str("{ ")?;
                 for (i, field) in fields.iter().enumerate() {
@@ -188,6 +198,7 @@ impl LlvmBlock {
 
 #[derive(Clone, Debug)]
 pub struct LlvmFunction {
+    pub attrs: &'static str,
     pub linkage: &'static str,
     pub name: String,
     pub ret: LlvmType,
@@ -205,6 +216,7 @@ impl LlvmFunction {
         params: Vec<LlvmParam>,
     ) -> Self {
         Self {
+            attrs: "",
             linkage,
             name: name.into(),
             ret,
@@ -232,6 +244,11 @@ impl LlvmFunction {
         idx
     }
 
+    pub(super) fn clear_noalias(&mut self) {
+        for p in &mut self.params {
+            p.noalias = false;
+        }
+    }
     /// Emit an entry-block stack allocation so it dominates the entire function.
     pub fn alloca(&mut self, ty: &LlvmType) -> LlvmVal {
         let name = self.fresh("slot");
@@ -346,7 +363,7 @@ impl LlvmFunction {
             block,
             format!("{res} = icmp {pred} {} {}, {}", lhs.ty, lhs.repr, rhs.repr),
         );
-        LlvmVal::local(LlvmType::I1, res)
+        LlvmVal::local(lhs.ty.predicate(), res)
     }
 
     pub fn fcmp(&mut self, block: usize, pred: &str, lhs: &LlvmVal, rhs: &LlvmVal) -> LlvmVal {
@@ -355,7 +372,7 @@ impl LlvmFunction {
             block,
             format!("{res} = fcmp {pred} {} {}, {}", lhs.ty, lhs.repr, rhs.repr),
         );
-        LlvmVal::local(LlvmType::I1, res)
+        LlvmVal::local(lhs.ty.predicate(), res)
     }
 
     pub fn select(&mut self, block: usize, cond: &LlvmVal, yes: &LlvmVal, no: &LlvmVal) -> LlvmVal {
@@ -363,8 +380,8 @@ impl LlvmFunction {
         self.emit_raw(
             block,
             format!(
-                "{res} = select i1 {}, {} {}, {} {}",
-                cond.repr, yes.ty, yes.repr, no.ty, no.repr
+                "{res} = select {} {}, {} {}, {} {}",
+                cond.ty, cond.repr, yes.ty, yes.repr, no.ty, no.repr
             ),
         );
         LlvmVal::local(yes.ty.clone(), res)
@@ -469,9 +486,10 @@ impl LlvmFunction {
         };
         writeln!(
             out,
-            "define {linkage}{ret} @{}({}) {{",
+            "define {linkage}{ret} @{}({}){} {{",
             self.name,
-            params.join(", ")
+            params.join(", "),
+            self.attrs
         )
         .unwrap();
 
@@ -517,6 +535,10 @@ pub struct LlvmModule {
     pub triple: String,
     pub data_layout: String,
     globals: BTreeMap<Vec<u8>, String>,
+    pub(super) external_tables: BTreeMap<usize, usize>,
+    pub(super) export_tables: bool,
+    pub(super) pointer_tables: BTreeMap<String, Vec<String>>,
+    pub(super) box_sentinels: std::collections::BTreeSet<u64>,
     decls: BTreeMap<String, LlvmDecl>,
     pub functions: Vec<LlvmFunction>,
 }
@@ -527,6 +549,10 @@ impl LlvmModule {
             triple: triple.into(),
             data_layout: data_layout.into(),
             globals: BTreeMap::new(),
+            external_tables: Default::default(),
+            export_tables: false,
+            pointer_tables: BTreeMap::new(),
+            box_sentinels: Default::default(),
             decls: BTreeMap::new(),
             functions: Vec::new(),
         }
@@ -592,6 +618,30 @@ impl LlvmModule {
         }
         out.push('\n');
 
+        for align in &self.box_sentinels {
+            writeln!(out, "@box_zst_{align} = private global i8 0, align {align}").unwrap();
+        }
+        for (index, len) in &self.external_tables {
+            writeln!(
+                out,
+                "@vero_vtable_{index} = external constant [{len} x ptr]"
+            )
+            .unwrap();
+        }
+        let linkage = if self.export_tables { "" } else { "internal " };
+        for (name, symbols) in &self.pointer_tables {
+            let slots = symbols
+                .iter()
+                .map(|s| format!("ptr @{s}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            writeln!(
+                out,
+                "@{name} = {linkage}constant [{} x ptr] [{slots}]",
+                symbols.len()
+            )
+            .unwrap();
+        }
         // Emit string/byte globals in deterministic sorted order.
         let mut by_name: Vec<(&String, &Vec<u8>)> =
             self.globals.iter().map(|(b, n)| (n, b)).collect();

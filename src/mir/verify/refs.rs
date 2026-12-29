@@ -201,7 +201,6 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
                 InstKind::MakeEnvironment(i) => check(&s.environments, i)?,
                 InstKind::AddressOf(i)
                 | InstKind::MakeSpan { place: i, .. }
-                | InstKind::StoreIndex { base: i, .. }
                 | InstKind::LoadIndex { base: i, .. } => check(&b.places, i)?,
                 InstKind::BeginExit { site, spec, .. } => {
                     check(&s.exit_sites, site)?;
@@ -247,6 +246,7 @@ pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure
                 | InstKind::JoinTask(_)
                 | InstKind::IsVariant { .. }
                 | InstKind::VariantField { .. }
+                | InstKind::StoreIndex { .. }
                 | InstKind::Device(_) => {}
             }
         }

@@ -156,6 +156,76 @@ fn main() {
     print("done") catch _ => trap()
 }"#;
 
+pub const FALLBACK: &str = r#"struct Slot { n: int }
+impl Slot {
+    accessor entry(mut self) -> mut int { if self.n > 0 { yield mut self.n } }
+}
+struct Outer { inner: Slot, fallback: int }
+impl Outer {
+    accessor entry(mut self) -> mut int {
+        if let mut v = self.inner.entry() { yield mut v }
+        else { yield mut self.fallback }
+    }
+}
+fn visit(mut o: Outer, early: bool) -> int {
+    if let mut v = o.entry() {
+        v += 1
+        if early { return v }
+    } else { trap() }
+    return -1
+}
+fn main() {
+    var o = Outer { inner: Slot { n: 0 }, fallback: 40 }
+    assert(visit(mut o, false) == -1 and o.fallback == 41)
+    assert(visit(mut o, true) == 42 and o.fallback == 42)
+    o.inner.n = 5
+    assert(visit(mut o, true) == 6 and o.fallback == 42)
+}"#;
+
+pub const ELSE_ONLY_FALLBACK: &str = r#"struct Slot { n: int }
+impl Slot {
+    accessor entry(mut self) -> mut int { if self.n > 0 { yield mut self.n } }
+}
+struct Outer { inner: Slot, fallback: int }
+impl Outer {
+    accessor entry(mut self) -> mut int {
+        if let mut v = self.inner.entry() { v += 1 }
+        else { yield mut self.fallback }
+    }
+}
+fn visit(mut o: Outer, early: bool) -> int {
+    if let mut v = o.entry() {
+        v += 1
+        if early { return v }
+    } else { return -2 }
+    return -1
+}
+fn main() {
+    var o = Outer { inner: Slot { n: 5 }, fallback: 40 }
+    assert(visit(mut o, true) == -2 and o.inner.n == 6 and o.fallback == 40)
+    o.inner.n = 0
+    assert(visit(mut o, true) == 41 and o.fallback == 41)
+    assert(visit(mut o, false) == -1 and o.fallback == 42)
+}"#;
+
+pub const GPU_PROPAGATE: &str = r#"import std.gpu
+fn reject() -> int ! int { fail 45 }
+fn download() -> int ! int {
+    var host = [0u32; 2]
+    let d = gpu.open() catch _ => return 37
+    let src = d.upload.[u32]([4u32, 9]) catch _ => trap()
+    let copy = d.download_async(src.span(), mut host) catch _ => trap()
+    drop(take copy)
+    var scratch = [0u32; 2]
+    for i in 0..2 {
+        let ticket = d.download_async(src.span(), mut scratch) catch _ => trap()
+        (take ticket).wait() catch _ => trap()
+    }
+    return reject()?
+}
+fn main() { assert((download() catch e => e) == 37) }
+test "error receipt" { assert((download() catch e => e) == 45) }"#;
+
 pub const SINGLETON: &str = r#"struct Cell { n: int }
 impl Cell {
     accessor always value(mut self) -> mut int {

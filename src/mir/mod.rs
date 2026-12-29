@@ -7,6 +7,7 @@
 //! outside `mir::Body`.
 
 pub mod fmt;
+mod lane;
 pub mod lower;
 pub mod verify;
 
@@ -476,9 +477,9 @@ pub enum InstKind {
         index: ValueId,
         proven_in_bounds: bool,
     },
-    /// Checked indexed element store.
+    /// Indexed store through a receiver address checked before the operands.
     StoreIndex {
-        base: PlaceId,
+        base: ValueId,
         index: ValueId,
         value: ValueId,
         proven_in_bounds: bool,
@@ -905,6 +906,13 @@ pub struct CallArg {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MirCallTarget<Ty> {
+    /// A native slot is an opaque handle; its implementation stays outside MIR.
+    Erase(ErasureKind),
+    DynMethod {
+        slot: usize,
+        params: Box<[(crate::checked::ParamIntent, Ty)]>,
+        strip_never_error: bool,
+    },
     Function {
         id: FnId,
         type_args: Box<[Ty]>,
@@ -923,6 +931,13 @@ pub enum MirCallTarget<Ty> {
     Builtin(MirBuiltinOp),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErasureKind {
+    Reborrow,
+    Generic,
+    Native(usize),
+}
+
 /// Subset/mirror of `BuiltinOp` used in MIR (keeps checked facts without source AST).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MirBuiltinOp {
@@ -934,6 +949,11 @@ pub enum MirBuiltinOp {
         registrar: LocalId,
         kernel: FnId,
         types: Vec<Type>,
+    },
+    /// Operand 2 is the prepared factory, invoked only after reserving a vacant slot.
+    MapEntryFactory {
+        dispatch: Option<(FnId, FnId)>,
+        direct: Option<FnId>,
     },
     Checked(BuiltinOp),
 }

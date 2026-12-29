@@ -1,5 +1,5 @@
 //! Monomorphization / specialization of a check-once `CheckedProgram` into a
-//! fully concrete `CheckedProgram` for MLIR lowering.
+//! fully concrete `CheckedProgram` for LLVM IR lowering.
 //!
 //! Invariant: consumes ONLY `&CheckedProgram` and performs pure type substitution
 //! and trait dispatch resolution — never rescans source or rechecks generic bodies.

@@ -15,7 +15,7 @@ fn emit((checked, sources): stage1::Program) -> (CheckedProgram, CheckedProgram,
     let ir = llvm::lower_native_to_llvm_ir(&native, &sources, entry, "", "").unwrap();
     assert!(
         !ir.contains("!llvm."),
-        "MLIR dialect type in direct IR: {ir}"
+        "LLVM IR dialect type in direct IR: {ir}"
     );
     assert!(ir.contains("define i32 @main("));
     (checked, native.checked, ir)
@@ -166,6 +166,40 @@ fn fixture_4b_nested_five_exit_accessor_and_gpu_readback() {
         dump.contains("single-yield") && !dump.contains("multi-yield"),
         "expected single-yield accessors to avoid site tags:\n{dump}"
     );
+}
+
+#[test]
+fn nested_accessor_yielding_fallback() {
+    verify_module(&check_and_specialize(stage1::FALLBACK));
+}
+
+#[test]
+fn nested_accessor_yielding_only_in_else() {
+    verify_module(&check_and_specialize(stage1::ELSE_ONLY_FALLBACK));
+}
+
+#[test]
+fn propagated_gpu_failure_keeps_error_exit() {
+    use vero::mir::{InstKind, ObligationOp};
+    let module = verify_module(&check_and_specialize(stage1::GPU_PROPAGATE));
+    let b = &module
+        .functions
+        .values()
+        .find(|b| b.0.stable_key.owner_name == "download")
+        .unwrap()
+        .0;
+    let instructions = || b.blocks.iter().flat_map(|bb| &bb.instructions);
+    assert!(
+        instructions().any(|i| matches!(i.kind, InstKind::BeginExit {site, ..}
+        if b.semantics.exit_sites[site].exit == checked::Exit::Fail))
+    );
+    assert!(instructions().any(|i| matches!(
+        i.kind,
+        InstKind::Effect(ObligationOp::DrainGpu {
+            pending: Some(_),
+            ..
+        })
+    )));
 }
 
 #[test]

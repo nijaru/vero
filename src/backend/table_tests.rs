@@ -15,10 +15,10 @@ fn emit(root: &Path, source: &str, runtime: &Sysroot) -> String {
     let hir = crate::hir::build(&graph, &mut sources).unwrap();
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let mono = crate::lower::specialize(&checked).unwrap();
-    mlir::lower(
+    llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
-        mlir::Entry::Executable(mono.checked.entry.unwrap()),
+        Entry::Executable(mono.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
@@ -30,8 +30,8 @@ fn second_column_refusal_rolls_back_and_retries_with_original_owners() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     let runtime = qualification();
-    let mlir = emit(root, OWNERS, &runtime);
-    let exe = compile_mlir(&runtime, &mlir, root, Some("table")).unwrap();
+    let ir = emit(root, OWNERS, &runtime);
+    let exe = compile_llvm_ir(&runtime, &ir, root, Some("table")).unwrap();
     let output = Command::new(exe).output().unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),
@@ -99,7 +99,7 @@ fn second_column_refusal_rolls_back_and_retries_with_original_owners() {
 fn zero_width_columns_do_not_request_heap_storage() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let runtime = qualification();
-    let mlir = emit(
+    let ir = emit(
         dir.path(),
         r#"
         struct Unit {}
@@ -118,9 +118,9 @@ fn zero_width_columns_do_not_request_heap_storage() {
         "#,
         &runtime,
     );
-    assert!(!mlir.contains("__vero_alloc_zeroed"));
-    assert!(!mlir.contains("llvm.call @__vero_dealloc"));
-    let exe = compile_mlir(&runtime, &mlir, dir.path(), None).unwrap();
+    assert!(!ir.contains("__vero_alloc_zeroed"));
+    assert!(!ir.contains("call void @__vero_dealloc"));
+    let exe = compile_llvm_ir(&runtime, &ir, dir.path(), None).unwrap();
     let output = Command::new(exe).output().unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),

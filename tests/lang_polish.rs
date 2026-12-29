@@ -337,10 +337,14 @@ fn assert_static_traversal(dir: &TempDir) {
     let mut sources = SourceMap::default();
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
-    assert!(mlir.contains("llvm.call @vero_fn_"));
-    for token in ["llvm.call %", "malloc", "calloc", "realloc", "__vero_alloc"] {
-        assert!(!mlir.contains(token), "unexpected {token}");
+    let ir = vero::backend::emit_llvm_ir(&checked, &sources).unwrap();
+    assert!(!ir.lines().any(|l| l.contains("call ") && !l.contains('@')));
+    assert!(
+        ir.lines()
+            .any(|l| l.contains("call ") && l.contains("@vero_fn_"))
+    );
+    for token in ["malloc", "calloc", "realloc", "__vero_alloc"] {
+        assert!(!ir.contains(token), "unexpected {token}");
     }
 }
 

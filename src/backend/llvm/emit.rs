@@ -1,12 +1,33 @@
-//! Host MIR -> Typed Direct LLVM 23 IR emitter (Stage 1 vertical slice).
+//! Verified host MIR to typed LLVM 23 IR.
 //!
 //! Consumes verified `HostBody<Type, Specialized>` plus `NativeProgram`
 //! native side tables (`drop_hooks`, `debug_hooks`), emitting clean LLVM 23 IR
-//! directly without MLIR.
+//! directly.
 
+mod buffer;
+mod collections;
+mod compute;
+mod containers;
 mod debug;
 mod drop;
+mod erasure;
+mod ffi;
+mod gpu;
+mod hosted;
+mod io;
+mod list;
+mod net;
+mod numeric;
 mod pending;
+mod reorder;
+mod runtime;
+mod sequence;
+mod simd;
+mod sync;
+mod table;
+mod text;
+mod time;
+mod traverse;
 
 use super::ir::{LlvmFunction, LlvmModule, LlvmParam, LlvmPhi, LlvmType, LlvmVal};
 use super::layout::{
@@ -15,10 +36,7 @@ use super::layout::{
 };
 use crate::checked::Acquisition;
 use crate::checked::gpu::{GpuOp, GpuType};
-use crate::checked::{
-    BinaryOp, BuiltinOp, CheckedProgram, Exit, FnId, IoErrorTag, IoOp, TextOp, Type, UnaryOp,
-    VariantId,
-};
+use crate::checked::{BinaryOp, BuiltinOp, CheckedProgram, Exit, FnId, Type, UnaryOp, VariantId};
 use crate::diag::{Diagnostic, Result, SourceMap, Span};
 use crate::lower::NativeProgram;
 use crate::mir::verify::Dominators;
@@ -30,6 +48,7 @@ use crate::mir::{
 use std::collections::BTreeMap;
 
 pub enum Entry<'a> {
+    Library,
     Executable(FnId),
     Tests(&'a [usize]),
 }
@@ -41,62 +60,119 @@ pub fn emit_module(
     entry: Entry<'_>,
     triple: &str,
     data_layout: &str,
-) -> Result<LlvmModule> {
+) -> Result<(LlvmModule, String)> {
     let program = &native.checked;
     let test_entry = matches!(entry, Entry::Tests(_));
-    let mut ctx = ModuleEmitter {
-        program,
+    let cyclic = cgu::cyclic_functions(&cgu::call_graph(program));
+    let mut ctx = ModuleEmitter::new(
         native,
         sources,
         test_entry,
-        llvm: LlvmModule::new(triple, data_layout),
-        task_entries: BTreeMap::new(),
-        glues: BTreeMap::new(),
-    };
-
+        triple,
+        data_layout,
+        &cyclic,
+        None,
+    );
+    ctx.emit_vtables()?;
     for (&fn_id, structured_body) in &mir.functions {
-        if program.gpu.device_functions.contains(&fn_id) {
-            continue;
-        }
         let host_body = host_legalize(structured_body.clone());
         let name = format!("vero_fn_{}", fn_id.0);
-        ctx.emit_function(&name, "internal ", &host_body, Some(fn_id))?;
-    }
-
-    match entry {
-        Entry::Executable(entry_id) => {
-            ctx.emit_main(entry_id)?;
-        }
-        Entry::Tests(tests) => {
-            for &idx in tests {
-                let structured_body = &mir.tests[&idx];
-                let host_body = host_legalize(structured_body.clone());
-                let name = format!("vero_test_{idx}");
-                ctx.emit_function(&name, "internal ", &host_body, None)?;
-            }
-            ctx.emit_test_harness(tests);
+        let linkage = if matches!(entry, Entry::Library) && native.library_exports.contains(&fn_id)
+        {
+            ""
+        } else {
+            "internal "
+        };
+        ctx.emit_function(&name, linkage, &host_body, Some(fn_id))?;
+        if program.functions[fn_id.0].boundary == crate::checked::FunctionBoundary::CExport {
+            ctx.export_c(fn_id);
         }
     }
 
-    Ok(ctx.llvm)
+    ctx.emit_entry(mir, entry)?;
+    Ok((ctx.llvm, ctx.ffi.c_source()))
 }
 
+mod cgu;
+pub(in crate::backend) use cgu::lower_cgus_with_ffi;
 struct ModuleEmitter<'a> {
     program: &'a CheckedProgram,
     native: &'a NativeProgram,
     sources: &'a SourceMap,
     test_entry: bool,
+    cyclic: &'a [bool],
+    symbols: Option<&'a [String]>,
+    referenced: std::collections::BTreeSet<FnId>,
+    callbacks: std::collections::BTreeSet<FnId>,
+    glue_unit: Option<Box<Self>>,
+    needs_args: bool,
+    reports: bool,
     llvm: LlvmModule,
+    ffi: ffi::Foreign,
     task_entries: BTreeMap<(FnId, Type), String>,
     glues: BTreeMap<Type, Option<String>>,
 }
 
 impl<'a> ModuleEmitter<'a> {
+    fn new(
+        native: &'a NativeProgram,
+        sources: &'a SourceMap,
+        test_entry: bool,
+        triple: &str,
+        data_layout: &str,
+        cyclic: &'a [bool],
+        symbols: Option<&'a [String]>,
+    ) -> Self {
+        Self {
+            program: &native.checked,
+            cyclic,
+            symbols,
+            referenced: Default::default(),
+            callbacks: Default::default(),
+            glue_unit: None,
+            needs_args: false,
+            reports: false,
+            native,
+            sources,
+            test_entry,
+            llvm: LlvmModule::new(triple, data_layout),
+            task_entries: BTreeMap::new(),
+            glues: BTreeMap::new(),
+            ffi: ffi::Foreign::default(),
+        }
+    }
+    fn symbol(&mut self, index: usize) -> String {
+        if let Some(symbols) = self.symbols {
+            self.referenced.insert(FnId(index));
+            format!("@{}", symbols[index])
+        } else {
+            format!("@vero_fn_{index}")
+        }
+    }
+    fn emit_entry(&mut self, mir: &MirModule<Type, Specialized>, entry: Entry<'_>) -> Result<()> {
+        match entry {
+            Entry::Library => {}
+            Entry::Executable(entry_id) => {
+                self.emit_main(entry_id)?;
+            }
+            Entry::Tests(tests) => {
+                for &idx in tests {
+                    let structured_body = &mir.tests[&idx];
+                    let host_body = host_legalize(structured_body.clone());
+                    let name = format!("vero_test_{idx}");
+                    self.emit_function(&name, "internal ", &host_body, None)?;
+                }
+                self.emit_test_harness(tests)?;
+            }
+        }
+
+        Ok(())
+    }
     fn init_entry(&mut self, f: &mut LlvmFunction, bb: usize) {
         self.llvm
             .declare("__vero_io_init", LlvmType::Void, vec![], "");
         f.call(bb, "@__vero_io_init", &[], LlvmType::Void);
-        if self.llvm.consumes_argv() {
+        if self.needs_args || self.llvm.consumes_argv() {
             self.llvm.declare(
                 "__vero_env_init",
                 LlvmType::Void,
@@ -137,7 +213,7 @@ impl<'a> ModuleEmitter<'a> {
         );
         let mut bb = f.add_block("entry");
         self.init_entry(&mut f, bb);
-        let call_res = f.call(bb, &format!("@vero_fn_{}", entry_id.0), &[], ret_ty);
+        let call_res = f.call(bb, &self.symbol(entry_id.0), &[], ret_ty);
         let exit_code = if let Some(err) = &func.result_header_err {
             let tag = f.extractvalue(bb, &call_res, 0, LlvmType::I32);
             let is_ok = f.icmp(bb, "eq", &tag, &LlvmVal::int(32, 0));
@@ -147,21 +223,36 @@ impl<'a> ModuleEmitter<'a> {
             let failure = f.add_block("error");
             let ty = func.call_type();
             let ptr = payload_ptr(self.program, &mut f, failure, &slot, &ty, VariantId::Err, 0);
-            let end = self.render_error(&mut f, failure, &ptr, err, true)?;
+            let end = self.render_error(
+                &mut f,
+                failure,
+                &ptr,
+                err,
+                debug::Render::Entry { test: false },
+            )?;
             f.ret(end, Some(&LlvmVal::int(32, 1)));
             bb = f.add_block("success");
-            if matches!(&ty, Type::Result { ok, .. } if matches!(**ok, Type::I32 | Type::U32)) {
+            if let Type::Result { ok, .. } = &ty
+                && **ok != Type::Void
+            {
                 let ptr = payload_ptr(self.program, &mut f, bb, &slot, &ty, VariantId::Ok, 0);
-                f.load(bb, &ptr, LlvmType::I32)
+                let code = f.load(bb, &ptr, layout_of(self.program, ok).ty);
+                if code.ty == LlvmType::I32 {
+                    code
+                } else {
+                    f.cast(bb, "trunc", &code, LlvmType::I32)
+                }
             } else {
                 LlvmVal::int(32, 0)
             }
+        } else if call_res.ty == LlvmType::I64 {
+            f.cast(bb, "trunc", &call_res, LlvmType::I32)
         } else if matches!(func.call_type(), Type::I32 | Type::U32) {
             call_res
         } else {
             LlvmVal::int(32, 0)
         };
-        let final_code = if self.llvm.uses("__vero_report_") {
+        let final_code = if self.reports || self.llvm.uses("__vero_report_") {
             self.llvm
                 .declare("__vero_report_status", LlvmType::I32, vec![], "");
             let status = f.call(bb, "@__vero_report_status", &[], LlvmType::I32);
@@ -175,7 +266,7 @@ impl<'a> ModuleEmitter<'a> {
         Ok(())
     }
 
-    fn emit_test_harness(&mut self, tests: &[usize]) {
+    fn emit_test_harness(&mut self, tests: &[usize]) -> Result<()> {
         self.llvm
             .declare("__vero_test_enable_faults", LlvmType::Void, vec![], "");
         self.llvm
@@ -223,13 +314,29 @@ impl<'a> ModuleEmitter<'a> {
                 None => LlvmType::Void,
             };
             let res = f.call(yes, &format!("@vero_test_{test_idx}"), &[], ret_ty);
-            let status = if self.program.tests[test_idx].err_ty.is_some() {
+            let yes = if let Some(err) = &self.program.tests[test_idx].err_ty {
                 let tag = f.extractvalue(yes, &res, 0, LlvmType::I32);
                 let ok = f.icmp(yes, "eq", &tag, &LlvmVal::int(32, 0));
-                f.select(yes, &ok, &LlvmVal::int(32, 0), &LlvmVal::int(32, 1))
+                let passed = f.add_fresh_block("passed");
+                let failed = f.add_fresh_block("failed");
+                f.branch_if(yes, &ok, passed, failed);
+                let slot = f.alloca(&res.ty);
+                f.store(failed, &res, &slot);
+                let ty = Type::result(Type::Void, err.clone());
+                let ptr = payload_ptr(self.program, &mut f, failed, &slot, &ty, VariantId::Err, 0);
+                let end = self.render_error(
+                    &mut f,
+                    failed,
+                    &ptr,
+                    err,
+                    debug::Render::Entry { test: true },
+                )?;
+                f.ret(end, Some(&LlvmVal::int(32, 1)));
+                passed
             } else {
-                LlvmVal::int(32, 0)
+                yes
             };
+            let status = LlvmVal::int(32, 0);
             f.call(
                 yes,
                 "@__vero_test_confirm",
@@ -239,8 +346,9 @@ impl<'a> ModuleEmitter<'a> {
             f.ret(yes, Some(&status));
             cur = next;
         }
-        f.ret(cur, Some(&LlvmVal::int(32, 1)));
+        f.ret(cur, Some(&LlvmVal::int(32, 2)));
         self.llvm.push_function(f);
+        Ok(())
     }
 
     fn ensure_task_entry(
@@ -282,7 +390,7 @@ impl<'a> ModuleEmitter<'a> {
         let call_args = self.closure_operands(&mut thunk, bb, &env_ptr, env_ty, direct)?;
         let res = thunk.call(
             bb,
-            &format!("@vero_fn_{}", direct.0),
+            &self.symbol(direct.0),
             &call_args,
             result_layout.ty.clone(),
         );
@@ -368,6 +476,11 @@ impl<'a> ModuleEmitter<'a> {
         let checked_params = fn_id
             .map(|id| self.program.functions[id.0].params.as_slice())
             .unwrap_or(&[]);
+        let allow_noalias = fn_id.is_some_and(|id| {
+            self.program.functions[id.0].boundary == crate::checked::FunctionBoundary::Safe
+        }) && !checked_params
+            .iter()
+            .any(|p| cgu::contains_raw_ptr(self.program, &p.ty));
         let mut llvm_params = Vec::new();
         let mut param_arg_names: BTreeMap<usize, LlvmVal> = BTreeMap::new();
         for (idx, param) in checked_params.iter().enumerate() {
@@ -377,7 +490,11 @@ impl<'a> ModuleEmitter<'a> {
                 llvm_params.push(LlvmParam {
                     name: name.clone(),
                     ty: abi.clone(),
-                    noalias: false,
+                    noalias: allow_noalias
+                        && param.intent.access() == crate::checked::ParamIntent::Mut
+                        && param.regions.is_empty()
+                        && indirect(param)
+                        && !cgu::contains_sync(self.program, &param.ty),
                 });
                 param_arg_names.insert(idx, LlvmVal::local(abi, name));
             } else {
@@ -386,6 +503,15 @@ impl<'a> ModuleEmitter<'a> {
         }
 
         let mut func = LlvmFunction::new(linkage, symbol, ret_ty, llvm_params);
+        if let Some(id) = fn_id {
+            func.attrs = if self.cyclic[id.0] {
+                " noinline"
+            } else if cgu::mask_operator(&self.program.functions[id.0]) {
+                " alwaysinline"
+            } else {
+                ""
+            };
+        }
         let dom = Dominators::compute(body);
 
         // Pre-allocate LLVM blocks for all reachable MIR blocks.
@@ -462,6 +588,9 @@ impl<'a> ModuleEmitter<'a> {
                         let ty = layout_of(self.program, &local.ty).ty;
                         if ty.has_abi_slot() {
                             let slot = func.alloca(&ty);
+                            if cgu::contains_simd(self.program, &local.ty) {
+                                func.allocas.last_mut().unwrap().push_str(", align 16");
+                            }
                             local_slots.push(LocalStorage::Slot(slot));
                         } else {
                             local_slots.push(LocalStorage::ZeroSized);
@@ -547,8 +676,45 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         let mut cur = self.mir_to_llvm_bb[&bb_id];
         let block = &self.body.blocks[bb_id];
 
-        for inst in &block.instructions {
+        let mut instructions = block.instructions.iter().peekable();
+        while let Some(inst) = instructions.next() {
             let span = self.body.source.span(inst.origin);
+            // Materialize repeated buffers directly in their destination. Building
+            // an N-element SSA aggregate here makes expansion quadratic in LLVM.
+            if let InstKind::Aggregate(AggregateKind::Repeat(n), items) = &inst.kind
+                && *n > 16
+                && let Some(next) = instructions.peek()
+                && let InstKind::Store(id) = next.kind
+                && let plan = &self.body.semantics.stores[id]
+                && Some(plan.value) == inst.result
+                && plan.op.is_none()
+                && let crate::mir::StoreTarget::Place(place) = plan.target
+                && self.body.places[place].projections.is_empty()
+                && matches!(
+                    self.body.locals[self.body.places[place].root].kind,
+                    LocalKind::User
+                )
+                && self.module.glue(&self.body.places[place].ty)?.is_none()
+            {
+                let item = self.val(items[0]);
+                let ptr = self.addr_of_place(&mut cur, place, span);
+                let f = &mut self.func;
+                let counter = f.alloca(&LlvmType::I64);
+                f.store(cur, &LlvmVal::int(64, 0), &counter);
+                let fill = f.add_fresh_block("fill");
+                let end = f.add_fresh_block("filled");
+                f.br(cur, &f.blocks[fill].label.clone());
+                let i = f.load(fill, &counter, LlvmType::I64);
+                let slot = f.gep_elem(fill, &item.ty, &ptr, &i);
+                f.store(fill, &item, &slot);
+                let next = f.binop(fill, "add", &i, &LlvmVal::int(64, 1));
+                f.store(fill, &next, &counter);
+                let more = f.icmp(fill, "ult", &next, &LlvmVal::int(64, *n as i128));
+                f.branch_if(fill, &more, fill, end);
+                cur = end;
+                instructions.next();
+                continue;
+            }
             let res = self.emit_inst(&mut cur, &inst.kind, inst.result, span)?;
             if let (Some(res_id), Some(llvm_val)) = (inst.result, res) {
                 self.vals.insert(res_id, llvm_val);
@@ -670,6 +836,12 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         for proj in projs.iter() {
             match proj {
                 PlaceProjection::Field(idx) => {
+                    if let Type::ArenaVal(elem)
+                    | Type::Pool(crate::checked::PoolKind::PoolView, elem) = cur_ty
+                    {
+                        ptr = self.func.load(*cur, &ptr, LlvmType::Ptr);
+                        cur_ty = *elem;
+                    }
                     let struct_llvm_ty = layout_of(self.module.program, &cur_ty).ty;
                     ptr = self
                         .func
@@ -713,7 +885,24 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                     );
                     cur_ty = variant_fields(self.module.program, &cur_ty, *variant)[*field].clone();
                 }
-                PlaceProjection::Region(_) | PlaceProjection::Column(..) => {}
+                PlaceProjection::Column(i, ty) => {
+                    let Type::Table(kind, _) = &cur_ty else {
+                        unreachable!()
+                    };
+                    let offset = if *kind == crate::checked::TableKind::Owned {
+                        2
+                    } else {
+                        1
+                    };
+                    let layout = layout_of(self.module.program, &cur_ty).ty;
+                    let len = self.func.load(*cur, &ptr, LlvmType::I64);
+                    let field = self.func.gep_struct_field(*cur, &layout, &ptr, i + offset);
+                    let data = self.func.load(*cur, &field, LlvmType::Ptr);
+                    let view = self.view(*cur, &data, &len);
+                    ptr = self.spill(*cur, &view);
+                    cur_ty = ty.clone();
+                }
+                PlaceProjection::Region(_) => {}
             }
         }
         ptr
@@ -729,7 +918,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         span: Span,
     ) -> (LlvmVal, Type) {
         let (data_ptr, len_val, elem_ty) = match base_ty {
-            Type::Array { elem, len } => (
+            Type::Array { elem, len } | Type::Simd(elem, len) => (
                 base_ptr.clone(),
                 LlvmVal::int(64, len.array_length() as i128),
                 (**elem).clone(),
@@ -755,7 +944,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 let len = self.func.extractvalue(*cur, &list, 1, LlvmType::I64);
                 (data, len, (**elem).clone())
             }
-            other => unreachable!("unsupported index base type in Stage 1: {other:?}"),
+            other => unreachable!("unsupported index base type: {other:?}"),
         };
         if !proven_in_bounds {
             // Single unsigned compare checks `0 <= idx < len` simultaneously.
@@ -774,30 +963,8 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         variant: VariantId,
         fields: &[LlvmVal],
     ) -> LlvmVal {
-        let sum_llvm_ty = layout_of(self.module.program, sum_ty).ty;
-        let slot = self.func.alloca(&sum_llvm_ty);
-        let zero = LlvmVal::zero(sum_llvm_ty.clone());
-        self.func.store(cur, &zero, &slot);
-        let tag_ptr = self.func.gep_struct_field(cur, &sum_llvm_ty, &slot, 0);
-        let tag = LlvmVal::int(32, variant_tag(variant) as i128);
-        self.func.store(cur, &tag, &tag_ptr);
-        if !fields.is_empty() {
-            let field_tys: Vec<LlvmType> = variant_fields(self.module.program, sum_ty, variant)
-                .into_iter()
-                .map(|t| layout_of(self.module.program, t).ty)
-                .collect();
-            let payload_struct_ty = LlvmType::Struct(field_tys);
-            let payload_ptr = self.func.gep_struct_field(cur, &sum_llvm_ty, &slot, 1);
-            for (i, val) in fields.iter().enumerate() {
-                if val.ty.has_abi_slot() {
-                    let fptr = self
-                        .func
-                        .gep_struct_field(cur, &payload_struct_ty, &payload_ptr, i);
-                    self.func.store(cur, val, &fptr);
-                }
-            }
-        }
-        self.func.load(cur, &slot, sum_llvm_ty)
+        self.func
+            .sum(self.module.program, cur, sum_ty, variant, fields)
     }
 
     fn emit_variant_field(
@@ -836,6 +1003,9 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         rhs: &LlvmVal,
         span: Span,
     ) -> LlvmVal {
+        if matches!(operand_ty, Type::Simd(..) | Type::Mask(_)) {
+            return self.simd_binary(cur, op, operand_ty, lhs, rhs, span);
+        }
         if matches!(operand_ty, Type::F32 | Type::F64) {
             return match op {
                 BinaryOp::Add => self.func.binop(*cur, "fadd", lhs, rhs),
@@ -852,7 +1022,20 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 _ => unreachable!("invalid float binary op {op:?}"),
             };
         }
-        if matches!(operand_ty, Type::Str) && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+        if *operand_ty == Type::Text {
+            let mut host = runtime::Host {
+                module: self.module,
+                f: &mut self.func,
+                bb: *cur,
+                error: None,
+            };
+            let a = host.text_view(lhs);
+            let b = host.text_view(rhs);
+            return self.emit_binary(cur, op, &Type::Str, &a, &b, span);
+        }
+        if *operand_ty == Type::Str
+            || matches!(operand_ty,Type::Span(e)|Type::MutSpan(e) if **e==Type::U8)
+        {
             self.module.llvm.declare(
                 "__vero_compare_bytes",
                 LlvmType::I32,
@@ -869,8 +1052,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 &[lp, ll, rp, rl],
                 LlvmType::I32,
             );
-            let pred = if op == BinaryOp::Eq { "eq" } else { "ne" };
-            return self.func.icmp(*cur, pred, &cmp, &LlvmVal::int(32, 0));
+            return self.emit_binary(cur, op, &Type::I32, &cmp, &LlvmVal::int(32, 0), span);
         }
 
         let signed = operand_ty
@@ -882,32 +1064,14 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         };
         match op {
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => {
-                let prefix = match (op, signed) {
-                    (BinaryOp::Add, true) => "sadd",
-                    (BinaryOp::Add, false) => "uadd",
-                    (BinaryOp::Sub, true) => "ssub",
-                    (BinaryOp::Sub, false) => "usub",
-                    (BinaryOp::Mul, true) => "smul",
-                    (BinaryOp::Mul, false) => "umul",
+                let name = match op {
+                    BinaryOp::Add => "add",
+                    BinaryOp::Sub => "sub",
+                    BinaryOp::Mul => "mul",
                     _ => unreachable!(),
                 };
-                let intr = format!("llvm.{prefix}.with.overflow.i{bits}");
-                let pair_ty = LlvmType::Struct(vec![lhs.ty.clone(), LlvmType::I1]);
-                self.module.llvm.declare(
-                    intr.clone(),
-                    pair_ty.clone(),
-                    vec![lhs.ty.clone(), lhs.ty.clone()],
-                    "",
-                );
-                let pair = self.func.call(
-                    *cur,
-                    &format!("@{intr}"),
-                    &[lhs.clone(), rhs.clone()],
-                    pair_ty,
-                );
-                let val = self.func.extractvalue(*cur, &pair, 0, lhs.ty.clone());
-                let ovf = self.func.extractvalue(*cur, &pair, 1, LlvmType::I1);
-                let ok = self.func.binop(*cur, "xor", &ovf, &LlvmVal::bool(true));
+                let (val, ok) =
+                    self.checked_arithmetic(*cur, name, signed, &[lhs.clone(), rhs.clone()]);
                 self.emit_require(cur, &ok, span, "integer overflow");
                 val
             }
@@ -984,9 +1148,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 let c = &self.body.semantics.constants[*cid];
                 let ty = layout_of(self.module.program, &c.ty).ty;
                 let val = match &c.value {
-                    MirConstantValue::FunctionAddress(id) => {
-                        LlvmVal::global_sym(format!("vero_fn_{}", id.0))
-                    }
+                    MirConstantValue::FunctionAddress(id) => self.function_address(*cur, *id),
                     MirConstantValue::Unit => LlvmVal::zero(ty),
                     MirConstantValue::Bool(b) => LlvmVal::bool(*b),
                     MirConstantValue::Int(n) => match ty {
@@ -1021,6 +1183,9 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             InstKind::Unary(op, operand) => {
                 let v = self.val(*operand);
                 let operand_ty = self.mir_val_ty(*operand).clone();
+                if matches!(operand_ty, Type::Simd(..) | Type::Mask(_)) {
+                    return Ok(Some(self.simd_unary(cur, *op, &operand_ty, &v, span)));
+                }
                 let out = match op {
                     UnaryOp::Negate => {
                         if matches!(operand_ty, Type::F32 | Type::F64) {
@@ -1189,14 +1354,16 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 value,
                 proven_in_bounds,
             } => {
-                let base_ptr = self.addr_of_place(cur, *base, span);
-                let base_ty = self.body.places[*base].ty.clone();
+                let MirTy::PlaceRef(base_ty) = &self.body.values[*base].ty else {
+                    unreachable!()
+                };
+                let base_ptr = self.val(*base);
                 let idx_val = self.val(*index);
                 let val = self.val(*value);
                 let (elem_ptr, elem_ty) = self.index_address_from_ptr(
                     cur,
                     &base_ptr,
-                    &base_ty,
+                    base_ty,
                     &idx_val,
                     *proven_in_bounds,
                     span,
@@ -1528,9 +1695,13 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             ObligationOp::ReportError { value } => {
                 let ty = self.mir_val_ty(*value).clone();
                 let ptr = self.spill(*cur, &self.val(*value));
-                *cur = self
-                    .module
-                    .render_error(&mut self.func, *cur, &ptr, &ty, false)?;
+                *cur = self.module.render_error(
+                    &mut self.func,
+                    *cur,
+                    &ptr,
+                    &ty,
+                    debug::Render::Propagated,
+                )?;
             }
             ObligationOp::EnterCancelContext { slot, deadline } => {
                 self.module.llvm.declare(
@@ -1706,14 +1877,33 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         span: Span,
     ) -> Result<Option<LlvmVal>> {
         match &plan.target {
+            MirCallTarget::Erase(kind) => Ok(Some(self.erase(*cur, *kind, plan)?)),
+            MirCallTarget::DynMethod {
+                slot,
+                params,
+                strip_never_error,
+            } => Ok(Some(self.dyn_method(
+                *cur,
+                plan,
+                *slot,
+                params,
+                *strip_never_error,
+            ))),
             MirCallTarget::Function { id, .. }
             | MirCallTarget::Callable {
                 direct: Some(id), ..
             } => {
                 let callee = &self.module.program.functions[id.0];
+                if callee.boundary != crate::checked::FunctionBoundary::Safe {
+                    self.func.clear_noalias();
+                }
+                if callee.boundary == crate::checked::FunctionBoundary::CImport {
+                    return Ok(Some(self.import_c(*cur, *id, plan)));
+                }
                 let mut argv = Vec::new();
                 let mut consumed = None;
                 if let MirCallTarget::Callable { callee: cv, .. } = plan.target {
+                    self.module.callbacks.insert(*id);
                     let ty = self.mir_val_ty(cv).clone();
                     let ptr = match self.acquired.get(&cv) {
                         Some((p, a)) if *a != Acquisition::Move => p.clone(),
@@ -1735,29 +1925,57 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 }
                 ordered.sort_unstable_by_key(|(p, _)| *p);
                 argv.extend(ordered.into_iter().map(|(_, v)| v));
-                let ret_ty = layout_of(self.module.program, &callee.call_type()).ty;
+                let actual = callee.call_type();
+                let ret_ty = layout_of(self.module.program, &actual).ty;
                 let res = self
                     .func
-                    .call(*cur, &format!("@vero_fn_{}", id.0), &argv, ret_ty);
+                    .call(*cur, &self.module.symbol(id.0), &argv, ret_ty);
                 if let Some((ptr, ty)) = consumed {
                     self.module
                         .remaining_captures(&mut self.func, *cur, &ptr, &ty, *id)?;
                 }
+                let expected = &plan.return_ty;
+                let res = if actual == *expected {
+                    res
+                } else if matches!(expected,Type::Result{ok,err} if **ok==actual && **err==Type::Never)
+                {
+                    self.emit_sum(*cur, expected, VariantId::Ok, &[res])
+                } else {
+                    let ty = layout_of(self.module.program, expected).ty;
+                    if ty.has_abi_slot() {
+                        let slot = self.spill(*cur, &res);
+                        let p = payload_ptr(
+                            self.module.program,
+                            &mut self.func,
+                            *cur,
+                            &slot,
+                            &actual,
+                            VariantId::Ok,
+                            0,
+                        );
+                        self.func.load(*cur, &p, ty)
+                    } else {
+                        LlvmVal::zero(ty)
+                    }
+                };
                 Ok(Some(res))
             }
             MirCallTarget::Callable {
                 callee,
                 direct: None,
             } => {
-                let MirTy::Value(Type::FnPointer(sig)) = &self.body.values[*callee].ty else {
-                    return Err(Diagnostic::invalid(
-                        "V0900",
-                        "expected a thin function pointer",
-                    ));
-                };
+                let ty = self.mir_val_ty(*callee);
+                let sig = ty.indirect_signature().clone();
+                let erased = ty.is_erased_box();
+                if sig.abi != crate::checked::CallableAbi::Native {
+                    self.func.clear_noalias();
+                }
+                if sig.abi == crate::checked::CallableAbi::C {
+                    return Ok(Some(self.indirect_c(*cur, self.val(*callee), &sig, plan)));
+                }
                 let mut args: Vec<_> = plan.args.iter().collect();
                 args.sort_unstable_by_key(|a| a.parameter);
-                let argv: Vec<_> = args
+                let mut argv: Vec<_> = args
                     .into_iter()
                     .map(|a| {
                         let (intent, ty) = &sig.params[a.parameter];
@@ -1765,12 +1983,27 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                     })
                     .collect();
                 let ret = layout_of(self.module.program, &sig.result).ty;
-                Ok(Some(self.func.call(
-                    *cur,
-                    &self.val(*callee).repr,
-                    &argv,
-                    ret,
-                )))
+                let value = self.val(*callee);
+                let target = if erased {
+                    let (data, target) = erasure::slot(&mut self.func, *cur, &value, 1);
+                    argv.insert(0, data);
+                    target
+                } else {
+                    value
+                };
+                let result = self.func.call(*cur, &target.repr, &argv, ret);
+                // An owned once parameter can receive a reusable box. Its
+                // thunk borrows the environment, so the caller still owns it.
+                if erased
+                    && sig.mode != crate::checked::CallableMode::Once
+                    && self
+                        .acquired
+                        .get(callee)
+                        .is_some_and(|(_, a)| *a == Acquisition::Move)
+                {
+                    self.drop_value(*cur, *callee)?;
+                }
+                Ok(Some(result))
             }
             MirCallTarget::Builtin(MirBuiltinOp::GpuDownload { registrar }) => self.emit_gpu_op(
                 cur,
@@ -1788,6 +2021,14 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 &plan.return_ty,
                 Some(*registrar),
             ),
+            MirCallTarget::Builtin(MirBuiltinOp::MapEntryFactory { dispatch, direct }) => {
+                let factory = self.callback(*cur, *direct, Some(plan.args[2].value));
+                let op = BuiltinOp::Map(
+                    crate::checked::MapOp::EntryOrInsert,
+                    dispatch.map(|(hash, equal)| crate::checked::MapDispatch { hash, equal }),
+                );
+                self.collection(cur, &op, &plan.args[..2], &plan.return_ty, Some(factory))
+            }
             MirCallTarget::Builtin(MirBuiltinOp::Checked(op)) => {
                 self.emit_builtin(cur, op, &plan.args, &plan.return_ty, span)
             }
@@ -1808,18 +2049,38 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
     }
 
     fn prepare_arg(&mut self, cur: usize, val_id: ValueId, by_ref: bool) -> LlvmVal {
+        if !by_ref {
+            return self.operand(cur, val_id);
+        }
         let v = self.val(val_id);
-        if by_ref && !matches!(self.body.values[val_id].ty, MirTy::PlaceRef(_)) {
-            if v.ty.has_abi_slot() {
-                let slot = self.func.alloca(&v.ty);
-                self.func.store(cur, &v, &slot);
-                slot
-            } else {
-                LlvmVal::null_ptr()
-            }
+        if matches!(self.body.values[val_id].ty, MirTy::PlaceRef(_)) {
+            return v;
+        }
+        if !v.ty.has_abi_slot() {
+            return LlvmVal::null_ptr();
+        }
+        let slot = self.func.alloca(&v.ty);
+        self.func.store(cur, &v, &slot);
+        slot
+    }
+
+    fn operand(&mut self, bb: usize, id: ValueId) -> LlvmVal {
+        let v = self.val(id);
+        if let MirTy::PlaceRef(ty) = &self.body.values[id].ty {
+            self.func
+                .load(bb, &v, layout_of(self.module.program, ty).ty)
         } else {
             v
         }
+    }
+
+    fn operands(&mut self, bb: usize, args: &[crate::mir::CallArg]) -> Vec<LlvmVal> {
+        let mut ordered = args.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|a| a.parameter);
+        ordered
+            .into_iter()
+            .map(|a| self.operand(bb, a.value))
+            .collect()
     }
 
     fn emit_builtin(
@@ -1831,6 +2092,78 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
         span: Span,
     ) -> Result<Option<LlvmVal>> {
         match op {
+            BuiltinOp::Map(..)
+            | BuiltinOp::Set(..)
+            | BuiltinOp::MapView
+            | BuiltinOp::HashTableEqual(Some(_))
+            | BuiltinOp::HashTraverse { .. }
+            | BuiltinOp::Hash(_)
+            | BuiltinOp::HasherWrite
+            | BuiltinOp::Pool(_) => self.collection(cur, op, args, ret_ty, None),
+            BuiltinOp::EmptyCollection if matches!(ret_ty, Type::Pool(..)) => {
+                self.collection(cur, op, args, ret_ty, None)
+            }
+            BuiltinOp::Len | BuiltinOp::IsEmpty | BuiltinOp::Traverse { .. }
+                if matches!(self.argument_ty(args[0].value), Type::Pool(..)) =>
+            {
+                self.collection(cur, op, args, ret_ty, None)
+            }
+            BuiltinOp::SequenceReorder(op) => Ok(self.reorder(cur, *op, args, ret_ty, span)),
+            BuiltinOp::Table(op) => Ok(Some(self.table_op(cur, *op, args, ret_ty, span))),
+            BuiltinOp::List(op) => self.list_op(cur, *op, args, ret_ty, span),
+            BuiltinOp::Deque(op) => self.deque_op(cur, *op, args, ret_ty),
+            BuiltinOp::MutView => Ok(Some(self.prepare_arg(*cur, args[0].value, true))),
+            BuiltinOp::MutTarget => Ok(Some(self.operand(*cur, args[0].value))),
+            BuiltinOp::EmptyCollection => Ok(Some(LlvmVal::zero(
+                layout_of(self.module.program, ret_ty).ty,
+            ))),
+            BuiltinOp::Box(op) => Ok(Some(self.box_op(cur, *op, args[0].value, ret_ty))),
+            BuiltinOp::Arena(op) => Ok(self.arena_op(cur, *op, args, ret_ty, span)),
+            BuiltinOp::Raw(op) => {
+                self.func.clear_noalias();
+                Ok(self.raw(*cur, op, args, ret_ty))
+            }
+            BuiltinOp::Integer(_)
+            | BuiltinOp::Math(_)
+            | BuiltinOp::Min
+            | BuiltinOp::Max
+            | BuiltinOp::IndexNew
+            | BuiltinOp::IndexWiden
+            | BuiltinOp::ToBits
+            | BuiltinOp::FromBits
+            | BuiltinOp::MulAdd
+            | BuiltinOp::IntegerBytes { .. } => Ok(Some(self.numeric(cur, op, args, ret_ty, span))),
+            BuiltinOp::SimdChunks { width, .. } => {
+                Ok(Some(self.chunks(*cur, args[0].value, *width, ret_ty)))
+            }
+            BuiltinOp::SimdChunksVisit {
+                width,
+                mutable,
+                visit,
+            } => self.traverse(
+                cur,
+                args,
+                if *mutable {
+                    crate::checked::ParamIntent::Mut
+                } else {
+                    crate::checked::ParamIntent::Read
+                },
+                *visit,
+                Some(*width),
+            ),
+            BuiltinOp::Traverse { intent, visit } => {
+                self.traverse(cur, args, *intent, *visit, None)
+            }
+            BuiltinOp::SimdPreferredWidth(Some(n)) => Ok(Some(LlvmVal::int(64, (*n).into()))),
+            BuiltinOp::Simd(op) => self.simd(cur, *op, args, ret_ty, span),
+            BuiltinOp::BytesView
+            | BuiltinOp::Span
+            | BuiltinOp::SpanMut
+            | BuiltinOp::ReadEndian { .. }
+            | BuiltinOp::Slice { .. }
+            | BuiltinOp::Get
+            | BuiltinOp::SpanInspect
+            | BuiltinOp::SplitAt => Ok(Some(self.sequence_op(cur, op, args, ret_ty, span))),
             BuiltinOp::Assert => {
                 let cond = self.val(args[0].value);
                 self.emit_require(cur, &cond, span, "assertion failed");
@@ -1844,276 +2177,61 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 self.drop_value(*cur, args[0].value)?;
                 Ok(None)
             }
-            BuiltinOp::Len => {
-                let v = self.val(args[0].value);
-                let ty = self.mir_val_ty(args[0].value);
-                let len = match ty {
-                    Type::Array { len, .. } => LlvmVal::int(64, len.array_length() as i128),
-                    Type::Str | Type::Span(_) | Type::MutSpan(_) | Type::List(_) => {
-                        self.func.extractvalue(*cur, &v, 1, LlvmType::I64)
+            BuiltinOp::Len | BuiltinOp::IsEmpty => {
+                let id = args[0].value;
+                let v = self.operand(*cur, id);
+                let len = match self.argument_ty(id).clone() {
+                    Type::Array { len, .. } => buffer::int(len.array_length()),
+                    Type::Table(..) => self.func.extractvalue(*cur, &v, 0, LlvmType::I64),
+                    Type::Struct(s, _) => {
+                        let map = self.func.extractvalue(
+                            *cur,
+                            &v,
+                            0,
+                            layout_of(
+                                self.module.program,
+                                &self.module.program.structs[s.0].fields[0].ty,
+                            )
+                            .ty,
+                        );
+                        self.func.extractvalue(*cur, &map, 1, LlvmType::I64)
                     }
-                    _ => LlvmVal::int(64, 0),
+                    _ => self.func.extractvalue(*cur, &v, 1, LlvmType::I64),
                 };
-                Ok(Some(len))
+                Ok(Some(if matches!(op, BuiltinOp::IsEmpty) {
+                    self.func.icmp(*cur, "eq", &len, &buffer::int(0))
+                } else {
+                    len
+                }))
             }
-            BuiltinOp::IsEmpty => {
-                let v = self.val(args[0].value);
-                let ty = self.mir_val_ty(args[0].value);
-                let len = match ty {
-                    Type::Array { len, .. } => LlvmVal::int(64, len.array_length() as i128),
-                    Type::Str | Type::Span(_) | Type::MutSpan(_) | Type::List(_) => {
-                        self.func.extractvalue(*cur, &v, 1, LlvmType::I64)
-                    }
-                    _ => LlvmVal::int(64, 0),
-                };
-                Ok(Some(self.func.icmp(*cur, "eq", &len, &LlvmVal::int(64, 0))))
-            }
-            BuiltinOp::Text(TextOp::Release) => {
-                self.module.llvm.declare(
-                    "__vero_text_release",
-                    LlvmType::Void,
-                    vec![LlvmType::Ptr],
-                    "",
-                );
-                let mut owner = self.val(args[0].value);
-                if matches!(self.body.values[args[0].value].ty, MirTy::PlaceRef(_)) {
-                    owner = self.func.load(*cur, &owner, LlvmType::Ptr);
-                }
-                self.func
-                    .call(*cur, "@__vero_text_release", &[owner], LlvmType::Void);
+            BuiltinOp::Text(_)
+            | BuiltinOp::Io(_)
+            | BuiltinOp::Hosted(_)
+            | BuiltinOp::Time(_)
+            | BuiltinOp::Sync(_)
+            | BuiltinOp::Net(_)
+            | BuiltinOp::Compute(_)
+            | BuiltinOp::DisplayScalar(_)
+            | BuiltinOp::WriteSink(_)
+            | BuiltinOp::ParseInt => self.host_builtin(cur, op, args, ret_ty, span),
+            BuiltinOp::Report => {
+                let id = args.iter().find(|a| a.parameter == 0).unwrap().value;
+                let ty = self.argument_ty(id).clone();
+                let ptr = self.prepare_arg(*cur, id, true);
+                let context = args
+                    .iter()
+                    .find(|a| a.parameter != 0)
+                    .map(|a| self.operand(*cur, a.value));
+                *cur = self.module.render_error(
+                    &mut self.func,
+                    *cur,
+                    &ptr,
+                    &ty,
+                    debug::Render::Report(context),
+                )?;
                 Ok(None)
             }
-            BuiltinOp::Text(TextOp::BuilderCapacity) if args.is_empty() => {
-                Ok(Some(LlvmVal::null_ptr()))
-            }
-            BuiltinOp::Text(TextOp::BuilderFinish) => Ok(Some(self.val(args[0].value))),
-            BuiltinOp::Text(TextOp::StrView) => {
-                self.module.llvm.declare(
-                    "__vero_text_view",
-                    LlvmType::Void,
-                    vec![LlvmType::Ptr, LlvmType::Ptr],
-                    "",
-                );
-                let ty = layout_of(self.module.program, ret_ty).ty;
-                let slot = self.func.alloca(&ty);
-                self.func.call(
-                    *cur,
-                    "@__vero_text_view",
-                    &[self.val(args[0].value), slot.clone()],
-                    LlvmType::Void,
-                );
-                Ok(Some(self.func.load(*cur, &slot, ty)))
-            }
-            BuiltinOp::Text(TextOp::BuilderAppend) => {
-                self.module.llvm.declare(
-                    "__vero_builder_push",
-                    LlvmType::I32,
-                    vec![LlvmType::Ptr, LlvmType::Ptr, LlvmType::I64],
-                    "",
-                );
-                let view = self.val(args[1].value);
-                let ptr = self.func.extractvalue(*cur, &view, 0, LlvmType::Ptr);
-                let len = self.func.extractvalue(*cur, &view, 1, LlvmType::I64);
-                let status = self.func.call(
-                    *cur,
-                    "@__vero_builder_push",
-                    &[self.val(args[0].value), ptr, len],
-                    LlvmType::I32,
-                );
-                let ok = self.func.icmp(*cur, "eq", &status, &LlvmVal::int(32, 0));
-                let Type::Result { err, .. } = ret_ty else {
-                    unreachable!()
-                };
-                let success = self.emit_sum(*cur, ret_ty, VariantId::Ok, &[]);
-                let failure = self.emit_sum(
-                    *cur,
-                    ret_ty,
-                    VariantId::Err,
-                    &[LlvmVal::zero(layout_of(self.module.program, err).ty)],
-                );
-                Ok(Some(self.func.select(*cur, &ok, &success, &failure)))
-            }
-            BuiltinOp::Text(TextOp::Validate) => {
-                self.module.llvm.declare(
-                    "__vero_utf8",
-                    LlvmType::I32,
-                    vec![LlvmType::Ptr, LlvmType::I64],
-                    "",
-                );
-                let view = self.val(args[0].value);
-                let ptr = self.func.extractvalue(*cur, &view, 0, LlvmType::Ptr);
-                let len = self.func.extractvalue(*cur, &view, 1, LlvmType::I64);
-                let status = self
-                    .func
-                    .call(*cur, "@__vero_utf8", &[ptr, len], LlvmType::I32);
-                let ok_cond = self.func.icmp(*cur, "eq", &status, &LlvmVal::int(32, 0));
-                let ok_bb = self.func.add_fresh_block("utf_ok");
-                let err_bb = self.func.add_fresh_block("utf_err");
-                let join_bb = self.func.add_fresh_block("utf_join");
-                let ok_l = self.func.blocks[ok_bb].label.clone();
-                let err_l = self.func.blocks[err_bb].label.clone();
-                let join_l = self.func.blocks[join_bb].label.clone();
-                self.func.cond_br(*cur, &ok_cond, &ok_l, &err_l);
-
-                let ok_v = self.emit_sum(ok_bb, ret_ty, VariantId::Ok, &[view]);
-                self.func.br(ok_bb, &join_l);
-
-                let Type::Result { err, .. } = ret_ty else {
-                    unreachable!()
-                };
-                let err_zero = LlvmVal::zero(layout_of(self.module.program, err).ty);
-                let err_v = self.emit_sum(err_bb, ret_ty, VariantId::Err, &[err_zero]);
-                self.func.br(err_bb, &join_l);
-
-                let res_ty = layout_of(self.module.program, ret_ty).ty;
-                let phi = self.func.fresh("utf");
-                self.func.blocks[join_bb].phis.push(LlvmPhi {
-                    result: phi.clone(),
-                    ty: res_ty.clone(),
-                    incoming: vec![(ok_v.repr, ok_l), (err_v.repr, err_l)],
-                });
-                *cur = join_bb;
-                Ok(Some(LlvmVal::local(res_ty, phi)))
-            }
-            BuiltinOp::DisplayScalar(Some(write))
-                if args.len() == 2 && matches!(self.mir_val_ty(args[0].value), Type::Str) =>
-            {
-                let sink = self.val(args[1].value);
-                let text = self.val(args[0].value);
-                let ret = layout_of(self.module.program, ret_ty).ty;
-                Ok(Some(self.func.call(
-                    *cur,
-                    &format!("@vero_fn_{}", write.0),
-                    &[sink, text],
-                    ret,
-                )))
-            }
-            BuiltinOp::Io(IoOp::StandardStream) => Ok(Some(LlvmVal::zero(
-                layout_of(self.module.program, ret_ty).ty,
-            ))),
-            BuiltinOp::Io(IoOp::StandardFlush) => {
-                Ok(Some(self.emit_sum(*cur, ret_ty, VariantId::Ok, &[])))
-            }
-            BuiltinOp::Io(IoOp::StandardWrite { stderr }) => {
-                self.module.llvm.declare(
-                    "__vero_standard_write",
-                    LlvmType::I32,
-                    vec![LlvmType::I32, LlvmType::Ptr, LlvmType::I64],
-                    "",
-                );
-                let buf = self.val(args[1].value);
-                let ptr = self.func.extractvalue(*cur, &buf, 0, LlvmType::Ptr);
-                let len = self.func.extractvalue(*cur, &buf, 1, LlvmType::I64);
-                let fd = LlvmVal::int(32, if *stderr { 2 } else { 1 });
-                let status = self.func.call(
-                    *cur,
-                    "@__vero_standard_write",
-                    &[fd, ptr, len],
-                    LlvmType::I32,
-                );
-                Ok(Some(self.emit_io_result(
-                    cur,
-                    ret_ty,
-                    &status,
-                    IoErrorTag::Write,
-                )))
-            }
-            BuiltinOp::Print {
-                sink: Some(sink_ty),
-                write: Some(write_fn),
-                renders,
-            } => {
-                use crate::checked::print_slot::{CONTINUATION, SINK, VALUE, WRITER};
-                let mut destination = None;
-                let mut options = [None, None];
-                let mut values = Vec::new();
-                let mut methods = renders.iter();
-                for arg in args {
-                    match arg.parameter {
-                        SINK => destination = Some(self.val(arg.value)),
-                        WRITER => {
-                            let writer_ptr = self.val(arg.value);
-                            let adapter_ty = layout_of(self.module.program, sink_ty).ty;
-                            let adapter = self.func.insertvalue(
-                                *cur,
-                                &LlvmVal::zero(adapter_ty.clone()),
-                                &writer_ptr,
-                                0,
-                            );
-                            let slot = self.func.alloca(&adapter_ty);
-                            self.func.store(*cur, &adapter, &slot);
-                            destination = Some(slot);
-                        }
-                        VALUE | CONTINUATION => {
-                            let method = *methods.next().unwrap();
-                            let param = &self.module.program.functions[method.0].params[0];
-                            let v = self.prepare_call_arg(*cur, arg.value, param);
-                            values.push((arg.parameter == VALUE, method, v));
-                        }
-                        p => options[p] = Some(self.val(arg.value)),
-                    }
-                }
-                let sink_ptr = destination.unwrap_or_else(|| {
-                    let sty = layout_of(self.module.program, sink_ty).ty;
-                    if sty.has_abi_slot() {
-                        let slot = self.func.alloca(&sty);
-                        self.func.store(*cur, &LlvmVal::zero(sty), &slot);
-                        slot
-                    } else {
-                        LlvmVal::null_ptr()
-                    }
-                });
-                let [sep, end] = options.map(Option::unwrap);
-                let w_ret_ty = layout_of(
-                    self.module.program,
-                    &self.module.program.functions[write_fn.0].call_type(),
-                )
-                .ty;
-                let result_slot = self.func.alloca(&w_ret_ty);
-                let done_bb = self.func.add_fresh_block("pr_done");
-                let done_label = self.func.blocks[done_bb].label.clone();
-
-                for (i, (starts_val, method, val)) in values.into_iter().enumerate() {
-                    if i != 0 && starts_val {
-                        let out = self.func.call(
-                            *cur,
-                            &format!("@vero_fn_{}", write_fn.0),
-                            &[sink_ptr.clone(), sep.clone()],
-                            w_ret_ty.clone(),
-                        );
-                        self.func.store(*cur, &out, &result_slot);
-                        let tag = self.func.extractvalue(*cur, &out, 0, LlvmType::I32);
-                        let ok = self.func.icmp(*cur, "eq", &tag, &LlvmVal::int(32, 0));
-                        let next_bb = self.func.add_fresh_block("pr_n");
-                        let next_label = self.func.blocks[next_bb].label.clone();
-                        self.func.cond_br(*cur, &ok, &next_label, &done_label);
-                        *cur = next_bb;
-                    }
-                    let out = self.func.call(
-                        *cur,
-                        &format!("@vero_fn_{}", method.0),
-                        &[val, sink_ptr.clone()],
-                        w_ret_ty.clone(),
-                    );
-                    self.func.store(*cur, &out, &result_slot);
-                    let tag = self.func.extractvalue(*cur, &out, 0, LlvmType::I32);
-                    let ok = self.func.icmp(*cur, "eq", &tag, &LlvmVal::int(32, 0));
-                    let next_bb = self.func.add_fresh_block("pr_n");
-                    let next_label = self.func.blocks[next_bb].label.clone();
-                    self.func.cond_br(*cur, &ok, &next_label, &done_label);
-                    *cur = next_bb;
-                }
-                let final_out = self.func.call(
-                    *cur,
-                    &format!("@vero_fn_{}", write_fn.0),
-                    &[sink_ptr, end],
-                    w_ret_ty.clone(),
-                );
-                self.func.store(*cur, &final_out, &result_slot);
-                self.func.br(*cur, &done_label);
-                *cur = done_bb;
-                Ok(Some(self.func.load(*cur, &result_slot, w_ret_ty)))
-            }
+            BuiltinOp::Print { .. } => self.print(cur, op, args),
             BuiltinOp::ScopeCancel => {
                 self.module.llvm.declare(
                     "__vero_scope_request_cancel",
@@ -2121,7 +2239,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                     vec![LlvmType::Ptr],
                     "",
                 );
-                let scope = self.val(args[0].value);
+                let scope = self.operand(*cur, args[0].value);
                 self.func.call(
                     *cur,
                     "@__vero_scope_request_cancel",
@@ -2137,7 +2255,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                     vec![LlvmType::Ptr],
                     "",
                 );
-                let scope = self.val(args[0].value);
+                let scope = self.operand(*cur, args[0].value);
                 Ok(Some(self.func.call(
                     *cur,
                     "@__vero_scope_is_cancelled",
@@ -2148,284 +2266,9 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             BuiltinOp::Gpu(gpu_op) => self.emit_gpu_op(cur, *gpu_op, args, ret_ty, None),
             other => Err(Diagnostic::invalid(
                 "V0900",
-                format!("builtin {other:?} is outside the Stage 1 direct-LLVM vertical slice"),
+                format!("unsupported direct LLVM builtin: {other:?}"),
             )),
         }
-    }
-
-    fn emit_io_result(
-        &mut self,
-        cur: &mut usize,
-        ret_ty: &Type,
-        status: &LlvmVal,
-        tag: IoErrorTag,
-    ) -> LlvmVal {
-        let ok = self.func.icmp(*cur, "eq", status, &LlvmVal::int(32, 0));
-        let ok_bb = self.func.add_fresh_block("io_ok");
-        let err_bb = self.func.add_fresh_block("io_err");
-        let join_bb = self.func.add_fresh_block("io_join");
-        let ok_l = self.func.blocks[ok_bb].label.clone();
-        let err_l = self.func.blocks[err_bb].label.clone();
-        let join_l = self.func.blocks[join_bb].label.clone();
-        self.func.cond_br(*cur, &ok, &ok_l, &err_l);
-
-        let ok_val = self.emit_sum(ok_bb, ret_ty, VariantId::Ok, &[]);
-        self.func.br(ok_bb, &join_l);
-
-        let Type::Result { err, .. } = ret_ty else {
-            unreachable!()
-        };
-        let Type::Enum(err_enum, _) = err.as_ref() else {
-            unreachable!()
-        };
-        let io_err = self.emit_sum(err_bb, err, VariantId::Enum(*err_enum, tag as usize), &[]);
-        let err_val = self.emit_sum(err_bb, ret_ty, VariantId::Err, &[io_err]);
-        self.func.br(err_bb, &join_l);
-
-        let res_ty = layout_of(self.module.program, ret_ty).ty;
-        let phi = self.func.fresh("io");
-        self.func.blocks[join_bb].phis.push(LlvmPhi {
-            result: phi.clone(),
-            ty: res_ty.clone(),
-            incoming: vec![(ok_val.repr, ok_l), (err_val.repr, err_l)],
-        });
-        *cur = join_bb;
-        LlvmVal::local(res_ty, phi)
-    }
-
-    fn emit_gpu_op(
-        &mut self,
-        cur: &mut usize,
-        op: GpuOp,
-        args: &[crate::mir::CallArg],
-        ret_ty: &Type,
-        registrar: Option<LocalId>,
-    ) -> Result<Option<LlvmVal>> {
-        let mut ordered: Vec<(usize, LlvmVal)> = args
-            .iter()
-            .map(|a| {
-                let value = self.val(a.value);
-                let value = match &self.body.values[a.value].ty {
-                    MirTy::PlaceRef(ty) => {
-                        self.func
-                            .load(*cur, &value, layout_of(self.module.program, ty).ty)
-                    }
-                    _ => value,
-                };
-                (a.parameter, value)
-            })
-            .collect();
-        ordered.sort_by_key(|(p, _)| *p);
-        let v: Vec<LlvmVal> = ordered.into_iter().map(|(_, val)| val).collect();
-
-        match op {
-            GpuOp::Span | GpuOp::SpanMut | GpuOp::AsSpan => {
-                let ptr = self.func.extractvalue(*cur, &v[0], 0, LlvmType::Ptr);
-                let len = self.func.extractvalue(*cur, &v[0], 1, LlvmType::I64);
-                let rty = layout_of(self.module.program, ret_ty).ty;
-                let a = self.func.insertvalue(*cur, &LlvmVal::zero(rty), &ptr, 0);
-                Ok(Some(self.func.insertvalue(*cur, &a, &len, 1)))
-            }
-            GpuOp::Len => Ok(Some(self.func.extractvalue(*cur, &v[0], 1, LlvmType::I64))),
-            GpuOp::Open => {
-                self.module
-                    .llvm
-                    .declare("__vero_gpu_open", LlvmType::Ptr, vec![LlvmType::Ptr], "");
-                let status_slot = self.func.alloca(&LlvmType::I32);
-                let ptr = self.func.call(
-                    *cur,
-                    "@__vero_gpu_open",
-                    std::slice::from_ref(&status_slot),
-                    LlvmType::Ptr,
-                );
-                let status = self.func.load(*cur, &status_slot, LlvmType::I32);
-                Ok(Some(
-                    self.emit_gpu_resource(cur, ret_ty, &status, ptr, None),
-                ))
-            }
-            GpuOp::Upload => {
-                self.module.llvm.declare(
-                    "__vero_gpu_buffer",
-                    LlvmType::Ptr,
-                    vec![
-                        LlvmType::Ptr,
-                        LlvmType::I64,
-                        LlvmType::I64,
-                        LlvmType::Ptr,
-                        LlvmType::I32,
-                        LlvmType::Ptr,
-                    ],
-                    "",
-                );
-                let Type::Result { ok, .. } = ret_ty else {
-                    unreachable!()
-                };
-                let Some((GpuType::Buffer, [elem])) = self.module.program.gpu.descriptor(ok) else {
-                    unreachable!()
-                };
-                let stride = layout_of(self.module.program, elem).size;
-                let device = self.func.extractvalue(*cur, &v[0], 0, LlvmType::Ptr);
-                let src_ty = self.mir_val_ty(args[1].value).clone();
-                let (data_ptr, len) = match src_ty {
-                    Type::Array { len, .. } => {
-                        let slot = self.func.alloca(&v[1].ty);
-                        self.func.store(*cur, &v[1], &slot);
-                        (slot, LlvmVal::int(64, len.array_length() as i128))
-                    }
-                    _ => (
-                        self.func.extractvalue(*cur, &v[1], 0, LlvmType::Ptr),
-                        self.func.extractvalue(*cur, &v[1], 1, LlvmType::I64),
-                    ),
-                };
-                let status_slot = self.func.alloca(&LlvmType::I32);
-                let ptr = self.func.call(
-                    *cur,
-                    "@__vero_gpu_buffer",
-                    &[
-                        device,
-                        len.clone(),
-                        LlvmVal::int(64, stride as i128),
-                        data_ptr,
-                        LlvmVal::int(32, 1),
-                        status_slot.clone(),
-                    ],
-                    LlvmType::Ptr,
-                );
-                let status = self.func.load(*cur, &status_slot, LlvmType::I32);
-                Ok(Some(self.emit_gpu_resource(
-                    cur,
-                    ret_ty,
-                    &status,
-                    ptr,
-                    Some(len),
-                )))
-            }
-            GpuOp::Download => {
-                self.module.llvm.declare(
-                    "__vero_gpu_download",
-                    LlvmType::Ptr,
-                    vec![
-                        LlvmType::Ptr,
-                        LlvmType::Ptr,
-                        LlvmType::I64,
-                        LlvmType::Ptr,
-                        LlvmType::I64,
-                        LlvmType::Ptr,
-                        LlvmType::Ptr,
-                    ],
-                    "",
-                );
-                let device = self.func.extractvalue(*cur, &v[0], 0, LlvmType::Ptr);
-                let src_ptr = self.func.extractvalue(*cur, &v[1], 0, LlvmType::Ptr);
-                let src_len = self.func.extractvalue(*cur, &v[1], 1, LlvmType::I64);
-                let dst_ptr = self.func.extractvalue(*cur, &v[2], 0, LlvmType::Ptr);
-                let dst_len = self.func.extractvalue(*cur, &v[2], 1, LlvmType::I64);
-                let Some(LocalStorage::Slot(gpu_slot)) =
-                    registrar.map(|r| &self.local_slots[r.index()])
-                else {
-                    return Err(Diagnostic::invalid(
-                        "V0901",
-                        "missing GPU readback registrar",
-                    ));
-                };
-                let status_slot = self.func.alloca(&LlvmType::I32);
-                let ptr = self.func.call(
-                    *cur,
-                    "@__vero_gpu_download",
-                    &[
-                        device,
-                        src_ptr,
-                        src_len,
-                        dst_ptr,
-                        dst_len,
-                        gpu_slot.clone(),
-                        status_slot.clone(),
-                    ],
-                    LlvmType::Ptr,
-                );
-                let status = self.func.load(*cur, &status_slot, LlvmType::I32);
-                Ok(Some(
-                    self.emit_gpu_resource(cur, ret_ty, &status, ptr, None),
-                ))
-            }
-            GpuOp::Wait => {
-                self.module
-                    .llvm
-                    .declare("__vero_gpu_wait", LlvmType::I32, vec![LlvmType::Ptr], "");
-                let handle = self.func.extractvalue(*cur, &v[0], 0, LlvmType::Ptr);
-                let status = self
-                    .func
-                    .call(*cur, "@__vero_gpu_wait", &[handle], LlvmType::I32);
-                Ok(Some(self.emit_gpu_result(cur, ret_ty, &status, None)))
-            }
-            other => Err(Diagnostic::invalid(
-                "V0900",
-                format!("GPU op {other:?} is outside the Stage 1 vertical slice"),
-            )),
-        }
-    }
-
-    fn emit_gpu_resource(
-        &mut self,
-        cur: &mut usize,
-        ret_ty: &Type,
-        status: &LlvmVal,
-        ptr: LlvmVal,
-        len: Option<LlvmVal>,
-    ) -> LlvmVal {
-        let Type::Result { ok, .. } = ret_ty else {
-            unreachable!()
-        };
-        let ok_ty = layout_of(self.module.program, ok).ty;
-        let mut res = self.func.insertvalue(*cur, &LlvmVal::zero(ok_ty), &ptr, 0);
-        if let Some(len) = len {
-            res = self.func.insertvalue(*cur, &res, &len, 1);
-        }
-        self.emit_gpu_result(cur, ret_ty, status, Some(res))
-    }
-
-    fn emit_gpu_result(
-        &mut self,
-        cur: &mut usize,
-        ret_ty: &Type,
-        status: &LlvmVal,
-        value: Option<LlvmVal>,
-    ) -> LlvmVal {
-        let ok = self.func.icmp(*cur, "eq", status, &LlvmVal::int(32, -1));
-        let ok_bb = self.func.add_fresh_block("gpu_ok");
-        let err_bb = self.func.add_fresh_block("gpu_err");
-        let join_bb = self.func.add_fresh_block("gpu_join");
-        let ok_l = self.func.blocks[ok_bb].label.clone();
-        let err_l = self.func.blocks[err_bb].label.clone();
-        let join_l = self.func.blocks[join_bb].label.clone();
-        self.func.cond_br(*cur, &ok, &ok_l, &err_l);
-
-        let ok_fields = value.map(|v| vec![v]).unwrap_or_default();
-        let ok_val = self.emit_sum(ok_bb, ret_ty, VariantId::Ok, &ok_fields);
-        self.func.br(ok_bb, &join_l);
-
-        let Type::Result { err, .. } = ret_ty else {
-            unreachable!()
-        };
-        let err_ty = layout_of(self.module.program, err).ty;
-        let err_slot = self.func.alloca(&err_ty);
-        self.func
-            .store(err_bb, &LlvmVal::zero(err_ty.clone()), &err_slot);
-        let tag_ptr = self.func.gep_struct_field(err_bb, &err_ty, &err_slot, 0);
-        self.func.store(err_bb, status, &tag_ptr);
-        let err_enum = self.func.load(err_bb, &err_slot, err_ty);
-        let err_val = self.emit_sum(err_bb, ret_ty, VariantId::Err, &[err_enum]);
-        self.func.br(err_bb, &join_l);
-
-        let res_ty = layout_of(self.module.program, ret_ty).ty;
-        let phi = self.func.fresh("gpu");
-        self.func.blocks[join_bb].phis.push(LlvmPhi {
-            result: phi.clone(),
-            ty: res_ty.clone(),
-            incoming: vec![(ok_val.repr, ok_l), (err_val.repr, err_l)],
-        });
-        *cur = join_bb;
-        LlvmVal::local(res_ty, phi)
     }
 
     fn emit_terminator(&mut self, cur: usize, term: &Terminator) -> Result<()> {
@@ -2518,6 +2361,29 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             }
         }
         Ok(())
+    }
+}
+
+impl LlvmFunction {
+    fn sum(
+        &mut self,
+        program: &CheckedProgram,
+        cur: usize,
+        sum_ty: &Type,
+        variant: VariantId,
+        fields: &[LlvmVal],
+    ) -> LlvmVal {
+        let ty = layout_of(program, sum_ty).ty;
+        let slot = self.alloca(&ty);
+        self.store(cur, &LlvmVal::zero(ty.clone()), &slot);
+        self.store(cur, &LlvmVal::int(32, variant_tag(variant).into()), &slot);
+        for (i, val) in fields.iter().enumerate() {
+            if val.ty.has_abi_slot() {
+                let ptr = payload_ptr(program, self, cur, &slot, sum_ty, variant, i);
+                self.store(cur, val, &ptr);
+            }
+        }
+        self.load(cur, &slot, ty)
     }
 }
 

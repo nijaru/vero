@@ -7,11 +7,9 @@ and compiler internals evolve freely without backward-compatibility shims.
 
 - **Rust 1.99+** (with `rustfmt` and `clippy`) to build and test the compiler
   and runtime. Use Python 3.11+ for the verification and sysroot scripts.
-- **LLVM 23 with MLIR** (`mlir-translate`, `llvm-link`, `opt`, `clang`,
+- **LLVM 23** (`llvm-link`, `opt`, `clang`,
   `llvm-ar`) for native compilation, running Vero programs, and native tests:
   - **macOS (Homebrew):** `brew install llvm@23`
-  - **Gentoo:** `llvm-core/mlir:23` alongside LLVM and Clang 23
-  - **Debian / Ubuntu (LLVM 23 apt repo):** `mlir-23-tools` alongside Clang and LLVM 23
 
 If the LLVM 23 tools are not on `PATH` or in a standard system location, point
 `LLVM_BIN_DIR` at the LLVM 23 `bin` directory. The runtime producer also
@@ -46,7 +44,7 @@ and GPU qualification details.
 
 ## Repository layout
 
-- `src/` — compiler frontend, checker, checked IR, MLIR/LLVM and GPU backends, CLI, and LSP
+- `src/` — compiler frontend, checker, checked IR, LLVM and GPU backends, CLI, and LSP
 - `runtime/` — independent native runtime workspace
 - `stdlib/` — Vero standard library sources
 - `docs/` — public [guide](docs/guide/README.md), [specification](docs/spec/README.md), and [standard library reference](docs/stdlib/README.md)

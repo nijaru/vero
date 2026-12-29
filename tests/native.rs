@@ -1044,7 +1044,7 @@ fn main() {
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
     let mono = vero::lower::specialize(&checked).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    let ir = vero::backend::emit_llvm_ir(&checked, &sources).unwrap();
 
     let fn_line = |name: &str| {
         let index = mono
@@ -1054,13 +1054,13 @@ fn main() {
             .position(|f| f.name == name)
             .unwrap_or_else(|| panic!("missing lowered function {name}"));
         let needle = format!("@vero_fn_{index}(");
-        mlir.lines()
-            .find(|line| line.trim_start().starts_with("llvm.func ") && line.contains(&needle))
-            .unwrap_or_else(|| panic!("missing MLIR signature for {name} ({needle})"))
+        ir.lines()
+            .find(|line| line.trim_start().starts_with("define ") && line.contains(&needle))
+            .unwrap_or_else(|| panic!("missing LLVM IR signature for {name} ({needle})"))
     };
     assert!(
-        fn_line("safe_add").contains("%arg0: !llvm.ptr {llvm.noalias}"),
-        "safe mut param should carry llvm.noalias: {}",
+        fn_line("safe_add").contains("ptr noalias %arg0"),
+        "safe mut param should carry noalias: {}",
         fn_line("safe_add")
     );
     for name in [
@@ -1071,34 +1071,30 @@ fn main() {
         "with_unsafe_fn_ptr",
     ] {
         assert!(
-            !fn_line(name).contains("llvm.noalias"),
-            "{name} must not emit llvm.noalias: {}",
+            !fn_line(name).contains("noalias"),
+            "{name} must not emit noalias: {}",
             fn_line(name)
         );
     }
     // A read-only list already arrives by address. Neither a duplicate list
-    // slot nor an ownership flag is needed. Both branches share the literal.
-    let score = mlir
+    // slot nor an ownership flag is needed. The literal is an immediate.
+    let score = ir
         .split_once(fn_line("score"))
         .unwrap()
         .1
-        .split_once("\n  }")
+        .split_once("\n}")
         .unwrap()
         .0;
-    assert!(!score.contains("llvm.alloca"), "{score}");
-    assert_eq!(
-        score.matches("llvm.mlir.constant(37 : i64)").count(),
-        1,
-        "{score}"
-    );
+    assert!(!score.contains("alloca"), "{score}");
+    assert!(score.contains("37"), "{score}");
     let bump = fn_line("bump_left");
     assert!(
-        !bump.contains("%arg0: !llvm.ptr {llvm.noalias}")
-            && bump.contains("%arg1: !llvm.ptr {llvm.noalias}"),
-        "regional receiver must omit whole-object llvm.noalias while non-regional mut param keeps it: {bump}"
+        !bump.contains("ptr noalias %arg0") && bump.contains("ptr noalias %arg1"),
+        "regional receiver must omit whole-object noalias while non-regional mut param keeps it: {bump}"
     );
     assert!(
-        mlir.contains("{alignment = 16 : i64} : (i64) -> !llvm.ptr"),
+        ir.lines()
+            .any(|l| l.contains("alloca [") && l.ends_with(", align 16")),
         "SIMD stack alloca should align to 16 bytes"
     );
 }

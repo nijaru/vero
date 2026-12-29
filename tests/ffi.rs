@@ -690,17 +690,14 @@ fn volatile_access_emits_volatile_ir_in_order() {
     let mut sources = vero::diag::SourceMap::default();
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    let ir = vero::backend::emit_llvm_ir(&checked, &sources).unwrap();
     assert!(
-        mlir.contains("llvm.store volatile"),
-        "missing volatile store:\n{mlir}"
+        ir.contains("store volatile"),
+        "missing volatile store:\n{ir}"
     );
-    assert!(
-        mlir.contains("llvm.load volatile"),
-        "missing volatile load:\n{mlir}"
-    );
-    let stores: Vec<usize> = mlir
-        .match_indices("llvm.store volatile")
+    assert!(ir.contains("load volatile"), "missing volatile load:\n{ir}");
+    let stores: Vec<usize> = ir
+        .match_indices("store volatile")
         .map(|(index, _)| index)
         .collect();
     assert!(

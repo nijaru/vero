@@ -1,0 +1,100 @@
+//! ABI-sensitive signatures which do not name an ordinary checked function.
+use crate::checked::{BuiltinOp, RawOp, SimdOp, Type};
+use crate::mir::MirBuiltinOp;
+
+pub(super) fn valid(op: &MirBuiltinOp, args: &[&Type], ret: &Type) -> bool {
+    match op {
+        MirBuiltinOp::MapEntryFactory { .. } => {
+            matches!(
+                args,
+                [
+                    Type::Map { .. },
+                    _,
+                    Type::Tuple(_)
+                        | Type::Closure(_)
+                        | Type::Callable(_)
+                        | Type::FnPointer(_)
+                        | Type::Box(_)
+                ]
+            ) && *ret == Type::CaptureAddress
+        }
+        MirBuiltinOp::Checked(BuiltinOp::Raw(op)) => raw(op, args, ret),
+        MirBuiltinOp::Checked(BuiltinOp::Simd(op)) => simd(*op, args, ret),
+        MirBuiltinOp::Checked(BuiltinOp::SimdChunks { width, .. }) => {
+            *width > 0 && args.len() == 1 && matches!(ret,Type::Tuple(parts) if parts.len()==2)
+        }
+        MirBuiltinOp::Checked(BuiltinOp::SimdChunksVisit { width, .. }) => {
+            *width > 0 && args.len() == 2 && *ret == Type::Void
+        }
+        _ => true,
+    }
+}
+
+fn raw(op: &RawOp, args: &[&Type], ret: &Type) -> bool {
+    use RawOp::*;
+    // Specialization erases raw pointees to CVoid. Offset retains its stride
+    // type; reads and writes retain the value type in the MIR signature.
+    let matches_pointee = |p: &Type, t: &Type| {
+        (*p == Type::CVoid || p == t) && !matches!(t, Type::Void | Type::Never | Type::CVoid)
+    };
+    match (op, args) {
+        (Null, []) => matches!(ret, Type::RawPtr(..)),
+        (IsNull, [Type::RawPtr(..)]) => *ret == Type::Bool,
+        (Cast, [Type::RawPtr(..)]) => matches!(ret, Type::RawPtr(..)),
+        (Offset(t), [p @ Type::RawPtr(_, elem), Type::Int]) => {
+            *p == ret && matches_pointee(elem, t)
+        }
+        (Read | ReadVolatile, [Type::RawPtr(_, elem)]) => matches_pointee(elem, ret),
+        (WriteInit | WriteVolatile | WriteReplace, [Type::RawPtr(true, elem), value]) => {
+            matches_pointee(elem, value)
+                && if *op == WriteReplace {
+                    ret == *value
+                } else {
+                    *ret == Type::Void
+                }
+        }
+        (SpanAddress, [Type::Span(t)]) => {
+            matches!(ret,Type::RawPtr(false,u) if matches_pointee(u,t))
+        }
+        (SpanAddress, [Type::MutSpan(t)]) => {
+            matches!(ret,Type::RawPtr(true,u) if matches_pointee(u,t))
+        }
+        (FromRawParts, [_, Type::RawPtr(m, t), Type::Int])
+        | (FromStaticRawParts, [Type::RawPtr(m, t), Type::Int]) => {
+            matches!((m,ret),(false,Type::Span(u))|(true,Type::MutSpan(u)) if matches_pointee(t,u))
+        }
+        _ => false,
+    }
+}
+fn simd(op: SimdOp, args: &[&Type], ret: &Type) -> bool {
+    use SimdOp::*;
+    let arity = match op {
+        MaskFrom | MaskPrefix | MaskCount | MaskFirst | FromArray | ToArray | Widen | Exact
+        | RoundTo | Splat | ReduceSum | ReduceWrappingSum | ReduceMin | ReduceMax => 1,
+        Compare(_) | Extract | Load => 2,
+        Replace | Select | Store | LoadOr | LoadPartial => 3,
+        MaskedLoad | MaskedStore => 4,
+    };
+    if args.len() != arity {
+        return false;
+    }
+    match (op, args[0]) {
+        (Extract | Replace, Type::Simd(elem, n)) => {
+            matches!(args[1],Type::Index(bound) if bound==n)
+                && if op == Replace {
+                    ret == args[0] && args[2] == elem.as_ref()
+                } else {
+                    ret == elem.as_ref()
+                }
+        }
+        (Compare(_), Type::Simd(_, n)) => {
+            args[0] == args[1] && matches!(ret,Type::Mask(width) if width==n)
+        }
+        (Select, Type::Mask(n)) => {
+            args[1] == ret && args[2] == ret && matches!(ret,Type::Simd(_,width) if width==n)
+        }
+        (Store | MaskedStore, _) => *ret == Type::Void,
+        (Exact, _) => matches!(ret, Type::Result { .. }),
+        _ => true,
+    }
+}

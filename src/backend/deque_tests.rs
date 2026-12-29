@@ -19,15 +19,15 @@ fn native_deque_refusal_preserves_wrapped_storage_and_item() {
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let mono = crate::lower::specialize(&checked).unwrap();
     let runtime = qualification();
-    let mlir = mlir::lower(
+    let ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
-        mlir::Entry::Executable(mono.checked.entry.unwrap()),
+        Entry::Executable(mono.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
     .unwrap();
-    let exe = compile_mlir(&runtime, &mlir, root, Some("deque")).unwrap();
+    let exe = compile_llvm_ir(&runtime, &ir, root, Some("deque")).unwrap();
     let output = Command::new(exe).output().unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),

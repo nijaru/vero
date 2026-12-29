@@ -22,13 +22,33 @@ fn unsupported(ty: &Type) -> Diagnostic {
 impl ModuleEmitter<'_> {
     // The same ptr -> void ABI serves lexical cleanup, nested fields and scheduler callbacks.
     pub(super) fn glue(&mut self, ty: &Type) -> Result<Option<String>> {
+        if let Some(owner) = &mut self.glue_unit {
+            let glue = owner.glue(ty)?;
+            if let Some(name) = &glue {
+                self.llvm
+                    .declare(name, LlvmType::Void, vec![LlvmType::Ptr], "");
+            }
+            return Ok(glue);
+        }
         if let Some(glue) = self.glues.get(ty) {
             return Ok(glue.clone());
         }
-        let name = format!("vero_drop_{}", self.glues.len());
-        self.glues.insert(ty.clone(), None);
+        let name = if self.symbols.is_some() {
+            format!(
+                "vero_drop_{}",
+                crate::util::sha256_hex16(format!("{ty:?}").as_bytes())
+            )
+        } else {
+            format!("vero_drop_{}", self.glues.len())
+        };
+        // Recursive payloads may refer to this glue through an owning pointer.
+        self.glues.insert(ty.clone(), Some(name.clone()));
         let mut f = LlvmFunction::new(
-            "internal ",
+            if self.symbols.is_some() {
+                ""
+            } else {
+                "internal "
+            },
             &name,
             LlvmType::Void,
             vec![LlvmParam {
@@ -45,7 +65,7 @@ impl ModuleEmitter<'_> {
         if let Some(id) = hook {
             f.call(
                 entry,
-                &format!("@vero_fn_{}", id.0),
+                &self.symbol(id.0),
                 std::slice::from_ref(&ptr),
                 LlvmType::Void,
             );
@@ -142,21 +162,69 @@ impl ModuleEmitter<'_> {
                 Type::File | Type::FileLines | Type::Text | Type::TextBuilder if !needed => {
                     return Err(unsupported(ty));
                 }
-                Type::Map { .. }
-                | Type::Table(TableKind::Owned, _)
-                | Type::Pool(PoolKind::Pool, _)
-                | Type::Box(_)
-                | Type::List(_)
-                | Type::Deque(_)
-                | Type::Arena => return Err(unsupported(ty)),
-                Type::Sync(kind, _) if !matches!(kind, SyncKind::Atomic | SyncKind::Channel) => {
-                    return Err(unsupported(ty));
+                Type::Box(_) if ty.is_erased_box() => {
+                    let fat = f.load(entry, &ptr, layout_of(program, ty).ty);
+                    let (data, target) = super::erasure::slot(&mut f, entry, &fat, 0);
+                    f.call(entry, &target.repr, &[data], LlvmType::Void);
+                    needed = true;
                 }
-                Type::ArenaVal(elem) if self.glue(elem)?.is_some() => return Err(unsupported(ty)),
+                Type::Box(elem) => {
+                    let data = f.load(entry, &ptr, LlvmType::Ptr);
+                    self.drop_ptr(&mut f, entry, &data, elem)?;
+                    self.free_box(&mut f, entry, &data, elem);
+                    needed = true;
+                }
+                Type::Arena => {
+                    let header = f.load(entry, &ptr, LlvmType::Ptr);
+                    self.llvm
+                        .declare("__vero_arena_free", LlvmType::Void, vec![LlvmType::Ptr], "");
+                    f.call(entry, "@__vero_arena_free", &[header], LlvmType::Void);
+                    needed = true;
+                }
+                Type::List(elem) | Type::Deque(elem) => {
+                    let value = f.load(entry, &ptr, layout_of(program, ty).ty);
+                    let buffer =
+                        super::buffer::Buffer::new(&mut f, entry, &value, layout_of(program, elem));
+                    if let Some(glue) = self.glue(elem)? {
+                        buffer.drop_suffix(&mut f, &mut end, &LlvmVal::int(64, 0), &glue);
+                    }
+                    buffer.free(self, &mut f, end);
+                    needed = true;
+                }
+                Type::Table(TableKind::Owned, _) => {
+                    let v = f.load(entry, &ptr, layout_of(program, ty).ty);
+                    let table = super::table::Table::load(program, &mut f, entry, ty, &v);
+                    table.destroy(self, &mut f, &mut end, true)?;
+                    needed = true;
+                }
+                Type::Map { .. } | Type::Pool(PoolKind::Pool, _) => {
+                    self.drop_collection(&mut f, &mut end, &ptr, ty)?;
+                    needed = true;
+                }
+                Type::Sync(kind, elem) if !matches!(kind, SyncKind::Atomic | SyncKind::Channel) => {
+                    let mut host = super::runtime::Host {
+                        module: self,
+                        f: &mut f,
+                        bb: end,
+                        error: None,
+                    };
+                    host.drop_sync(&ptr, *kind, elem);
+                    if let Some(e) = host.error {
+                        return Err(e);
+                    }
+                    end = host.bb;
+                    needed = true;
+                }
+                Type::ArenaVal(elem) if self.glue(elem)?.is_some() => {
+                    let data = f.load(entry, &ptr, LlvmType::Ptr);
+                    self.drop_ptr(&mut f, entry, &data, elem)?;
+                    needed = true;
+                }
                 _ => {}
             }
         }
         if !needed {
+            self.glues.insert(ty.clone(), None);
             return Ok(None);
         }
         f.ret(end, None);
@@ -389,13 +457,13 @@ impl FnEmitter<'_, '_> {
             crate::mir::StoreTarget::Place(p) => self.tracked(p)?,
             _ => vec![],
         };
-        if !plan.partial_init {
-            if leaves.is_empty() {
-                self.module.drop_ptr(&mut self.func, *cur, ptr, ty)?;
-            } else {
-                self.destroy_live(cur, &leaves);
-            }
-        } else if leaves.is_empty() && self.module.glue(ty)?.is_some() {
+        // A field may be moved on only one predecessor. Readiness, not
+        // the syntactic initialization classification, decides at the join.
+        if !leaves.is_empty() {
+            self.destroy_live(cur, &leaves);
+        } else if !plan.partial_init {
+            self.module.drop_ptr(&mut self.func, *cur, ptr, ty)?;
+        } else if self.module.glue(ty)?.is_some() {
             return Err(unsupported(ty));
         }
         if rhs.ty.has_abi_slot() {

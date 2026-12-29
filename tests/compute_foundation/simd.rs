@@ -20,7 +20,7 @@ fn simd_run(source: &str) {
     );
 }
 
-fn simd_mlir(source: &str) -> String {
+fn simd_ir(source: &str) -> String {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let path = dir.path().join("main.vro");
     std::fs::write(&path, source).unwrap();
@@ -35,7 +35,7 @@ fn simd_mlir(source: &str) -> String {
     let mut sources = vero::diag::SourceMap::default();
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    vero::backend::emit_mlir(&checked, &sources).unwrap()
+    vero::backend::emit_llvm_ir(&checked, &sources).unwrap()
 }
 
 fn simd_reject(source: &str, expected: &str) {
@@ -68,7 +68,7 @@ fn main() {
     for prefix in ["for", "comptime for"] {
         let program = source.replace("for r", &format!("{prefix} r"));
         simd_run(&program);
-        assert!(!simd_mlir(&program).contains("llvm.icmp \"ult\""));
+        assert!(!simd_ir(&program).contains("icmp ult"));
     }
 
     let span = r#"
@@ -99,7 +99,7 @@ fn main() { let p = [1]; assert(sum(p[..1]) == 1) }
         let bad = format!(
             "fn bump(mut x: int) {{ x += 1 }}\nfn main() {{ let start = 0; var p = [1, 2, 3]; for r in {range} {{ {body} }} }}"
         );
-        assert!(simd_mlir(&bad).contains("llvm.icmp \"ult\""), "{bad}");
+        assert!(simd_ir(&bad).contains("icmp ult"), "{bad}");
         super::expect_failure(super::invoke("run", &bad, &[]), "index out of bounds");
     }
 }
@@ -198,11 +198,10 @@ fn main() {
     assert(calls == 1 and buf[0] == 7 and tail.reduce_sum() == 28)
 }
 "#;
-    let mlir = simd_mlir(source);
+    let ir = simd_ir(source);
     assert!(
-        !mlir
-            .lines()
-            .any(|line| line.contains("llvm.load ") && line.contains("!llvm.array<65536 x i8>"))
+        !ir.lines()
+            .any(|line| line.contains("load ") && line.contains("[65536 x i8]"))
     );
     simd_run(source);
 }
@@ -293,7 +292,7 @@ fn main() {
 }
 "#;
     simd_run(source);
-    assert!(!simd_mlir(source).contains("llvm.insertelement"));
+    assert!(!simd_ir(source).contains("insertelement"));
 }
 
 #[test]
@@ -350,37 +349,36 @@ fn main() {
 "#;
     simd_run(source);
 
-    let mlir = simd_mlir(source);
+    let ir = simd_ir(source);
     for op in ["and", "or", "xor", "add", "lshr"] {
         assert!(
-            mlir.lines()
-                .any(|line| line.contains(&format!("llvm.{op} "))
-                    && line.ends_with(": vector<3xi64>")),
+            ir.lines()
+                .any(|line| line.contains(&format!(" = {op} ")) && line.contains("<3 x i64>")),
             "missing vector {op}"
         );
     }
-    assert!(mlir.contains("!llvm.array<3 x i64>"));
-    assert!(mlir.contains("dense<-1> : vector<3xi64>"));
+    assert!(ir.contains("[3 x i64]"));
+    assert!(ir.contains("splat (i64 -1)"));
     assert!(
-        mlir.lines()
-            .any(|line| line.contains("llvm.ashr ") && line.ends_with(": vector<3xi8>"))
+        ir.lines()
+            .any(|line| line.contains("ashr ") && line.contains("<3 x i8>"))
     );
-    assert_eq!(mlir.matches("llvm.intr.vector.reduce.and").count(), 2);
-    for line in mlir.lines() {
+    assert_eq!(ir.matches("call i1 @llvm.vector.reduce.and").count(), 2);
+    for line in ir.lines() {
         if [
-            "llvm.func ",
-            "llvm.call ",
-            "llvm.return ",
-            "llvm.alloca ",
-            "llvm.load ",
-            "llvm.store ",
-            "llvm.getelementptr ",
+            "define ",
+            "call ",
+            "ret ",
+            "alloca ",
+            "load ",
+            "store ",
+            "getelementptr ",
         ]
         .iter()
         .any(|op| line.contains(op))
         {
             assert!(
-                !line.contains("vector<"),
+                !line.contains('<') || line.contains("@llvm."),
                 "vector crossed a storage or call boundary: {line}"
             );
         }
@@ -441,40 +439,40 @@ fn main() {
 "#;
     simd_run(source);
 
-    let mlir = simd_mlir(source);
+    let ir = simd_ir(source);
     for needle in [
-        "llvm.fneg ",
-        "llvm.fadd ",
-        "llvm.fsub ",
-        "llvm.fmul ",
-        "llvm.fdiv ",
-        "llvm.fcmp \"olt\" ",
-        "llvm.select ",
-        "llvm.shl ",
-        "llvm.icmp \"sgt\" ",
-        "llvm.intr.vector.reduce.and",
-        "llvm.intr.vector.reduce.smin",
-        "llvm.intr.vector.reduce.smax",
-        "llvm.intr.vector.reduce.umin",
-        "llvm.intr.vector.reduce.umax",
+        "fneg ",
+        "fadd ",
+        "fsub ",
+        "fmul ",
+        "fdiv ",
+        "fcmp olt ",
+        "select ",
+        "shl ",
+        "icmp sgt ",
+        "llvm.vector.reduce.and",
+        "llvm.vector.reduce.smin",
+        "llvm.vector.reduce.smax",
+        "llvm.vector.reduce.umin",
+        "llvm.vector.reduce.umax",
     ] {
-        assert!(mlir.contains(needle), "missing vectorized IR `{needle}`");
+        assert!(ir.contains(needle), "missing vectorized IR `{needle}`");
     }
-    for line in mlir.lines() {
+    for line in ir.lines() {
         if [
-            "llvm.func ",
-            "llvm.call ",
-            "llvm.return ",
-            "llvm.alloca ",
-            "llvm.load ",
-            "llvm.store ",
-            "llvm.getelementptr ",
+            "define ",
+            "call ",
+            "ret ",
+            "alloca ",
+            "load ",
+            "store ",
+            "getelementptr ",
         ]
         .iter()
         .any(|op| line.contains(op))
         {
             assert!(
-                !line.contains("vector<"),
+                !line.contains('<') || line.contains("@llvm."),
                 "vector crossed a storage or call boundary: {line}"
             );
         }
@@ -612,8 +610,8 @@ fn main() {
 }
 "#;
     simd_run(source);
-    let ir = simd_mlir(source);
-    assert_eq!(ir.matches("llvm.intr.vector.reduce.or").count(), 2);
+    let ir = simd_ir(source);
+    assert_eq!(ir.matches("call i1 @llvm.vector.reduce.or").count(), 2);
     for expression in [
         "Simd.from([0i32, i32.min, 0, 0]) + (-1i32)",
         "Simd.from([0i32, 0, 0, i32.max]) + 1",
@@ -889,8 +887,11 @@ fn main() {
 }
 "#;
     simd_run(source);
-    let ir = simd_mlir(source);
-    assert!(ir.contains("vector<3xi8> to vector<3xi16>"));
+    let ir = simd_ir(source);
+    assert!(
+        ir.lines()
+            .any(|l| l.contains("ext <3 x i8>") && l.contains("to <3 x i16>"))
+    );
     for (src, dst) in [
         ("i8", "u16"),
         ("u16", "i16"),
@@ -1126,8 +1127,8 @@ fn main() {
 }
 "#;
     simd_run(source);
-    let mlir = simd_mlir(source);
-    assert!(mlir.contains("llvm.intr.vector.reduce.add"));
+    let ir = simd_ir(source);
+    assert!(ir.contains("llvm.vector.reduce.add"));
 
     // Verify bounds traps on load, store, and load_or.
     for (body, expected) in [
@@ -1281,7 +1282,7 @@ fn main() {
 "#;
     simd_run(source);
 
-    // Confirm the chunk loop contains zero bounds checks in MLIR.
+    // Confirm the chunk loop contains zero bounds checks in LLVM IR.
     let chunk_only = r#"
 import std.simd.Simd
 fn scale_chunks(mut xs: [f32], factor: f32) {
@@ -1295,10 +1296,10 @@ fn main() {
     scale_chunks(mut xs, 2.0)
 }
 "#;
-    let mlir = simd_mlir(chunk_only);
+    let ir = simd_ir(chunk_only);
     assert!(
-        !mlir.contains("call @__vero_trap"),
-        "simd_chunks float loop should emit zero traps/bounds checks:\n{mlir}"
+        !ir.contains("call void @__vero_trap"),
+        "simd_chunks float loop should emit zero traps/bounds checks:\n{ir}"
     );
 
     // Exclusive borrow discipline: overlapping access to the parent MutSpan

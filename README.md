@@ -78,7 +78,7 @@ fn main() {
 ## Quick start
 
 To install from source, use **Rust 1.99+**, Cargo, Python 3.11+ and
-[LLVM 23 with MLIR](CONTRIBUTING.md#prerequisites). Put the LLVM tools on
+[LLVM 23](CONTRIBUTING.md#prerequisites). Put the LLVM tools on
 `PATH` or set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory.
 
 ```sh

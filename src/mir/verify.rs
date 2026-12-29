@@ -7,6 +7,7 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 mod flow;
+mod intrinsics;
 mod refs;
 mod signatures;
 
@@ -111,12 +112,12 @@ impl<E: MirTypeEnv, P: Phase> Verify<E> for super::HostBody<E::Ty, P> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum ActivationState {
     Inactive,
     ProviderPreYield,
-    CallerYielded,
-    ProjectionEnded,
+    CallerYielded(u32),
+    ProjectionEnded(u32),
     ProviderResumed,
 }
 
@@ -978,16 +979,14 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
 
         // Forward path-consistent activation state verification.
         let init_state = vec![ActivationState::Inactive; n_opens];
-        let mut entry_states: BTreeMap<BlockId, Vec<ActivationState>> = BTreeMap::new();
-        let mut worklist = VecDeque::new();
-        entry_states.insert(self.body.entry, init_state);
-        worklist.push_back(self.body.entry);
-
-        while let Some(bb) = worklist.pop_front() {
-            if !dom.is_reachable(bb) {
+        // A shared caller can suspend different inner providers at different
+        // yield sites. Keep those paths distinct until their matching resume.
+        let mut seen = BTreeSet::new();
+        let mut worklist = VecDeque::from([(self.body.entry, init_state)]);
+        while let Some((bb, mut state)) = worklist.pop_front() {
+            if !dom.is_reachable(bb) || !seen.insert((bb, state.clone())) {
                 continue;
             }
-            let mut state = entry_states[&bb].clone();
             let block = &self.body.blocks[bb];
 
             for inst in &block.instructions {
@@ -996,16 +995,17 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     binding,
                 }) = inst.kind
                 {
-                    if state[activation.index()] != ActivationState::CallerYielded
-                        || binding != sem.opens[activation].binding
+                    if let ActivationState::CallerYielded(site) = state[activation.index()]
+                        && binding == sem.opens[activation].binding
                     {
+                        state[activation.index()] = ActivationState::ProjectionEnded(site);
+                    } else {
                         self.err(
                             VerifyErrorKind::ActivationAffinity,
                             Some(bb),
                             "invalid EndProjection",
                         );
                     }
-                    state[activation.index()] = ActivationState::ProjectionEnded;
                 }
             }
             // Compute outgoing state per terminator kind.
@@ -1025,13 +1025,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     }
                     state[idx] = ActivationState::ProviderPreYield;
                     let target = sem.opens[*open_id].provider_entry.target;
-                    self.propagate_activation_state(
-                        bb,
-                        target,
-                        &state,
-                        &mut entry_states,
-                        &mut worklist,
-                    );
+                    worklist.push_back((target, state.clone()));
                 }
                 Terminator::AccessorYield(yield_id) => {
                     let y = &sem.yields[*yield_id];
@@ -1047,19 +1041,13 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         );
                         continue;
                     }
-                    state[idx] = ActivationState::CallerYielded;
-                    self.propagate_activation_state(
-                        bb,
-                        y.caller_body.target,
-                        &state,
-                        &mut entry_states,
-                        &mut worklist,
-                    );
+                    state[idx] = ActivationState::CallerYielded(y.site_index);
+                    worklist.push_back((y.caller_body.target, state.clone()));
                 }
                 Terminator::Resume(resume_id) => {
                     let r = &sem.resumes[*resume_id];
                     let idx = r.activation.index();
-                    if state[idx] != ActivationState::ProjectionEnded {
+                    let ActivationState::ProjectionEnded(site) = state[idx] else {
                         self.err(
                             VerifyErrorKind::ActivationAffinity,
                             Some(bb),
@@ -1069,20 +1057,15 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                             ),
                         );
                         continue;
-                    }
+                    };
                     state[idx] = ActivationState::ProviderResumed;
-                    for target in &r.targets {
-                        self.propagate_activation_state(
-                            bb,
-                            target.edge.target,
-                            &state,
-                            &mut entry_states,
-                            &mut worklist,
-                        );
+                    for target in r.targets.iter().filter(|t| t.site_index == site) {
+                        worklist.push_back((target.edge.target, state.clone()));
                     }
                 }
                 Terminator::DispatchPending(dispatch_id) => {
                     let d = &sem.dispatches[*dispatch_id];
+                    let mut missed = None;
                     if let Some(&open_id) = spec_to_open.get(&d.spec) {
                         let idx = open_id.index();
                         match state[idx] {
@@ -1097,9 +1080,11 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                             }
                             ActivationState::ProviderPreYield
                             | ActivationState::ProviderResumed => {
+                                missed = Some(state[idx] == ActivationState::ProviderPreYield);
                                 state[idx] = ActivationState::Inactive;
                             }
-                            ActivationState::CallerYielded | ActivationState::ProjectionEnded => {
+                            ActivationState::CallerYielded(_)
+                            | ActivationState::ProjectionEnded(_) => {
                                 self.err(
                                     VerifyErrorKind::ActivationAffinity,
                                     Some(bb),
@@ -1117,13 +1102,12 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         }
                     }
                     for arm in &d.arms {
-                        self.propagate_activation_state(
-                            bb,
-                            arm.edge.target,
-                            &state,
-                            &mut entry_states,
-                            &mut worklist,
-                        );
+                        let route =
+                            sem.pending_specs[d.spec].routes[arm.route_index as usize].route;
+                        if missed.is_some_and(|m| m != (route == super::PendingRoute::Miss)) {
+                            continue;
+                        }
+                        worklist.push_back((arm.edge.target, state.clone()));
                     }
                 }
                 Terminator::Return(_) => {
@@ -1143,73 +1127,8 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 Terminator::Trap(_) | Terminator::Unreachable => {}
                 other => {
                     for succ in other.successors(sem) {
-                        self.propagate_activation_state(
-                            bb,
-                            succ,
-                            &state,
-                            &mut entry_states,
-                            &mut worklist,
-                        );
+                        worklist.push_back((succ, state.clone()));
                     }
-                }
-            }
-        }
-    }
-
-    fn propagate_activation_state(
-        &mut self,
-        pred: BlockId,
-        target: BlockId,
-        incoming: &[ActivationState],
-        entry_states: &mut BTreeMap<BlockId, Vec<ActivationState>>,
-        worklist: &mut VecDeque<BlockId>,
-    ) {
-        match entry_states.get(&target) {
-            None => {
-                entry_states.insert(target, incoming.to_vec());
-                worklist.push_back(target);
-            }
-            Some(existing) => {
-                // Join rule: ProviderPreYield (miss) and ProviderResumed (hit) may legitimately
-                // join at an activation's completion/dispatch block, where both are ready to finish.
-                // Any incompatible join (e.g., CallerYielded vs ProviderResumed, or Inactive vs active)
-                // is an activation affinity violation!
-                let mut merged = existing.clone();
-                let mut changed = false;
-                for (i, (&a, &b)) in existing.iter().zip(incoming).enumerate() {
-                    if a == b {
-                        continue;
-                    }
-                    let compatible = matches!(
-                        (a, b),
-                        (
-                            ActivationState::ProviderPreYield,
-                            ActivationState::ProviderResumed
-                        ) | (
-                            ActivationState::ProviderResumed,
-                            ActivationState::ProviderPreYield
-                        )
-                    );
-                    let open = &self.body.semantics.opens[OpenId::new(i)];
-                    if compatible && (!open.always || open.fallible) {
-                        merged[i] = ActivationState::ProviderResumed;
-                        if merged[i] != a {
-                            changed = true;
-                        }
-                    } else {
-                        self.err(
-                            VerifyErrorKind::ActivationAffinity,
-                            Some(target),
-                            format!(
-                                "inconsistent activation {} state at join bb{} from bb{}: {:?} vs {:?}",
-                                i, target.0, pred.0, a, b
-                            ),
-                        );
-                    }
-                }
-                if changed {
-                    entry_states.insert(target, merged);
-                    worklist.push_back(target);
                 }
             }
         }
@@ -1232,6 +1151,34 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
 
         let n_blocks = self.body.blocks.len();
         let sem = &self.body.semantics;
+        // Compute lexical dominance for regions across suspensions. A resume
+        // switch is not a side entrance from every other yield of the provider.
+        // SSA verification and code generation still use the full CFG.
+        let lexical = sem.opens.iter().any(|o| o.needs_site_tag()).then(|| {
+            Dominators::with_successors(self.body, |bb| {
+                let term = &self.body.blocks[bb].terminator;
+                match term {
+                    Terminator::Resume(id) if sem.resumes[*id].site_tag.is_some() => vec![],
+                    Terminator::AccessorYield(id)
+                        if sem.opens[sem.yields[*id].activation].needs_site_tag() =>
+                    {
+                        let y = &sem.yields[*id];
+                        let mut edges = vec![y.caller_body.target];
+                        edges.extend(
+                            sem.resumes
+                                .iter()
+                                .filter(|r| r.activation == y.activation)
+                                .flat_map(|r| r.targets.iter())
+                                .filter(|t| t.site_index == y.site_index)
+                                .map(|t| t.edge.target),
+                        );
+                        edges
+                    }
+                    _ => term.successors(sem),
+                }
+            })
+        });
+        let dom = lexical.as_ref().unwrap_or(dom);
 
         if self.require_structured {
             let kind = VerifyErrorKind::StructuredRegionViolation;
@@ -1425,6 +1372,14 @@ pub struct Dominators {
 
 impl Dominators {
     pub fn compute<Ty: Clone, P: Phase>(body: &Body<Ty, P>) -> Self {
+        Self::with_successors(body, |bb| {
+            body.blocks[bb].terminator.successors(&body.semantics)
+        })
+    }
+    fn with_successors<Ty: Clone, P: Phase>(
+        body: &Body<Ty, P>,
+        successors: impl Fn(BlockId) -> Vec<BlockId>,
+    ) -> Self {
         let n = body.blocks.len();
         let mut preds = vec![Vec::new(); n];
         let mut postorder = Vec::new();
@@ -1441,14 +1396,7 @@ impl Dominators {
                 continue;
             }
             stack.push((bb, true));
-            stack.extend(
-                body.blocks[bb]
-                    .terminator
-                    .successors(&body.semantics)
-                    .into_iter()
-                    .rev()
-                    .map(|succ| (succ, false)),
-            );
+            stack.extend(successors(bb).into_iter().rev().map(|succ| (succ, false)));
         }
         postorder.reverse();
         let rpo = postorder;
@@ -1459,7 +1407,7 @@ impl Dominators {
         }
 
         for &bb in &rpo {
-            for succ in body.blocks[bb].terminator.successors(&body.semantics) {
+            for succ in successors(bb) {
                 preds[succ.index()].push(bb);
             }
         }
@@ -1590,9 +1538,7 @@ fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Vec<ValueId> 
         InstKind::StoreIndex {
             base, index, value, ..
         } => {
-            place_uses(body, *base, &mut out);
-            out.push(*index);
-            out.push(*value);
+            out.extend([*base, *index, *value]);
         }
         InstKind::MakeEnvironment(id) => {
             if let Some(plan) = body.semantics.environments.get(*id) {

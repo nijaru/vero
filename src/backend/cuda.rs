@@ -34,7 +34,7 @@ pub(super) const COORDINATES: &str = r#"
 
 #[cfg(test)]
 mod tests {
-    use super::super::{mlir, shader::Dialect};
+    use super::super::{Entry, llvm, shader::Dialect};
     use crate::{checked, diag::SourceMap, hir, lower, pkg, util::TempDir};
     use std::{fs, path::Path, process::Command};
 
@@ -64,38 +64,40 @@ mod tests {
 
     fn lower_linux(path: &Path) -> String {
         let (mono, sources) = specialize_linux(path);
-        let entry = mlir::Entry::Executable(mono.checked.entry.unwrap());
-        mlir::lower(&mono, &sources, entry, TRIPLE, LAYOUT).unwrap()
+        let entry = Entry::Executable(mono.checked.entry.unwrap());
+        llvm::lower_native_to_llvm_ir(&mono, &sources, entry, TRIPLE, LAYOUT).unwrap()
     }
 
-    fn artifacts(mlir: &str) -> impl Iterator<Item = Vec<u8>> {
+    fn artifacts(ir: &str) -> impl Iterator<Item = Vec<u8>> {
         // Exercise target selection and the actual byte constants passed to
         // the runtime, not a separate invocation of the shader emitter.
-        mlir.lines().filter_map(|line| {
-            let (_, data) = line.split_once("llvm.mlir.global private constant @bytes_")?;
-            let (_, data) = data.split_once("(\"")?;
-            let (data, _) = data.split_once("\")")?;
-            Some(
-                data.as_bytes()
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|b| u8::from_str_radix(std::str::from_utf8(&b[1..]).unwrap(), 16).unwrap())
-                    .collect(),
-            )
+        ir.lines().filter_map(|line| {
+            let (_, data) = line.strip_prefix("@.str.")?.split_once(" c\"")?;
+            let (mut data, _) = data.split_once('"')?;
+            let mut bytes = Vec::new();
+            while !data.is_empty() {
+                if let Some(hex) = data.strip_prefix('\\') {
+                    bytes.push(u8::from_str_radix(&hex[..2], 16).unwrap());
+                    data = &hex[2..];
+                } else {
+                    bytes.push(data.as_bytes()[0]);
+                    data = &data[1..];
+                }
+            }
+            Some(bytes)
         })
     }
 
-    fn sources(mlir: &str) -> Vec<String> {
-        let shaders: Vec<_> = artifacts(mlir)
+    fn sources(ir: &str) -> Vec<String> {
+        let shaders: Vec<_> = artifacts(ir)
             .filter_map(|bytes| String::from_utf8(bytes).ok())
             .filter(|source| source.contains("__global__ void vero_kernel"))
             .collect();
-        let spirv = artifacts(mlir)
+        let spirv = artifacts(ir)
             .filter(|bytes| bytes.starts_with(&[3, 2, 35, 7, 0, 3, 1, 0]))
             .count();
         assert_eq!(shaders.len(), spirv, "Linux must embed both artifacts");
-        assert!(mlir.contains("!llvm.struct<(ptr, i64, ptr, i64)>"));
+        assert!(ir.contains("{ ptr, i64, ptr, i64 }"));
         shaders
     }
 

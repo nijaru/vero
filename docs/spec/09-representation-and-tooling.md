@@ -10,7 +10,7 @@ target capabilities. Separate compilation exports the public facts
 callers can use without exposing private bodies.
 
 CPU, GPU and tensor lowering consume this checked program. Native CPU
-code goes through MLIR and LLVM. Device backends emit target-specific
+code goes through LLVM. Device backends emit target-specific
 shader source or SPIR-V.
 Generic instantiation substitutes types and constants and applies
 already-checked refinements. Lowering never rescans source to recover
@@ -266,7 +266,7 @@ Native builds resolve imports before looking up an artifact. The key
 includes every source file in each loaded module, including private
 bodies and imports inside functions. Editing an unimported module alone
 does not require a rebuild. After a change to a loaded file, the compiler
-checks and lowers the selected program again. If the generated MLIR, C
+checks and lowers the selected program again. If the generated LLVM IR, C
 adapters, runtime and link inputs still match a cached build under the
 same toolchain and options, it can reuse that binary. Otherwise,
 multi-module executables and test harnesses (without C FFI) partition

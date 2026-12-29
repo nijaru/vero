@@ -234,7 +234,7 @@ impl<'p> Module<'p> {
             Type::Enum(..) | Type::Option(_) | Type::Result { .. } => {
                 let mut ids = vec![self.int(false, false)];
                 for variant in super::layout::variants(self.program, t) {
-                    let fields = super::layout::fields(self.program, t, variant);
+                    let fields = super::layout::variant_fields(self.program, t, variant);
                     let payload = fields
                         .into_iter()
                         .map(|f| self.ty(f, span))
@@ -752,7 +752,7 @@ impl Body<'_, '_> {
             .into_iter()
             .enumerate()
             .map(|(i, t)| {
-                let l = super::layout::of(self.m.program, t);
+                let l = super::layout::layout_of(self.m.program, t);
                 offset = offset.next_multiple_of(l.align);
                 let off = offset;
                 offset += l.size;
@@ -771,7 +771,7 @@ impl Body<'_, '_> {
             return Ok(self.op(Op::CompositeConstruct, st, &items));
         }
         if let Some((elem, n)) = lanes(ty) {
-            let stride = super::layout::of(self.m.program, elem).size;
+            let stride = super::layout::layout_of(self.m.program, elem).size;
             let mut items = vec![];
             // A composite instruction's word count is 16 bits.
             if n > 4096 {
@@ -786,7 +786,7 @@ impl Body<'_, '_> {
         if !is_scalar(ty) {
             return self.unpack_sum(view, offset, ty);
         }
-        let size = super::layout::of(self.m.program, ty).size;
+        let size = super::layout::layout_of(self.m.program, ty).size;
         let index = self.word_const(Op::ShiftRightLogical, offset, 2);
         let mut bits = self.word_load(view.binding, index, view.writable && size < 4);
         if size == 8 {
@@ -824,7 +824,7 @@ impl Body<'_, '_> {
             return Ok(());
         }
         if let Some((elem, n)) = lanes(ty) {
-            let stride = super::layout::of(self.m.program, elem).size;
+            let stride = super::layout::layout_of(self.m.program, elem).size;
             let st = self.m.ty(elem, self.span)?;
             if n > 4096 {
                 return Err(unsupported(self.span));
@@ -839,7 +839,7 @@ impl Body<'_, '_> {
         if !is_scalar(ty) {
             return self.pack_sum(view, offset, ty, value);
         }
-        let size = super::layout::of(self.m.program, ty).size;
+        let size = super::layout::layout_of(self.m.program, ty).size;
         let unsigned = self.m.int(size == 8, false);
         let st = self.m.ty(ty, self.span)?;
         let bits = if *ty == Type::Bool {
@@ -886,7 +886,7 @@ impl Body<'_, '_> {
             .map(|v| {
                 (
                     v,
-                    super::layout::fields(self.m.program, ty, v)
+                    super::layout::variant_fields(self.m.program, ty, v)
                         .into_iter()
                         .cloned()
                         .collect::<Vec<_>>(),
@@ -896,7 +896,7 @@ impl Body<'_, '_> {
         let align = variants
             .iter()
             .flat_map(|(_, f)| f)
-            .map(|t| super::layout::of(self.m.program, t).align)
+            .map(|t| super::layout::layout_of(self.m.program, t).align)
             .max()
             .unwrap_or(1);
         (4_u64.next_multiple_of(align), variants)
@@ -914,7 +914,7 @@ impl Body<'_, '_> {
             let st = self.m.ty(&tuple, self.span)?;
             let zero = self.m.zero(st);
             let dest = self.spill(st, zero);
-            let n = self.m.u(super::layout::tag(v) as u32);
+            let n = self.m.u(super::layout::variant_tag(v));
             let valid = self.ibool(Op::IEqual, tag, n);
             self.when(valid, |s| {
                 let value = s.unpack(view, payload, &tuple)?;
@@ -938,7 +938,7 @@ impl Body<'_, '_> {
         for (i, (v, fields)) in variants.into_iter().enumerate() {
             let tuple = Type::Tuple(fields);
             let st = self.m.ty(&tuple, self.span)?;
-            let n = self.m.u(super::layout::tag(v) as u32);
+            let n = self.m.u(super::layout::variant_tag(v));
             let valid = self.ibool(Op::IEqual, tag, n);
             self.when(valid, |s| {
                 let value = s.op(Op::CompositeExtract, st, &[value, i as u32 + 1]);
@@ -960,7 +960,7 @@ impl Body<'_, '_> {
         }
     }
     fn byte_index(&mut self, index: Id, ty: &Type) -> Result<Id> {
-        let stride = u32::try_from(super::layout::of(self.m.program, ty).size)
+        let stride = u32::try_from(super::layout::layout_of(self.m.program, ty).size)
             .map_err(|_| unsupported(self.span))?;
         Ok(self.word_const(Op::IMul, index, stride))
     }
@@ -1315,7 +1315,7 @@ impl Body<'_, '_> {
             }
             CheckedPatternKind::Variant(variant, items) => {
                 let index = self.variant_index(&p.ty, *variant)?;
-                let ts = super::layout::fields(self.m.program, &p.ty, *variant)
+                let ts = super::layout::variant_fields(self.m.program, &p.ty, *variant)
                     .into_iter()
                     .cloned()
                     .collect();
@@ -1340,7 +1340,7 @@ impl Body<'_, '_> {
         let mut args = vec![tag];
         for v in variants {
             let t = Type::Tuple(
-                super::layout::fields(self.m.program, ty, v)
+                super::layout::variant_fields(self.m.program, ty, v)
                     .into_iter()
                     .cloned()
                     .collect(),
@@ -1395,7 +1395,7 @@ impl Body<'_, '_> {
             P::Bind(_) | P::Wildcard => return Ok(test),
             P::Variant(v, _) => {
                 let tag = self.extract(value.data(p.span)?, 0, &Type::U32)?;
-                let n = self.m.u(super::layout::tag(*v) as u32);
+                let n = self.m.u(super::layout::variant_tag(*v));
                 test = self.ibool(Op::IEqual, tag, n);
             }
             P::Tuple(_) | P::Record(..) => {}
@@ -1512,7 +1512,7 @@ impl Body<'_, '_> {
                 self.op(Op::CompositeConstruct, st, &args)
             }
             E::Variant(variant, items) => {
-                let ts = super::layout::fields(self.m.program, ty, *variant);
+                let ts = super::layout::variant_fields(self.m.program, ty, *variant);
                 let mut payload = vec![0; ts.len()];
                 for (i, item) in items {
                     payload[*i] = self.expr(item, f)?.data(item.span)?;
@@ -1520,7 +1520,7 @@ impl Body<'_, '_> {
                 if payload.contains(&0) {
                     return Err(unsupported(span));
                 }
-                let tag = self.m.u(super::layout::tag(*variant) as u32);
+                let tag = self.m.u(super::layout::variant_tag(*variant));
                 self.sum(ty, tag, *variant, &payload, span)?
             }
             E::Unary(op, a) => {
@@ -2160,11 +2160,11 @@ impl Body<'_, '_> {
         if matches!(ty, Type::Enum(..) | Type::Option(_) | Type::Result { .. }) {
             return 8 + super::layout::variants(self.m.program, ty)
                 .into_iter()
-                .flat_map(|v| super::layout::fields(self.m.program, ty, v))
+                .flat_map(|v| super::layout::variant_fields(self.m.program, ty, v))
                 .map(|t| self.shared_size(t).next_multiple_of(8))
                 .sum::<u64>();
         }
-        super::layout::of(self.m.program, ty).size.max(4)
+        super::layout::layout_of(self.m.program, ty).size.max(4)
     }
     fn simd(&mut self, op: SimdOp, v: &[Val], types: &[&Type], e: &CheckedExpr) -> Result<Id> {
         let read = |i: usize| v[i].data(e.span);
@@ -2274,8 +2274,8 @@ impl Body<'_, '_> {
                     }
                 }
                 let tag_ty = self.m.ty(&Type::U32, e.span)?;
-                let some = self.m.u(super::layout::tag(VariantId::Some) as u32);
-                let none = self.m.u(super::layout::tag(VariantId::None) as u32);
+                let some = self.m.u(super::layout::variant_tag(VariantId::Some));
+                let none = self.m.u(super::layout::variant_tag(VariantId::None));
                 let tag = self.op(Op::Select, tag_ty, &[found, some, none]);
                 return self.sum(&e.ty, tag, VariantId::Some, &[index], e.span);
             }

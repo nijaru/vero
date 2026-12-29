@@ -121,7 +121,7 @@ Two places can be read together. Exclusive access forbids all competing
 access to overlapping storage for the duration of the loan. No independently
 usable stored pointer in safe value data aliases an exclusive place. A
 parent loan suspended by a reborrow provides no competing access. This
-gives MLIR and LLVM the access facts for `noalias` where valid, scalar
+gives LLVM the access facts for `noalias` where valid, scalar
 replacement, and vectorization.
 
 ### Range parameters and views

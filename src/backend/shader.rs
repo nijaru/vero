@@ -275,7 +275,7 @@ impl<'p> Shader<'p> {
     }
 
     fn transfer_type(&mut self, ty: &Type, span: Span) -> Result<String> {
-        let abi = super::layout::of(self.program, ty);
+        let abi = super::layout::layout_of(self.program, ty);
         if abi.size == 0 || abi.size > i64::MAX as u64 {
             return Err(unsupported(span));
         }
@@ -327,7 +327,7 @@ impl<'p> Shader<'p> {
                     return Ok(name.clone());
                 }
                 let name = self.name("Sum");
-                let abi = super::layout::of(self.program, ty);
+                let abi = super::layout::layout_of(self.program, ty);
                 writeln!(
                     self.declarations,
                     "struct alignas({}) {name} {{ uchar payload[{}]; }};",
@@ -712,7 +712,7 @@ impl Emit<'_, '_> {
                         let CheckedPatternKind::Variant(id, _) = arm.pattern.kind else {
                             return Err(unsupported(arm.pattern.span));
                         };
-                        let tag = super::layout::tag(id);
+                        let tag = super::layout::variant_tag(id);
                         let prefix = if i == 0 { "" } else { "else " };
                         self.line(format_args!("{prefix}if ({value}.tag == {tag}u) {{"));
                     }
@@ -996,7 +996,7 @@ impl Emit<'_, '_> {
                             .array_length()
                             .checked_mul(cols)
                             .ok_or_else(|| unsupported(e.span))?;
-                        let size = super::layout::of(self.metal.program, t).size;
+                        let size = super::layout::layout_of(self.metal.program, t).size;
                         let words = cells
                             .checked_mul(size)
                             .ok_or_else(|| unsupported(e.span))?
@@ -1115,8 +1115,8 @@ impl Emit<'_, '_> {
                 };
             }
             SimdOp::MaskFirst => {
-                let none = super::layout::tag(VariantId::None);
-                let some = super::layout::tag(VariantId::Some);
+                let none = super::layout::variant_tag(VariantId::None);
+                let some = super::layout::variant_tag(VariantId::Some);
                 if *arg_ty(0) == Type::Bool {
                     return Ok(format!("IndexOption{{{} ? {some}u : {none}u, 0L}}", v[0]));
                 }

@@ -221,12 +221,16 @@ fn opaque_returns_and_cursors_use_native_direct_calls_and_cleanup() {
     let mut sources = vero::diag::SourceMap::default();
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
-    assert!(mlir.contains("llvm.call @vero_fn_"));
-    for forbidden in ["llvm.call %", "malloc", "calloc", "realloc", "__vero_alloc"] {
+    let ir = vero::backend::emit_llvm_ir(&checked, &sources).unwrap();
+    assert!(!ir.lines().any(|l| l.contains("call ") && !l.contains('@')));
+    assert!(
+        ir.lines()
+            .any(|l| l.contains("call ") && l.contains("@vero_fn_"))
+    );
+    for forbidden in ["malloc", "calloc", "realloc", "__vero_alloc"] {
         assert!(
-            !mlir.contains(forbidden),
-            "unexpected {forbidden} in native MLIR"
+            !ir.contains(forbidden),
+            "unexpected {forbidden} in native LLVM IR"
         );
     }
 }

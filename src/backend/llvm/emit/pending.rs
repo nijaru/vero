@@ -60,7 +60,10 @@ impl FnEmitter<'_, '_> {
             .func
             .insertvalue(bb, &zero, &LlvmVal::int(32, route.into()), 0);
         let value = self.with_receipt(bb, id, &tagged, receipt);
-        if let Some(p) = payload.filter(|p| p.ty.has_abi_slot()) {
+        if let Some(p) = payload
+            && let Some(mt) = &spec.routes[route as usize].payload_ty
+            && mir_ty_layout(self.module.program, tables, mt).size > 0
+        {
             let slot = self.func.alloca(&ty);
             self.func.store(bb, &value, &slot);
             let addr = self.func.gep_struct_field(bb, &ty, &slot, 2);
@@ -81,8 +84,9 @@ impl FnEmitter<'_, '_> {
         let tables = &self.body.semantics;
         let spec = &tables.pending_specs[id];
         let mt = spec.routes[route as usize].payload_ty.as_ref()?;
-        let ty = mir_ty_layout(self.module.program, tables, mt).ty;
-        Some(if !ty.has_abi_slot() {
+        let layout = mir_ty_layout(self.module.program, tables, mt);
+        let ty = layout.ty;
+        Some(if layout.size == 0 {
             LlvmVal::zero(ty)
         } else if spec.needs_tag() {
             let slot = self.func.alloca(&value.ty);

@@ -18,6 +18,9 @@ fn integer(t: &Type) -> bool {
             | Type::Index(_)
     )
 }
+fn integer_vector(t: &Type) -> bool {
+    matches!(t,Type::Simd(elem,_) if integer(elem))
+}
 fn element(t: &Type) -> Option<&Type> {
     match t {
         Type::Array { elem, .. }
@@ -117,8 +120,12 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             InstKind::Unary(op, v) => {
                 out == val(*v)
                     && out.is_some_and(|t| match op {
-                        UnaryOp::Not => *t == Type::Bool,
-                        UnaryOp::BitNot => integer(t),
+                        UnaryOp::Not => matches!(t, Type::Bool | Type::Mask(_)),
+                        UnaryOp::BitNot => {
+                            integer(t)
+                                || integer_vector(t)
+                                || matches!(t, Type::Mask(_) | Type::Bool)
+                        }
                         UnaryOp::Negate => {
                             integer(t)
                                 || matches!(
@@ -135,8 +142,16 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 match op {
                     B::And | B::Or => a == z && *a == Type::Bool && out == boolean,
                     B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => a == z && out == boolean,
-                    B::Shl | B::Shr => integer(a) && integer(z) && out == Some(a),
-                    B::BitAnd | B::BitOr | B::BitXor => a == z && integer(a) && out == Some(a),
+                    B::Shl | B::Shr => {
+                        (integer(a) && integer(z) || a == z && integer_vector(a)) && out == Some(a)
+                    }
+                    B::BitAnd | B::BitOr | B::BitXor => {
+                        a == z
+                            && (integer(a)
+                                || integer_vector(a)
+                                || matches!(a, Type::Mask(_) | Type::Bool))
+                            && out == Some(a)
+                    }
                     _ => {
                         a == z
                             && out == Some(a)
@@ -191,7 +206,16 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 result.is_none()
                     && val(*index).is_some_and(integer)
                     && val(*value).is_some()
-                    && val(*value) == element(place(*base))
+                    && match ty(*base) {
+                        MirTy::PlaceRef(t) => match self.env.checked_type(t) {
+                            Type::Simd(elem, n) => {
+                                val(*value) == Some(elem.as_ref())
+                                    && matches!(val(*index),Some(Type::Index(bound)) if bound==n)
+                            }
+                            ty => val(*value) == element(ty),
+                        },
+                        _ => false,
+                    }
             }
             InstKind::MakeSpan { place: p, mutable } => {
                 matches!(
@@ -270,22 +294,87 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 let t = &plan.return_ty;
                 use crate::mir::MirCallTarget;
                 let valid_args = |params: &[(crate::checked::ParamIntent, Type)], ret: &Type| {
-                    if params.len() != plan.args.len() || ret != self.env.checked_type(t) {
+                    let expected = self.env.checked_type(t);
+                    // Specialization may remove an uninhabited error channel on either side.
+                    let wraps = |a: &Type, b: &Type| matches!(a,Type::Result{ok,err} if **ok==*b && **err==Type::Never);
+                    if params.len() != plan.args.len()
+                        || !(ret == expected || wraps(ret, expected) || wraps(expected, ret))
+                    {
                         return false;
                     }
                     let mut seen = BTreeSet::new();
                     plan.args.iter().all(|a| {
                         let Some((intent, expected)) = params.get(a.parameter) else { return false; };
                         if !seen.insert(a.parameter) { return false; }
+                        let indirect = crate::mir::lower::indirect_input(*intent, expected);
                         let actual = match ty(a.value) {
-                            MirTy::PlaceRef(t) if crate::mir::lower::indirect_input(*intent, expected) => self.env.checked_type(t),
-                            MirTy::Value(t) if intent.access() != crate::checked::ParamIntent::Mut || matches!(expected, Type::Dyn(_) | Type::MutSpan(_)) => self.env.checked_type(t),
+                            MirTy::PlaceRef(t) if indirect || matches!(expected, Type::Dyn(_)) => self.env.checked_type(t),
+                            MirTy::Value(t) if !indirect || matches!(expected, Type::MutSpan(_)) => self.env.checked_type(t),
                             _ => return false,
                         };
                         actual == expected || matches!((actual, expected), (Type::MutSpan(a), Type::Span(b)) if a == b)
+                            || matches!((actual,expected),(Type::FnPointer(a),Type::FnPointer(b)) if a.abi==crate::checked::CallableAbi::Native && b.abi==crate::checked::CallableAbi::Unsafe && {let mut widened=a.clone(); widened.abi=b.abi; widened==*b})
                     })
                 };
-                if let MirCallTarget::Function { id, type_args } = &plan.target {
+                // A copy of the bits is not a reference to the atomic storage.
+                // Likewise a launch must name an actual checked kernel, not just
+                // a function with a compatible host signature.
+                if let MirCallTarget::Builtin(op) = &plan.target {
+                    use crate::checked::{BuiltinOp, SyncKind, SyncOp};
+                    use crate::mir::MirBuiltinOp;
+                    match op {
+                        MirBuiltinOp::Checked(BuiltinOp::Sync(SyncOp::Atomic(_))) => {
+                            let Some(receiver) = plan.args.first() else {
+                                return false;
+                            };
+                            if receiver.parameter != 0
+                                || !matches!(ty(receiver.value), MirTy::PlaceRef(t) if matches!(self.env.checked_type(t),Type::Sync(SyncKind::Atomic,_)))
+                            {
+                                return false;
+                            }
+                        }
+                        MirBuiltinOp::GpuSubmit { kernel, .. } => {
+                            let program = self.env.program();
+                            if !program.gpu.kernels.contains_key(kernel)
+                                || !program
+                                    .functions
+                                    .get(kernel.0)
+                                    .is_some_and(|f| f.params.len() + 1 == plan.args.len())
+                            {
+                                return false;
+                            }
+                        }
+                        MirBuiltinOp::GpuDownload { .. } if plan.args.len() != 3 => return false,
+                        _ => {}
+                    }
+                }
+                if let MirCallTarget::Builtin(
+                    op @ (crate::mir::MirBuiltinOp::MapEntryFactory { .. }
+                    | crate::mir::MirBuiltinOp::Checked(
+                        crate::checked::BuiltinOp::Raw(_)
+                        | crate::checked::BuiltinOp::Simd(_)
+                        | crate::checked::BuiltinOp::SimdChunks { .. }
+                        | crate::checked::BuiltinOp::SimdChunksVisit { .. },
+                    )),
+                ) = &plan.target
+                {
+                    let mut args = vec![None; plan.args.len()];
+                    for arg in &plan.args {
+                        let Some(slot) = args.get_mut(arg.parameter) else {
+                            return false;
+                        };
+                        let (MirTy::Value(t) | MirTy::PlaceRef(t)) = ty(arg.value) else {
+                            return false;
+                        };
+                        *slot = Some(self.env.checked_type(t));
+                    }
+                    let Some(args) = args.into_iter().collect::<Option<Vec<_>>>() else {
+                        return false;
+                    };
+                    if !super::intrinsics::valid(op, &args, self.env.checked_type(t)) {
+                        return false;
+                    }
+                } else if let MirCallTarget::Function { id, type_args } = &plan.target {
                     let Some(callee) = self.env.program().functions.get(id.0) else {
                         return false;
                     };
@@ -306,6 +395,37 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         .map(|p| (p.intent, instantiate(&p.ty)))
                         .collect();
                     if !valid_args(&params, &instantiate(&callee.call_type())) {
+                        return false;
+                    }
+                } else if let MirCallTarget::DynMethod { slot, params, .. } = &plan.target {
+                    let params = params
+                        .iter()
+                        .map(|(intent, t)| (*intent, self.env.checked_type(t).clone()))
+                        .collect::<Vec<_>>();
+                    if *slot == 0
+                        || params.is_empty()
+                        || !valid_args(&params, self.env.checked_type(t))
+                    {
+                        return false;
+                    }
+                } else if let MirCallTarget::Erase(kind) = &plan.target {
+                    let [arg] = plan.args.as_ref() else {
+                        return false;
+                    };
+                    let actual = match ty(arg.value) {
+                        MirTy::Value(t) | MirTy::PlaceRef(t) => self.env.checked_type(t),
+                        _ => return false,
+                    };
+                    let ret = self.env.checked_type(t);
+                    if arg.parameter != 0
+                        || !(matches!(ret, Type::Dyn(_))
+                            || ret.is_erased_box() && matches!(actual, Type::Box(_)))
+                    {
+                        return false;
+                    }
+                    if matches!(kind, crate::mir::ErasureKind::Reborrow)
+                        && !(actual.is_erased_box() || matches!(actual, Type::Dyn(_)))
+                    {
                         return false;
                     }
                 } else if let MirCallTarget::Callable { callee, direct } = &plan.target {
@@ -345,7 +465,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                                     {
                                         return false;
                                     }
-                                } else if !crate::mir::lower::indirect_input(p.intent, &p.ty) {
+                                } else if p.intent == crate::checked::ParamIntent::Take {
                                     return false;
                                 }
                             }
@@ -354,6 +474,10 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                             valid_args(&params, &function.call_type())
                         }
                         (None, Some(Type::FnPointer(sig) | Type::Callable(sig))) => {
+                            valid_args(&sig.params, &sig.result)
+                        }
+                        (None, Some(t)) if t.boxed_callable().is_some() => {
+                            let sig = t.indirect_signature();
                             valid_args(&sig.params, &sig.result)
                         }
                         (None, Some(Type::Closure(shape))) => {

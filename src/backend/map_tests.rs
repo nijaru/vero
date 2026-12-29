@@ -45,19 +45,20 @@ fn package_ledger(
     // Route this fixture's allocation calls through a recorder. The real allocator,
     // deallocator, application, and drop glue otherwise run unchanged.
     let runtime = qualification();
-    let mlir = mlir::lower(
+    let ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
-        mlir::Entry::Executable(mono.checked.entry.unwrap()),
+        Entry::Executable(mono.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
     .unwrap();
     assert!(
-        !mlir.contains("llvm.call %"),
+        !ir.lines()
+            .any(|line| line.contains("call ") && !line.contains('@')),
         "ledger workloads must specialize directly"
     );
-    let exe = compile_mlir(&runtime, &mlir, root, Some("map")).unwrap();
+    let exe = compile_llvm_ir(&runtime, &ir, root, Some("map")).unwrap();
     let output = Command::new(exe)
         .env("VERO_LEDGER_FAULTS", faults)
         .env(

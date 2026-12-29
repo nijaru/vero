@@ -25,29 +25,29 @@ fn native_arena_and_list_cleanup_ledger() {
         .position(|f| f.name == "record_drop")
         .unwrap();
     let runtime = qualification();
-    let mlir = mlir::lower(
+    let ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
-        mlir::Entry::Executable(mono.checked.entry.unwrap()),
+        Entry::Executable(mono.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
     .unwrap();
     // Interpose only the test's observer and the runtime ABI. Vero's checked
     // code, flags, and payload/element drop glue run unchanged.
-    let mlir = mlir
+    let ir = ir
         .replacen(
-            '\n',
-            "\n  llvm.func @__vero_probe_container_record_drop(i64)\n",
+            "\n\n",
+            "\n  declare void @__vero_probe_container_record_drop(i64)\n",
             1,
         )
         .replace(
-            &format!("llvm.call @vero_fn_{hook}("),
-            "llvm.call @__vero_probe_container_record_drop(",
+            &format!("call void @vero_fn_{hook}("),
+            "call void @__vero_probe_container_record_drop(",
         )
         .replace("__vero_arena_reset", "__vero_probe_container_arena_reset")
         .replace("__vero_arena_free", "__vero_probe_container_arena_free");
-    let exe = compile_mlir(&runtime, &mlir, root, Some("container")).unwrap();
+    let exe = compile_llvm_ir(&runtime, &ir, root, Some("container")).unwrap();
     let output = Command::new(exe)
         .env("VERO_LEDGER", "retry")
         .env("VERO_LEDGER_FAULTS", "1,2,3")

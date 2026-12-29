@@ -103,10 +103,14 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             active: vec![BTreeSet::from([None])],
             ..Flow::default()
         };
-        let mut entries = BTreeMap::from([(b.entry, initial)]);
-        let mut queue = VecDeque::from([b.entry]);
-        while let Some(bb) = queue.pop_front() {
-            let mut f = entries[&bb].clone();
+        // A shared caller may return to only the provider site that yielded
+        // to it. Merging suspended sites here invents loop-carried aliases.
+        let start = (b.entry, BTreeMap::new(), None);
+        let mut entries = BTreeMap::from([(start.clone(), initial)]);
+        let mut queue = VecDeque::from([start]);
+        while let Some(key) = queue.pop_front() {
+            let mut f = entries[&key].clone();
+            let (bb, sites, _) = key;
             let blk = &b.blocks[bb];
             for i in &blk.instructions {
                 match &i.kind {
@@ -300,6 +304,25 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 );
             }
             for (index, edge) in blk.terminator.edges(s).into_iter().enumerate() {
+                let mut next_sites = sites.clone();
+                match blk.terminator {
+                    Terminator::AccessorYield(id) => {
+                        let y = &s.yields[id];
+                        if s.opens[y.activation].needs_site_tag() {
+                            next_sites.insert(y.activation, y.site_index);
+                        }
+                    }
+                    Terminator::Resume(id) => {
+                        let r = &s.resumes[id];
+                        if next_sites
+                            .remove(&r.activation)
+                            .is_some_and(|site| site != r.targets[index].site_index)
+                        {
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
                 let mut out = f.clone();
                 if let Some(d) = dispatch
                     && let Some(v) = d.pending
@@ -355,14 +378,24 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     out.nested_lineages.retain(|id, _| live.contains(id));
                     out.consumed_lineages.retain(|id| live.contains(id));
                 }
-                let changed = if let Some(entry) = entries.get_mut(&edge.target) {
+                // At a join the miss path must not inherit ownership or
+                // consumption of the hit path's nested payload (or vice versa).
+                let route = out
+                    .active
+                    .last()
+                    .and_then(|frame| frame.first())
+                    .copied()
+                    .flatten()
+                    .and_then(|v| out.routes.get(&v).map(|rs| (v, rs.clone())));
+                let next = (edge.target, next_sites, route);
+                let changed = if let Some(entry) = entries.get_mut(&next) {
                     entry.join(out)
                 } else {
-                    entries.insert(edge.target, out);
+                    entries.insert(next.clone(), out);
                     true
                 };
                 if changed {
-                    queue.push_back(edge.target)
+                    queue.push_back(next)
                 }
             }
         }

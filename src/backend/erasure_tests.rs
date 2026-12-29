@@ -25,27 +25,34 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
         .position(|f| f.name == "record")
         .unwrap();
     let runtime = qualification();
-    let ir = mlir::lower(
+    let ir = llvm::lower_native_to_llvm_ir(
         &native,
         &sources,
-        mlir::Entry::Executable(native.checked.entry.unwrap()),
+        Entry::Executable(native.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
     .unwrap();
-    assert!(ir.contains("llvm.mlir.global internal constant @vero_vtable_"));
-    assert!(ir.contains("!llvm.struct<(ptr, ptr)>"));
-    assert!(ir.contains("llvm.call %"));
-    assert!(!ir.contains("llvm.call @__vero_alloc("));
+    assert!(ir.contains(" = internal constant ["));
+    assert!(ir.contains("{ ptr, ptr }"));
+    assert!(
+        ir.lines()
+            .any(|line| line.contains("call ") && line.contains(" %") && !line.contains('@'))
+    );
+    assert!(!ir.contains("call ptr @__vero_alloc("));
     // Replace allocator calls and the trace observer, not the compiled destructor
     // or its owner flags. The first two allocations refuse; every free is checked.
     let ir = ir
-        .replacen('\n', "\n  llvm.func @__vero_probe_erasure_record(i64)\n", 1)
+        .replacen(
+            "\n\n",
+            "\n  declare void @__vero_probe_erasure_record(i64)\n",
+            1,
+        )
         .replace(
-            &format!("llvm.call @vero_fn_{hook}("),
-            "llvm.call @__vero_probe_erasure_record(",
+            &format!("call void @vero_fn_{hook}("),
+            "call void @__vero_probe_erasure_record(",
         );
-    let exe = compile_mlir(&runtime, &ir, root, Some("erasure")).unwrap();
+    let exe = compile_llvm_ir(&runtime, &ir, root, Some("erasure")).unwrap();
     let out = Command::new(&exe).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     assert_eq!(

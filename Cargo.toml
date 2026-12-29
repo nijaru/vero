@@ -7,7 +7,7 @@ license = "Apache-2.0"
 description = "Vero language compiler and toolchain"
 repository = "https://github.com/nijaru/vero"
 readme = "README.md"
-keywords = ["vero", "compiler", "language", "mlir", "llvm"]
+keywords = ["vero", "compiler", "language", "llvm"]
 categories = ["compilers", "development-tools"]
 
 [features]

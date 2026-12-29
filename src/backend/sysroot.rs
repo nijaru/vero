@@ -104,12 +104,12 @@ impl Runtime<'_> {
     }
 }
 
-// MLIR declares whole ABI families. Only uses (including address-taken
+// Only uses (including address-taken
 // functions) count. Ignore string literals, e.g. diagnostic and shader data.
 pub(super) fn references(ir: &str) -> impl Iterator<Item = &str> {
     ir.lines()
         .map(str::trim_start)
-        .filter(|line| !line.starts_with("llvm.func ") && !line.starts_with("declare "))
+        .filter(|line| !line.starts_with("declare "))
         .flat_map(|line| line.split('"').next().unwrap().split('@').skip(1))
         .filter(|s| s.starts_with("__vero_") && !s.starts_with("__vero_c_"))
         .map(|s| {
@@ -320,7 +320,6 @@ impl Sysroot {
         units: impl IntoIterator<Item = &'i str>,
         opt: u8,
         library: bool,
-        direct: bool,
     ) -> Result<Runtime<'_>, String> {
         let m = &self.manifest;
         let symbols: BTreeSet<_> = units.into_iter().flat_map(references).collect();
@@ -372,6 +371,10 @@ impl Sysroot {
                 }
             }
         }
+        // LLVM can lower math intrinsics to libcalls even in a core-only program.
+        if self.triple().contains("linux") && !native_libraries.iter().any(|arg| arg == "-lm") {
+            native_libraries.push("-lm".into());
+        }
         let hot = (opt > 0
             && m.hot
                 .file
@@ -391,7 +394,7 @@ impl Sysroot {
                     .join(" ")
             );
         }
-        let tools = Tools::for_build(library, hot.as_ref().map(|_| opt), direct)?;
+        let tools = Tools::for_build(library, hot.as_ref().map(|_| opt))?;
         Ok(Runtime {
             tools,
             triple: self.triple(),

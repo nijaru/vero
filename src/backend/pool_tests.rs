@@ -5,9 +5,9 @@ use crate::checked::{PoolKind, Type};
 fn token_layout_does_not_depend_on_its_parameter() {
     let program = CheckedProgram::default();
     let tag = Type::pool(PoolKind::Id, Type::Param(0));
-    let layout = layout::of(&program, &tag);
+    let layout = layout::layout_of(&program, &tag);
     assert_eq!(
-        (layout.ir.as_str(), layout.size, layout.align),
+        (layout.ty.to_string().as_str(), layout.size, layout.align),
         ("i32", 4, 4)
     );
 }
@@ -30,15 +30,15 @@ fn check_fixture(root: &Path, source: &str) -> (CheckedProgram, SourceMap) {
 }
 
 #[test]
-fn empty_pool_mlir_does_not_declare_an_allocator() {
+fn empty_pool_ir_does_not_declare_an_allocator() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let (checked, sources) = check_fixture(
         dir.path(),
         "fn main() { let p = Pool.[int].new(); drop(take p) }",
     );
-    let mlir = emit_mlir(&checked, &sources).unwrap();
-    assert!(mlir.contains("llvm.call @__vero_pool_next_id"));
-    assert!(!mlir.contains("__vero_alloc_zeroed"));
+    let ir = emit_llvm_ir(&checked, &sources).unwrap();
+    assert!(ir.contains("call i32 @__vero_pool_next_id"));
+    assert!(!ir.contains("__vero_alloc_zeroed"));
 }
 
 #[test]
@@ -48,17 +48,17 @@ fn pool_allocation_refusal_and_drop_preserve_exact_owners() {
     let (checked, sources) = check_fixture(root, OWNERS);
     let mono = crate::lower::specialize(&checked).unwrap();
     let runtime = qualification();
-    let mlir = mlir::lower(
+    let ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
-        mlir::Entry::Executable(mono.checked.entry.unwrap()),
+        Entry::Executable(mono.checked.entry.unwrap()),
         runtime.triple(),
         runtime.data_layout(),
     )
     .unwrap();
     // Swap only the allocator boundary; slot growth and payload drop still
     // execute the real generated code, and the wrappers use the real allocator.
-    let exe = compile_mlir(&runtime, &mlir, root, Some("pool")).unwrap();
+    let exe = compile_llvm_ir(&runtime, &ir, root, Some("pool")).unwrap();
     let out = Command::new(exe).output().unwrap();
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
     let frees: Vec<usize> = std::str::from_utf8(&out.stdout)

@@ -111,16 +111,16 @@ fn main() {
     let mut sources = vero::diag::SourceMap::default();
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
-    assert!(mlir.contains("llvm.call @__vero_hash_write"));
-    assert!(mlir.contains("llvm.call @__vero_compare_bytes"));
+    let ir = vero::backend::emit_llvm_ir(&checked, &sources).unwrap();
+    assert!(!ir.lines().any(|l| l.contains("call ") && !l.contains('@')));
+    assert!(ir.contains("call void @__vero_hash_write"));
+    assert!(ir.contains("call i32 @__vero_compare_bytes"));
     for call in [
-        "llvm.call %",
-        "llvm.call @__vero_alloc",
-        "llvm.call @__vero_builder_push",
-        "llvm.call @__vero_text_retain",
+        "call ptr @__vero_alloc",
+        "call i32 @__vero_builder_push",
+        "call ptr @__vero_text_retain",
     ] {
-        assert!(!mlir.contains(call), "unexpected {call}");
+        assert!(!ir.contains(call), "unexpected {call}");
     }
 }
 
@@ -760,17 +760,17 @@ fn main() {
     let mut sources = vero::diag::SourceMap::default();
     let hir = vero::hir::build(&graph, &mut sources).unwrap();
     let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    let ir = vero::backend::emit_llvm_ir(&checked, &sources).unwrap();
     // Verify bump itself hashes once (no double probe).
-    let bump_fn = mlir
-        .split("llvm.func ")
+    let bump_fn = ir
+        .split("define ")
         .find(|block| {
-            block.contains("%arg0: !llvm.ptr {llvm.noalias}, %arg1: !llvm.struct<(ptr, i64)>")
+            block.contains("ptr noalias %arg0, { ptr, i64 } %arg1")
                 && block.contains("__vero_hash_write")
         })
-        .expect("bump MLIR function");
+        .expect("bump LLVM IR function");
     assert_eq!(
-        bump_fn.matches("llvm.call @__vero_hash_write").count(),
+        bump_fn.matches("call void @__vero_hash_write").count(),
         1,
         "borrowed entry_or_insert must hash only once:\n{bump_fn}"
     );

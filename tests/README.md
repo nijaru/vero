@@ -73,8 +73,8 @@ unimported modules, not test files. The verifier leaves your installed CLI alone
 reuse the checkout's build artifacts, and hardware tests exercise the
 actual device. Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
 Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
-Native builds use `mlir-translate` and `clang`, plus `llvm-link` for optimized
-hot imports and `llvm-ar` for libraries. Direct LLVM verification uses `opt`.
+Native builds verify LLVM IR with `opt` and compile it with `clang`.
+Optimized hot imports need `llvm-link`, and libraries need `llvm-ar`.
 The verifier prepares and reuses a matching sysroot. Before running native
 Cargo suites directly, run `python3 scripts/build_sysroot.py --out target/vero-sysroot`.
 For `cargo test --lib`, repeat with `--qualification` to build the separate
@@ -89,10 +89,6 @@ Homebrew dependencies are already installed, cache the bottle with
 The script removes the temporary extraction after the run. Full macOS arm64
 tests require Metal. On Macs without a Metal device, use `--cpu-only`
 to omit `gpu_gate4` and `gpu_compute`.
-
-On Linux, check that the LLVM 23 installation includes MLIR tools.
-Clang and LLVM alone may not provide `mlir-translate`. For example,
-on Debian with the LLVM 23 repository, the package is `mlir-23-tools`.
 
 **Linux container.** Use `python3 scripts/verify.py --linux --doctests`
 for a second platform check or when the host lacks the native tools.

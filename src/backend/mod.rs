@@ -6,12 +6,12 @@ mod deque_tests;
 #[cfg(test)]
 mod erasure_tests;
 mod gpu_abi;
-mod layout;
+use llvm::layout;
 pub mod llvm;
 #[cfg(test)]
 mod map_tests;
 mod metal;
-mod mlir;
+use llvm::emit::Entry;
 #[cfg(test)]
 mod pool_tests;
 mod shader;
@@ -43,32 +43,31 @@ fn qualification() -> Sysroot {
 }
 
 #[cfg(test)]
-fn compile_mlir(
+fn compile_llvm_ir(
     runtime: &Sysroot,
-    mlir: &str,
+    ir: &str,
     directory: &Path,
     ledger: Option<&str>,
 ) -> Result<PathBuf, String> {
-    let mut mlir = mlir.replace("__vero_io_init", "__vero_probe_init");
+    let mut ir = ir.replace("__vero_io_init", "__vero_probe_init");
     if let Some(suite) = ledger {
         // Raw and zeroed storage share one observer and one ABI declaration.
-        if mlir.contains("llvm.func @__vero_alloc_zeroed(") {
-            mlir = mlir.replace("  llvm.func @__vero_alloc(i64, i64) -> !llvm.ptr\n", "");
+        if ir.contains("declare ptr @__vero_alloc_zeroed(") {
+            ir = ir.replace("declare ptr @__vero_alloc(i64, i64)\n", "");
         }
         let alloc = format!("@__vero_probe_{suite}_alloc(");
-        mlir = mlir
+        ir = ir
             .replace("@__vero_alloc(", &alloc)
             .replace("@__vero_alloc_zeroed(", &alloc)
             .replace("@__vero_dealloc(", &format!("@__vero_probe_{suite}_free("));
     }
-    let runtime = runtime.select([mlir.as_str()], 2, false, false)?;
-    compile_with_ffi(&runtime, &mlir, "", &[], directory, false, 2)
+    let runtime = runtime.select([ir.as_str()], 2, false)?;
+    compile_with_ffi(&runtime, &ir, "", &[], directory, false, 2)
 }
 
-/// Build in the caller's private staging directory; installation is its owner.
 fn compile_with_ffi(
     runtime: &Runtime,
-    mlir: &str,
+    source_ir: &str,
     foreign_adapters: &str,
     libraries: &[String],
     directory: &Path,
@@ -90,23 +89,11 @@ fn compile_with_ffi(
         }
         command
     };
-    let source = directory.join("program.mlir");
     let translated = directory.join("program.ll");
     let executable = directory.join("program");
-    write(&source, mlir)?;
-    crate::util::time_phase("backend::mlir_translate", || {
-        execute(
-            tools
-                .command("mlir-translate")
-                .arg("--mlir-to-llvmir")
-                .arg(&source)
-                .arg("-o")
-                .arg(&translated),
-            "MLIR LLVM translator",
-        )
-    })?;
     let mut native = clang();
-    let translated = runtime.prepare_ir(&translated, mlir, program_opt, address, &mut native)?;
+    let translated =
+        runtime.prepare_ir(&translated, source_ir, program_opt, address, &mut native)?;
     let adapters = if foreign_adapters.is_empty() {
         None
     } else {
@@ -178,7 +165,7 @@ impl Runtime<'_> {
         }
         // Seed the destination before llvm-link: Min flags otherwise merge
         // against an implicit zero. This also covers O0 and cold units.
-        let mut ir = fs::read_to_string(path).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
+        let mut ir = source.to_owned();
         append_flags(&mut ir, self.flags);
         if opt == 0 && address {
             let mut marked = String::new();
@@ -197,6 +184,13 @@ impl Runtime<'_> {
             ir = marked;
         }
         write(path, &ir)?;
+        execute(
+            self.tools
+                .command("opt")
+                .args(["-passes=verify", "-disable-output"])
+                .arg(path),
+            "LLVM IR verifier",
+        )?;
         if opt == 0 || !self.imports_hot(source) {
             return Ok(path.to_owned());
         }
@@ -271,7 +265,7 @@ fn append_flags(ir: &mut String, flags: &[String]) {
         .max()
         .map_or(0, |i| i + 1);
     let prefix = "!llvm.module.flags = !{";
-    // MLIR can already have a flag list (notably Debug Info Version).
+    // LLVM IR can already have a flag list (notably Debug Info Version).
     // Match metadata lines only, never a substring in a program constant.
     let mut pending: Vec<_> = flags.iter().collect();
     let mut ids = Vec::new();
@@ -316,7 +310,7 @@ fn append_flags(ir: &mut String, flags: &[String]) {
 fn compile_cgu_object(
     runtime: &Runtime,
     stem: &str,
-    mlir: &str,
+    ir: &str,
     directory: &Path,
     program_opt: u8,
 ) -> Result<PathBuf, String> {
@@ -324,19 +318,8 @@ fn compile_cgu_object(
     let tools = &runtime.tools;
     let sanitize = runtime.sanitize;
     let address = sanitize.split(',').any(|name| name == "address");
-    let source = directory.join(format!("{stem}.mlir"));
     let translated = directory.join(format!("{stem}.ll"));
     let object = directory.join(format!("{stem}.o"));
-    write(&source, mlir)?;
-    execute(
-        tools
-            .command("mlir-translate")
-            .arg("--mlir-to-llvmir")
-            .arg(&source)
-            .arg("-o")
-            .arg(&translated),
-        "MLIR LLVM translator",
-    )?;
     let mut native = tools.command("clang");
     native.arg(&opt).arg("-target").arg(runtime.triple);
     if !sanitize.is_empty() {
@@ -344,7 +327,7 @@ fn compile_cgu_object(
             .arg(format!("-fsanitize={sanitize}"))
             .arg("-fno-omit-frame-pointer");
     }
-    let translated = runtime.prepare_ir(&translated, mlir, program_opt, address, &mut native)?;
+    let translated = runtime.prepare_ir(&translated, ir, program_opt, address, &mut native)?;
     execute(
         native.arg("-c").arg(&translated).arg("-o").arg(&object),
         "native object compiler",
@@ -369,18 +352,18 @@ fn compile_cgus_with_ffi(
     let mut objects = vec![PathBuf::new(); units.len()];
     let mut misses: Vec<(usize, &str, &str, Option<String>)> = Vec::new();
     let mut hits = 0usize;
-    for (i, (stem, mlir, mlir_hash)) in units.iter().enumerate() {
+    for (i, (stem, ir, ir_hash)) in units.iter().enumerate() {
         let dest = directory.join(format!("{stem}.o"));
         if let Some(cache) = cache {
-            let key = cache.cgu_key(mlir_hash);
+            let key = cache.cgu_key(ir_hash);
             if cache.cgu_lookup(&key, &dest) {
                 objects[i] = dest;
                 hits += 1;
                 continue;
             }
-            misses.push((i, stem.as_str(), mlir.as_str(), Some(key)));
+            misses.push((i, stem.as_str(), ir.as_str(), Some(key)));
         } else {
-            misses.push((i, stem.as_str(), mlir.as_str(), None));
+            misses.push((i, stem.as_str(), ir.as_str(), None));
         }
     }
 
@@ -399,8 +382,8 @@ fn compile_cgus_with_ffi(
             if misses.len() <= 1 {
                 misses
                     .into_iter()
-                    .map(|(i, stem, mlir, key)| {
-                        let res = compile_cgu_object(runtime, stem, mlir, directory, program_opt);
+                    .map(|(i, stem, ir, key)| {
+                        let res = compile_cgu_object(runtime, stem, ir, directory, program_opt);
                         (i, res, key)
                     })
                     .collect()
@@ -408,10 +391,10 @@ fn compile_cgus_with_ffi(
                 std::thread::scope(|scope| {
                     let handles: Vec<_> = misses
                         .into_iter()
-                        .map(|(i, stem, mlir, key)| {
+                        .map(|(i, stem, ir, key)| {
                             scope.spawn(move || {
                                 let res =
-                                    compile_cgu_object(runtime, stem, mlir, directory, program_opt);
+                                    compile_cgu_object(runtime, stem, ir, directory, program_opt);
                                 (i, res, key)
                             })
                         })
@@ -774,8 +757,8 @@ fn split_units(root: &Path, input: &Path, runtime: Option<&Sysroot>) -> Vec<(Str
     let hir = crate::hir::build(&graph, &mut sources).unwrap();
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let native = crate::lower::specialize(&checked).unwrap();
-    let entry = mlir::Entry::Executable(native.checked.entry.unwrap());
-    mlir::lower_cgus_with_ffi(
+    let entry = Entry::Executable(native.checked.entry.unwrap());
+    llvm::lower_cgus_with_ffi(
         &native,
         &sources,
         entry,
@@ -821,10 +804,10 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
     let native = crate::lower::specialize(&checked).unwrap();
     let entry_id = native.checked.entry.unwrap();
     let has_import = |inline_leaves| {
-        mlir::lower_cgus_with_ffi(
+        llvm::lower_cgus_with_ffi(
             &native,
             &sources,
-            mlir::Entry::Executable(entry_id),
+            Entry::Executable(entry_id),
             "",
             "",
             inline_leaves,
@@ -834,9 +817,9 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
         .iter()
         .any(|(_, ir)| {
             ir.lines().any(|line| {
-                line.contains("llvm.func available_externally")
-                    && line.contains(": i8)")
-                    && line.contains("-> i64")
+                line.contains("define available_externally")
+                    && line.contains("(i8 %arg0)")
+                    && line.contains("i64 @")
             })
         })
     };
@@ -867,14 +850,14 @@ pub fn sum(xs: [u8], map: (u8) -> u64, combine: (u64, u64) -> u64) -> u64 {
     assert!(units.iter().any(|(_, ir)| {
         let imports: Vec<_> = ir
             .lines()
-            .filter(|line| line.contains("llvm.func available_externally"))
+            .filter(|line| line.contains("define available_externally"))
             .collect();
         imports
             .iter()
-            .any(|line| line.contains(": i8)") && line.contains("-> i64"))
+            .any(|line| line.contains("(i8 %arg0)") && line.contains("i64 @"))
             && imports
                 .iter()
-                .any(|line| line.contains(": i64, %arg1: i64)") && line.contains("-> i64"))
+                .any(|line| line.contains("(i64 %arg0, i64 %arg1)") && line.contains("i64 @"))
     }));
 }
 
@@ -890,9 +873,9 @@ fn main() { assert(combine(Mask.from([true; 32]), Mask.from([false; 32])) == 0) 
     );
     // A declaration alone forces all lanes through the aggregate ABI.
     assert!(units.iter().any(|(_, ir)| ir.lines().any(|line| {
-        line.contains("llvm.func available_externally")
+        line.contains("define available_externally")
             && line.contains("alwaysinline")
-            && line.contains("!llvm.array<32 x i1>")
+            && line.contains("[32 x i1]")
     })));
 }
 
@@ -958,7 +941,7 @@ pub struct Tools {
     directory: Option<OsString>,
 }
 
-const LLVM_TOOLS: [&str; 5] = ["mlir-translate", "llvm-link", "opt", "clang", "llvm-ar"];
+const LLVM_TOOLS: [&str; 4] = ["llvm-link", "opt", "clang", "llvm-ar"];
 
 fn toolchain_error(reason: String) -> String {
     format!(
@@ -991,12 +974,10 @@ impl Tools {
         Self::find_installation(&LLVM_TOOLS).map_err(toolchain_error)
     }
 
-    fn for_build(library: bool, hot_opt: Option<u8>, direct: bool) -> Result<Self, String> {
+    fn for_build(library: bool, hot_opt: Option<u8>) -> Result<Self, String> {
         let required = LLVM_TOOLS
             .into_iter()
             .filter(|name| match *name {
-                "opt" => direct || hot_opt == Some(2),
-                "mlir-translate" => !direct,
                 "llvm-link" => hot_opt.is_some(),
                 "llvm-ar" => library,
                 _ => true,
@@ -1159,26 +1140,26 @@ fn native(
     program: &CheckedProgram,
     sources: &SourceMap,
     libraries: &[String],
-    entry: mlir::Entry<'_>,
+    entry: Entry<'_>,
     directory: &Path,
     compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<PathBuf> {
-    let library = matches!(entry, mlir::Entry::Library);
+    let library = matches!(entry, Entry::Library);
     let mono = crate::util::time_phase("lower::specialize", || {
         crate::lower::specialize_for_artifact(program, library)
     })?;
     let runtime = compiler.target(library).map_err(native_error)?;
     let mono_entry = match entry {
-        mlir::Entry::Executable(_) => {
-            mlir::Entry::Executable(mono.checked.entry.expect("monomorphized entry point"))
+        Entry::Executable(_) => {
+            Entry::Executable(mono.checked.entry.expect("monomorphized entry point"))
         }
-        mlir::Entry::Library => mlir::Entry::Library,
-        mlir::Entry::Tests(tests) => mlir::Entry::Tests(tests),
+        Entry::Library => Entry::Library,
+        Entry::Tests(tests) => Entry::Tests(tests),
     };
-    let (units, foreign_adapters) = crate::util::time_phase("backend::mlir_emit", || {
+    let (units, foreign_adapters) = crate::util::time_phase("backend::llvm_emit", || {
         if compiler.program_opt >= 2 {
-            let (text, c_source) = mlir::lower_with_ffi(
+            let (text, c_source) = llvm::lower_native_to_llvm_ir_with_ffi(
                 &mono,
                 sources,
                 mono_entry,
@@ -1187,7 +1168,7 @@ fn native(
             )?;
             Ok((vec![("program".into(), text)], c_source))
         } else {
-            mlir::lower_cgus_with_ffi(
+            llvm::lower_cgus_with_ffi(
                 &mono,
                 sources,
                 mono_entry,
@@ -1202,7 +1183,6 @@ fn native(
             units.iter().map(|(_, ir)| ir.as_str()),
             compiler.program_opt,
             library,
-            false,
         )
     })
     .map_err(native_error)?;
@@ -1240,7 +1220,7 @@ fn native(
     };
     let Some(cache) = cache else { return compile() };
     // Compare the actual optimizer and linker inputs, not the checked API.
-    // MLIR includes the target layout and any observable source locations.
+    // LLVM IR includes the target layout and any observable source locations.
     let unit_hashes: Vec<(&str, &str)> = units_with_hashes
         .iter()
         .map(|(stem, _, hash)| (stem.as_str(), hash.as_str()))
@@ -1261,13 +1241,10 @@ fn native(
     cache.reuse_or_compile(!library, &inputs, artifacts, staged, compile)
 }
 
-pub fn emit_mlir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {
+pub fn emit_llvm_ir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {
     let mono = crate::lower::specialize(program)?;
-    let entry = mono
-        .checked
-        .entry
-        .map_or(mlir::Entry::Library, mlir::Entry::Executable);
-    mlir::lower(&mono, sources, entry, "", "")
+    let entry = mono.checked.entry.map_or(Entry::Library, Entry::Executable);
+    llvm::lower_native_to_llvm_ir(&mono, sources, entry, "", "")
 }
 
 pub fn build(
@@ -1301,9 +1278,7 @@ pub fn build_with_artifact(
     fs::create_dir_all(parent)
         .map_err(|error| native_error(format!("cannot create {}: {error}", parent.display())))?;
     let directory = staging(parent)?;
-    let entry = program
-        .entry
-        .map_or(mlir::Entry::Library, mlir::Entry::Executable);
+    let entry = program.entry.map_or(Entry::Library, Entry::Executable);
     let staged = native(
         program,
         sources,
@@ -1355,7 +1330,7 @@ pub fn run_with_artifact(
         program,
         sources,
         libraries,
-        mlir::Entry::Executable(entry),
+        Entry::Executable(entry),
         directory.path(),
         compiler,
         cache,
@@ -1452,7 +1427,7 @@ pub fn build_test_harness(
         program,
         sources,
         libraries,
-        mlir::Entry::Tests(tests),
+        Entry::Tests(tests),
         directory,
         compiler,
         cache,

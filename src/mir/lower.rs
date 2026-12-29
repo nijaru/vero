@@ -27,6 +27,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Lower a complete specialized `CheckedProgram` into concrete `StructuredBody` MIR.
 pub fn build_specialized_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
+    build_module(program, |_| true)
+}
+
+/// Device-only bodies (including partition loops) belong to the shader backends.
+/// Host dispatch retains their checked kernel IDs and admission facts.
+pub(crate) fn build_host_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
+    build_module(program, |id| !program.gpu.device_functions.contains(&id))
+}
+
+fn build_module(
+    program: &CheckedProgram,
+    include: impl Fn(FnId) -> bool,
+) -> MirModule<Type, Specialized> {
     let env = ConcreteTypeEnv::new(program);
     let mut module = MirModule {
         functions: BTreeMap::new(),
@@ -34,7 +47,10 @@ pub fn build_specialized_module(program: &CheckedProgram) -> MirModule<Type, Spe
         entry: program.entry,
     };
     for (idx, func) in program.functions.iter().enumerate() {
-        if func.accessor.is_some() || func.boundary == crate::checked::FunctionBoundary::CImport {
+        if !include(FnId(idx))
+            || func.accessor.is_some()
+            || func.boundary == crate::checked::FunctionBoundary::CImport
+        {
             continue;
         }
         let body = build_function(program, &env, FnId(idx));
@@ -264,7 +280,8 @@ pub struct Builder<'p, 'e, E: MirTypeEnv, P: Phase> {
     gpu_scopes: Vec<(usize, LocalId)>,
     reserved_gpu: BTreeMap<(Option<OpenId>, usize), LocalId>,
     cancel_contexts: BTreeMap<ExprId, LocalId>,
-    temporaries: BTreeMap<ExprId, CleanupAction>,
+    // MIR emission position at completion, retained when a value is spilled.
+    temporaries: BTreeMap<ExprId, (usize, CleanupAction)>,
     // Rvalues borrowed by an operand outlive the call, up to the enclosing
     // full-expression boundary. Local readiness handles conditional evaluation.
     backings: Vec<(ExprId, LocalId)>,
@@ -602,6 +619,24 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 otherwise,
             } => {
                 let val = self.scrutinee(value, self.borrows(pattern))?;
+                if let Pattern::Bind(id) = pattern.kind
+                    && val.1.is_none()
+                {
+                    let root = self.local_map[&id];
+                    let place = self.body.places.push(Place {
+                        root,
+                        ty: self.body.locals[root].ty.clone(),
+                        projections: Box::new([]),
+                    });
+                    let store = self.body.semantics.stores.push(StorePlan {
+                        target: StoreTarget::Place(place),
+                        value: val.0,
+                        op: None,
+                        partial_init: false,
+                    });
+                    self.emit_void(InstKind::Store(store), value.span);
+                    return Some(());
+                }
                 let yes = self.new_block();
                 let no = self.new_block();
                 self.lower_pattern_branch(pattern, val, yes, no, value.span);
@@ -622,6 +657,29 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             CheckedStmt::Assign { place, op, value } => {
                 let partial = self.program.partial_initializations.contains(&value.id);
+                if !partial
+                    && op.is_none()
+                    && let Some((src, lane, item)) = super::lane::lane_update(place, value)
+                {
+                    let receiver = self.lower_place(src)?;
+                    let base = self.emit_val(
+                        InstKind::AddressOf(receiver),
+                        MirTy::PlaceRef(self.body.places[receiver].ty.clone()),
+                        src.span,
+                    );
+                    let index = self.lower_expr(lane)?;
+                    let item = self.lower_expr(item)?;
+                    self.emit_void(
+                        InstKind::StoreIndex {
+                            base,
+                            index,
+                            value: item,
+                            proven_in_bounds: true,
+                        },
+                        value.span,
+                    );
+                    return Some(());
+                }
                 let (target, rhs) = if op.is_some() {
                     let p = self.lower_place(place)?;
                     let addr = self.emit_val(
@@ -664,6 +722,22 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             CheckedStmt::YieldIfPresent(expr) => {
                 let addr = self.lower_expr(expr)?;
+                let activation = self
+                    .provider_stack
+                    .last()
+                    .expect("builtin provider")
+                    .activation;
+                let open = &self.body.semantics.opens[activation];
+                let failure = open.fallible.then(|| {
+                    self.program.functions[open.accessor.0]
+                        .result_header_err
+                        .clone()
+                        .unwrap()
+                });
+                if open.always && failure.is_none() {
+                    self.lend_address(addr, expr.span);
+                    return Some(());
+                }
                 let null_ptr = self.emit_const(
                     MirConstantValue::NullPtr,
                     self.env.resolve_type(&expr.ty),
@@ -686,22 +760,30 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     no: Edge::goto(miss_bb),
                 });
                 self.switch_to(miss_bb);
-                let miss = merged.map(|(s, _)| self.emit_miss_pending(s, expr.span));
-                self.terminate(Terminator::Goto(Edge::with_args(
-                    done_bb,
-                    miss.into_iter().collect::<Vec<_>>(),
-                )));
+                if let Some(error) = failure {
+                    // Entry insertion consumes both inputs on refusal. A null slot
+                    // returns AllocationError.Refused without entering the caller.
+                    let Type::Enum(id, _) = &error else {
+                        unreachable!()
+                    };
+                    let refused = self.emit_val(
+                        InstKind::Aggregate(
+                            AggregateKind::Variant(VariantId::Enum(*id, 0)),
+                            Box::new([]),
+                        ),
+                        MirTy::Value(self.env.resolve_type(&error)),
+                        expr.span,
+                    );
+                    self.emit_final_transfer(Exit::Fail, Some(refused), expr.span);
+                } else {
+                    let miss = merged.map(|(s, _)| self.emit_miss_pending(s, expr.span));
+                    self.terminate(Terminator::Goto(Edge::with_args(
+                        done_bb,
+                        miss.into_iter().collect::<Vec<_>>(),
+                    )));
+                }
                 self.switch_to(lend_bb);
-                let provider = self.provider_stack.last().expect("builtin provider");
-                let addr = self.emit_val(
-                    InstKind::PresentAddress {
-                        address: addr,
-                        activation: provider.activation,
-                    },
-                    self.body.values[provider.caller_addr_param].ty.clone(),
-                    expr.span,
-                );
-                self.emit_provider_yield(addr, expr.span);
+                self.lend_address(addr, expr.span);
                 if !self.terminated {
                     let hit = merged.map(|(s, _)| self.provider_pending(s, expr.span));
                     self.terminate(Terminator::Goto(Edge::with_args(
@@ -719,6 +801,19 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 Some(())
             }
         }
+    }
+
+    fn lend_address(&mut self, address: ValueId, span: Span) {
+        let provider = self.provider_stack.last().expect("builtin provider");
+        let addr = self.emit_val(
+            InstKind::PresentAddress {
+                address,
+                activation: provider.activation,
+            },
+            self.body.values[provider.caller_addr_param].ty.clone(),
+            span,
+        );
+        self.emit_provider_yield(addr, span);
     }
 
     fn emit_provider_yield(&mut self, addr: ValueId, span: Span) {
@@ -773,25 +868,23 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         self.switch_to(resume_bb);
     }
 
+    fn lower_projection(&mut self, projection: &Projection) -> Option<PlaceProjection<E::Ty>> {
+        Some(match projection {
+            Projection::Field(i) => PlaceProjection::Field(*i),
+            Projection::BoxPayload => PlaceProjection::DerefBox,
+            Projection::Column(i, t) => PlaceProjection::Column(*i, self.env.resolve_type(t)),
+            Projection::Index(index) => PlaceProjection::Index {
+                index: self.lower_expr(index)?,
+                proven_in_bounds: self.program.proven_indexes.contains(&index.id),
+            },
+        })
+    }
+
     fn lower_place(&mut self, place: &CheckedPlace) -> Option<PlaceId> {
         let root = self.local_map[&place.root];
         let mut projections = Vec::with_capacity(place.projections.len());
         for proj in &place.projections {
-            match proj {
-                Projection::BoxPayload => projections.push(PlaceProjection::DerefBox),
-                Projection::Field(i) => projections.push(PlaceProjection::Field(*i)),
-                Projection::Column(i, ty) => {
-                    projections.push(PlaceProjection::Column(*i, self.env.resolve_type(ty)))
-                }
-                Projection::Index(idx_expr) => {
-                    let index = self.lower_expr(idx_expr)?;
-                    let proven = self.program.proven_indexes.contains(&idx_expr.id);
-                    projections.push(PlaceProjection::Index {
-                        index,
-                        proven_in_bounds: proven,
-                    });
-                }
-            }
+            projections.push(self.lower_projection(proj)?);
         }
         let ty = self.env.resolve_type(&place.ty);
         Some(self.body.places.push(Place {
@@ -819,8 +912,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
     fn release_temp(&mut self, id: ExprId, span: Span) {
         let op = match self.temporaries.get(&id) {
-            Some(&CleanupAction::Release(value)) => ObligationOp::DropValue { value },
-            Some(&CleanupAction::Drop(local)) => ObligationOp::DropLocal { local },
+            Some(&(_, CleanupAction::Release(value))) => ObligationOp::DropValue { value },
+            Some(&(_, CleanupAction::Drop(local))) => ObligationOp::DropLocal { local },
             _ => return,
         };
         self.emit_void(InstKind::Effect(op), span);
@@ -844,7 +937,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             && (!matches!(expr.kind, Expr::Place(_) | Expr::Project(..))
                 || expr.acquisition == Some(Acquisition::Move))
         {
-            self.temporaries.insert(expr.id, CleanupAction::Release(v));
+            self.temporaries
+                .insert(expr.id, (self.body.values.len(), CleanupAction::Release(v)));
         }
         Some(v)
     }
@@ -980,6 +1074,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             Expr::Repeat(item, len_ty) => {
                 let val = self.lower_expr(item)?;
                 let count = len_ty.array_length();
+                if count == 0 {
+                    self.release_temp(item.id, item.span);
+                }
                 Some(self.emit_val(
                     InstKind::Aggregate(AggregateKind::Repeat(count), Box::new([val])),
                     MirTy::Value(ty),
@@ -1046,13 +1143,37 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                         expr.span,
                     ));
                 }
+                if !matches!(proj, Projection::Field(_))
+                    || matches!(
+                        base.ty,
+                        Type::ArenaVal(_)
+                            | Type::Pool(crate::checked::PoolKind::PoolView, _)
+                            | Type::Tuple(_)
+                            | Type::Struct(..)
+                    )
+                {
+                    let parent = self.materialize(base)?;
+                    let mut place = self.body.places[parent].clone();
+                    let mut path = place.projections.into_vec();
+                    path.push(self.lower_projection(proj)?);
+                    place.projections = path.into_boxed_slice();
+                    place.ty = ty.clone();
+                    let place = self.body.places.push(place);
+                    let access = self.body.semantics.accesses.push(AccessPlan {
+                        place,
+                        acquisition: expr.acquisition.unwrap_or(Acquisition::Copy),
+                    });
+                    return Some(self.emit_val(
+                        InstKind::Acquire(access),
+                        MirTy::Value(ty),
+                        expr.span,
+                    ));
+                }
                 let base_val = self.lower_expr(base)?;
-                let vp = match proj {
-                    Projection::Field(i) => ValueProjection::Field(*i),
-                    Projection::Column(i, _) => ValueProjection::Field(*i),
-                    Projection::BoxPayload => ValueProjection::Field(0),
-                    Projection::Index(_) => unreachable!(),
+                let Projection::Field(i) = proj else {
+                    unreachable!()
                 };
+                let vp = ValueProjection::Field(*i);
                 Some(self.emit_val(
                     InstKind::Project {
                         base: base_val,
@@ -1596,6 +1717,35 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 value,
                 cleanup,
             } => {
+                // `return f()?` forwards both variants unchanged when their
+                // cleanup paths agree. Keep the full result as the outgoing
+                // value so recursive tail calls don't unpack and rebuild it.
+                if *exit == Exit::ReturnOk
+                    && self.provider_stack.is_empty()
+                    && self.caller_projections.is_empty()
+                    && let Some(v) = value
+                    && let Expr::Propagate {
+                        value: inner,
+                        failure: None | Some(Exit::Fail),
+                        cleanup: on_error,
+                    } = &v.kind
+                    && on_error == cleanup
+                    // Equal steps can still observe the exit kind (e.g. GPU receipts).
+                    && cleanup.iter().all(|step| matches!(step,
+                        CleanupStep::ProtectOutgoing | CleanupStep::DropInitialized(_)))
+                    && matches!(inner.ty, Type::Result { .. })
+                    && self.env.resolve_type(&inner.ty) == self.body.return_ty
+                {
+                    let result = self.lower_expr(inner)?;
+                    self.lower_exit_transfer(
+                        cleanup,
+                        Exit::Return,
+                        Some(result),
+                        Some(&inner.ty),
+                        expr.span,
+                    );
+                    return None;
+                }
                 let payload = match value {
                     Some(v) => Some(self.lower_expr(v)?),
                     None => None,
@@ -1634,7 +1784,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         }
 
         let mir_ret = self.env.resolve_type(result_ty);
-        let mir_target = match target {
+        let mut mir_target = match target {
             CallTarget::Function(id, type_args) => MirCallTarget::Function {
                 id: *id,
                 type_args: type_args.iter().map(|t| self.env.resolve_type(t)).collect(),
@@ -1657,6 +1807,15 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             },
             CallTarget::Callable { callee, direct, .. } => {
                 let cv = self.lower_expr(callee)?;
+                if callee
+                    .ty
+                    .boxed_callable()
+                    .is_some_and(|sig| sig.mode != crate::checked::CallableMode::Once)
+                    && !matches!(callee.kind, Expr::Place(_))
+                    && self.temporaries.contains_key(&callee.id)
+                {
+                    self.spill_backing(callee, cv);
+                }
                 MirCallTarget::Callable {
                     callee: cv,
                     direct: *direct,
@@ -1680,28 +1839,64 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             CallTarget::Builtin(op) => MirCallTarget::Builtin(MirBuiltinOp::Checked(op.clone())),
             CallTarget::DynMethod {
-                trait_id,
-                method_index,
+                slot,
+                params,
+                strip_never_error,
                 ..
-            } => MirCallTarget::TraitMethod {
-                trait_id: *trait_id,
-                method_index: *method_index,
-                receiver_ty: mir_ret.clone(),
-                trait_args: Box::new([]),
-                fn_args: Box::new([]),
+            } => MirCallTarget::DynMethod {
+                slot: *slot,
+                params: params
+                    .iter()
+                    .map(|p| (p.intent, self.env.resolve_type(&p.ty)))
+                    .collect(),
+                strip_never_error: *strip_never_error,
             },
-            CallTarget::Erase(_) => {
-                // Stage 1 slice: evaluate argument and pass through.
-                if let Some(first) = args.first() {
-                    return self.lower_expr(&first.value);
-                }
-                return Some(self.emit_unit(span));
+            CallTarget::Erase(kind) => {
+                use crate::checked::Erasure;
+                MirCallTarget::Erase(match kind {
+                    Erasure::Reborrow => super::ErasureKind::Reborrow,
+                    Erasure::Native(i) => super::ErasureKind::Native(*i),
+                    Erasure::Concrete(_) | Erasure::Callable(_) => super::ErasureKind::Generic,
+                })
             }
         };
 
+        // Intrinsics have their own operand contracts. Atomic operations
+        // borrow storage just like calls through the native parameter ABI.
+        let borrow_inputs = match target {
+            CallTarget::Builtin(op) => {
+                matches!(op, BuiltinOp::Sync(crate::checked::SyncOp::Atomic(_)))
+            }
+            _ => true,
+        };
         let mut call_args = Vec::with_capacity(args.len());
         for arg in args {
             let val = match (&arg.value.ty, arg.acquisition) {
+                _ if arg.parameter == 2
+                    && matches!(
+                        target,
+                        CallTarget::Builtin(BuiltinOp::Map(
+                            crate::checked::MapOp::EntryOrInsert,
+                            _
+                        ))
+                    )
+                    && matches!(arg.value.kind, Expr::Call(CallTarget::Callable { .. }, _)) =>
+                {
+                    let Expr::Call(CallTarget::Callable { callee, direct, .. }, params) =
+                        &arg.value.kind
+                    else {
+                        unreachable!()
+                    };
+                    debug_assert!(params.is_empty());
+                    let CallTarget::Builtin(BuiltinOp::Map(_, dispatch)) = target else {
+                        unreachable!()
+                    };
+                    mir_target = MirCallTarget::Builtin(MirBuiltinOp::MapEntryFactory {
+                        dispatch: dispatch.map(|d| (d.hash, d.equal)),
+                        direct: *direct,
+                    });
+                    self.lower_expr(callee)?
+                }
                 (Type::Array { .. } | Type::List(_), Acquisition::Span | Acquisition::MutSpan) => {
                     let mp = self.materialize(&arg.value)?;
                     let elem = match &arg.value.ty {
@@ -1722,7 +1917,15 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                         arg.value.span,
                     )
                 }
-                (_, Acquisition::Mut) => {
+                (ty, acquisition)
+                    if acquisition == Acquisition::Mut
+                        || (borrow_inputs
+                            && matches!(
+                                acquisition,
+                                Acquisition::Read | Acquisition::MatchRead
+                            )
+                            && indirect_input(ParamIntent::Read, ty)) =>
+                {
                     let mp = self.materialize(&arg.value)?;
                     let pty = self.body.places[mp].ty.clone();
                     self.emit_val(
@@ -1890,15 +2093,28 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
     fn retain_read_argument(&mut self, arg: &CheckedArgument) {
         if matches!(arg.acquisition, Acquisition::Read | Acquisition::MatchRead)
-            && let Some(&CleanupAction::Release(value)) = self.temporaries.get(&arg.value.id)
+            && let Some(&(_, CleanupAction::Release(value))) = self.temporaries.get(&arg.value.id)
         {
             self.spill_backing(&arg.value, value);
         }
     }
 
     fn materialize(&mut self, e: &CheckedExpr) -> Option<PlaceId> {
-        if let Expr::Place(p) = &e.kind {
+        if let Expr::Place(p) = &e.kind
+            && e.acquisition != Some(Acquisition::Move)
+        {
             return self.lower_place(p);
+        }
+        // Preserve a single backing for a chain such as make().pair.left.
+        // Copying intermediate aggregates loses the selected field's move path.
+        if let Expr::Project(parent, projection) = &e.kind {
+            let base = self.materialize(parent)?;
+            let mut place = self.body.places[base].clone();
+            let mut path = place.projections.into_vec();
+            path.push(self.lower_projection(projection)?);
+            place.projections = path.into_boxed_slice();
+            place.ty = self.env.resolve_type(&e.ty);
+            return Some(self.body.places.push(place));
         }
         let value = self.lower_expr(e)?;
         Some(self.spill_backing(e, value))
@@ -1906,7 +2122,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
     fn spill_backing(&mut self, e: &CheckedExpr, value: ValueId) -> PlaceId {
         let place = self.spill_temp(value, e.span);
-        if let Some(action) = self.temporaries.get_mut(&e.id) {
+        if let Some((_, action)) = self.temporaries.get_mut(&e.id) {
             let root = self.body.places[place].root;
             *action = CleanupAction::Drop(root);
             self.backings.push((e.id, root));
@@ -1981,11 +2197,49 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
     }
 
     fn finish_fields(&mut self, p: &CheckedPattern, value: ValueId) {
+        // `..` does not bind the remaining fields, but the matched input
+        // still owns them. Include them in reverse declaration-order cleanup.
+        let record = match (&p.kind, &p.ty) {
+            (Pattern::Record(id, _), Type::Struct(_, args)) => {
+                Some((&self.program.structs[id.0].fields, args))
+            }
+            (Pattern::Variant(VariantId::Enum(id, index), _), Type::Enum(_, args)) => {
+                match &self.program.enums[id.0].variants[*index].payload {
+                    crate::checked::VariantPayload::Record(fields) => Some((fields, args)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let omitted: Vec<_> = record
+            .into_iter()
+            .flat_map(|(fields, args)| {
+                fields.iter().enumerate().map(move |(i, f)| {
+                    (
+                        i,
+                        CheckedPattern {
+                            kind: Pattern::Wildcard,
+                            span: p.span,
+                            ty: f.ty.substitute(args),
+                        },
+                    )
+                })
+            })
+            .collect();
         let fields: Vec<_> = match &p.kind {
             Pattern::Bind(_) => return,
             Pattern::Tuple(xs) => xs.iter().enumerate().collect(),
             Pattern::Record(_, xs) | Pattern::Variant(_, xs) => {
-                xs.iter().map(|(i, p)| (*i, p)).collect()
+                if omitted.is_empty() {
+                    xs.iter().map(|(i, p)| (*i, p)).collect()
+                } else {
+                    omitted
+                        .iter()
+                        .map(|(i, wild)| {
+                            (*i, xs.iter().find(|(j, _)| j == i).map_or(wild, |(_, p)| p))
+                        })
+                        .collect()
+                }
             }
             _ => {
                 self.emit_void(InstKind::Effect(ObligationOp::DropValue { value }), p.span);
@@ -2230,6 +2484,18 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         }
     }
 
+    fn read_range(&mut self, place: PlaceId, span: Span) -> ValueId {
+        let id = self.body.semantics.accesses.push(AccessPlan {
+            place,
+            acquisition: Acquisition::Copy,
+        });
+        self.emit_val(
+            InstKind::Acquire(id),
+            MirTy::Value(self.body.places[place].ty.clone()),
+            span,
+        )
+    }
+
     fn lower_loop(
         &mut self,
         loop_id: LoopId,
@@ -2242,6 +2508,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         if let CheckedLoopHead::Expanded(iterations) = head {
             let merge = self.new_block();
             for iter_block in iterations {
+                // Expanded visits reuse checked defer IDs with different bindings.
+                let saved_cleanup = std::mem::take(&mut self.cleanup_blocks);
                 let continuing = self.new_block();
                 self.loops.insert(
                     loop_id,
@@ -2255,6 +2523,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     self.emit_normal_cleanup(cleanup, span);
                     self.terminate(Terminator::Goto(Edge::goto(continuing)));
                 }
+                self.cleanup_blocks = saved_cleanup;
                 self.switch_to(continuing);
             }
             self.loops.remove(&loop_id);
@@ -2263,6 +2532,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             return Some(self.emit_unit(span));
         }
 
+        let before_loop = self.active_resumed_pending;
         let header = self.new_block();
         let body_bb = self.new_block();
         let continuing = self.new_block();
@@ -2308,7 +2578,10 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 partial_init: false,
             });
             self.emit_void(InstKind::Store(init_store), span);
-            Some((range_val, cursor_place, pattern.clone()))
+            // Resume switches can return here from distinct yield sites. The
+            // preheader's SSA range need not dominate every such continuation.
+            let range = self.spill_temp(range_val, span);
+            Some((range, cursor_place, pattern.clone()))
         } else {
             None
         };
@@ -2335,7 +2608,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 self.lower_condition(cond, body_bb, merge, span, body_bb)?;
             }
             CheckedLoopHead::For(..) => {
-                let (range_val, cursor_place, pattern) = range_state.as_ref().unwrap();
+                let (range, cursor_place, pattern) = range_state.as_ref().unwrap();
+                let range_val = &self.read_range(*range, span);
                 let load_id = self.body.semantics.accesses.push(AccessPlan {
                     place: *cursor_place,
                     acquisition: Acquisition::Copy,
@@ -2417,7 +2691,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         }
 
         self.switch_to(continuing);
-        if let Some((range_val, cursor_place, _)) = range_state {
+        if let Some((range, cursor_place, _)) = range_state {
+            let range_val = self.read_range(range, span);
             let load_id = self.body.semantics.accesses.push(AccessPlan {
                 place: cursor_place,
                 acquisition: Acquisition::Copy,
@@ -2498,6 +2773,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         }
 
         self.loops.remove(&loop_id);
+        self.active_resumed_pending = before_loop;
         self.switch_to(merge);
         Some(merge_param.unwrap_or_else(|| self.emit_unit(span)))
     }
@@ -2583,18 +2859,19 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let mut exit_routes: BTreeMap<Exit, u32> = BTreeMap::new();
         let mut route_payloads: BTreeMap<u32, Option<MirTy<E::Ty>>> = BTreeMap::new();
 
-        // Check if we are inside an enclosing provider activation whose PendingExit
-        // flows through a `yield` inside `caller_block`. If so, carry that outer
-        // PendingExit as the payload of this inner activation's Normal route so SSA
-        // dominance holds across both hit and miss paths!
+        // Either arm can resume the outer provider, but only a hit must carry
+        // that exit through the inner provider's cleanup before the join.
+        let caller_yields = count_yields_in_block(caller_block) > 0;
+        let else_yields = otherwise.is_some_and(|e| count_yields_in_expr(e) > 0);
         let enclosing_provider_pending = self
             .provider_stack
             .last()
             .filter(|pf| {
-                self.body.semantics.pending_specs[pf.pending_spec].has_representation()
-                    && count_yields_in_block(caller_block) > 0
+                (caller_yields || else_yields)
+                    && self.body.semantics.pending_specs[pf.pending_spec].has_representation()
             })
             .map(|pf| pf.pending_spec);
+        let caller_pending = enclosing_provider_pending.filter(|_| caller_yields);
 
         let miss_route = if can_miss {
             let idx = routes.len() as u32;
@@ -2610,7 +2887,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
         let normal_route = if can_fallthrough || (routes.is_empty() && early_exits.is_empty()) {
             let idx = routes.len() as u32;
-            let norm_payload = enclosing_provider_pending.map(MirTy::PendingExit);
+            let norm_payload = caller_pending.map(MirTy::PendingExit);
             routes.push(PendingRouteSpec {
                 route: PendingRoute::Normal,
                 payload_ty: norm_payload.clone(),
@@ -2631,6 +2908,13 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 } else {
                     Some(MirTy::Value(resolved))
                 }
+            });
+            // A void provider return after a nested yield still transports
+            // the outer caller's exit through the inner resume and cleanup.
+            let mir_payload = mir_payload.or_else(|| {
+                caller_pending
+                    .filter(|_| exit == Exit::Return)
+                    .map(MirTy::PendingExit)
             });
             routes.push(PendingRouteSpec {
                 route: PendingRoute::Exit(exit),
@@ -2658,7 +2942,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             fallible: func.result_header_err.is_some(),
             provider_entry: Edge::goto(provider_entry),
             pending_spec,
-            yield_site_count: yield_count.max(1),
+            yield_site_count: yield_count,
         });
         // Update binding local metadata to link it to this activation.
         self.body.locals[binding_local].kind = LocalKind::ProjectionBinding {
@@ -2818,9 +3102,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
         // If the provider body actually produced a different yield count than scanned, sync OpenPlan.
         let actual_yields = prov_frame.yield_resume_blocks.len() as u32;
-        if actual_yields > 0 {
-            self.body.semantics.opens[open_id].yield_site_count = actual_yields;
-        }
+        self.body.semantics.opens[open_id].yield_site_count = actual_yields;
 
         // 5. Lower caller_body (receiving yielded address as block parameter!).
         self.switch_to(caller_body_bb);
@@ -2856,7 +3138,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     exit: Exit::Return,
                     origin,
                 });
-                let carried_outer = enclosing_provider_pending.and_then(|outer_spec| {
+                let carried_outer = caller_pending.and_then(|outer_spec| {
                     self.active_resumed_pending
                         .filter(|&(s, _)| s == outer_spec)
                         .map(|(_, v)| v)
@@ -2963,62 +3245,28 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         // Lower Miss arm.
         if let Some(m_bb) = miss_arm_bb {
             self.switch_to(m_bb);
-            let outer_miss_arg = enclosing_provider_pending.map(|outer_spec| {
-                let outer_miss_route = self.body.semantics.pending_specs[outer_spec]
-                    .routes
-                    .iter()
-                    .position(|r| r.route == PendingRoute::Miss)
-                    .unwrap_or(0) as u32;
-                let origin = self.origin(span);
-                let site = self.body.semantics.exit_sites.push(ExitSite {
-                    exit: Exit::Return,
-                    origin,
-                });
-                self.emit_val(
-                    InstKind::BeginExit {
-                        site,
-                        spec: outer_spec,
-                        route_index: outer_miss_route,
-                        payload: None,
-                    },
-                    MirTy::PendingExit(outer_spec),
-                    span,
-                )
-            });
-            if func.result_header_err.is_some() {
-                let mut args = Vec::new();
-                if after_param.is_some() {
-                    args.push(
-                        prov_frame
-                            .finish_result_param
-                            .unwrap_or_else(|| self.emit_unit(span)),
-                    );
-                }
-                if let Some(oa) = outer_miss_arg {
-                    args.push(oa);
-                }
-                self.terminate(Terminator::Goto(Edge::with_args(after_bb, args)));
-                any_reaches_after = true;
+            // The hit and miss arms are siblings. A fallback can itself yield
+            // and resume with a caller exit, so select its pending value last.
+            self.active_resumed_pending = saved_resumed_pending;
+            let result = if func.result_header_err.is_some() {
+                after_param.map(|_| {
+                    prov_frame
+                        .finish_result_param
+                        .unwrap_or_else(|| self.emit_unit(span))
+                })
             } else if acc_info.always {
                 self.emit_trap("required accessor did not yield", span);
-            } else if let Some(else_e) = otherwise {
-                if let Some(ev) = self.lower_expr(else_e)
-                    && !self.terminated
-                {
-                    let mut args = Vec::new();
-                    if after_param.is_some() {
-                        args.push(ev);
-                    }
-                    if let Some(oa) = outer_miss_arg {
-                        args.push(oa);
-                    }
-                    self.terminate(Terminator::Goto(Edge::with_args(after_bb, args)));
-                    any_reaches_after = true;
-                }
+                None
             } else {
+                otherwise.and_then(|e| self.lower_expr(e))
+            };
+            if !self.terminated {
                 let mut args = Vec::new();
-                if let Some(oa) = outer_miss_arg {
-                    args.push(oa);
+                if let Some(v) = result.filter(|_| after_param.is_some()) {
+                    args.push(v);
+                }
+                if let Some(spec) = enclosing_provider_pending {
+                    args.push(self.provider_pending(spec, span));
                 }
                 self.terminate(Terminator::Goto(Edge::with_args(after_bb, args)));
                 any_reaches_after = true;
@@ -3028,7 +3276,11 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         // Lower Normal arm.
         if let Some(n_bb) = normal_arm_bb {
             self.switch_to(n_bb);
+            self.active_resumed_pending = saved_resumed_pending;
             let outer_norm_arg = enclosing_provider_pending.map(|outer_spec| {
+                if !caller_yields {
+                    return self.provider_pending(outer_spec, span);
+                }
                 let r_idx = normal_route.unwrap();
                 let p_inner = prov_frame
                     .finish_pending_param
@@ -3343,7 +3595,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 CleanupStep::EndCancelContext(id) => End(self.cancel_contexts[id]),
                 CleanupStep::RunDefer(id) => Defer(*id),
                 CleanupStep::ReleaseArgument(id) | CleanupStep::ReleaseGuardInput(id) => {
-                    let Some(&action) = self.temporaries.get(id) else {
+                    let Some(&(_, action)) = self.temporaries.get(id) else {
                         continue;
                     };
                     // A path-local SSA value cannot dominate the far side
@@ -3536,7 +3788,32 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let steps = if abandoned.is_empty() {
             steps
         } else {
-            abandoned.extend_from_slice(steps);
+            // Merge prepared owners and projection backings in reverse
+            // evaluation order. A moved field precedes its backing on exit,
+            // but a later argument's backing precedes both. Never reorder
+            // across a lexical cleanup or an accessor boundary.
+            let count = steps
+                .iter()
+                .take_while(|s| {
+                    matches!(
+                        s,
+                        CleanupStep::ProtectOutgoing
+                            | CleanupStep::ReleaseArgument(_)
+                            | CleanupStep::ReleaseGuardInput(_)
+                    )
+                })
+                .count();
+            abandoned.splice(..0, steps[..count].iter().cloned());
+            abandoned.sort_by_key(|step| {
+                std::cmp::Reverse(match step {
+                    CleanupStep::ReleaseArgument(id) | CleanupStep::ReleaseGuardInput(id) => self
+                        .temporaries
+                        .get(id)
+                        .map_or(0, |&(position, _)| position),
+                    _ => usize::MAX,
+                })
+            });
+            abandoned.extend_from_slice(&steps[count..]);
             &abandoned
         };
         let projection = steps.iter().find_map(|s| match s {
@@ -3635,11 +3912,14 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     .semantics
                     .exit_sites
                     .push(ExitSite { exit, origin });
-                let payload = payload.filter(|_| {
-                    self.body.semantics.pending_specs[spec].routes[route_index as usize]
-                        .payload_ty
-                        .is_some()
-                });
+                let payload = match self.body.semantics.pending_specs[spec].routes
+                    [route_index as usize]
+                    .payload_ty
+                {
+                    Some(MirTy::PendingExit(outer)) => Some(self.provider_pending(outer, span)),
+                    Some(_) => payload,
+                    None => None,
+                };
                 self.emit_val(
                     InstKind::BeginExit {
                         site,
@@ -3666,9 +3946,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             let pending_spec = pf.pending_spec;
             let mut args = Vec::new();
             if finish_pending.is_some() {
-                let pv = self
-                    .active_resumed_pending
-                    .map(|(_, v)| v)
+                let pv = payload
+                    .filter(|v| self.body.values[*v].ty == MirTy::PendingExit(pending_spec))
+                    .or_else(|| self.active_resumed_pending.map(|(_, v)| v))
                     .unwrap_or_else(|| {
                         let origin = self.origin(span);
                         let site = self

@@ -612,8 +612,8 @@ impl Native<'_> {
             .join("cgu")
     }
 
-    pub(crate) fn cgu_key(&self, mlir_hash: &str) -> String {
-        digest(&("cgu", &self.context, mlir_hash))
+    pub(crate) fn cgu_key(&self, ir_hash: &str) -> String {
+        digest(&("cgu", &self.context, ir_hash))
     }
 
     pub(crate) fn cgu_lookup(&self, key: &str, dest: &Path) -> bool {
