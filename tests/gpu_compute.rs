@@ -166,6 +166,15 @@ fn vulkan_tracks_ieee_f64_and_transfers_aggregate_arguments() {
 }
 
 #[test]
+fn nested_matches_simd_updates_and_boolean_ordering_on_device() {
+    let dir = fixture(include_str!("fixtures/device_control.vro"));
+    ok(cli(dir.path(), &["check", "main.vro"]));
+    if gpu_required() {
+        ok(cli(dir.path(), &["run", "main.vro"]));
+    }
+}
+
+#[test]
 fn simd_mask_queries_and_signed_wrapping_match_on_device() {
     let dir = fixture(include_str!("fixtures/simd_masks.vro"));
     ok(cli(dir.path(), &["check", "main.vro"]));

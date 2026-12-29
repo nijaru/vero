@@ -27,7 +27,7 @@ pub fn legalize_device_body(
 // view can change its elements but not the length stored in its descriptor.
 struct Facts {
     aliases: BTreeMap<ValueId, ValueId>,
-    stores: BTreeMap<LocalId, Vec<ValueId>>,
+    stores: BTreeMap<LocalId, Vec<(BlockId, usize, ValueId)>>,
     escaped: BTreeSet<LocalId>,
 }
 impl Facts {
@@ -37,13 +37,23 @@ impl Facts {
             stores: BTreeMap::new(),
             escaped: BTreeSet::new(),
         };
-        for s in b.semantics.stores.iter() {
-            if let StoreTarget::Place(p) = s.target {
+        for (bb, block) in b.blocks.iter_enumerated() {
+            for (idx, inst) in block.instructions.iter().enumerate() {
+                let InstKind::Store(id) = inst.kind else {
+                    continue;
+                };
+                let s = &b.semantics.stores[id];
+                let StoreTarget::Place(p) = s.target else {
+                    continue;
+                };
                 let place = &b.places[p];
                 if s.op.is_some() || !place.projections.is_empty() {
                     f.escaped.insert(place.root);
                 }
-                f.stores.entry(place.root).or_default().push(s.value);
+                f.stores
+                    .entry(place.root)
+                    .or_default()
+                    .push((bb, idx, s.value));
             }
         }
         let mut indexed_views = BTreeSet::new();
@@ -66,13 +76,14 @@ impl Facts {
             }
         }
         for &bb in dom.reverse_postorder() {
-            for i in &b.blocks[bb].instructions {
+            for (idx, i) in b.blocks[bb].instructions.iter().enumerate() {
                 if let (Some(v), InstKind::Acquire(a)) = (i.result, &i.kind) {
                     let p = &b.places[b.semantics.accesses[*a].place];
                     if p.projections.is_empty()
                         && !matches!(b.locals[p.root].kind, LocalKind::Param { .. })
                         && !f.escaped.contains(&p.root)
-                        && let Some([src]) = f.stores.get(&p.root).map(Vec::as_slice)
+                        && let Some([(store, pos, src)]) = f.stores.get(&p.root).map(Vec::as_slice)
+                        && dominates_use(&b.structure, dom, (*store, *pos), (bb, idx))
                     {
                         f.aliases.insert(v, f.source(*src));
                     }
@@ -84,6 +95,33 @@ impl Facts {
     fn source(&self, v: ValueId) -> ValueId {
         self.aliases.get(&v).copied().unwrap_or(v)
     }
+}
+
+fn dominates_use(
+    structure: &Structure,
+    dom: &Dominators,
+    (store, pos): (BlockId, usize),
+    (bb, idx): (BlockId, usize),
+) -> bool {
+    if store == bb {
+        return pos < idx;
+    }
+    if !dom.dominates(store, bb) {
+        return false;
+    }
+    let Structure::Structured(tree) = structure else {
+        return false;
+    };
+    for (&header, region) in &tree.markers {
+        if let Region::Loop { merge, .. } = region
+            && dom.dominates(header, bb)
+            && !dom.dominates(*merge, bb)
+            && !dom.dominates(store, header)
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn eval(op: BinaryOp, a: &MirConstantValue, b: &MirConstantValue) -> Option<MirConstantValue> {
@@ -267,16 +305,30 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
             && let Some(Region::Loop {
                 bound: LoopBound::Range | LoopBound::Static(_),
                 continuing,
+                merge,
                 ..
             }) = tree.markers.get(&bb)
             && let Some(local) = root(*index)
             && b.locals[local].kind == LocalKind::Temp
             && !f.escaped.contains(&local)
-            && let Some([init, next]) = f.stores.get(&local).map(Vec::as_slice)
+            && let Some([first, second]) = f.stores.get(&local).map(Vec::as_slice)
         {
-            number(*init).is_some()
-                && matches!(def(*next),Some(InstKind::Binary(BinaryOp::Add,x,one)) if root(*x)==Some(local) && number(*one)==Some(1))
-                && matches!(b.values[*next].kind,ValueKind::Inst{block,..} if dom.dominates(*continuing,block))
+            let ((pre, _, init), (latch, _, next)) = if dom.dominates(first.0, bb) {
+                (*first, *second)
+            } else {
+                (*second, *first)
+            };
+            let defined_in = |v, header| matches!(b.values[f.source(v)].kind, ValueKind::Inst { block, .. } if dom.dominates(header, block));
+            pre != bb
+                && dom.dominates(pre, bb)
+                && dom.dominates(bb, latch)
+                && dom.dominates(*continuing, latch)
+                && !dom.dominates(*merge, latch)
+                && number(init).is_some()
+                && defined_in(*index, bb)
+                && defined_in(next, *continuing)
+                && matches!(def(next), Some(InstKind::Binary(BinaryOp::Add, x, one))
+                    if defined_in(*x, bb) && root(*x) == Some(local) && number(*one) == Some(1))
         } else {
             false
         };
@@ -297,7 +349,11 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
             guards.push((yes.target, f.source(*index), limit));
         }
     }
-    let proven = |index: ValueId, dim: Option<u64>, view: Option<LocalId>, bb: BlockId| {
+    let proven = |index: ValueId,
+                  dim: Option<u64>,
+                  view: Option<LocalId>,
+                  bb: BlockId,
+                  pos: usize| {
         let idx = f.source(index);
         if let Some(n) = dim
             && (number(idx).is_some_and(|x| x < n)
@@ -306,8 +362,29 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
             return true;
         }
         guards.iter().any(|&(start, i, end)| {
-            if idx != i || !dom.dominates(start, bb) {
+            if !dom.dominates(start, bb) {
                 return false;
+            }
+            if idx != i {
+                // The range pattern binds the tested cursor on the true edge.
+                // It is not loop-invariant: transfer only this guard, and only
+                // when the binding dominates the read in this iteration.
+                let Some(local) = root(idx) else { return false };
+                let Some([(store, _, value)]) = f.stores.get(&local).map(Vec::as_slice) else {
+                    return false;
+                };
+                let ValueKind::Inst { block, .. } = b.values[idx].kind else {
+                    return false;
+                };
+                if f.escaped.contains(&local)
+                    || matches!(b.locals[local].kind, LocalKind::Param { .. })
+                    || f.source(*value) != i
+                    || !dom.dominates(start, *store)
+                    || *store == block
+                    || !dom.dominates(*store, block)
+                {
+                    return false;
+                }
             }
             if let Some(n) = dim {
                 return number(end).is_some_and(|limit| limit <= n);
@@ -327,8 +404,9 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
                 }
                 match f.stores.get(&local).map(Vec::as_slice) {
                     None => root(src) == Some(local),
-                    Some([v]) => {
-                        !matches!(b.locals[local].kind, LocalKind::Param { .. })
+                    Some([(store, idx, v)]) => {
+                        dominates_use(&b.structure, dom, (*store, *idx), (bb, pos))
+                            && !matches!(b.locals[local].kind, LocalKind::Param { .. })
                             && f.source(*v) == src
                     }
                     _ => false,
@@ -337,7 +415,7 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
         })
     };
     for &bb in dom.reverse_postorder() {
-        for i in &mut b.blocks[bb].instructions {
+        for (pos, i) in b.blocks[bb].instructions.iter_mut().enumerate() {
             let (base, index, flag) = match &mut i.kind {
                 InstKind::LoadIndex {
                     base,
@@ -363,12 +441,13 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
                 dimension(program, &p.ty),
                 p.projections.is_empty().then_some(p.root),
                 bb,
+                pos,
             );
         }
     }
     for p in b.places.iter_mut() {
         let mut ty = &b.locals[p.root].ty;
-        let mut tile_cols = None;
+        let mut tile_row = None;
         for (pos, proj) in p.projections.iter_mut().enumerate() {
             match proj {
                 PlaceProjection::Field(i) => {
@@ -389,18 +468,24 @@ fn prove(program: &CheckedProgram, b: &mut DeviceBody, f: &Facts, dom: &Dominato
                             block
                         }
                     };
+                    if let Some((cols, elem)) = tile_row.take() {
+                        *proven_in_bounds |= proven(*index, Some(cols), None, bb, 0);
+                        ty = elem;
+                        continue;
+                    }
                     *proven_in_bounds |= proven(
                         *index,
-                        tile_cols.take().or_else(|| dimension(program, ty)),
+                        dimension(program, ty),
                         (pos == 0).then_some(p.root),
                         bb,
+                        0,
                     );
                     ty = match ty {
                         Type::Array { elem, .. } | Type::Simd(elem, _) => elem,
                         _ => match program.gpu.descriptor(ty) {
                             Some((GpuType::Tile, [elem, _, cols])) => {
-                                tile_cols = Some(cols.array_length());
-                                elem
+                                tile_row = Some((cols.array_length(), elem));
+                                continue;
                             }
                             Some((_, [elem, ..])) => elem,
                             _ => break,
@@ -534,6 +619,123 @@ mod tests {
             assert!(matches!(inst[n].kind, InstKind::Binary(BinaryOp::Add, ..)));
         }
     }
+    fn local(b: &mut DeviceBody, ty: Type) -> LocalId {
+        b.locals.push(Local {
+            name: "temp".into(),
+            ty,
+            kind: LocalKind::Temp,
+            mutable: true,
+            borrowed: false,
+            checked_local: None,
+            origin: OriginId(0),
+        })
+    }
+
+    #[test]
+    fn loop_carried_read_cannot_borrow_a_future_constant() {
+        let program = CheckedProgram::default();
+        let mut b = body();
+        let root = local(&mut b, Type::Int);
+        let place = b.places.push(Place {
+            root,
+            ty: Type::Int,
+            projections: Box::new([]),
+        });
+        let access = b.semantics.accesses.push(AccessPlan {
+            place,
+            acquisition: Acquisition::Copy,
+        });
+        let zero = literal(&mut b, Type::Int, Int(0));
+        let before = emit(&mut b, InstKind::Acquire(access), MirTy::Value(Type::Int));
+        let store = b.semantics.stores.push(StorePlan {
+            target: StoreTarget::Place(place),
+            value: zero,
+            op: None,
+            partial_init: false,
+        });
+        let id = b.next_inst_id();
+        b.blocks[b.entry].instructions.push(Inst {
+            id,
+            kind: InstKind::Store(store),
+            origin: OriginId(0),
+            result: None,
+        });
+        let after = emit(&mut b, InstKind::Acquire(access), MirTy::Value(Type::Int));
+        b.blocks[b.entry].terminator = Terminator::Goto(Edge::goto(b.entry));
+        let xs = local(
+            &mut b,
+            Type::Array {
+                elem: Box::new(Type::Int),
+                len: Box::new(Type::const_integer(1)),
+            },
+        );
+        for index in [before, after] {
+            b.places.push(Place {
+                root: xs,
+                ty: Type::Int,
+                projections: Box::new([PlaceProjection::Index {
+                    index,
+                    proven_in_bounds: false,
+                }]),
+            });
+        }
+        let dom = Dominators::compute(&b);
+        let f = Facts::collect(&program, &b, &dom);
+        assert_eq!(f.source(before), before);
+        assert_eq!(f.source(after), zero);
+        prove(&program, &mut b, &f, &dom);
+        assert_eq!(projection_flags(&b), [false, true]);
+    }
+
+    fn projection_flags(b: &DeviceBody) -> Vec<bool> {
+        b.places
+            .iter()
+            .flat_map(|p| &p.projections)
+            .filter_map(|part| match part {
+                PlaceProjection::Index {
+                    proven_in_bounds, ..
+                } => Some(*proven_in_bounds),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tile_row_preserves_the_element_array_dimension() {
+        let mut p = CheckedProgram::default();
+        let mut b = body();
+        let array = Type::Array {
+            elem: Box::new(Type::Int),
+            len: Box::new(Type::const_integer(4)),
+        };
+        p.gpu.types.insert(
+            StructId(0),
+            (
+                GpuType::Tile,
+                vec![array, Type::const_integer(2), Type::const_integer(3)],
+            ),
+        );
+        let root = local(&mut b, Type::Struct(StructId(0), vec![]));
+        for indices in [[1, 2, 3], [2, 3, 4]] {
+            let projections = indices.map(|n| PlaceProjection::Index {
+                index: literal(&mut b, Type::Int, Int(n)),
+                proven_in_bounds: false,
+            });
+            b.places.push(Place {
+                root,
+                ty: Type::Int,
+                projections: Box::new(projections),
+            });
+        }
+        let dom = Dominators::compute(&b);
+        let facts = Facts::collect(&p, &b, &dom);
+        prove(&p, &mut b, &facts, &dom);
+        assert_eq!(
+            projection_flags(&b),
+            [true, true, true, false, false, false]
+        );
+    }
+
     #[test]
     fn range_proofs_require_both_bounds() {
         use crate::{checked, diag::SourceMap, hir, pkg, util::TempDir};
@@ -565,28 +767,56 @@ mod tests {
             &ConcreteTypeEnv::new(&program),
             program.entry.unwrap(),
         );
-        let after = legalize_device_body(&program, &before).unwrap();
-        assert_eq!(before.0.structure, after.0.structure);
-        let mut flags = Vec::new();
-        for p in after.0.places.iter() {
-            for part in &p.projections {
-                if let PlaceProjection::Index {
-                    proven_in_bounds, ..
-                } = part
-                {
-                    flags.push(*proven_in_bounds);
+        // Semantic table allocation order is not execution order. Swap the
+        // first cursor's store records without changing the instructions.
+        let mut before = before;
+        let b = &mut before.0;
+        let dom = Dominators::compute(b);
+        let facts = Facts::collect(&program, b, &dom);
+        let stores = facts.stores.values().find(|s| s.len() == 2).unwrap();
+        let ids = stores
+            .iter()
+            .map(|&(bb, i, _)| match b.blocks[bb].instructions[i].kind {
+                InstKind::Store(s) => s,
+                _ => unreachable!(),
+            })
+            .collect::<Vec<_>>();
+        let (a, z) = (ids[0], ids[1]);
+        let first = b.semantics.stores[a].clone();
+        b.semantics.stores[a] = b.semantics.stores[z].clone();
+        b.semantics.stores[z] = first;
+        for i in b.blocks.iter_mut().flat_map(|bb| &mut bb.instructions) {
+            if let InstKind::Store(s) = &mut i.kind {
+                if *s == a {
+                    *s = z;
+                } else if *s == z {
+                    *s = a;
                 }
             }
         }
-        for i in after.0.blocks.iter().flat_map(|bb| &bb.instructions) {
-            if let InstKind::LoadIndex {
-                proven_in_bounds, ..
-            } = i.kind
-            {
-                flags.push(proven_in_bounds);
+        let after = legalize_device_body(&program, &before).unwrap();
+        assert_eq!(before.0.structure, after.0.structure);
+        let flags = |body: &DeviceBody| {
+            let mut flags = projection_flags(body);
+            for i in body.blocks.iter().flat_map(|bb| &bb.instructions) {
+                if let InstKind::LoadIndex {
+                    proven_in_bounds, ..
+                } = i.kind
+                {
+                    flags.push(proven_in_bounds);
+                }
             }
-        }
-        assert_eq!(flags, [true, false, false]);
+            flags
+        };
+        assert_eq!(flags(&after.0), [true, false, false]);
+        // Same constant and increment, but the init no longer dominates the
+        // first test. A value-only inspection would still certify this range.
+        let (pre, pos, _) = stores[0];
+        let latch = stores[1].0;
+        let init = before.0.blocks[pre].instructions.remove(pos);
+        before.0.blocks[latch].instructions.insert(0, init);
+        let unproven = legalize_device_body(&program, &before).unwrap();
+        assert_eq!(flags(&unproven.0), [false; 3]);
     }
 
     #[test]

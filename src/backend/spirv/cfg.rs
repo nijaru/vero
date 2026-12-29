@@ -13,12 +13,30 @@ type DeviceBody = mir::Body<Type, Specialized>;
 struct Frame<'a> {
     body: &'a DeviceBody,
     labels: IndexVec<BlockId, Id>,
+    dom: Dominators,
+    current: BlockId,
+    descriptors: BTreeMap<LocalId, BlockId>,
     locals: IndexVec<LocalId, Place>,
     values: IndexVec<ValueId, Val>,
     params: BTreeMap<ValueId, Id>,
     environments: Vec<Vec<Val>>,
 }
 impl Frame<'_> {
+    fn bind_static(&mut self, local: LocalId, value: Val, span: Span) -> Result<()> {
+        // Static descriptors have no slot or runtime phi. Emission order is
+        // not a reaching-definition analysis: require one immutable identity.
+        if matches!(value, Val::View(_) | Val::Tile(_) | Val::Row(..)) {
+            match self.locals[local] {
+                Place::Static(Val::Void) => {
+                    self.descriptors.insert(local, self.current);
+                }
+                Place::Static(old) if old == value => return Ok(()),
+                _ => return Err(unsupported(span)),
+            }
+        }
+        self.locals[local] = Place::Static(value);
+        Ok(())
+    }
     fn address(&self, v: ValueId, span: Span) -> Result<PlaceId> {
         match self.values[v] {
             Val::Address(id) => Ok(id),
@@ -102,6 +120,9 @@ impl Body<'_, '_> {
         let mut f = Frame {
             body,
             labels: IndexVec::new(),
+            dom: Dominators::compute(body),
+            current: body.entry,
+            descriptors: BTreeMap::new(),
             locals: IndexVec::new(),
             values: IndexVec::new(),
             params: BTreeMap::new(),
@@ -168,7 +189,7 @@ impl Body<'_, '_> {
     fn emit_blocks(&mut self, f: &mut Frame<'_>, tree: &RegionTree) -> Result<()> {
         let body = f.body;
         self.jump(f.labels[body.entry]);
-        let dom = Dominators::compute(body);
+        let order = f.dom.reverse_postorder().to_vec();
         let inherited = self.loop_depth;
         let loops = tree
             .markers
@@ -180,13 +201,58 @@ impl Body<'_, '_> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        // Nested pattern failures share a MIR continuation. Route each failure
+        // through the innermost enclosing merge, then out one level at a time.
+        struct Join {
+            header: BlockId,
+            label: Id,
+            next: Id,
+        }
+        let mut joins = BTreeMap::<BlockId, Vec<Join>>::new();
+        for &h in &order {
+            if let Some(&Region::Selection { merge }) = tree.markers.get(&h)
+                && !loops.iter().any(|&(header, c, m)| {
+                    (merge == c || merge == m)
+                        && f.dom.dominates(header, h)
+                        && !f.dom.dominates(m, h)
+                })
+            {
+                let chain = joins.entry(merge).or_default();
+                let parent = chain
+                    .iter()
+                    .rev()
+                    .find(|outer| f.dom.dominates(outer.header, h));
+                let next = parent.map_or(f.labels[merge], |outer| outer.label);
+                let id = if chain.is_empty() && f.dom.dominates(h, merge) {
+                    next
+                } else {
+                    self.m.id()
+                };
+                chain.push(Join {
+                    header: h,
+                    label: id,
+                    next,
+                });
+            }
+        }
         let mut latches = BTreeMap::new();
-        for &bb in dom.reverse_postorder() {
+        for &bb in &order {
+            f.current = bb;
+            if let Some(chain) = joins.get(&bb) {
+                for join in chain.iter().rev() {
+                    if join.label != join.next {
+                        self.label(join.label);
+                        self.jump(join.next);
+                    }
+                }
+            }
             let block = &body.blocks[bb];
             let enclosing = loops
                 .iter()
-                .filter(|&&(h, _, m)| dom.dominates(h, bb) && !dom.dominates(m, bb));
-            self.loop_depth = inherited + enclosing.clone().count();
+                .filter(|&&(h, _, m)| f.dom.dominates(h, bb) && !f.dom.dominates(m, bb));
+            self.loop_depth = inherited + enclosing.count();
+            let marker = tree.markers.get(&bb);
+
             self.label(f.labels[bb]);
             for &v in &block.params {
                 if let Some(&slot) = f.params.get(&v) {
@@ -202,32 +268,48 @@ impl Body<'_, '_> {
                     f.values[v] = result;
                 }
             }
-            // Arguments are already SSA snapshots. Parallel copies cannot
-            // overwrite a source, even on the back edge.
-            for edge in block.terminator.edges(&body.semantics) {
+            let label = |b| {
+                joins
+                    .get(&b)
+                    .and_then(|chain| chain.iter().rev().find(|j| f.dom.dominates(j.header, bb)))
+                    .map_or(f.labels[b], |j| j.label)
+            };
+            // Snapshot all sources before assigning any destination (including
+            // static parameters). A conditional copy belongs to its edge only.
+            let split = matches!(
+                block.terminator,
+                Terminator::Branch { .. } | Terminator::SwitchVariant { .. }
+            );
+            let mut trampolines = Vec::new();
+            let mut bindings = Vec::new();
+            let mut target = |s: &mut Self, edge: &mir::Edge, dest: Id| -> Result<Id> {
+                let mut copies = Vec::new();
                 for (&v, &arg) in body.blocks[edge.target].params.iter().zip(&edge.arguments) {
                     if let Some(&slot) = f.params.get(&v) {
-                        self.store(slot, f.values[arg].data(self.span)?);
+                        copies.push((slot, f.values[arg].data(s.span)?));
                     } else {
-                        // Descriptor identities have no runtime representation.
-                        // Never silently pick the last binding at a join.
-                        if !matches!(f.values[v], Val::Void) && f.values[v] != f.values[arg] {
-                            return Err(unsupported(self.span));
-                        }
-                        f.values[v] = f.values[arg];
+                        bindings.push((v, f.values[arg]));
                     }
                 }
-            }
-            let label = |b| f.labels[b];
-            let marker = tree.markers.get(&bb);
+                if split && !edge.arguments.is_empty() {
+                    let id = s.m.id();
+                    trampolines.push((id, copies, dest));
+                    Ok(id)
+                } else {
+                    for (slot, value) in copies {
+                        s.store(slot, value);
+                    }
+                    Ok(dest)
+                }
+            };
             let merge = |s: &mut Self| match marker {
                 Some(Region::Loop {
                     continuing, merge, ..
                 }) => s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]),
                 Some(Region::Selection { merge })
-                    if !enclosing
-                        .clone()
-                        .any(|&(_, c, m)| *merge == c || *merge == m) =>
+                    if joins
+                        .get(merge)
+                        .is_some_and(|chain| chain.iter().any(|j| j.header == bb)) =>
                 {
                     s.raw(Op::SelectionMerge, &[label(*merge), 0])
                 }
@@ -237,38 +319,39 @@ impl Body<'_, '_> {
                 // A match starts with a single edge into a chain of tests.
                 // A one-case switch lets successful arms break out of nested
                 // selections to the enclosing match merge.
-                Terminator::Goto(e) if matches!(marker, Some(Region::Selection { .. })) => {
-                    let zero = self.m.u(0);
-                    merge(self);
-                    self.terminate(Op::Switch, &[zero, label(e.target)]);
-                }
-                Terminator::Goto(e) if latches.contains_key(&bb) => {
-                    let (latch, done, exit) = latches[&bb];
-                    self.jump(latch);
-                    self.label(latch);
-                    self.branch(done, exit, label(e.target));
-                }
                 Terminator::Goto(e) => {
-                    if matches!(marker, Some(Region::Loop { .. })) {
+                    let dest = target(self, e, label(e.target))?;
+                    if matches!(marker, Some(Region::Selection { .. })) {
+                        let zero = self.m.u(0);
                         merge(self);
+                        self.terminate(Op::Switch, &[zero, dest]);
+                    } else if let Some(&(latch, done, exit)) = latches.get(&bb) {
+                        self.jump(latch);
+                        self.label(latch);
+                        self.branch(done, exit, dest);
+                    } else {
+                        merge(self);
+                        self.jump(dest);
                     }
-                    self.jump(label(e.target));
                 }
                 Terminator::Branch { condition, yes, no } => {
                     let cond = f.values[*condition].data(self.span)?;
                     // MIR ranges exit before incrementing the inclusive end.
                     // Both paths must reach the single SPIR-V back-edge block;
                     // keep the increment conditional and defer only the exit.
+                    let no_label = target(self, no, label(no.target))?;
                     if let Terminator::Goto(back) = &body.blocks[no.target].terminator
                         && loops.contains(&(back.target, bb, yes.target))
                     {
                         let latch = self.m.id();
                         latches.insert(no.target, (latch, cond, label(yes.target)));
+                        let done = target(self, yes, latch)?;
                         self.raw(Op::SelectionMerge, &[latch, 0]);
-                        self.branch(cond, latch, label(no.target));
+                        self.branch(cond, done, no_label);
                     } else {
+                        let yes_label = target(self, yes, label(yes.target))?;
                         merge(self);
-                        self.branch(cond, label(yes.target), label(no.target));
+                        self.branch(cond, yes_label, no_label);
                     }
                 }
                 Terminator::SwitchVariant {
@@ -277,15 +360,14 @@ impl Body<'_, '_> {
                     default,
                 } => {
                     let tag = self.extract(f.values[*value].data(self.span)?, 0, &Type::U32)?;
-                    let fallback = default
-                        .as_ref()
-                        .map_or_else(|| self.m.id(), |e| label(e.target));
+                    let fallback = match default {
+                        Some(e) => target(self, e, label(e.target))?,
+                        None => self.m.id(),
+                    };
                     let mut words = vec![tag, fallback];
                     for a in arms {
-                        words.extend([
-                            super::super::layout::variant_tag(a.variant),
-                            label(a.edge.target),
-                        ]);
+                        let dest = target(self, &a.edge, label(a.edge.target))?;
+                        words.extend([super::super::layout::variant_tag(a.variant), dest]);
                     }
                     merge(self);
                     self.terminate(Op::Switch, &words);
@@ -302,22 +384,44 @@ impl Body<'_, '_> {
                     let [arm] = &*body.semantics.dispatches[*d].arms else {
                         return Err(unsupported(self.span));
                     };
-                    self.jump(label(arm.edge.target));
+                    let dest = target(self, &arm.edge, label(arm.edge.target))?;
+                    self.jump(dest);
                 }
                 Terminator::Unreachable | Terminator::Trap(_) => {
                     self.terminate(Op::Unreachable, &[])
                 }
                 _ => return Err(unsupported(self.span)),
             }
+            for (v, value) in bindings {
+                if !matches!(f.values[v], Val::Void) && f.values[v] != value {
+                    return Err(unsupported(self.span));
+                }
+                f.values[v] = value;
+            }
+            for (id, copies, dest) in trampolines {
+                self.label(id);
+                for (slot, value) in copies {
+                    self.store(slot, value);
+                }
+                self.jump(dest);
+            }
         }
         // A return in every arm can leave a declared merge unreachable.
         for (bb, &id) in f.labels.iter_enumerated() {
-            if !dom.is_reachable(bb) {
+            if !f.dom.is_reachable(bb) {
+                if let Some(chain) = joins.get(&bb) {
+                    for join in chain {
+                        if join.label != id {
+                            self.label(join.label);
+                            self.terminate(Op::Unreachable, &[]);
+                        }
+                    }
+                }
                 self.label(id);
                 // Even an unconditional break needs a structural back edge.
                 if let Some(&(header, _, _)) = loops
                     .iter()
-                    .find(|&&(h, c, _)| c == bb && dom.is_reachable(h))
+                    .find(|&&(h, c, _)| c == bb && f.dom.is_reachable(h))
                 {
                     self.jump(f.labels[header]);
                 } else {
@@ -418,7 +522,7 @@ impl Body<'_, '_> {
                 };
                 let p = &b.places[id];
                 if p.projections.is_empty() && matches!(f.locals[p.root], Place::Static(_)) {
-                    f.locals[p.root] = Place::Static(f.values[s.value]);
+                    f.bind_static(p.root, f.values[s.value], span)?;
                     return Ok(Val::Void);
                 }
                 let p = self.place(f, id)?;
@@ -519,6 +623,11 @@ impl Body<'_, '_> {
     fn place(&mut self, f: &Frame<'_>, id: PlaceId) -> Result<Place> {
         let p = &f.body.places[id];
         let mut ty = &f.body.locals[p.root].ty;
+        if let Some(&def) = f.descriptors.get(&p.root)
+            && !f.dom.dominates(def, f.current)
+        {
+            return Err(unsupported(self.span));
+        }
         let mut place = f.locals[p.root];
         for part in &p.projections {
             let (field, variant) = match *part {
@@ -637,5 +746,82 @@ impl Body<'_, '_> {
             }
         }
         n
+    }
+}
+
+#[test]
+fn static_descriptors_require_one_dominating_identity() {
+    use mir::{Block, BodyOwner, Edge, Local, OriginId};
+    let mut b = DeviceBody::new(
+        BodyOwner::Function {
+            id: FnId(0),
+            name: "views".into(),
+        },
+        Type::Void,
+        0,
+    );
+    let span = Span {
+        file: crate::diag::FileId(0),
+        start: 0,
+        end: 0,
+    };
+    let empty = Block {
+        params: vec![],
+        instructions: vec![],
+        terminator: Terminator::Return(None),
+    };
+    b.blocks.push(empty.clone());
+    let arm = b.blocks.push(empty.clone());
+    let join = b.blocks.push(empty);
+    b.blocks[b.entry].terminator = Terminator::Branch {
+        condition: ValueId(0),
+        yes: Edge::goto(arm),
+        no: Edge::goto(join),
+    };
+    b.blocks[arm].terminator = Terminator::Goto(Edge::goto(join));
+    let mut p = CheckedProgram::default();
+    let mut places = Vec::new();
+    for kind in [GpuType::Span, GpuType::Tile, GpuType::TileRow] {
+        let id = crate::checked::StructId(places.len());
+        p.gpu.types.insert(id, (kind, vec![Type::Int]));
+        let ty = Type::Struct(id, vec![]);
+        let root = b.locals.push(Local {
+            name: "d".into(),
+            ty: ty.clone(),
+            kind: LocalKind::Temp,
+            mutable: true,
+            borrowed: false,
+            checked_local: None,
+            origin: OriginId(0),
+        });
+        places.push(b.places.push(mir::Place {
+            root,
+            ty,
+            projections: Box::new([]),
+        }));
+    }
+    let mir = MirModule::default();
+    let mut m = Module::new(&p, &mir);
+    let mut emitter = Body::new(&mut m, [1, 1], span, 0);
+    let mut frame = emitter.frame(&b, &[]).unwrap();
+    let descriptors = |i| {
+        let tile = Tile { var: 1, base: i };
+        [
+            Val::View(View {
+                binding: i,
+                writable: false,
+            }),
+            Val::Tile(tile),
+            Val::Row(tile, i),
+        ]
+    };
+    for ((place, value), other) in places.into_iter().zip(descriptors(2)).zip(descriptors(3)) {
+        let local = b.places[place].root;
+        frame.current = arm;
+        frame.bind_static(local, value, span).unwrap();
+        assert!(emitter.place(&frame, place).is_ok());
+        frame.current = join;
+        assert!(emitter.place(&frame, place).is_err());
+        assert!(frame.bind_static(local, other, span).is_err());
     }
 }

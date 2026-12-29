@@ -65,6 +65,7 @@ mod calls;
 mod derive;
 mod erasure;
 mod graph;
+pub(crate) use graph::callees;
 mod instance;
 
 mod hash;

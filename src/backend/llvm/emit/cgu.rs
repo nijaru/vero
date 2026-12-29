@@ -5,8 +5,8 @@ use crate::checked::*;
 use crate::diag::Result;
 use crate::diag::SourceMap;
 use crate::mir::{
-    Body, InstKind, MirBuiltinOp, MirCallTarget, MirConstantValue, MirModule, PlaceProjection,
-    Specialized, Terminator,
+    Body, InstKind, MirBuiltinOp, MirCallTarget, MirModule, PlaceProjection, Specialized,
+    Terminator,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -135,41 +135,69 @@ fn stable_fn_symbols(program: &CheckedProgram, sources: &SourceMap) -> Vec<Strin
     symbols
 }
 
-fn collect_callee(id: FnId, out: &mut BTreeSet<usize>, count: usize) {
-    if id.0 < count {
-        out.insert(id.0);
-    }
-}
-
 pub(super) fn call_graph(mir: &Module, count: usize) -> Vec<BTreeSet<usize>> {
     let mut edges = vec![BTreeSet::new(); count];
     for id in &mir.host_functions {
         let body = &mir.functions[id].0;
-        let mut add = |callee| collect_callee(callee, &mut edges[id.0], count);
-        for call in body.semantics.calls.iter() {
-            match call.target {
-                MirCallTarget::Function { id, .. }
-                | MirCallTarget::Callable {
-                    direct: Some(id), ..
-                } => add(id),
-                _ => {}
-            }
-        }
-        for inst in body.blocks.iter().flat_map(|b| &b.instructions) {
-            match inst.kind {
-                InstKind::Spawn { direct, .. } => add(direct),
-                InstKind::Constant(c) => {
-                    if let MirConstantValue::FunctionAddress { id, .. } =
-                        body.semantics.constants[c].value
-                    {
-                        add(id)
-                    }
-                }
-                _ => {}
-            }
-        }
+        let callees = crate::lower::callees(body, &mut BTreeSet::new());
+        edges[id.0].extend(callees.intersection(&mir.host_functions).map(|f| f.0));
     }
     edges
+}
+
+#[test]
+fn builtin_callbacks_and_dispatch_are_host_edges() {
+    use crate::mir::{BodyOwner, CallPlan, StructuredBody};
+    let mut mir = Module::default();
+    for i in 0..=6 {
+        let id = FnId(i);
+        mir.functions.insert(
+            id,
+            StructuredBody(Body::new(
+                BodyOwner::Function {
+                    id,
+                    name: format!("f{i}"),
+                },
+                Type::Void,
+                0,
+            )),
+        );
+        if i != 6 {
+            mir.host_functions.insert(id);
+        }
+    }
+    let calls = &mut mir.functions.get_mut(&FnId(0)).unwrap().0.semantics.calls;
+    for op in [
+        BuiltinOp::Traverse {
+            intent: ParamIntent::Read,
+            visit: Some(FnId(1)),
+        },
+        BuiltinOp::HashTraverse {
+            item: EntryVisit::Pair,
+            intent: ParamIntent::Read,
+            visit: Some(FnId(2)),
+        },
+        BuiltinOp::SimdChunksVisit {
+            mutable: false,
+            width: 4,
+            visit: Some(FnId(3)),
+        },
+        BuiltinOp::Map(
+            MapOp::Contains,
+            Some(MapDispatch {
+                hash: FnId(4),
+                equal: FnId(5),
+            }),
+        ),
+        BuiltinOp::DisplayScalar(Some(FnId(6))),
+    ] {
+        calls.push(CallPlan {
+            target: MirCallTarget::Builtin(MirBuiltinOp::Checked(op)),
+            args: Box::new([]),
+            return_ty: Type::Void,
+        });
+    }
+    assert_eq!(call_graph(&mir, 7)[0], BTreeSet::from([1, 2, 3, 4, 5]));
 }
 
 // An opaque call taking a local by address can keep its stack frame live

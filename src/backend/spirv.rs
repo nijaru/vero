@@ -1090,6 +1090,15 @@ impl Body<'_, '_> {
             };
             return self.strict(op, ty, ty, &[a, b]);
         }
+        if *ty == Type::Bool && matches!(op, Lt | Le | Gt | Ge) {
+            let (x, y) = if matches!(op, Lt | Le) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            let not_x = self.unary(UnaryOp::Not, ty, x)?;
+            return self.binary(if matches!(op, Lt | Gt) { And } else { Or }, ty, not_x, y);
+        }
         let inst = match (op, signed(ty), *ty == Type::Bool) {
             (And, ..) => Op::LogicalAnd,
             (Or, ..) => Op::LogicalOr,
@@ -1208,7 +1217,9 @@ impl Body<'_, '_> {
                     .collect(),
             );
             let st = self.m.ty(&t, span)?;
-            args.push(if v == variant {
+            // Lavapipe rejects a zero-operand OpCompositeConstruct. Empty
+            // payloads have the same representation as inactive ones.
+            args.push(if v == variant && !payload.is_empty() {
                 self.op(Op::CompositeConstruct, st, payload)
             } else {
                 self.m.zero(st)
@@ -1975,6 +1986,10 @@ mod tests {
     use std::{fs, path::Path, process::Command};
 
     fn checked(path: &Path) -> lower::NativeProgram {
+        checked_with_sources(path).0
+    }
+
+    fn checked_with_sources(path: &Path) -> (lower::NativeProgram, SourceMap) {
         let target = pkg::Target {
             os: "linux",
             arch: "x86_64",
@@ -1991,7 +2006,7 @@ mod tests {
         let mut sources = SourceMap::default();
         let hir = hir::build(&graph, &mut sources).unwrap();
         let program = checked::check_package(&hir, &graph).unwrap();
-        lower::specialize(&program).unwrap()
+        (lower::specialize(&program).unwrap(), sources)
     }
 
     fn inspect<'a>(name: &str, words: &'a [u32], shape: [u32; 2]) -> Vec<(u32, &'a [u32])> {
@@ -2214,6 +2229,157 @@ fn main() -> ! gpu.Error {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn same_target_edge_arguments_are_selected_before_stores() {
+        use crate::mir::{Edge, InstKind, MirTy, Region, Structure, Terminator, VariantEdge};
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        fs::write(
+            &path,
+            r#"import std.compute
+portable fn pick(x: int) -> int {
+    let a = 10
+    let b = 20
+    let opt: Option[int] = if x == 0 { Some(x) } else { None }
+    return if x == 0 { a } else { b }
+}
+fn main() -> ! compute.Error {
+    let Some(target) = compute.accelerator() else { trap() }
+    let input = compute.Tensor.from_span([0, 1])?
+    let out = compute.map_to_host(target, input, pick)?
+    assert(out[0] == 10 and out[1] == 20)
+}
+"#,
+        )
+        .unwrap();
+        for switch in [false, true] {
+            let (mut native, sources) = checked_with_sources(&path);
+            let p = &native.checked;
+            let id = FnId(p.functions.iter().position(|f| f.name == "pick").unwrap());
+            let b = &mut native.mir.functions.get_mut(&id).unwrap().0;
+            // Collapse the second diamond into two argument-carrying edges.
+            let (header, opt) = b
+                .blocks
+                .iter_enumerated()
+                .find_map(|(bb, block)| {
+                    block
+                        .params
+                        .iter()
+                        .find(|&&v| matches!(b.values[v].ty, MirTy::Value(Type::Option(_))))
+                        .map(|&v| (bb, v))
+                })
+                .unwrap();
+            let Structure::Structured(tree) = &b.structure else {
+                unreachable!()
+            };
+            let Region::Selection { merge } = tree.markers[&header] else {
+                unreachable!()
+            };
+            let Terminator::Branch { condition, .. } = b.blocks[header].terminator else {
+                unreachable!()
+            };
+            let edge = |n| {
+                let value = b.blocks[b.entry]
+                    .instructions
+                    .iter()
+                    .find_map(|i| match i.kind {
+                        InstKind::Constant(c)
+                            if b.semantics.constants[c].value == Literal::Int(n) =>
+                        {
+                            i.result
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                Edge::with_args(merge, [value])
+            };
+            let (yes, no) = (edge(10), edge(20));
+            b.blocks[header].terminator = if switch {
+                Terminator::SwitchVariant {
+                    value: opt,
+                    arms: Box::new([VariantEdge {
+                        variant: VariantId::Some,
+                        edge: yes,
+                    }]),
+                    default: Some(no),
+                }
+            } else {
+                Terminator::Branch { condition, yes, no }
+            };
+            let f = &p.functions[id.0];
+            let words = compute(
+                p,
+                &native.mir,
+                ComputeOp::MapToHost { map: Some(id) },
+                &Type::Int,
+                &Type::Int,
+                f.span,
+            )
+            .unwrap();
+            let ins = inspect("parallel_edges", &words, [COMPUTE_WIDTH, 1]);
+            let copy = |label| {
+                ins.windows(3).find_map(|w| {
+                    (w[0] == (Op::Label as u32, &[label][..])
+                        && w[1].0 == Op::Store as u32
+                        && w[2].0 == Op::Branch as u32)
+                        .then(|| (w[1].1[0], w[1].1[1], w[2].1[0]))
+                })
+            };
+            let constant = |id, n| {
+                ins.iter()
+                    .any(|&(op, a)| op == Op::Constant as u32 && a[1..] == [id, n, 0])
+            };
+            assert!(ins.iter().any(|&(op, args)| {
+                let (yes, no) = match (switch, args) {
+                    (true, &[_, no, _, yes]) if op == Op::Switch as u32 => (yes, no),
+                    (false, &[_, yes, no]) if op == Op::BranchConditional as u32 => (yes, no),
+                    _ => return false,
+                };
+                matches!((copy(yes), copy(no)), (Some((a, x, m)), Some((b, y, n)))
+                    if a == b && m == n && constant(x, 10) && constant(y, 20))
+            }));
+            if std::env::var_os("VERO_TEST_VULKAN").is_some() {
+                crate::backend::run_device_mir(&native, &sources, dir.path(), "vulkan");
+            }
+        }
+    }
+
+    #[test]
+    fn device_control_flow_and_boolean_ordering() {
+        let native = checked(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/device_control.vro"),
+        );
+        let p = &native.checked;
+        for name in ["probe", "square", "int_lanes"] {
+            let id = FnId(p.functions.iter().position(|f| f.name == name).unwrap());
+            let f = &p.functions[id.0];
+            let words = compute(
+                p,
+                &native.mir,
+                ComputeOp::MapToHost { map: Some(id) },
+                &f.params[0].ty,
+                &f.return_ty,
+                f.span,
+            )
+            .unwrap();
+            let ins = inspect(name, &words, [COMPUTE_WIDTH, 1]);
+            let mut merges = BTreeSet::new();
+            for &(op, args) in &ins {
+                if op == Op::SelectionMerge as u32 {
+                    assert!(merges.insert(args[0]));
+                }
+            }
+            if name == "probe" {
+                assert!(
+                    ins.iter()
+                        .filter(|(op, _)| *op == Op::LogicalNot as u32)
+                        .count()
+                        >= 4
+                );
+            }
+        }
     }
 
     #[test]

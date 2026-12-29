@@ -1,0 +1,61 @@
+import std.compute
+import std.simd.Simd
+
+portable fn square(x: f32) -> f32 {
+    var v = Simd.from([x, x])
+    v += v
+    v *= v
+    return v.reduce_sum()
+}
+
+portable fn int_lanes(x: i32) -> i32 {
+    var v = Simd.from([x, x])
+    v |= v
+    v &= v
+    return v.reduce_wrapping_sum()
+}
+
+portable fn probe(x: int) -> (int, int, u64, u64, u64, u64) {
+    let a = x >= 2
+    let b = x == 1 or x == 3
+    let opt: Option[int] = if x < 3 {
+        Some(x)
+    } else {
+        None
+    }
+    let simple = match opt {
+        Some(0) => 11
+        Some(_) => 12
+        None => 13
+    }
+    let nested = match (opt, a) {
+        (Some(0), false) => 21
+        (Some(_), _) if b => 22
+        (Some(_), _) => 23
+        _ => 24
+    }
+    return (simple, nested, (a < b).to_bits(), (a <= b).to_bits(), (a > b).to_bits(), (a >= b).to_bits())
+}
+
+fn verify(target: compute.Target) -> ! compute.Error {
+    let floats = compute.Tensor.from_span([2.0f32, -3.0])?
+    let f = compute.map_to_host(target, floats, square)?
+    assert(f[0] == 32.0 and f[1] == 72.0)
+    let ints = compute.Tensor.from_span([2i32, -3])?
+    let i = compute.map_to_host(target, ints, int_lanes)?
+    assert(i[0] == 4 and i[1] == -6)
+    let input = compute.Tensor.from_span([0, 1, 2, 3])?
+    let out = compute.map_to_host(target, input, probe)?
+    assert(out[0] == (11, 21, 0u64, 1u64, 0u64, 1u64))
+    assert(out[1] == (12, 22, 1u64, 1u64, 0u64, 0u64))
+    assert(out[2] == (12, 23, 0u64, 0u64, 1u64, 1u64))
+    assert(out[3] == (13, 24, 0u64, 1u64, 0u64, 1u64))
+}
+
+fn main() -> ! compute.Error {
+    verify(.Cpu)?
+    let Some(target) = compute.accelerator() else {
+        trap()
+    }
+    verify(target)?
+}

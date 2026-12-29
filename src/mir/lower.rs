@@ -1748,7 +1748,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                         let gval =
                             self.full_expression(guard.span, |this| this.lower_expr(guard))?;
                         let body_bb = self.new_block();
-                        self.mark_selection(body_bb);
+                        // Like a refutable pattern, a failed guard resumes at
+                        // the next arm. Success exits to the match merge.
+                        self.mark_selection(next_bb);
                         self.terminate(Terminator::Branch {
                             condition: gval,
                             yes: Edge::goto(body_bb),

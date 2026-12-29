@@ -456,6 +456,7 @@ impl<'p> Shader<'p> {
             reuse_scratch,
             addresses: Default::default(),
             names: Default::default(),
+            match_exit: None,
         };
         emit.declare()?;
         emit.path(body.entry, None, None)?;
@@ -488,9 +489,10 @@ struct Emit<'m, 'p> {
     reuse_scratch: bool,
     addresses: BTreeMap<ValueId, PlaceId>,
     names: BTreeMap<ValueId, String>,
+    match_exit: Option<(BlockId, Option<String>)>,
 }
 
-impl Emit<'_, '_> {
+impl<'m> Emit<'m, '_> {
     fn line(&mut self, text: impl std::fmt::Display) {
         writeln!(self.code, "{:width$}{text}", "", width = 2 * self.indent).unwrap();
     }
@@ -566,7 +568,7 @@ impl Emit<'_, '_> {
         }
         Ok(())
     }
-    fn ty(&self, v: ValueId) -> &Type {
+    fn ty(&self, v: ValueId) -> &'m Type {
         match &self.body.values[v].ty {
             MirTy::Value(t) | MirTy::PlaceRef(t) => t,
             MirTy::PendingExit(spec) => self.body.semantics.pending_specs[*spec]
@@ -609,6 +611,15 @@ impl Emit<'_, '_> {
         scope: Option<LoopScope>,
     ) -> Result<()> {
         loop {
+            if let Some((exit, flag)) = &self.match_exit
+                && *exit == bb
+            {
+                if let Some(flag) = flag {
+                    self.line(format!("{flag} = true;"));
+                }
+                self.line("break;");
+                return Ok(());
+            }
             if Some(bb) == stop {
                 return Ok(());
             }
@@ -668,6 +679,25 @@ impl Emit<'_, '_> {
             };
             let end = merge.or(stop);
             match &block.terminator {
+                Terminator::Goto(e) if let Some(join) = merge => {
+                    // A successful arm skips the remaining pattern tests, even
+                    // from inside a nested selection with its own failure join.
+                    // In a loop, propagate a break/continue that left this
+                    // match without reaching its join to the loop body.
+                    let flag = scope.map(|_| self.metal.name("matched"));
+                    if let Some(flag) = &flag {
+                        self.line(format_args!("bool {flag} = false;"));
+                    }
+                    let outer = self.match_exit.replace((join, flag));
+                    self.line("do {");
+                    self.indent += 1;
+                    self.edge(e, end, scope)?;
+                    self.indent -= 1;
+                    self.line("} while (false);");
+                    if let Some((_, Some(flag))) = std::mem::replace(&mut self.match_exit, outer) {
+                        self.line(format_args!("if (!{flag}) break;"));
+                    }
+                }
                 Terminator::Goto(e) if e.arguments.is_empty() => {
                     bb = e.target;
                     continue;
@@ -806,7 +836,8 @@ impl Emit<'_, '_> {
     fn store(&mut self, place: Place, op: Option<BinaryOp>, value: ValueId) -> Result<()> {
         let mut rhs = self.value(value)?;
         if let Some(op) = op {
-            rhs = self.binary(op, self.ty(value), &place.clone().read(), &rhs);
+            let ty = self.ty(value);
+            rhs = self.typed_binary(op, ty, ty, &place.clone().read(), &rhs)?;
         }
         match place {
             Place::Direct(dst) => self.line(format_args!("{dst} = {rhs};")),
@@ -965,28 +996,7 @@ impl Emit<'_, '_> {
             I::Binary(op, a, b) => {
                 let left = self.value(*a)?;
                 let right = self.value(*b)?;
-                let dialect = self.metal.dialect;
-                match ty {
-                    Type::Simd(t, n) => self.map_lanes(ty, n.array_length(), span, |i| {
-                        operation(
-                            dialect,
-                            *op,
-                            t,
-                            &format!("{left}.data[{i}]"),
-                            &format!("{right}.data[{i}]"),
-                        )
-                    })?,
-                    Type::Mask(n) => self.map_lanes(ty, n.array_length(), span, |i| {
-                        operation(
-                            dialect,
-                            *op,
-                            &Type::Bool,
-                            &format!("{left}.data[{i}]"),
-                            &format!("{right}.data[{i}]"),
-                        )
-                    })?,
-                    _ => self.binary(*op, self.ty(*a), &left, &right),
-                }
+                self.typed_binary(*op, self.ty(*a), ty, &left, &right)?
             }
             _ => return Err(unsupported(span)),
         };
@@ -1036,6 +1046,31 @@ impl Emit<'_, '_> {
         let ty = self.metal.ty(ty, at)?;
         self.line(format_args!("{ty} {name} = {expr};"));
         Ok(name)
+    }
+
+    fn typed_binary(
+        &mut self,
+        op: BinaryOp,
+        operand: &Type,
+        result: &Type,
+        left: &str,
+        right: &str,
+    ) -> Result<String> {
+        let (lane, n) = match operand {
+            Type::Simd(t, n) => (t.as_ref(), n),
+            Type::Mask(n) => (&Type::Bool, n),
+            _ => return Ok(self.binary(op, operand, left, right)),
+        };
+        let dialect = self.metal.dialect;
+        self.map_lanes(result, n.array_length(), self.span, |i| {
+            operation(
+                dialect,
+                op,
+                lane,
+                &format!("{left}.data[{i}]"),
+                &format!("{right}.data[{i}]"),
+            )
+        })
     }
 
     fn binary(&self, op: BinaryOp, ty: &Type, left: &str, right: &str) -> String {

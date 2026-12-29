@@ -4,7 +4,7 @@ use crate::checked::{ComputeOp, HashPlan, ReorderOp, gpu::GpuOp};
 use crate::mir::{Body, InstKind, MirBuiltinOp, MirCallTarget, MirConstantValue, MirTy};
 
 type Set = BTreeSet<FnId>;
-fn edges(b: &Body<Type, Specialized>, compute: &mut Set) -> Set {
+pub(crate) fn callees(b: &Body<Type, Specialized>, compute: &mut Set) -> Set {
     let mut out = Set::new();
     for c in b.semantics.constants.iter() {
         if let MirConstantValue::FunctionAddress { id, .. } = c.value {
@@ -147,13 +147,13 @@ pub(super) fn classify(
     let mut graph = vec![Set::new(); p.functions.len()];
     let mut callers = graph.clone();
     for test in m.tests.values() {
-        host.extend(edges(&test.0, &mut device))
+        host.extend(callees(&test.0, &mut device))
     }
     for (&id, b) in &m.functions {
         if p.functions[id.0].boundary == FunctionBoundary::CExport {
             host.insert(id);
         }
-        graph[id.0] = edges(&b.0, &mut device);
+        graph[id.0] = callees(&b.0, &mut device);
         for callee in &graph[id.0] {
             callers[callee.0].insert(id);
         }

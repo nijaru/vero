@@ -42,6 +42,37 @@ fn qualification() -> Sysroot {
     Sysroot::qualification().expect("build the test sysroot with scripts/build_sysroot.py --out target/vero-sysroot --qualification")
 }
 
+// Exercise synthetic specialized MIR through the same target and runtime as
+// the CLI, without re-specializing the original checked source.
+#[cfg(test)]
+fn run_device_mir(
+    native: &crate::lower::NativeProgram,
+    sources: &SourceMap,
+    dir: &Path,
+    backend: &str,
+) {
+    let compiler = NativeOptions::new(0);
+    let target = compiler.target(false).unwrap();
+    let entry = Entry::Executable(native.checked.entry.unwrap());
+    let (ir, adapters) = llvm::lower_native_to_llvm_ir_with_ffi(
+        native,
+        sources,
+        entry,
+        target.triple(),
+        target.data_layout(),
+    )
+    .unwrap();
+    let runtime = target.select([ir.as_str()], 0, false).unwrap();
+    let exe = compile_with_ffi(&runtime, &ir, &adapters, &[], dir, false, 0).unwrap();
+    assert!(
+        Command::new(exe)
+            .env("VERO_GPU_BACKEND", backend)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
 #[cfg(test)]
 fn compile_llvm_ir(
     runtime: &Sysroot,

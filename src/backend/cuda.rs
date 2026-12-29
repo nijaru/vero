@@ -192,6 +192,123 @@ __device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long)
     }
 
     #[test]
+    fn compound_simd_assignments_use_typed_lanes() {
+        use super::super::shader;
+        use checked::BinaryOp::*;
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/device_control.vro");
+        let mut shaders = sources(&lower_linux(&path));
+        let synthetic = dir.path().join("main.vro");
+        fs::write(
+            &synthetic,
+            fs::read_to_string(&path)
+                .unwrap()
+                .replace("i[0] == 4 and i[1] == -6", "i[0] == 32 and i[1] == 72"),
+        )
+        .unwrap();
+        let (mut native, map) = specialize_linux(&synthetic);
+        let p = &native.checked;
+        let id = checked::FnId(p.functions.iter().position(|f| f.name == "square").unwrap());
+        let f = &p.functions[id.0];
+        let metal = shader::compute_source(
+            p,
+            &native.mir,
+            Dialect::Metal,
+            checked::ComputeOp::MapToHost { map: Some(id) },
+            &f.params[0].ty,
+            &f.return_ty,
+            f.span,
+        )
+        .unwrap();
+        for helper in [" = vero_fadd(", " = vero_fmul("] {
+            assert!(
+                metal
+                    .lines()
+                    .any(|l| l.contains(".data[") && l.contains(helper)),
+                "{metal}"
+            );
+        }
+        // Portable source rejects potentially trapping integer arithmetic.
+        // Test the emitter directly with i32 inputs 2 and -3, both safe.
+        let int_lanes = checked::FnId(
+            p.functions
+                .iter()
+                .position(|f| f.name == "int_lanes")
+                .unwrap(),
+        );
+        let mut changed = 0;
+        for s in native
+            .mir
+            .functions
+            .get_mut(&int_lanes)
+            .unwrap()
+            .0
+            .semantics
+            .stores
+            .iter_mut()
+        {
+            s.op = Some(match s.op {
+                Some(BitOr) => Add,
+                Some(BitAnd) => Mul,
+                _ => continue,
+            });
+            changed += 1;
+        }
+        assert_eq!(changed, 2);
+        let f = &p.functions[int_lanes.0];
+        shaders.push(
+            shader::compute_source(
+                p,
+                &native.mir,
+                Dialect::Cuda,
+                checked::ComputeOp::MapToHost {
+                    map: Some(int_lanes),
+                },
+                &f.params[0].ty,
+                &f.return_ty,
+                f.span,
+            )
+            .unwrap(),
+        );
+        syntax(dir.path(), &shaders);
+        if std::env::var_os("VERO_TEST_VULKAN").is_some() {
+            crate::backend::run_device_mir(&native, &map, dir.path(), "vulkan");
+        } else if std::env::var("VERO_GPU_BACKEND").as_deref() == Ok("metal") {
+            crate::backend::run_device_mir(&native, &map, dir.path(), "metal");
+        }
+    }
+
+    #[test]
+    fn sequential_matches_emit_one_continuation() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        let matches = "let _ = match opt { Some(i) => i | 0, None => -1 }\n".repeat(6);
+        fs::write(
+            &path,
+            format!(
+                r#"import std.compute
+import std.simd.Simd
+portable fn probe(x: i32) -> int {{
+    let opt = (Simd.from([1i32, 2]) == x).first()
+    {matches}
+    return 1234567
+}}
+fn main() -> ! compute.Error {{
+    let data = compute.Tensor.from_span([1i32])?
+    if let Some(t) = compute.accelerator() {{ let _ = compute.map_to_host(t, data, probe)? }}
+}}
+"#
+            ),
+        )
+        .unwrap();
+        let shaders = sources(&lower_linux(&path));
+        assert_eq!(shaders.len(), 1);
+        assert_eq!(shaders[0].matches("1234567").count(), 1);
+        assert_eq!(shaders[0].matches(".tag == 1u").count(), 6);
+        syntax(dir.path(), &shaders);
+    }
+
+    #[test]
     fn cuda_integer_bits() {
         let dir = TempDir::new(&std::env::temp_dir()).unwrap();
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/integer_bits.vro");
