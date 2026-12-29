@@ -30,26 +30,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Lower a complete specialized `CheckedProgram` into concrete `StructuredBody` MIR.
 pub fn build_specialized_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
-    build_module(program, &ConcreteTypeEnv::new(program), |_| true)
+    build_module(program, &ConcreteTypeEnv::new(program))
 }
 
 /// Retain every checked function and test before target or type specialization.
 pub fn build_generic_module(program: &CheckedProgram) -> MirModule<Type, Generic> {
-    build_module(program, &GenericTypeEnv::new(program), |_| true)
-}
-
-/// Device-only bodies (including partition loops) belong to the shader backends.
-/// Host dispatch retains their checked kernel IDs and admission facts.
-pub(crate) fn build_host_module(program: &CheckedProgram) -> MirModule<Type, Specialized> {
-    build_module(program, &ConcreteTypeEnv::new(program), |id| {
-        !program.gpu.device_functions.contains(&id)
-    })
+    build_module(program, &GenericTypeEnv::new(program))
 }
 
 fn build_module<P: Phase>(
     program: &CheckedProgram,
     env: &impl MirTypeEnv<Ty = Type>,
-    include: impl Fn(FnId) -> bool,
 ) -> MirModule<Type, P> {
     let mut module = MirModule {
         device_functions: program.gpu.device_functions.clone(),
@@ -57,10 +48,7 @@ fn build_module<P: Phase>(
         ..Default::default()
     };
     for (idx, func) in program.functions.iter().enumerate() {
-        if !include(FnId(idx))
-            || func.accessor.is_some()
-            || func.boundary == crate::checked::FunctionBoundary::CImport
-        {
+        if func.accessor.is_some() || func.boundary == crate::checked::FunctionBoundary::CImport {
             continue;
         }
         if !module.device_functions.contains(&FnId(idx)) {

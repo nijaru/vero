@@ -176,8 +176,8 @@ impl Host<'_, '_> {
         let kernel = &p.gpu.kernels[&id];
         let dialect = crate::backend::shader::Dialect::for_target(&self.module.llvm.triple)
             .expect("native GPU target triple");
-        let source = crate::backend::shader::source(p, id, dialect);
-        let spirv = crate::backend::spirv::kernel(p, id);
+        let source = crate::backend::shader::source(p, self.module.mir, id, dialect);
+        let spirv = crate::backend::spirv::kernel(p, self.module.mir, id);
         let artifacts = match (source, spirv) {
             (Err(error), Err(_)) => {
                 self.error.get_or_insert(error);

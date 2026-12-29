@@ -214,9 +214,11 @@ __device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long)
             .enumerate()
             .find(|(_, f)| f.name == "probe")
             .unwrap();
+        let mir = crate::mir::lower::build_specialized_module(program);
         for dialect in [Dialect::Cuda, Dialect::Metal] {
             let mut source = super::super::shader::compute_source(
                 program,
+                &mir,
                 dialect,
                 checked::ComputeOp::MapToHost {
                     map: Some(checked::FnId(id)),

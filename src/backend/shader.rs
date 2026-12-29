@@ -1,9 +1,17 @@
-//! GPU source emission from specialized checked expressions. Host admission,
+//! GPU source emission from verified structured MIR. Host admission,
 //! device access and participation have already been checked, including calls.
 use crate::checked::gpu::{GpuOp, GpuType};
 use crate::checked::*;
 use crate::diag::{DiagClass, Diagnostic, Result, Span};
+use crate::mir::{
+    AggregateKind, BlockId, Body, CallPlan, DeviceInst, Edge, Inst, InstKind, LocalKind,
+    MirBuiltinOp, MirCallTarget, MirConstantValue, MirModule, MirTy, ObligationOp, PlaceId,
+    PlaceProjection, Region, RegionTree, RepeatLen, Specialized, StoreTarget, Structure,
+    Terminator, ValueId, ValueProjection,
+};
+use std::collections::BTreeMap;
 use std::fmt::Write;
+type Module = MirModule<Type, Specialized>;
 
 const PRELUDE: &str = r#"
 using vero_i8 = signed char;
@@ -86,13 +94,18 @@ impl Dialect {
     }
 }
 
-pub(super) fn source(program: &CheckedProgram, kernel: FnId, dialect: Dialect) -> Result<String> {
+pub(super) fn source(
+    program: &CheckedProgram,
+    mir: &Module,
+    kernel: FnId,
+    dialect: Dialect,
+) -> Result<String> {
     let f = &program.functions[kernel.0];
     let [rows, cols] = program.gpu.kernels[&kernel]
         .shape
         .each_ref()
         .map(|d| d.as_const_integer().expect("specialized GPU shape"));
-    let mut m = Shader::new(program, dialect);
+    let mut m = Shader::new(program, mir, dialect);
     let entry = m.function(kernel, false)?;
     let mut signature = vec![dialect.sizes().to_owned()];
     let mut args = vec!["true".to_owned()];
@@ -124,13 +137,14 @@ pub(super) fn source(program: &CheckedProgram, kernel: FnId, dialect: Dialect) -
 /// first pass maps directly into pairs; no full mapped tensor is allocated.
 pub(super) fn compute_source(
     program: &CheckedProgram,
+    mir: &Module,
     dialect: Dialect,
     op: ComputeOp,
     input: &Type,
     output: &Type,
     span: Span,
 ) -> Result<String> {
-    let mut shader = Shader::new(program, dialect);
+    let mut shader = Shader::new(program, mir, dialect);
     let tin = shader.transfer_type(input, span)?;
     let tout = shader.transfer_type(output, span)?;
     let mut signature = vec![dialect.sizes().into()];
@@ -218,6 +232,7 @@ const HISTOGRAM: &str = r#"  VERO_SHARED VERO_ATOMIC bins[256];
 "#;
 
 struct Shader<'p> {
+    mir: &'p Module,
     dialect: Dialect,
     program: &'p CheckedProgram,
     declarations: String,
@@ -238,9 +253,10 @@ fn unsupported(span: Span) -> Diagnostic {
 }
 
 impl<'p> Shader<'p> {
-    fn new(program: &'p CheckedProgram, dialect: Dialect) -> Self {
+    fn new(program: &'p CheckedProgram, mir: &'p Module, dialect: Dialect) -> Self {
         Self {
             program,
+            mir,
             dialect,
             declarations: String::new(),
             functions: String::new(),
@@ -317,21 +333,46 @@ impl<'p> Shader<'p> {
             Type::Array { elem, len } => {
                 format!("Lanes<{}, {}>", self.ty(elem, span)?, len.array_length())
             }
+            Type::Range(t) => {
+                return self.aggregate(
+                    ty,
+                    [t.as_ref(), t.as_ref(), &Type::Bool, &Type::Bool].into_iter(),
+                    span,
+                );
+            }
             Type::Tuple(items) => return self.aggregate(ty, items.iter(), span),
             // Option[Index[N]] has a 32-bit tag followed by an aligned i64 payload.
             Type::Option(inner) if matches!(**inner, Type::Index(_)) => "IndexOption".into(),
-            // Transport a checked sum by its native representation. Sum
-            // construction and deconstruction additionally need tag lowering.
             Type::Enum(..) | Type::Option(_) | Type::Result { .. } => {
                 if let Some(name) = self.aggregates.get(ty) {
                     return Ok(name.clone());
                 }
                 let name = self.name("Sum");
                 let abi = super::layout::layout_of(self.program, ty);
+                let mut members = String::new();
+                for variant in super::layout::variants(self.program, ty) {
+                    let fields = super::layout::variant_fields(self.program, ty, variant);
+                    if fields.is_empty() {
+                        continue;
+                    }
+                    let tuple = Type::Tuple(fields.into_iter().cloned().collect());
+                    writeln!(
+                        members,
+                        "  {} v{};",
+                        self.ty(&tuple, span)?,
+                        super::layout::variant_tag(variant)
+                    )
+                    .unwrap();
+                }
+                let payload = if members.is_empty() {
+                    String::new()
+                } else {
+                    format!("union {{\n{members}}} payload;")
+                };
                 writeln!(
                     self.declarations,
-                    "struct alignas({}) {name} {{ uchar payload[{}]; }};",
-                    abi.align, abi.size
+                    "struct alignas({}) {name} {{ uint tag; {payload} }};",
+                    abi.align
                 )
                 .unwrap();
                 self.aggregates.insert(ty.clone(), name.clone());
@@ -372,36 +413,52 @@ impl<'p> Shader<'p> {
     fn function(&mut self, id: FnId, reuse_scratch: bool) -> Result<String> {
         let f = &self.program.functions[id.0];
         let symbol = self.name("device_fn");
-        let result = self.ty(&f.return_ty, f.span)?;
+        let structured = crate::mir::device::legalize_device_body(
+            self.program,
+            self.mir
+                .functions
+                .get(&id)
+                .ok_or_else(|| unsupported(f.span))?,
+        )
+        .map_err(|errors| {
+            Diagnostic::invalid(
+                "V0901",
+                format!("device MIR verification failed: {errors:?}"),
+            )
+        })?;
+        let body = &structured.0;
+        let Structure::Structured(tree) = &body.structure else {
+            return Err(unsupported(f.span));
+        };
+        let result = self.ty(&body.return_ty, f.span)?;
         let mut params = vec![
             "Context ctx".into(),
             "VERO_SHARED_PTR ulong* scratch".into(),
         ];
-        for p in &f.params {
-            if p.intent.access() == ParamIntent::Mut
-                && self.program.gpu.kind(&p.ty) != Some(GpuType::MutSpan)
-            {
-                // Device descriptors share backing storage even by value.
-                // Other mutable parameters require writeback, not a copy.
-                return Err(unsupported(p.span));
+        params.resize(body.param_count + 2, String::new());
+        for (local, p) in body.locals.iter_enumerated() {
+            if let LocalKind::Param { index, intent } = p.kind {
+                if intent.access() == ParamIntent::Mut
+                    && self.program.gpu.kind(&p.ty) != Some(GpuType::MutSpan)
+                {
+                    return Err(unsupported(f.span));
+                }
+                params[index + 2] = format!("{} l{}", self.ty(&p.ty, f.span)?, local.0);
             }
-            params.push(format!("{} l{}", self.ty(&p.ty, p.span)?, p.local.0));
         }
         let mut emit = Emit {
             metal: self,
-            f,
+            body,
+            tree,
+            span: f.span,
             code: String::new(),
             indent: 1,
             reuse_scratch,
+            addresses: Default::default(),
+            names: Default::default(),
         };
-        emit.block(
-            &f.body,
-            if f.return_ty == Type::Void {
-                Dest::Discard
-            } else {
-                Dest::Return
-            },
-        )?;
+        emit.declare()?;
+        emit.path(body.entry, None, None)?;
         let body = emit.code;
         writeln!(
             self.functions,
@@ -414,25 +471,566 @@ impl<'p> Shader<'p> {
 }
 
 #[derive(Clone, Copy)]
-enum Dest<'a> {
-    Discard,
-    Set(&'a str),
-    Return,
+struct LoopScope {
+    header: BlockId,
+    continuing: BlockId,
+    merge: BlockId,
+    latch: bool,
 }
 
 struct Emit<'m, 'p> {
     metal: &'m mut Shader<'p>,
-    f: &'p CheckedFunction,
+    body: &'m Body<Type, Specialized>,
+    tree: &'m RegionTree,
+    span: Span,
     code: String,
     indent: usize,
     reuse_scratch: bool,
+    addresses: BTreeMap<ValueId, PlaceId>,
+    names: BTreeMap<ValueId, String>,
 }
 
 impl Emit<'_, '_> {
     fn line(&mut self, text: impl std::fmt::Display) {
         writeln!(self.code, "{:width$}{text}", "", width = 2 * self.indent).unwrap();
     }
-
+    fn declare(&mut self) -> Result<()> {
+        // Device captures preserve descriptors by value. Use the operand tuple
+        // for both the SSA environment and its backing, not host capture addresses.
+        let mut environments = BTreeMap::new();
+        for inst in self.body.blocks.iter().flat_map(|b| &b.instructions) {
+            match (inst.result, &inst.kind) {
+                (Some(v), InstKind::MakeEnvironment(e)) => {
+                    let plan = &self.body.semantics.environments[*e];
+                    environments.insert(
+                        v,
+                        Type::Tuple(
+                            plan.captures
+                                .iter()
+                                .map(|c| self.ty(c.value).clone())
+                                .collect(),
+                        ),
+                    );
+                }
+                (Some(v), InstKind::AddressOf(p)) => {
+                    self.addresses.insert(v, *p);
+                }
+                (Some(v), InstKind::Device(DeviceInst::TotalLanes)) => {
+                    self.names.insert(v, format!("step{}", v.0));
+                }
+                _ => {}
+            }
+        }
+        let mut backings = BTreeMap::new();
+        for store in self.body.semantics.stores.iter() {
+            if let StoreTarget::Place(p) = store.target
+                && let Some(ty) = environments.get(&store.value)
+                && self.body.places[p].projections.is_empty()
+            {
+                backings.insert(self.body.places[p].root, ty.clone());
+            }
+        }
+        for (id, local) in self.body.locals.iter_enumerated() {
+            if !matches!(local.kind, LocalKind::Param { .. })
+                && !matches!(local.ty, Type::Void | Type::Never)
+            {
+                let ty = self
+                    .metal
+                    .ty(backings.get(&id).unwrap_or(&local.ty), self.span)?;
+                self.line(format_args!("{ty} l{};", id.0));
+            }
+        }
+        for inst in self.body.blocks.iter().flat_map(|b| &b.instructions) {
+            if let (Some(v), InstKind::Acquire(a)) = (inst.result, &inst.kind) {
+                let place = &self.body.places[self.body.semantics.accesses[*a].place];
+                if place.projections.is_empty()
+                    && let Some(ty) = backings.get(&place.root)
+                {
+                    environments.insert(v, ty.clone());
+                }
+            }
+        }
+        for (v, _) in self.body.values.iter_enumerated() {
+            if !matches!(self.body.values[v].ty, MirTy::PlaceRef(_))
+                && !matches!(self.ty(v), Type::Void | Type::Never)
+            {
+                let ty = environments.get(&v).unwrap_or_else(|| self.ty(v)).clone();
+                let t = self.metal.ty(&ty, self.span)?;
+                let name = self
+                    .names
+                    .entry(v)
+                    .or_insert_with(|| format!("s{}", v.0))
+                    .clone();
+                self.line(format_args!("{t} {name};"));
+            }
+        }
+        Ok(())
+    }
+    fn ty(&self, v: ValueId) -> &Type {
+        match &self.body.values[v].ty {
+            MirTy::Value(t) | MirTy::PlaceRef(t) => t,
+            MirTy::PendingExit(spec) => self.body.semantics.pending_specs[*spec]
+                .singleton_payload()
+                .and_then(MirTy::as_value)
+                .unwrap_or(&Type::Void),
+            _ => unreachable!("device value"),
+        }
+    }
+    fn value(&self, v: ValueId) -> Result<String> {
+        if let Some(p) = self.addresses.get(&v) {
+            return Ok(self.place(*p)?.read());
+        }
+        self.names
+            .get(&v)
+            .cloned()
+            .ok_or_else(|| unsupported(self.span))
+    }
+    fn edge(&mut self, e: &Edge, stop: Option<BlockId>, scope: Option<LoopScope>) -> Result<()> {
+        // Block arguments are parallel copies, even on a back edge.
+        let mut copies = Vec::new();
+        for (&param, &arg) in self.body.blocks[e.target].params.iter().zip(&e.arguments) {
+            if self.ty(param) == &Type::Void {
+                continue;
+            }
+            let src = self.value(arg)?;
+            let tmp = self.metal.name("edge");
+            self.line(format_args!("auto {tmp} = {src};"));
+            copies.push((self.value(param)?, tmp));
+        }
+        for (dst, src) in copies {
+            self.line(format_args!("{dst} = {src};"));
+        }
+        self.path(e.target, stop, scope)
+    }
+    fn path(
+        &mut self,
+        mut bb: BlockId,
+        stop: Option<BlockId>,
+        scope: Option<LoopScope>,
+    ) -> Result<()> {
+        loop {
+            if Some(bb) == stop {
+                return Ok(());
+            }
+            if let Some(s) = scope {
+                if bb == s.merge {
+                    if !s.latch {
+                        self.line(format_args!("exit{} = true;", s.header.0));
+                    }
+                    self.line("break;");
+                    return Ok(());
+                }
+                if !s.latch && bb == s.continuing {
+                    self.line("break;");
+                    return Ok(());
+                }
+                if s.latch && bb == s.header {
+                    self.line("continue;");
+                    return Ok(());
+                }
+            }
+            let marker = self.tree.markers.get(&bb);
+            if let Some(&Region::Loop {
+                continuing, merge, ..
+            }) = marker
+                && !scope.is_some_and(|s| s.header == bb)
+            {
+                let old = std::mem::replace(&mut self.reuse_scratch, true);
+                let s = LoopScope {
+                    header: bb,
+                    continuing,
+                    merge,
+                    latch: false,
+                };
+                self.line("for (;;) {");
+                self.indent += 1;
+                self.line(format_args!("bool exit{} = false;", bb.0));
+                self.line("do {");
+                self.indent += 1;
+                self.path(bb, None, Some(s))?;
+                self.indent -= 1;
+                self.line("} while (false);");
+                self.line(format_args!("if (exit{}) break;", bb.0));
+                self.path(continuing, None, Some(LoopScope { latch: true, ..s }))?;
+                self.indent -= 1;
+                self.line("}");
+                self.reuse_scratch = old;
+                bb = merge;
+                continue;
+            }
+            let block = &self.body.blocks[bb];
+            for inst in &block.instructions {
+                self.instruction(inst)?;
+            }
+            let merge = match marker {
+                Some(Region::Selection { merge }) => Some(*merge),
+                _ => None,
+            };
+            let end = merge.or(stop);
+            match &block.terminator {
+                Terminator::Goto(e) if e.arguments.is_empty() => {
+                    bb = e.target;
+                    continue;
+                }
+                Terminator::Goto(e) => return self.edge(e, stop, scope),
+                Terminator::DispatchPending(id) => {
+                    let plan = &self.body.semantics.dispatches[*id];
+                    if let [arm] = &*plan.arms {
+                        return self.edge(&arm.edge, stop, scope);
+                    }
+                    return Err(unsupported(self.span));
+                }
+                Terminator::Return(v) => {
+                    if let Some(v) = v
+                        && self.ty(*v) != &Type::Void
+                    {
+                        let val = self.value(*v)?;
+                        self.line(format_args!("return {val};"));
+                    } else {
+                        self.line("return;");
+                    }
+                    return Ok(());
+                }
+                Terminator::Branch { condition, yes, no } => {
+                    let cond = self.value(*condition)?;
+                    self.line(format_args!("if ({cond}) {{"));
+                    self.indent += 1;
+                    self.edge(yes, end, scope)?;
+                    self.indent -= 1;
+                    self.line("} else {");
+                    self.indent += 1;
+                    self.edge(no, end, scope)?;
+                    self.indent -= 1;
+                    self.line("}");
+                }
+                Terminator::SwitchVariant {
+                    value,
+                    arms,
+                    default,
+                } => {
+                    let val = self.value(*value)?;
+                    for (i, arm) in arms.iter().enumerate() {
+                        let prefix = if i == 0 { "" } else { "else " };
+                        let tag = super::layout::variant_tag(arm.variant);
+                        self.line(format_args!("{prefix}if ({val}.tag == {tag}u) {{"));
+                        self.indent += 1;
+                        self.edge(&arm.edge, end, scope)?;
+                        self.indent -= 1;
+                        self.line("}");
+                    }
+                    if let Some(e) = default {
+                        self.line("else {");
+                        self.indent += 1;
+                        self.edge(e, end, scope)?;
+                        self.indent -= 1;
+                        self.line("}");
+                    }
+                }
+                Terminator::Unreachable => {
+                    self.line("__builtin_unreachable();");
+                    return Ok(());
+                }
+                _ => return Err(unsupported(self.span)),
+            }
+            let Some(next) = merge else { return Ok(()) };
+            bb = next;
+        }
+    }
+    fn indexed(&self, base: String, ty: &Type, index: String) -> Place {
+        match self.metal.program.gpu.descriptor(ty) {
+            Some((GpuType::Span | GpuType::MutSpan | GpuType::Partition, _)) => {
+                Place::Device(base, index)
+            }
+            Some((GpuType::Tile, [_, _, cols])) => {
+                Place::Direct(format!("({base} + ({index}) * {})", cols.array_length()))
+            }
+            Some((GpuType::TileRow, _)) => Place::Direct(format!("({base})[{index}]")),
+            _ => Place::Direct(format!("{base}.data[{index}]")),
+        }
+    }
+    fn place(&self, id: PlaceId) -> Result<Place> {
+        let p = &self.body.places[id];
+        let mut ty = &self.body.locals[p.root].ty;
+        let mut place = Place::Direct(format!("l{}", p.root.0));
+        let mut row = false;
+        for proj in &p.projections {
+            let base = place.read();
+            match proj {
+                PlaceProjection::Field(i) => {
+                    ty = match ty {
+                        Type::Tuple(items) => &items[*i],
+                        Type::Struct(id, _) => &self.metal.program.structs[id.0].fields[*i].ty,
+                        _ => return Err(unsupported(self.span)),
+                    };
+                    place = Place::Direct(format!("{base}.f{i}"));
+                }
+                PlaceProjection::Index { index, .. } => {
+                    let idx = self.value(*index)?;
+                    if row {
+                        place = Place::Direct(format!("({base})[{idx}]"));
+                        row = false;
+                        continue;
+                    }
+                    place = self.indexed(base, ty, idx);
+                    ty = match ty {
+                        Type::Simd(t, _) | Type::Array { elem: t, .. } => t,
+                        Type::Mask(_) => &Type::Bool,
+                        _ => match self.metal.program.gpu.descriptor(ty) {
+                            Some((kind, [t, ..])) => {
+                                row = kind == GpuType::Tile;
+                                t
+                            }
+                            _ => return Err(unsupported(self.span)),
+                        },
+                    };
+                }
+                PlaceProjection::VariantPayload { variant, field } => {
+                    place = Place::Direct(self.variant_field(ty, &base, *variant, *field));
+                    ty = super::layout::variant_fields(self.metal.program, ty, *variant)[*field];
+                }
+                _ => return Err(unsupported(self.span)),
+            }
+        }
+        Ok(place)
+    }
+    fn variant_field(&self, ty: &Type, val: &str, variant: VariantId, field: usize) -> String {
+        if matches!(ty,Type::Option(t) if matches!(**t,Type::Index(_))) {
+            format!("{val}.index")
+        } else {
+            format!(
+                "{val}.payload.v{}.f{field}",
+                super::layout::variant_tag(variant)
+            )
+        }
+    }
+    fn store(&mut self, place: Place, op: Option<BinaryOp>, value: ValueId) -> Result<()> {
+        let mut rhs = self.value(value)?;
+        if let Some(op) = op {
+            rhs = self.binary(op, self.ty(value), &place.clone().read(), &rhs);
+        }
+        match place {
+            Place::Direct(dst) => self.line(format_args!("{dst} = {rhs};")),
+            Place::Device(base, index) => {
+                self.line(format_args!("vero_write({base}, {index}, {rhs});"))
+            }
+        }
+        Ok(())
+    }
+    fn instruction(&mut self, i: &Inst) -> Result<()> {
+        use InstKind as I;
+        let span = self.body.source.span(i.origin);
+        let body = self.body;
+        let ty = match i.result.map(|v| &body.values[v].ty) {
+            Some(MirTy::Value(t)) => t,
+            Some(MirTy::PendingExit(spec)) => body.semantics.pending_specs[*spec]
+                .singleton_payload()
+                .and_then(MirTy::as_value)
+                .unwrap_or(&Type::Void),
+            _ => &Type::Void,
+        };
+        let sem = &self.body.semantics;
+        let expr = match &i.kind {
+            I::BeginExit { spec, payload, .. } if sem.pending_specs[*spec].is_singleton() => {
+                if let Some(v) = payload {
+                    self.value(*v)?
+                } else {
+                    return Ok(());
+                }
+            }
+            I::ExtractPendingPayload { pending, .. } => self.value(*pending)?,
+            I::Constant(c) => match sem.constants[*c].value {
+                MirConstantValue::Unit => return Ok(()),
+                MirConstantValue::Bool(x) => x.to_string(),
+                MirConstantValue::Int(x) => format!("{}({}ul)", self.metal.ty(ty, span)?, x as u64),
+                MirConstantValue::FloatBits { bits, is_f32: true } => {
+                    format!("as_type<float>({bits}u)")
+                }
+                MirConstantValue::FloatBits { bits, .. } => format!("as_type<double>({bits}ul)"),
+                _ => return Err(unsupported(span)),
+            },
+            I::Acquire(a) => self.place(sem.accesses[*a].place)?.read(),
+            I::AddressOf(_)
+            | I::Effect(
+                ObligationOp::StorageDead { .. }
+                | ObligationOp::DropLocal { .. }
+                | ObligationOp::DropValue { .. },
+            ) => return Ok(()),
+            I::Store(s) => {
+                let s = &sem.stores[*s];
+                let p = match s.target {
+                    StoreTarget::Place(p) => p,
+                    StoreTarget::Address(v) => {
+                        *self.addresses.get(&v).ok_or_else(|| unsupported(span))?
+                    }
+                };
+                return self.store(self.place(p)?, s.op, s.value);
+            }
+            I::LoadIndex { base, index, .. } => self
+                .indexed(
+                    self.place(*base)?.read(),
+                    &self.body.places[*base].ty,
+                    self.value(*index)?,
+                )
+                .read(),
+            I::StoreIndex {
+                base, index, value, ..
+            } => {
+                return self.store(
+                    self.indexed(self.value(*base)?, self.ty(*base), self.value(*index)?),
+                    None,
+                    *value,
+                );
+            }
+            I::Aggregate(kind, fields) => {
+                let values = fields
+                    .iter()
+                    .map(|&v| self.value(v))
+                    .collect::<Result<Vec<_>>>()?;
+                let name = self.metal.ty(ty, span)?;
+                let args = values.join(", ");
+                match kind {
+                    AggregateKind::Array => format!("{name}{{{{{args}}}}}"),
+                    AggregateKind::Repeat(RepeatLen::Concrete(n)) => format!(
+                        "splat<{}, {n}>({args})",
+                        self.metal.ty(&self.ty(fields[0]).clone(), span)?
+                    ),
+                    AggregateKind::Repeat(_) => return Err(unsupported(span)),
+                    AggregateKind::Variant(v) => {
+                        let tag = super::layout::variant_tag(*v);
+                        if name == "IndexOption" {
+                            format!(
+                                "IndexOption{{{tag}u, {}}}",
+                                values.first().map_or("0L", String::as_str)
+                            )
+                        } else {
+                            let dst = self.value(i.result.unwrap())?;
+                            self.line(format_args!("{dst} = {name}{{}};"));
+                            self.line(format_args!("{dst}.tag = {tag}u;"));
+                            for (field, val) in values.iter().enumerate() {
+                                let lhs = self.variant_field(ty, &dst, *v, field);
+                                self.line(format_args!("{lhs} = {val};"));
+                            }
+                            return Ok(());
+                        }
+                    }
+                    _ => format!("{name}{{{args}}}"),
+                }
+            }
+            I::Project { base, projection } => {
+                let src = self.value(*base)?;
+                let field = match projection {
+                    ValueProjection::Field(n) | ValueProjection::TupleIndex(n) => *n,
+                    ValueProjection::RangeStart => 0,
+                    ValueProjection::RangeEnd => 1,
+                    ValueProjection::RangeInclusive => 2,
+                    ValueProjection::RangeOpen => 3,
+                };
+                if matches!(self.ty(*base), Type::Array { .. }) {
+                    format!("{src}.data[{field}]")
+                } else {
+                    format!("{src}.f{field}")
+                }
+            }
+            I::MakeEnvironment(e) => {
+                let caps = sem.environments[*e]
+                    .captures
+                    .iter()
+                    .map(|c| self.value(c.value))
+                    .collect::<Result<Vec<_>>>()?;
+                format!("{{{}}}", caps.join(", "))
+            }
+            I::IsVariant { value, variant } => format!(
+                "({}.tag == {}u)",
+                self.value(*value)?,
+                super::layout::variant_tag(*variant)
+            ),
+            I::VariantField {
+                value,
+                variant,
+                field,
+            } => self.variant_field(self.ty(*value), &self.value(*value)?, *variant, *field),
+            I::Device(DeviceInst::Barrier { .. }) => "VERO_SYNC()".into(),
+            I::Device(DeviceInst::TotalLanes) => concat!(
+                "long(ctx.groups.x) * long(ctx.groups.y) * ",
+                "long(ctx.block.x) * long(ctx.block.y)"
+            )
+            .into(),
+            I::Device(DeviceInst::GlobalLaneId) => concat!(
+                "((long(ctx.group.y) * long(ctx.groups.x) + long(ctx.group.x)) * ",
+                "long(ctx.block.y) + long(ctx.lane.y)) * long(ctx.block.x) + long(ctx.lane.x)"
+            )
+            .into(),
+            I::Call(c) => self.call(&sem.calls[*c], span)?,
+            I::Unary(op, x) => self.unary(*op, &self.value(*x)?, ty, span)?,
+            I::Binary(op, a, b) => {
+                let left = self.value(*a)?;
+                let right = self.value(*b)?;
+                let dialect = self.metal.dialect;
+                match ty {
+                    Type::Simd(t, n) => self.map_lanes(ty, n.array_length(), span, |i| {
+                        operation(
+                            dialect,
+                            *op,
+                            t,
+                            &format!("{left}.data[{i}]"),
+                            &format!("{right}.data[{i}]"),
+                        )
+                    })?,
+                    Type::Mask(n) => self.map_lanes(ty, n.array_length(), span, |i| {
+                        operation(
+                            dialect,
+                            *op,
+                            &Type::Bool,
+                            &format!("{left}.data[{i}]"),
+                            &format!("{right}.data[{i}]"),
+                        )
+                    })?,
+                    _ => self.binary(*op, self.ty(*a), &left, &right),
+                }
+            }
+            _ => return Err(unsupported(span)),
+        };
+        if let Some(v) = i.result
+            && ty != &Type::Void
+        {
+            let dst = self.value(v)?;
+            self.line(format_args!("{dst} = {expr};"));
+        } else {
+            self.line(format_args!("{expr};"));
+        }
+        Ok(())
+    }
+    fn unary(&mut self, op: UnaryOp, a: &str, ty: &Type, span: Span) -> Result<String> {
+        let metal = self.metal.dialect == Dialect::Metal;
+        let symbol = match op {
+            UnaryOp::Negate => "-",
+            UnaryOp::BitNot if !matches!(ty, Type::Bool | Type::Mask(_)) => "~",
+            _ => "!",
+        };
+        let apply = |t: &Type, x: &str| {
+            if metal && op == UnaryOp::Negate && *t == Type::F32 {
+                format!("vero_fneg({x})")
+            } else {
+                format!("({symbol}({x}))")
+            }
+        };
+        match ty {
+            Type::Simd(t, n) => self.map_lanes(ty, n.array_length(), span, |i| {
+                apply(t, &format!("{a}.data[{i}]"))
+            }),
+            Type::Mask(n) => self.map_lanes(ty, n.array_length(), span, |i| {
+                apply(&Type::Bool, &format!("{a}.data[{i}]"))
+            }),
+            _ => Ok(apply(ty, a)),
+        }
+    }
+    fn captures(&self, v: ValueId) -> Result<Vec<String>> {
+        let Type::Tuple(fields) = self.ty(v) else {
+            return Err(unsupported(self.span));
+        };
+        let env = self.value(v)?;
+        Ok((0..fields.len()).map(|i| format!("{env}.f{i}")).collect())
+    }
     fn temporary(&mut self, ty: &Type, at: Span, expr: &str) -> Result<String> {
         let name = self.metal.name("v");
         let ty = self.metal.ty(ty, at)?;
@@ -440,408 +1038,8 @@ impl Emit<'_, '_> {
         Ok(name)
     }
 
-    fn deliver(&mut self, dest: Dest<'_>, value: &str) {
-        if value.is_empty() {
-            return;
-        }
-        match dest {
-            Dest::Set(target) => self.line(format_args!("{target} = {value};")),
-            Dest::Return => self.line(format_args!("return {value};")),
-            Dest::Discard => self.line(format_args!("(void)({value});")),
-        }
-    }
-
-    fn block(&mut self, b: &CheckedBlock, dest: Dest<'_>) -> Result<()> {
-        for s in &b.statements {
-            match s {
-                CheckedStmt::Bind {
-                    pattern,
-                    value,
-                    otherwise: None,
-                } => {
-                    let expr = self.expr(value)?;
-                    self.bind(pattern, &expr)?;
-                }
-                CheckedStmt::Assign { place, op, value } => {
-                    // The checked assignment prepares its payload before the destination.
-                    let rhs = self.evaluated(value)?;
-                    let lhs = self.place(place)?;
-                    match lhs {
-                        Place::Direct(name) => {
-                            let rhs = op
-                                .map_or(rhs.clone(), |op| self.binary(op, &place.ty, &name, &rhs));
-                            self.line(format_args!("{name} = {rhs};"));
-                        }
-                        Place::Device(base, index) => {
-                            let rhs = op.map_or(rhs.clone(), |op| {
-                                self.binary(
-                                    op,
-                                    &place.ty,
-                                    &format!("vero_read({base}, {index})"),
-                                    &rhs,
-                                )
-                            });
-                            let ty = self.metal.ty(&place.ty, place.span)?;
-                            self.line(format_args!("vero_write({base}, {index}, {ty}({rhs}));"));
-                        }
-                    }
-                }
-                CheckedStmt::Expression(e) => {
-                    let value = self.expr(e)?;
-                    self.deliver(Dest::Discard, &value);
-                    if e.ty == Type::Never {
-                        return Ok(());
-                    }
-                }
-                _ => return Err(unsupported(b.span)),
-            }
-        }
-        if let Some(e) = &b.tail {
-            let v = self.expr(e)?;
-            self.deliver(dest, &v);
-        }
-        Ok(())
-    }
-
-    fn bind(&mut self, p: &CheckedPattern, from: &str) -> Result<()> {
-        match &p.kind {
-            CheckedPatternKind::Bind(id) => {
-                let ty = self.metal.ty(&self.f.locals[id.0].ty, p.span)?;
-                self.line(format_args!("{ty} l{} = {from};", id.0));
-            }
-            CheckedPatternKind::Tuple(items) => {
-                for (i, p) in items.iter().enumerate() {
-                    self.bind(p, &format!("{from}.f{i}"))?;
-                }
-            }
-            CheckedPatternKind::Wildcard => self.deliver(Dest::Discard, from),
-            _ => return Err(unsupported(p.span)),
-        }
-        Ok(())
-    }
-
-    fn place(&mut self, place: &CheckedPlace) -> Result<Place> {
-        let mut root = format!("l{}", place.root.0);
-        let mut ty = self.f.locals[place.root.0].ty.clone();
-        for (i, part) in place.projections.iter().enumerate() {
-            match (part, &ty) {
-                (Projection::Field(i), Type::Tuple(items)) => {
-                    root = format!("{root}.f{i}");
-                    ty = items[*i].clone();
-                }
-                (Projection::Field(i), Type::Struct(id, _)) => {
-                    root = format!("{root}.f{i}");
-                    ty = self.metal.program.structs[id.0].fields[*i].ty.clone();
-                }
-                (Projection::Index(index), _) => {
-                    let index = self.evaluated(index)?;
-                    match self.metal.program.gpu.descriptor(&ty) {
-                        Some((GpuType::Span | GpuType::MutSpan, _)) => {
-                            return Ok(Place::Device(root, index));
-                        }
-                        Some((GpuType::Tile, [_, _, cols])) => {
-                            root = format!("({root} + ({index}) * {})", cols.array_length());
-                            if let Some(Projection::Index(col)) = place.projections.get(i + 1) {
-                                let col = self.evaluated(col)?;
-                                root = format!("({root})[{col}]");
-                            }
-                            return Ok(Place::Direct(root));
-                        }
-                        Some((GpuType::TileRow, _)) => {
-                            return Ok(Place::Direct(format!("({root})[{index}]")));
-                        }
-                        _ => match ty {
-                            Type::Array { elem, .. } => {
-                                root = format!("{root}.data[{index}]");
-                                ty = *elem;
-                            }
-                            _ => return Err(unsupported(place.span)),
-                        },
-                    }
-                }
-                _ => return Err(unsupported(place.span)),
-            }
-        }
-        Ok(Place::Direct(root))
-    }
-
-    fn expr(&mut self, e: &CheckedExpr) -> Result<String> {
-        use CheckedExprKind as E;
-        let ty = &e.ty;
-        let span = e.span;
-        let code = match &e.kind {
-            E::Literal(c) => self.literal(c, ty, span)?,
-            E::Const(id) => self.literal(&self.metal.program.consts[id.0].value, ty, span)?,
-            E::Place(p) => return Ok(self.place(p)?.read()),
-            E::Tuple(items) | E::Array(items) => {
-                let mut values = vec![];
-                for item in items {
-                    values.push(self.evaluated(item)?);
-                }
-                let fields = values.join(", ");
-                let name = self.metal.ty(ty, span)?;
-                if matches!(e.kind, E::Array(_)) {
-                    format!("{name}{{{{{fields}}}}}")
-                } else {
-                    format!("{name}{{{fields}}}")
-                }
-            }
-            E::Record(id, fields) => {
-                let name = self.result(ty, span)?.ok_or_else(|| unsupported(span))?;
-                if fields.len() != self.metal.program.structs[id.0].fields.len() {
-                    return Err(unsupported(span));
-                }
-                for (i, item) in fields {
-                    let value = self.expr(item)?;
-                    self.line(format_args!("{name}.f{i} = {value};"));
-                }
-                return Ok(name);
-            }
-            E::Project(base, p) => {
-                let src = self.evaluated(base)?;
-                match p {
-                    Projection::Field(i)
-                        if matches!(base.ty, Type::Tuple(_) | Type::Struct(..)) =>
-                    {
-                        format!("{src}.f{i}")
-                    }
-                    Projection::Index(index) => {
-                        let index = self.evaluated(index)?;
-                        match self.metal.program.gpu.descriptor(&base.ty) {
-                            Some((GpuType::Span | GpuType::MutSpan, _)) => {
-                                format!("vero_read({src}, {index})")
-                            }
-                            Some((GpuType::Tile, [_, _, c])) => {
-                                format!("({src} + ({index}) * {})", c.array_length())
-                            }
-                            Some((GpuType::TileRow, _)) => format!("({src})[{index}]"),
-                            _ if matches!(base.ty, Type::Array { .. }) => {
-                                format!("{src}.data[{index}]")
-                            }
-                            _ => return Err(unsupported(span)),
-                        }
-                    }
-                    _ => return Err(unsupported(span)),
-                }
-            }
-            E::Unary(op, a) => {
-                let a = self.evaluated(a)?;
-                let metal = self.metal.dialect == Dialect::Metal;
-                if metal && *op == UnaryOp::Negate && *ty == Type::F32 {
-                    return Ok(format!("vero_fneg({a})"));
-                }
-                let op = match op {
-                    UnaryOp::Negate => "-",
-                    UnaryOp::BitNot if matches!(ty, Type::Bool | Type::Mask(_)) => "!",
-                    UnaryOp::BitNot => "~",
-                    UnaryOp::Not => "!",
-                };
-                if let Type::Simd(lane, n) = ty {
-                    return self.map_lanes(ty, n.array_length(), span, |i| {
-                        if metal && op == "-" && **lane == Type::F32 {
-                            format!("vero_fneg({a}.data[{i}])")
-                        } else {
-                            format!("{op}{a}.data[{i}]")
-                        }
-                    });
-                }
-                if let Type::Mask(n) = ty {
-                    return self
-                        .map_lanes(ty, n.array_length(), span, |i| format!("{op}{a}.data[{i}]"));
-                }
-                format!("({op}({a}))")
-            }
-            E::Binary(op @ (BinaryOp::And | BinaryOp::Or), a, b) => {
-                let initial = self.expr(a)?;
-                let cond = self.temporary(&Type::Bool, span, &initial)?;
-                let invert = if *op == BinaryOp::Or { "!" } else { "" };
-                self.line(format_args!("if ({invert}{cond}) {{"));
-                self.indent += 1;
-                let right = self.expr(b)?;
-                self.deliver(Dest::Set(&cond), &right);
-                self.indent -= 1;
-                self.line("}");
-                return Ok(cond);
-            }
-            E::Binary(op, a, b) => {
-                let left = self.evaluated(a)?;
-                let right = self.evaluated(b)?;
-                let dialect = self.metal.dialect;
-                if let Type::Simd(lane, n) = ty {
-                    return self.map_lanes(ty, n.array_length(), span, |i| {
-                        operation(
-                            dialect,
-                            *op,
-                            lane,
-                            &format!("{left}.data[{i}]"),
-                            &format!("{right}.data[{i}]"),
-                        )
-                    });
-                }
-                if let Type::Mask(n) = ty {
-                    return self.map_lanes(ty, n.array_length(), span, |i| {
-                        let l = format!("{left}.data[{i}]");
-                        let r = format!("{right}.data[{i}]");
-                        operation(dialect, *op, &Type::Bool, &l, &r)
-                    });
-                }
-                self.binary(*op, &a.ty, &left, &right)
-            }
-            E::Block(b) => {
-                let local = self.result(ty, span)?;
-                self.line("{");
-                self.indent += 1;
-                self.block(b, local.as_deref().map_or(Dest::Discard, Dest::Set))?;
-                self.indent -= 1;
-                self.line("}");
-                return Ok(local.unwrap_or_default());
-            }
-            E::Match(input, arms) if matches!(&input.ty, Type::Option(t) if matches!(**t, Type::Index(_))) =>
-            {
-                let value = self.evaluated(input)?;
-                let local = self.result(ty, span)?;
-                let dest = local.as_deref().map_or(Dest::Discard, Dest::Set);
-                for (i, arm) in arms.iter().enumerate() {
-                    if arm.guard.is_some() {
-                        return Err(unsupported(arm.pattern.span));
-                    }
-                    // The checker proves exhaustiveness. Only the last arm is unconditional.
-                    if i + 1 == arms.len() {
-                        self.line(if i == 0 { "{" } else { "else {" });
-                    } else {
-                        let CheckedPatternKind::Variant(id, _) = arm.pattern.kind else {
-                            return Err(unsupported(arm.pattern.span));
-                        };
-                        let tag = super::layout::variant_tag(id);
-                        let prefix = if i == 0 { "" } else { "else " };
-                        self.line(format_args!("{prefix}if ({value}.tag == {tag}u) {{"));
-                    }
-                    self.indent += 1;
-                    match &arm.pattern.kind {
-                        CheckedPatternKind::Variant(_, items) => {
-                            for (_, p) in items {
-                                self.bind(p, &format!("{value}.index"))?;
-                            }
-                        }
-                        _ => self.bind(&arm.pattern, &value)?,
-                    }
-                    let body = self.expr(&arm.body)?;
-                    self.deliver(dest, &body);
-                    self.indent -= 1;
-                    self.line("}");
-                }
-                return Ok(local.unwrap_or_default());
-            }
-            E::If(condition, yes, no, _) => {
-                let CheckedCondition::Value(cond) = condition.as_ref() else {
-                    return Err(unsupported(span));
-                };
-                let condition = self.expr(cond)?;
-                let local = self.result(ty, span)?;
-                let dest = local.as_deref().map_or(Dest::Discard, Dest::Set);
-                self.line(format_args!("if ({condition}) {{"));
-                self.indent += 1;
-                self.block(yes, dest)?;
-                self.indent -= 1;
-                if let Some(no) = no {
-                    self.line("} else {");
-                    self.indent += 1;
-                    let value = self.expr(no)?;
-                    self.deliver(dest, &value);
-                    self.indent -= 1;
-                }
-                self.line("}");
-                return Ok(local.unwrap_or_default());
-            }
-            E::Transfer {
-                exit: Exit::Return,
-                value,
-                ..
-            } => {
-                if let Some(e) = value {
-                    let v = self.expr(e)?;
-                    self.line(format_args!("return {v};"));
-                } else {
-                    self.line("return;");
-                }
-                return Ok(String::new());
-            }
-            E::Call(target, args) => return self.call(target, args, e),
-            E::Loop(_, head, b, _) => {
-                if let CheckedLoopHead::Expanded(iterations) = head.as_ref() {
-                    for iter in iterations {
-                        self.line("{");
-                        self.indent += 1;
-                        self.block(iter, Dest::Discard)?;
-                        self.indent -= 1;
-                        self.line("}");
-                    }
-                    return Ok(String::new());
-                }
-                let CheckedLoopHead::For(p, src) = head.as_ref() else {
-                    return Err(unsupported(span));
-                };
-                let CheckedPatternKind::Bind(local) = p.kind else {
-                    return Err(unsupported(p.span));
-                };
-                if let E::Range {
-                    inclusive,
-                    start: Some(start),
-                    end: Some(end),
-                } = &src.kind
-                {
-                    let lo = self.evaluated(start)?;
-                    let hi = self.evaluated(end)?;
-                    let ty = self.metal.ty(&start.ty, start.span)?;
-                    let cmp = if *inclusive { "<=" } else { "<" };
-                    let ind = format!("l{}", local.0);
-                    self.line(format_args!(
-                        "for ({ty} {ind} = {lo}; {ind} {cmp} {hi}; ++{ind}) {{"
-                    ));
-                    self.indent += 1;
-                    let old = std::mem::replace(&mut self.reuse_scratch, true);
-                    self.block(b, Dest::Discard)?;
-                    self.reuse_scratch = old;
-                    if *inclusive {
-                        self.line(format_args!("if ({ind} == {hi}) break;"));
-                    }
-                    self.indent -= 1;
-                    self.line("}");
-                    return Ok(String::new());
-                }
-                let view = self.evaluated(src)?;
-                // Cyclic partition: i = lane + k * total_lanes. Avoid overflow
-                // in the final increment rather than forming an out-of-range i.
-                let offset = self.metal.name("i");
-                let lanes = self.metal.name("step");
-                let ty = self.metal.ty(&self.f.locals[local.0].ty, p.span)?;
-                self.line(format_args!("long {lanes} = long(ctx.groups.x) * long(ctx.groups.y) * long(ctx.block.x) * long(ctx.block.y);"));
-                self.line(format_args!("for (long {offset} = ((long(ctx.group.y) * long(ctx.groups.x) + long(ctx.group.x)) * long(ctx.block.y) + long(ctx.lane.y)) * long(ctx.block.x) + long(ctx.lane.x); {offset} < {view}.len;) {{"));
-                self.indent += 1;
-                self.line(format_args!(
-                    "VERO_LOCAL {ty} _value = vero_read({view}, {offset});"
-                ));
-                self.line(format_args!("VERO_LOCAL {ty}& l{} = _value;", local.0));
-                self.block(b, Dest::Discard)?;
-                self.line(format_args!("vero_write({view}, {offset}, _value);"));
-                self.line(format_args!("if ({view}.len - {offset} <= {lanes}) break;"));
-                self.line(format_args!("{offset} += {lanes};"));
-                self.indent -= 1;
-                self.line("}");
-                return Ok(String::new());
-            }
-            _ => return Err(unsupported(span)),
-        };
-        Ok(code)
-    }
-
     fn binary(&self, op: BinaryOp, ty: &Type, left: &str, right: &str) -> String {
         operation(self.metal.dialect, op, ty, left, right)
-    }
-
-    fn evaluated(&mut self, e: &CheckedExpr) -> Result<String> {
-        let value = self.expr(e)?;
-        self.temporary(&e.ty, e.span, &value)
     }
 
     fn map_lanes(
@@ -870,87 +1068,82 @@ impl Emit<'_, '_> {
         Ok(Some(name))
     }
 
-    fn literal(&mut self, c: &Constant, ty: &Type, span: Span) -> Result<String> {
-        Ok(match c {
-            Constant::Bool(v) => v.to_string(),
-            Constant::Integer(v) => {
-                let bits = *v as u64;
-                let dst = self.metal.ty(ty, span)?;
-                format!("{dst}({bits}ul)")
-            }
-            Constant::Float(v) if *ty == Type::F32 => {
-                format!("as_type<float>({}u)", (*v as f32).to_bits())
-            }
-            Constant::Float(v) => format!("as_type<double>({}ul)", v.to_bits()),
-            _ => return Err(unsupported(span)),
-        })
-    }
-
-    fn call(
-        &mut self,
-        target: &CallTarget,
-        args: &[CheckedArgument],
-        e: &CheckedExpr,
-    ) -> Result<String> {
-        let mut values = vec![String::new(); args.len()];
-        for arg in args {
-            if !matches!(arg.value.kind, CheckedExprKind::Closure(_)) {
-                values[arg.parameter] = self.evaluated(&arg.value)?;
-            }
-        }
-        let call = match target {
-            CallTarget::Function(id, _) => {
+    fn call(&mut self, call: &CallPlan<Type>, span: Span) -> Result<String> {
+        let ty = &call.return_ty;
+        let mut args = call.args.iter().collect::<Vec<_>>();
+        args.sort_by_key(|a| a.parameter);
+        let mut values = args
+            .iter()
+            .map(|a| self.value(a.value))
+            .collect::<Result<Vec<_>>>()?;
+        let target = match &call.target {
+            MirCallTarget::Function { id, .. }
+            | MirCallTarget::Callable {
+                direct: Some(id), ..
+            } => {
+                let mut inputs = vec!["ctx".into(), "scratch".into()];
+                if let MirCallTarget::Callable { callee, .. } = call.target {
+                    inputs.extend(self.captures(callee)?);
+                }
+                inputs.extend(values);
                 let function = self.metal.function(*id, self.reuse_scratch)?;
-                format!(
-                    "{function}(ctx, scratch{}{})",
-                    if values.is_empty() { "" } else { ", " },
-                    values.join(", ")
-                )
+                return Ok(format!("{function}({})", inputs.join(", ")));
             }
-            CallTarget::Builtin(BuiltinOp::IndexWiden) => values.remove(0),
-            CallTarget::Builtin(BuiltinOp::MulAdd) => {
-                let fma = match (self.metal.dialect, &e.ty) {
+            MirCallTarget::Builtin(MirBuiltinOp::Checked(op)) => op,
+            _ => return Err(unsupported(span)),
+        };
+        Ok(match target {
+            BuiltinOp::IndexWiden => values.remove(0),
+            BuiltinOp::MulAdd => {
+                let fma = match (self.metal.dialect, ty) {
                     (Dialect::Cuda, Type::F32) => "fmaf",
                     (Dialect::Metal, Type::F32) => "vero_fma",
                     _ => "fma",
                 };
                 format!("{fma}({})", values.join(", "))
             }
-            CallTarget::Builtin(BuiltinOp::ToBits)
-                if matches!(args[0].value.ty, Type::Bool | Type::Mask(_)) =>
-            {
+            BuiltinOp::ToBits if matches!(self.ty(args[0].value), Type::Bool | Type::Mask(_)) => {
                 format!("mask_bits({})", values[0])
             }
-            CallTarget::Builtin(BuiltinOp::ToBits | BuiltinOp::FromBits) => {
-                format!("as_type<{}>({})", self.metal.ty(&e.ty, e.span)?, values[0])
+            BuiltinOp::ToBits | BuiltinOp::FromBits => {
+                format!("as_type<{}>({})", self.metal.ty(ty, span)?, values[0])
             }
-            CallTarget::Builtin(BuiltinOp::Integer(op)) => {
+            BuiltinOp::Integer(op) => {
                 let dialect = self.metal.dialect;
-                if let Type::Simd(lane, n) = &e.ty {
-                    let dst = self.metal.ty(lane, e.span)?;
-                    return self.map_lanes(&e.ty, n.array_length(), e.span, |i| {
+                if let Type::Simd(lane, n) = ty {
+                    let dst = self.metal.ty(lane, span)?;
+                    return self.map_lanes(ty, n.array_length(), span, |i| {
                         let a = format!("{}.data[{i}]", values[0]);
                         let b = values.get(1).map(|v| format!("{v}.data[{i}]"));
                         integer_expr(dialect, *op, lane, &dst, &a, b.as_deref())
                     });
                 }
-                let dst = self.metal.ty(&e.ty, e.span)?;
+                let dst = self.metal.ty(ty, span)?;
                 integer_expr(
                     dialect,
                     *op,
-                    &e.ty,
+                    ty,
                     &dst,
                     &values[0],
                     values.get(1).map(String::as_str),
                 )
             }
-            CallTarget::Builtin(BuiltinOp::SimdPreferredWidth(width)) => {
+            BuiltinOp::SimdPreferredWidth(width) => {
                 format!("long({})", width.expect("specialized preferred_width"))
             }
-            CallTarget::Builtin(BuiltinOp::Simd(op)) => {
-                return self.simd(*op, args, &values, e);
+            BuiltinOp::Simd(op) => {
+                return self.simd(
+                    *op,
+                    &args
+                        .iter()
+                        .map(|a| self.ty(a.value).clone())
+                        .collect::<Vec<_>>(),
+                    &values,
+                    ty,
+                    span,
+                );
             }
-            CallTarget::Builtin(BuiltinOp::Gpu(op)) => {
+            BuiltinOp::Gpu(op) => {
                 match op {
                     GpuOp::Groups | GpuOp::Index | GpuOp::Lane => {
                         let input = match op {
@@ -960,7 +1153,7 @@ impl Emit<'_, '_> {
                         };
                         format!(
                             "{}{{long(ctx.{input}.x), long(ctx.{input}.y)}}",
-                            self.metal.ty(&e.ty, e.span)?
+                            self.metal.ty(ty, span)?
                         )
                     }
                     GpuOp::Block => "true".into(),
@@ -977,36 +1170,30 @@ impl Emit<'_, '_> {
                         format!("{function}({})", values.join(", "))
                     }
                     GpuOp::Tabulate(Some(id)) => {
-                        let CheckedExprKind::Closure(captures) = &args[1].value.kind else {
-                            return Err(unsupported(e.span));
-                        };
                         let mut inputs = vec!["ctx".into(), "scratch".into()];
-                        for c in captures {
-                            inputs.push(self.evaluated(&c.value)?);
-                        }
+                        inputs.extend(self.captures(args[1].value)?);
                         inputs.extend(["long(ctx.lane.y)".into(), "long(ctx.lane.x)".into()]);
                         let callback = self.metal.function(*id, self.reuse_scratch)?;
                         let Some((GpuType::Tile, [t, r, c])) =
-                            self.metal.program.gpu.descriptor(&e.ty)
+                            self.metal.program.gpu.descriptor(ty)
                         else {
-                            return Err(unsupported(e.span));
+                            return Err(unsupported(span));
                         };
                         let cols = c.array_length();
                         let cells = r
                             .array_length()
                             .checked_mul(cols)
-                            .ok_or_else(|| unsupported(e.span))?;
+                            .ok_or_else(|| unsupported(span))?;
                         let size = super::layout::layout_of(self.metal.program, t).size;
                         let words = cells
                             .checked_mul(size)
-                            .ok_or_else(|| unsupported(e.span))?
+                            .ok_or_else(|| unsupported(span))?
                             .div_ceil(8);
                         let offset = self.metal.scratch;
-                        self.metal.scratch = offset
-                            .checked_add(words)
-                            .ok_or_else(|| unsupported(e.span))?;
+                        self.metal.scratch =
+                            offset.checked_add(words).ok_or_else(|| unsupported(span))?;
                         let name = self.metal.name("tile");
-                        let ty = self.metal.ty(&e.ty, e.span)?;
+                        let ty = self.metal.ty(ty, span)?;
                         self.line(format_args!(
                             "{ty} {name} = reinterpret_cast<{ty}>(scratch + {offset});"
                         ));
@@ -1019,45 +1206,40 @@ impl Emit<'_, '_> {
                         self.line("VERO_SYNC();");
                         return Ok(name);
                     }
-                    _ => return Err(unsupported(e.span)),
+                    _ => return Err(unsupported(span)),
                 }
             }
-            _ => return Err(unsupported(e.span)),
-        };
-        if e.ty == Type::Void {
-            self.line(format_args!("{call};"));
-            Ok(String::new())
-        } else {
-            self.temporary(&e.ty, e.span, &call)
-        }
+            _ => return Err(unsupported(span)),
+        })
     }
 
     fn simd(
         &mut self,
         op: SimdOp,
-        args: &[CheckedArgument],
+        args: &[Type],
         v: &[String],
-        e: &CheckedExpr,
+        ty: &Type,
+        span: Span,
     ) -> Result<String> {
-        let arg_ty = |i: usize| &args.iter().find(|a| a.parameter == i).unwrap().value.ty;
+        let arg_ty = |i: usize| &args[i];
         match op {
             SimdOp::MaskFrom | SimdOp::FromArray => {
-                return Ok(if matches!(e.ty, Type::Simd(..) | Type::Mask(_)) {
+                return Ok(if matches!(*ty, Type::Simd(..) | Type::Mask(_)) {
                     v[0].clone()
                 } else {
                     format!("{}.data[0]", v[0])
                 });
             }
             SimdOp::Widen | SimdOp::RoundTo => {
-                return if let Type::Simd(dest, n) = &e.ty {
-                    let lane = self.metal.ty(dest, e.span)?;
-                    self.map_lanes(&e.ty, n.array_length(), e.span, |i| {
+                return if let Type::Simd(dest, n) = ty {
+                    let lane = self.metal.ty(dest, span)?;
+                    self.map_lanes(ty, n.array_length(), span, |i| {
                         format!("static_cast<{lane}>({}.data[{i}])", v[0])
                     })
                 } else {
                     Ok(format!(
                         "static_cast<{}>({})",
-                        self.metal.ty(&e.ty, e.span)?,
+                        self.metal.ty(ty, span)?,
                         v[0]
                     ))
                 };
@@ -1066,14 +1248,14 @@ impl Emit<'_, '_> {
                 return if matches!(arg_ty(0), Type::Simd(..)) {
                     Ok(v[0].clone())
                 } else {
-                    self.map_lanes(&e.ty, 1, e.span, |_| v[0].clone())
+                    self.map_lanes(ty, 1, span, |_| v[0].clone())
                 };
             }
             SimdOp::Splat => {
-                return if let Type::Simd(t, n) = &e.ty {
+                return if let Type::Simd(t, n) = ty {
                     Ok(format!(
                         "splat<{}, {}>({})",
-                        self.metal.ty(t, e.span)?,
+                        self.metal.ty(t, span)?,
                         n.array_length(),
                         v[0]
                     ))
@@ -1104,14 +1286,14 @@ impl Emit<'_, '_> {
                 return Ok(v[0].clone());
             }
             SimdOp::MaskPrefix => {
-                return if e.ty == Type::Bool {
+                return if *ty == Type::Bool {
                     Ok(format!("({} > 0)", v[0]))
-                } else if let Type::Mask(n) = &e.ty {
-                    self.map_lanes(&e.ty, n.array_length(), e.span, |i| {
+                } else if let Type::Mask(n) = ty {
+                    self.map_lanes(ty, n.array_length(), span, |i| {
                         format!("((long){i} < {})", v[0])
                     })
                 } else {
-                    Err(unsupported(e.span))
+                    Err(unsupported(span))
                 };
             }
             SimdOp::MaskFirst => {
@@ -1121,13 +1303,14 @@ impl Emit<'_, '_> {
                     return Ok(format!("IndexOption{{{} ? {some}u : {none}u, 0L}}", v[0]));
                 }
                 let Type::Mask(n) = arg_ty(0) else {
-                    return Err(unsupported(e.span));
+                    return Err(unsupported(span));
                 };
-                let result = self.temporary(&e.ty, e.span, &format!("{{{none}u, 0L}}"))?;
+                let result = self.temporary(ty, span, &format!("{{{none}u, 0L}}"))?;
                 let i = self.metal.name("lane");
                 self.line(format_args!(
                     "for (ulong {i} = 0; {i} < {}; ++{i}) if ({}.data[{i}]) {{ {result}.tag = {some}u; {result}.index = long({i}); break; }}",
-                    n.array_length(), v[0]
+                    n.array_length(),
+                    v[0]
                 ));
                 return Ok(result);
             }
@@ -1135,7 +1318,7 @@ impl Emit<'_, '_> {
                 return if *arg_ty(0) == Type::Bool {
                     Ok(format!("({} ? 1L : 0L)", v[0]))
                 } else if let Type::Mask(n) = arg_ty(0) {
-                    let acc = self.temporary(&Type::Int, e.span, "0L")?;
+                    let acc = self.temporary(&Type::Int, span, "0L")?;
                     let i = self.metal.name("lane");
                     self.line(format_args!(
                         "for (ulong {i} = 0; {i} < {}; ++{i}) if ({}.data[{i}]) {acc} += 1L;",
@@ -1144,7 +1327,7 @@ impl Emit<'_, '_> {
                     ));
                     Ok(acc)
                 } else {
-                    Err(unsupported(e.span))
+                    Err(unsupported(span))
                 };
             }
             _ => {}
@@ -1154,12 +1337,12 @@ impl Emit<'_, '_> {
             Type::Mask(n) if matches!(op, SimdOp::ReduceMin | SimdOp::ReduceMax) => {
                 (&Type::Bool, n)
             }
-            _ => return Err(unsupported(e.span)),
+            _ => return Err(unsupported(span)),
         };
         let n = n.array_length();
         let dialect = self.metal.dialect;
         match op {
-            SimdOp::Compare(cmp) => self.map_lanes(&e.ty, n, e.span, |i| {
+            SimdOp::Compare(cmp) => self.map_lanes(ty, n, span, |i| {
                 operation(
                     dialect,
                     cmp,
@@ -1168,14 +1351,14 @@ impl Emit<'_, '_> {
                     &format!("{}.data[{i}]", v[1]),
                 )
             }),
-            SimdOp::Select => self.map_lanes(&e.ty, n, e.span, |i| {
+            SimdOp::Select => self.map_lanes(ty, n, span, |i| {
                 format!(
                     "{}.data[{i}] ? {}.data[{i}] : {}.data[{i}]",
                     v[0], v[1], v[2]
                 )
             }),
             SimdOp::Replace => {
-                let result = self.temporary(&e.ty, e.span, &v[0])?;
+                let result = self.temporary(ty, span, &v[0])?;
                 self.line(format_args!("{result}.data[{}] = {};", v[1], v[2]));
                 Ok(result)
             }
@@ -1183,11 +1366,11 @@ impl Emit<'_, '_> {
             | SimdOp::ReduceWrappingSum
             | SimdOp::ReduceMin
             | SimdOp::ReduceMax => {
-                let result = self.temporary(&e.ty, e.span, &format!("{}.data[0]", v[0]))?;
+                let result = self.temporary(ty, span, &format!("{}.data[0]", v[0]))?;
                 let i = self.metal.name("lane");
                 let b = format!("{}.data[{i}]", v[0]);
                 let expr = if op == SimdOp::ReduceWrappingSum {
-                    let dst = self.metal.ty(lane, e.span)?;
+                    let dst = self.metal.ty(lane, span)?;
                     integer_expr(
                         dialect,
                         IntegerOp::WrappingAdd,
@@ -1214,8 +1397,8 @@ impl Emit<'_, '_> {
                     let cmp = binary(comparison);
                     let test = self.binary(comparison, lane, &result, &b);
                     let base = format!("{test} ? {result} : {b}");
-                    if matches!(e.ty, Type::F32 | Type::F64) {
-                        let bits = if e.ty == Type::F32 { "int" } else { "long" };
+                    if matches!(*ty, Type::F32 | Type::F64) {
+                        let bits = if *ty == Type::F32 { "int" } else { "long" };
                         let eq = self.binary(BinaryOp::Eq, lane, &result, &b);
                         format!(
                             "{result} != {result} ? {result} : ({b} != {b} ? {b} : ({eq} ? (as_type<{bits}>({result}) {cmp} as_type<{bits}>({b}) ? {result} : {b}) : ({base})))"
@@ -1229,7 +1412,7 @@ impl Emit<'_, '_> {
                 ));
                 Ok(result)
             }
-            _ => Err(unsupported(e.span)),
+            _ => Err(unsupported(span)),
         }
     }
 }
@@ -1280,6 +1463,7 @@ fn integer_expr(
     format!("as_type<{dst}>({bits}({work}({a}) {token} {right}))")
 }
 
+#[derive(Clone)]
 enum Place {
     Direct(String),
     Device(String, String),

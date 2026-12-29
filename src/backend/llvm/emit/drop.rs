@@ -1,6 +1,5 @@
 use super::*;
 use crate::checked::{ParamIntent, PoolKind, SyncKind, TableKind};
-use crate::lower::DropBody;
 use crate::mir::BodyOwner;
 use std::collections::BTreeSet;
 
@@ -255,25 +254,7 @@ impl ModuleEmitter<'_> {
 impl FnEmitter<'_, '_> {
     pub(super) fn init_readiness(&mut self) -> Result<()> {
         let body = self.body;
-        let owner = match body.owner {
-            BodyOwner::Function { id, .. } => DropBody::Function(id),
-            BodyOwner::Test { index, .. } => DropBody::Test(index),
-        };
-        let native = self.module.native;
-        // Only the owner's locals share its checked-local namespace. Provider
-        // locals are remapped during inlining, so use their MIR paths directly.
-        let owner_count = match owner {
-            DropBody::Function(f) => native.checked.functions[f.0].locals.len(),
-            DropBody::Test(i) => native.checked.tests[i].locals.len(),
-        };
         let mut paths = BTreeMap::<LocalId, BTreeSet<Vec<usize>>>::new();
-        if let Some(checked) = native.drop_paths.get(&owner) {
-            for (id, local) in body.locals.iter_enumerated().take(owner_count) {
-                if let Some(fields) = local.checked_local.and_then(|l| checked.get(&l)) {
-                    paths.insert(id, fields.clone());
-                }
-            }
-        }
         let moves = body
             .semantics
             .accesses
@@ -285,8 +266,7 @@ impl FnEmitter<'_, '_> {
             _ => None,
         });
         for place in moves.chain(initializations).map(|id| &body.places[id]) {
-            if place.root.index() >= owner_count
-                && !place.projections.is_empty()
+            if !place.projections.is_empty()
                 && let Some(path) = place
                     .projections
                     .iter()
@@ -302,7 +282,7 @@ impl FnEmitter<'_, '_> {
         for (id, local) in body.locals.iter_enumerated() {
             let param = matches!(local.kind, LocalKind::Param { .. });
             if let LocalKind::Param { intent, .. } = local.kind {
-                let once = matches!(owner, DropBody::Function(f) if local.checked_local.is_some_and(|l| native.checked.functions[f.0].once_captures.contains(&l)));
+                let once = matches!(body.owner, BodyOwner::Function { id: f, .. } if local.checked_local.is_some_and(|l| self.module.program.functions[f.0].once_captures.contains(&l)));
                 if intent != ParamIntent::Take && !once {
                     continue;
                 }

@@ -1,0 +1,641 @@
+//! Emit one legalized device function. Locals and block arguments use Function
+//! storage; descriptor identities stay static and ordinary SSA values stay in IDs.
+use super::*;
+use crate::mir::{
+    self, AggregateKind, BlockId, DeviceInst, IndexVec, Inst, InstKind as I, LocalId, LocalKind,
+    MirBuiltinOp, MirCallTarget, MirTy, ObligationOp, PlaceId, PlaceProjection as Projection,
+    Region, RegionTree, RepeatLen, StoreTarget, Structure, Terminator, ValueId, ValueProjection,
+    verify::Dominators,
+};
+
+type DeviceBody = mir::Body<Type, Specialized>;
+
+struct Frame<'a> {
+    body: &'a DeviceBody,
+    labels: IndexVec<BlockId, Id>,
+    locals: IndexVec<LocalId, Place>,
+    values: IndexVec<ValueId, Val>,
+    params: BTreeMap<ValueId, Id>,
+    environments: Vec<Vec<Val>>,
+}
+impl Frame<'_> {
+    fn address(&self, v: ValueId, span: Span) -> Result<PlaceId> {
+        match self.values[v] {
+            Val::Address(id) => Ok(id),
+            _ => Err(unsupported(span)),
+        }
+    }
+    fn ty(&self, v: ValueId) -> &Type {
+        match &self.body.values[v].ty {
+            MirTy::Value(t) | MirTy::PlaceRef(t) => t,
+            MirTy::PendingExit(s) => self.body.semantics.pending_specs[*s]
+                .singleton_payload()
+                .and_then(MirTy::as_value)
+                .unwrap_or(&Type::Void),
+            _ => &Type::Void,
+        }
+    }
+    fn captures(&self, value: Val, span: Span) -> Result<Vec<Val>> {
+        let Val::Environment(i) = value else {
+            return Err(unsupported(span));
+        };
+        Ok(self.environments[i].clone())
+    }
+}
+
+impl Body<'_, '_> {
+    pub(super) fn typed(&mut self, ty: &Type, id: Id) -> Result<Val> {
+        Ok(match self.m.program.gpu.kind(ty) {
+            Some(kind @ (GpuType::Tile | GpuType::TileRow)) => {
+                let (_, args) = self.m.program.gpu.descriptor(ty).unwrap();
+                let st = self.m.ty(&args[0], self.span)?;
+                let &(var, _) = self
+                    .m
+                    .scratch
+                    .get(&st)
+                    .ok_or_else(|| unsupported(self.span))?;
+                let tile = Tile { var, base: id };
+                if kind == GpuType::Tile {
+                    Val::Tile(tile)
+                } else {
+                    Val::Row(tile, id)
+                }
+            }
+            Some(GpuType::Block | GpuType::Grid) => Val::Void,
+            _ if matches!(ty, Type::Void | Type::Never) => Val::Void,
+            _ => Val::Data(id),
+        })
+    }
+    fn static_type(&self, ty: &Type) -> bool {
+        matches!(
+            ty,
+            Type::Void | Type::Never | Type::Closure(_) | Type::CaptureAddress
+        ) || matches!(
+            self.m.program.gpu.kind(ty),
+            Some(
+                GpuType::Grid
+                    | GpuType::Block
+                    | GpuType::Partition
+                    | GpuType::Span
+                    | GpuType::MutSpan
+            )
+        )
+    }
+    pub(super) fn emit_mir(&mut self, id: FnId, args: &[Val]) -> Result<()> {
+        let source = self
+            .m
+            .mir
+            .functions
+            .get(&id)
+            .ok_or_else(|| unsupported(self.span))?;
+        let legalized = mir::device::legalize_device_body(self.m.program, source)
+            .map_err(|_| unsupported(self.span))?;
+        let body = &legalized.0;
+        let Structure::Structured(tree) = &body.structure else {
+            return Err(unsupported(self.span));
+        };
+        let mut frame = self.frame(body, args)?;
+        self.emit_blocks(&mut frame, tree)
+    }
+
+    fn frame<'a>(&mut self, body: &'a DeviceBody, args: &[Val]) -> Result<Frame<'a>> {
+        let mut f = Frame {
+            body,
+            labels: IndexVec::new(),
+            locals: IndexVec::new(),
+            values: IndexVec::new(),
+            params: BTreeMap::new(),
+            environments: vec![],
+        };
+        // A closure's host tuple may contain CaptureAddress fields. Device
+        // environments instead retain the captured SSA values and descriptors.
+        let environments: BTreeSet<_> = body
+            .blocks
+            .iter()
+            .flat_map(|b| &b.instructions)
+            .filter(|i| matches!(i.kind, I::MakeEnvironment(_)))
+            .filter_map(|i| i.result)
+            .collect();
+        let backings: BTreeSet<_> = body
+            .semantics
+            .stores
+            .iter()
+            .filter_map(|s| {
+                let StoreTarget::Place(p) = s.target else {
+                    return None;
+                };
+                let p = &body.places[p];
+                (p.projections.is_empty() && environments.contains(&s.value)).then_some(p.root)
+            })
+            .collect();
+        for (id, local) in body.locals.iter_enumerated() {
+            let input = match local.kind {
+                LocalKind::Param { index, .. } => Some(args[index]),
+                _ => None,
+            };
+            let place = if backings.contains(&id)
+                || self.static_type(&local.ty)
+                || matches!(
+                    self.m.program.gpu.kind(&local.ty),
+                    Some(GpuType::Tile | GpuType::TileRow)
+                ) {
+                Place::Static(input.unwrap_or(Val::Void))
+            } else {
+                let ty = self.m.ty(&local.ty, self.span)?;
+                let ptr = self.slot(ty);
+                if let Some(x) = input {
+                    self.store(ptr, x.data(self.span)?);
+                }
+                Place::Local(ptr)
+            };
+            f.locals.push(place);
+        }
+        for _ in body.values.iter() {
+            f.values.push(Val::Void);
+        }
+        for block in body.blocks.iter() {
+            f.labels.push(self.m.id());
+            for &v in &block.params {
+                if !self.static_type(f.ty(v)) {
+                    let ty = self.m.ty(f.ty(v), self.span)?;
+                    f.params.insert(v, self.slot(ty));
+                }
+            }
+        }
+        Ok(f)
+    }
+
+    fn emit_blocks(&mut self, f: &mut Frame<'_>, tree: &RegionTree) -> Result<()> {
+        let body = f.body;
+        self.jump(f.labels[body.entry]);
+        let dom = Dominators::compute(body);
+        let inherited = self.loop_depth;
+        let loops = tree
+            .markers
+            .iter()
+            .filter_map(|(&h, r)| match *r {
+                Region::Loop {
+                    continuing, merge, ..
+                } => Some((h, continuing, merge)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut latches = BTreeMap::new();
+        for &bb in dom.reverse_postorder() {
+            let block = &body.blocks[bb];
+            let enclosing = loops
+                .iter()
+                .filter(|&&(h, _, m)| dom.dominates(h, bb) && !dom.dominates(m, bb));
+            self.loop_depth = inherited + enclosing.clone().count();
+            self.label(f.labels[bb]);
+            for &v in &block.params {
+                if let Some(&slot) = f.params.get(&v) {
+                    let ty = self.m.ty(f.ty(v), self.span)?;
+                    let value = self.load(ty, slot);
+                    f.values[v] = self.typed(f.ty(v), value)?;
+                }
+            }
+            for i in &block.instructions {
+                self.span = body.source.span(i.origin);
+                let result = self.instruction(f, i)?;
+                if let Some(v) = i.result {
+                    f.values[v] = result;
+                }
+            }
+            // Arguments are already SSA snapshots. Parallel copies cannot
+            // overwrite a source, even on the back edge.
+            for edge in block.terminator.edges(&body.semantics) {
+                for (&v, &arg) in body.blocks[edge.target].params.iter().zip(&edge.arguments) {
+                    if let Some(&slot) = f.params.get(&v) {
+                        self.store(slot, f.values[arg].data(self.span)?);
+                    } else {
+                        // Descriptor identities have no runtime representation.
+                        // Never silently pick the last binding at a join.
+                        if !matches!(f.values[v], Val::Void) && f.values[v] != f.values[arg] {
+                            return Err(unsupported(self.span));
+                        }
+                        f.values[v] = f.values[arg];
+                    }
+                }
+            }
+            let label = |b| f.labels[b];
+            let marker = tree.markers.get(&bb);
+            let merge = |s: &mut Self| match marker {
+                Some(Region::Loop {
+                    continuing, merge, ..
+                }) => s.raw(Op::LoopMerge, &[label(*merge), label(*continuing), 0]),
+                Some(Region::Selection { merge })
+                    if !enclosing
+                        .clone()
+                        .any(|&(_, c, m)| *merge == c || *merge == m) =>
+                {
+                    s.raw(Op::SelectionMerge, &[label(*merge), 0])
+                }
+                _ => (),
+            };
+            match &block.terminator {
+                // A match starts with a single edge into a chain of tests.
+                // A one-case switch lets successful arms break out of nested
+                // selections to the enclosing match merge.
+                Terminator::Goto(e) if matches!(marker, Some(Region::Selection { .. })) => {
+                    let zero = self.m.u(0);
+                    merge(self);
+                    self.terminate(Op::Switch, &[zero, label(e.target)]);
+                }
+                Terminator::Goto(e) if latches.contains_key(&bb) => {
+                    let (latch, done, exit) = latches[&bb];
+                    self.jump(latch);
+                    self.label(latch);
+                    self.branch(done, exit, label(e.target));
+                }
+                Terminator::Goto(e) => {
+                    if matches!(marker, Some(Region::Loop { .. })) {
+                        merge(self);
+                    }
+                    self.jump(label(e.target));
+                }
+                Terminator::Branch { condition, yes, no } => {
+                    let cond = f.values[*condition].data(self.span)?;
+                    // MIR ranges exit before incrementing the inclusive end.
+                    // Both paths must reach the single SPIR-V back-edge block;
+                    // keep the increment conditional and defer only the exit.
+                    if let Terminator::Goto(back) = &body.blocks[no.target].terminator
+                        && loops.contains(&(back.target, bb, yes.target))
+                    {
+                        let latch = self.m.id();
+                        latches.insert(no.target, (latch, cond, label(yes.target)));
+                        self.raw(Op::SelectionMerge, &[latch, 0]);
+                        self.branch(cond, latch, label(no.target));
+                    } else {
+                        merge(self);
+                        self.branch(cond, label(yes.target), label(no.target));
+                    }
+                }
+                Terminator::SwitchVariant {
+                    value,
+                    arms,
+                    default,
+                } => {
+                    let tag = self.extract(f.values[*value].data(self.span)?, 0, &Type::U32)?;
+                    let fallback = default
+                        .as_ref()
+                        .map_or_else(|| self.m.id(), |e| label(e.target));
+                    let mut words = vec![tag, fallback];
+                    for a in arms {
+                        words.extend([
+                            super::super::layout::variant_tag(a.variant),
+                            label(a.edge.target),
+                        ]);
+                    }
+                    merge(self);
+                    self.terminate(Op::Switch, &words);
+                    if default.is_none() {
+                        self.label(fallback);
+                        self.terminate(Op::Unreachable, &[]);
+                    }
+                }
+                Terminator::Return(v) => match v.map(|v| f.values[v]).unwrap_or(Val::Void) {
+                    Val::Void => self.terminate(Op::Return, &[]),
+                    val => self.terminate(Op::ReturnValue, &[val.data(self.span)?]),
+                },
+                Terminator::DispatchPending(d) => {
+                    let [arm] = &*body.semantics.dispatches[*d].arms else {
+                        return Err(unsupported(self.span));
+                    };
+                    self.jump(label(arm.edge.target));
+                }
+                Terminator::Unreachable | Terminator::Trap(_) => {
+                    self.terminate(Op::Unreachable, &[])
+                }
+                _ => return Err(unsupported(self.span)),
+            }
+        }
+        // A return in every arm can leave a declared merge unreachable.
+        for (bb, &id) in f.labels.iter_enumerated() {
+            if !dom.is_reachable(bb) {
+                self.label(id);
+                // Even an unconditional break needs a structural back edge.
+                if let Some(&(header, _, _)) = loops
+                    .iter()
+                    .find(|&&(h, c, _)| c == bb && dom.is_reachable(h))
+                {
+                    self.jump(f.labels[header]);
+                } else {
+                    self.terminate(Op::Unreachable, &[]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn instruction(&mut self, f: &mut Frame<'_>, i: &Inst) -> Result<Val> {
+        let span = self.span;
+        let b = f.body;
+        let sem = &b.semantics;
+        let ty = i.result.map_or(&Type::Void, |v| f.ty(v));
+        let data = |v| f.values[v].data(span);
+        let result = match &i.kind {
+            I::Constant(c) => match &sem.constants[*c].value {
+                Literal::Unit => return Ok(Val::Void),
+                value => self.m.literal(ty, value, span)?,
+            },
+            I::BeginExit { spec, payload, .. } if sem.pending_specs[*spec].is_singleton() => {
+                return Ok(payload.map_or(Val::Void, |v| f.values[v]));
+            }
+            I::ExtractPendingPayload { pending, .. } => return Ok(f.values[*pending]),
+            I::Effect(
+                ObligationOp::StorageDead { .. }
+                | ObligationOp::DropLocal { .. }
+                | ObligationOp::DropValue { .. },
+            ) => return Ok(Val::Void),
+            I::Unary(op, x) => {
+                let value = data(*x)?;
+                if let Some((lane, n)) = lanes(ty) {
+                    self.map_lanes(ty, n, |s, j| {
+                        let a = s.extract(value, j, lane)?;
+                        s.unary(*op, lane, a)
+                    })?
+                } else {
+                    self.unary(*op, ty, value)?
+                }
+            }
+            I::Binary(op, x, y) => {
+                let (a, b) = (data(*x)?, data(*y)?);
+                if let Some((lane, n)) = lanes(f.ty(*x)) {
+                    self.map_lanes(ty, n, |s, j| {
+                        let a = s.extract(a, j, lane)?;
+                        let b = s.extract(b, j, lane)?;
+                        s.binary(*op, lane, a, b)
+                    })?
+                } else {
+                    self.binary(*op, f.ty(*x), a, b)?
+                }
+            }
+            I::Aggregate(k, items) => {
+                let args = items.iter().map(|&v| data(v)).collect::<Result<Vec<_>>>()?;
+                match k {
+                    AggregateKind::Variant(v) => {
+                        let tag = self.m.u(super::super::layout::variant_tag(*v));
+                        return Ok(Val::Data(self.sum(ty, tag, *v, &args, span)?));
+                    }
+                    AggregateKind::Repeat(RepeatLen::Concrete(n)) => {
+                        return Ok(Val::Data(self.splat(ty, *n, args[0])?));
+                    }
+                    AggregateKind::Repeat(_) => return Err(unsupported(span)),
+                    AggregateKind::Range { .. }
+                    | AggregateKind::Tuple
+                    | AggregateKind::Array
+                    | AggregateKind::Record(_) => (),
+                }
+                let st = self.m.ty(ty, span)?;
+                self.op(Op::CompositeConstruct, st, &args)
+            }
+            I::Project { base, projection } => {
+                use ValueProjection::*;
+                let n = match projection {
+                    Field(i) | TupleIndex(i) => *i,
+                    RangeStart => 0,
+                    RangeEnd => 1,
+                    RangeInclusive => 2,
+                    RangeOpen => 3,
+                };
+                if let Val::Environment(e) = f.values[*base] {
+                    return Ok(f.environments[e][n]);
+                }
+                self.extract(data(*base)?, n as u32, ty)?
+            }
+            I::Acquire(a) => {
+                let p = self.place(f, sem.accesses[*a].place)?;
+                return self.read_place(p, ty);
+            }
+            // All projection indices are already evaluated SSA operands.
+            I::AddressOf(p) => return Ok(Val::Address(*p)),
+            I::Store(s) => {
+                let s = &sem.stores[*s];
+                let id = match s.target {
+                    StoreTarget::Place(id) => id,
+                    StoreTarget::Address(v) => f.address(v, span)?,
+                };
+                let p = &b.places[id];
+                if p.projections.is_empty() && matches!(f.locals[p.root], Place::Static(_)) {
+                    f.locals[p.root] = Place::Static(f.values[s.value]);
+                    return Ok(Val::Void);
+                }
+                let p = self.place(f, id)?;
+                let ty = f.ty(s.value);
+                let mut rhs = data(s.value)?;
+                if let Some(op) = s.op {
+                    let lhs = self.read_place(p, ty)?.data(span)?;
+                    rhs = self.binary(op, ty, lhs, rhs)?;
+                }
+                self.put(p, ty, rhs)?;
+                return Ok(Val::Void);
+            }
+            I::LoadIndex { base, index, .. } => {
+                let p = self.place(f, *base)?;
+                let (p, _) = self.index(p, &b.places[*base].ty, data(*index)?, f.ty(*index))?;
+                return self.read_place(p, ty);
+            }
+            I::StoreIndex {
+                base, index, value, ..
+            } => {
+                let p = self.place(f, f.address(*base, span)?)?;
+                let (p, _) = self.index(p, f.ty(*base), data(*index)?, f.ty(*index))?;
+                self.put(p, f.ty(*value), data(*value)?)?;
+                return Ok(Val::Void);
+            }
+            I::MakeEnvironment(e) => {
+                let captures = sem.environments[*e]
+                    .captures
+                    .iter()
+                    .map(|c| self.operand(f, c.value))
+                    .collect::<Result<_>>()?;
+                f.environments.push(captures);
+                return Ok(Val::Environment(f.environments.len() - 1));
+            }
+            I::IsVariant { value, variant } => {
+                let tag = self.extract(data(*value)?, 0, &Type::U32)?;
+                let expected = self.m.u(super::super::layout::variant_tag(*variant));
+                self.ibool(Op::IEqual, tag, expected)
+            }
+            I::VariantField {
+                value,
+                variant,
+                field,
+            } => {
+                let n = self.variant_index(f.ty(*value), *variant)?;
+                let st = self.m.ty(ty, span)?;
+                self.op(Op::CompositeExtract, st, &[data(*value)?, n, *field as u32])
+            }
+            I::Device(DeviceInst::Barrier { .. }) => {
+                self.barrier();
+                return Ok(Val::Void);
+            }
+            I::Device(op) => self.lane_id(matches!(op, DeviceInst::TotalLanes)),
+            I::Call(c) => {
+                let call = &sem.calls[*c];
+                let mut values = vec![Val::Void; call.args.len()];
+                let mut types = vec![&Type::Void; call.args.len()];
+                for a in &call.args {
+                    values[a.parameter] = self.operand(f, a.value)?;
+                    types[a.parameter] = f.ty(a.value);
+                }
+                return match &call.target {
+                    MirCallTarget::Function { id, .. } => self.invoke(*id, &values),
+                    MirCallTarget::Callable {
+                        callee,
+                        direct: Some(id),
+                    } => {
+                        let mut args = f.captures(f.values[*callee], span)?;
+                        args.extend(values);
+                        self.invoke(*id, &args)
+                    }
+                    MirCallTarget::Builtin(MirBuiltinOp::Checked(op)) => {
+                        let captures = if matches!(op, BuiltinOp::Gpu(GpuOp::Tabulate(_))) {
+                            f.captures(values[1], span)?
+                        } else {
+                            vec![]
+                        };
+                        self.builtin(op, &values, &types, &call.return_ty, captures)
+                    }
+                    _ => Err(unsupported(span)),
+                };
+            }
+            _ => return Err(unsupported(span)),
+        };
+        self.typed(ty, result)
+    }
+
+    fn operand(&mut self, f: &Frame<'_>, v: ValueId) -> Result<Val> {
+        match f.values[v] {
+            Val::Address(id) => {
+                let p = self.place(f, id)?;
+                self.read_place(p, f.ty(v))
+            }
+            val => Ok(val),
+        }
+    }
+
+    fn place(&mut self, f: &Frame<'_>, id: PlaceId) -> Result<Place> {
+        let p = &f.body.places[id];
+        let mut ty = &f.body.locals[p.root].ty;
+        let mut place = f.locals[p.root];
+        for part in &p.projections {
+            let (field, variant) = match *part {
+                Projection::Index { index, .. } => {
+                    (place, ty) =
+                        self.index(place, ty, f.values[index].data(self.span)?, f.ty(index))?;
+                    continue;
+                }
+                Projection::Field(i) => (i, None),
+                Projection::VariantPayload { variant, field } => (field, Some(variant)),
+                _ => return Err(unsupported(self.span)),
+            };
+            let mut indices = vec![];
+            let elem = if let Some(v) = variant {
+                let n = self.variant_index(ty, v)?;
+                indices.push(self.m.u(n));
+                super::super::layout::variant_fields(self.m.program, ty, v)[field]
+            } else {
+                fields(self.m.program, ty)[field]
+            };
+            indices.push(self.m.u(field as u32));
+            place = if let Place::Storage(view, ix, offset) = place {
+                let delta = if let Some(v) = variant {
+                    let (base, variants) = self.sum_layout(ty);
+                    let (_, items) = variants
+                        .into_iter()
+                        .find(|(k, _)| *k == v)
+                        .ok_or_else(|| unsupported(self.span))?;
+                    base + self.transfer_fields(&Type::Tuple(items))[field].1
+                } else {
+                    self.transfer_fields(ty)[field].1
+                };
+                Place::Storage(view, ix, self.offset(offset, delta)?)
+            } else {
+                self.access_place(place, elem, &indices)?
+            };
+            ty = elem;
+        }
+        Ok(place)
+    }
+    fn access_place(&mut self, p: Place, elem: &Type, indices: &[Id]) -> Result<Place> {
+        let st = self.m.ty(elem, self.span)?;
+        Ok(match p {
+            Place::Local(ptr) => Place::Local(self.access(FUNCTION, st, ptr, indices)),
+            Place::Shared(ptr) => Place::Shared(self.access(WORKGROUP, st, ptr, indices)),
+            _ => return Err(unsupported(self.span)),
+        })
+    }
+    fn index<'a>(
+        &mut self,
+        p: Place,
+        ty: &'a Type,
+        index: Id,
+        index_ty: &Type,
+    ) -> Result<(Place, &'a Type)>
+    where
+        Self: 'a,
+    {
+        let program = self.m.program;
+        if let (Place::Static(value), Some((_, [elem, dims @ ..]))) =
+            (p, program.gpu.descriptor(ty))
+        {
+            return Ok(match value {
+                Val::View(view) => {
+                    let i = self.narrow(index);
+                    (Place::Storage(view, index, self.byte_index(i, elem)?), elem)
+                }
+                Val::Tile(tile) => {
+                    let i = self.narrow(index);
+                    let row = self.word_const(Op::IMul, i, dims[1].array_length() as u32);
+                    let base = self.word(Op::IAdd, tile.base, row);
+                    (Place::Static(Val::Row(tile, base)), ty)
+                }
+                Val::Row(tile, base) => (
+                    Place::Shared(self.tile_ptr(elem, tile.var, base, index)?),
+                    elem,
+                ),
+                _ => return Err(unsupported(self.span)),
+            });
+        }
+        let elem = lanes(ty).ok_or_else(|| unsupported(self.span))?.0;
+        let place = if let Place::Storage(view, ix, offset) = p {
+            let i = if wide(index_ty) {
+                self.narrow(index)
+            } else if signed(index_ty) {
+                let word = self.m.int(false, false);
+                self.op(Op::Bitcast, word, &[index])
+            } else {
+                index
+            };
+            let field = self.byte_index(i, elem)?;
+            Place::Storage(view, ix, self.word(Op::IAdd, offset, field))
+        } else {
+            self.access_place(p, elem, &[index])?
+        };
+        Ok((place, elem))
+    }
+    fn lane_id(&mut self, total: bool) -> Id {
+        let coord = |s: &mut Self, builtin, axis| {
+            let x = s.coord(builtin, axis);
+            s.widen(x)
+        };
+        let nx = coord(self, 24, 0);
+        let y = coord(self, if total { 24 } else { 26 }, 1);
+        let mut n = self.long(Op::IMul, y, nx);
+        if !total {
+            let x = coord(self, 26, 0);
+            n = self.long(Op::IAdd, n, x);
+        }
+        for axis in [1, 0] {
+            let width = self.m.i64(self.shape[axis as usize].into());
+            n = self.long(Op::IMul, n, width);
+            if !total {
+                let lane = coord(self, 27, axis);
+                n = self.long(Op::IAdd, n, lane);
+            }
+        }
+        n
+    }
+}

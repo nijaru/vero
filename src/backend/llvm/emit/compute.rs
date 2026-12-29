@@ -138,9 +138,17 @@ impl Host<'_, '_> {
         };
         // Some portable values exceed a device's representational ceiling
         // (e.g. f64 on Metal). Refuse placement; never execute a CPU fallback.
-        let source =
-            crate::backend::shader::compute_source(p, dialect, op, input_ty, output_ty, span);
-        let spirv = crate::backend::spirv::compute(p, op, input_ty, output_ty, span);
+        let source = crate::backend::shader::compute_source(
+            p,
+            self.module.mir,
+            dialect,
+            op,
+            input_ty,
+            output_ty,
+            span,
+        );
+        let spirv =
+            crate::backend::spirv::compute(p, self.module.mir, op, input_ty, output_ty, span);
         let artifacts = self.gpu_artifacts(source.ok(), spirv.ok());
         let strict = callbacks
             .iter()

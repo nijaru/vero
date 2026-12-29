@@ -1,4 +1,4 @@
-//! Direct Vulkan shader lowering from the specialized checked program.
+//! Direct Vulkan shader lowering from the verified specialized MIR.
 //!
 //! Set 0 uses word-addressed storage buffers. Binding 0 holds an interleaved
 //! (element count, scalar byte offset) table followed by inline values; each
@@ -11,8 +11,10 @@ use crate::checked::*;
 use crate::diag::{DiagClass, Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod cfg;
 mod float;
 use super::gpu_abi::{VULKAN_ARG_WORDS, VULKAN_COMPUTE_WIDTH as COMPUTE_WIDTH};
+use crate::mir::{MirConstantValue as Literal, MirModule, Specialized};
 use float::FloatOp;
 
 #[repr(u16)]
@@ -98,6 +100,7 @@ enum Op {
     Label = 248,
     Branch = 249,
     BranchConditional = 250,
+    Switch = 251,
     Return = 253,
     ReturnValue = 254,
     Unreachable = 255,
@@ -143,6 +146,7 @@ fn unsupported(span: Span) -> Diagnostic {
 
 struct Module<'p> {
     program: &'p CheckedProgram,
+    mir: &'p MirModule<Type, Specialized>,
     next: Id,
     declarations: Vec<u32>,
     annotations: Vec<u32>,
@@ -159,9 +163,10 @@ struct Module<'p> {
 }
 
 impl<'p> Module<'p> {
-    fn new(program: &'p CheckedProgram) -> Self {
+    fn new(program: &'p CheckedProgram, mir: &'p MirModule<Type, Specialized>) -> Self {
         Self {
             program,
+            mir,
             next: 1,
             declarations: vec![],
             annotations: vec![],
@@ -200,7 +205,7 @@ impl<'p> Module<'p> {
     fn ty(&mut self, t: &Type, span: Span) -> Result<Id> {
         if let Some(kind) = self.program.gpu.kind(t) {
             return match kind {
-                GpuType::Grid | GpuType::Block => self.ty(&Type::Bool, span),
+                GpuType::Grid | GpuType::Block => self.ty(&Type::Void, span),
                 GpuType::Tile | GpuType::TileRow => Ok(self.int(false, false)),
                 _ => Err(unsupported(span)),
             };
@@ -216,6 +221,11 @@ impl<'p> Module<'p> {
             Type::F64 => {
                 self.capabilities.insert(10); // Float64
                 self.declare(Op::TypeFloat, None, &[64])
+            }
+            Type::Range(elem) => {
+                let t = self.ty(elem, span)?;
+                let b = self.ty(&Type::Bool, span)?;
+                self.declare(Op::TypeStruct, None, &[t, t, b, b])
             }
             Type::Tuple(_) | Type::Struct(..) => {
                 let fields = fields(self.program, t);
@@ -257,10 +267,10 @@ impl<'p> Module<'p> {
             &[if wide { 64 } else { 32 }, u32::from(signed)],
         )
     }
-    fn literal(&mut self, t: &Type, value: &Constant, span: Span) -> Result<Id> {
+    fn literal(&mut self, t: &Type, value: &Literal, span: Span) -> Result<Id> {
         let ty = self.ty(t, span)?;
         Ok(match value {
-            Constant::Bool(v) => self.declare(
+            Literal::Bool(v) => self.declare(
                 if *v {
                     Op::ConstantTrue
                 } else {
@@ -269,15 +279,19 @@ impl<'p> Module<'p> {
                 Some(ty),
                 &[],
             ),
-            Constant::Integer(v) => {
+            Literal::Int(v) => {
                 let bits = *v as u64;
                 let words = [bits as u32, (bits >> 32) as u32];
                 self.declare(Op::Constant, Some(ty), &words[..1 + usize::from(wide(t))])
             }
-            Constant::Float(v) => {
-                let bits = v.to_bits();
+            Literal::FloatBits { bits, is_f32 } => {
+                let bits = *bits;
                 let words = if *t == Type::F32 {
-                    vec![(*v as f32).to_bits()]
+                    vec![if *is_f32 {
+                        bits as u32
+                    } else {
+                        (f64::from_bits(bits) as f32).to_bits()
+                    }]
                 } else {
                     vec![bits as u32, (bits >> 32) as u32]
                 };
@@ -428,20 +442,29 @@ fn floating(t: &Type) -> bool {
     matches!(t, Type::F32 | Type::F64)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct View {
     binding: u32,
     writable: bool,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Tile {
+    var: Id,
+    base: Id,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Val {
+    Tile(Tile),
+    Row(Tile, Id),
+    Environment(usize),
+    Address(crate::mir::PlaceId),
     Data(Id),
     View(View),
     Void,
 }
 impl Val {
     fn data(self, span: Span) -> Result<Id> {
-        if let Self::Data(id) = self {
+        if let Self::Data(id) | Self::Tile(Tile { base: id, .. }) | Self::Row(_, id) = self {
             Ok(id)
         } else {
             Err(unsupported(span))
@@ -458,12 +481,11 @@ impl Val {
 #[derive(Clone, Copy)]
 enum Place {
     Local(Id),
-    View(View),
+    Static(Val),
     // The element index guards the complete root access. The byte offset
     // additionally incorporates any checked field and array projections.
     Storage(View, Id, Id),
     Shared(Id),
-    TileRow(Id),
 }
 
 struct Body<'m, 'p> {
@@ -472,8 +494,6 @@ struct Body<'m, 'p> {
     span: Span,
     code: Vec<u32>,
     variables: Vec<u32>,
-    locals: BTreeMap<LocalId, Place>,
-    loops: BTreeMap<LoopId, (Id, Id, Option<Id>)>,
     live: bool,
     loop_depth: usize,
 }
@@ -486,8 +506,6 @@ impl<'m, 'p> Body<'m, 'p> {
             span,
             code: vec![],
             variables: vec![],
-            locals: BTreeMap::new(),
-            loops: BTreeMap::new(),
             live: true,
             loop_depth,
         }
@@ -587,7 +605,6 @@ impl<'m, 'p> Body<'m, 'p> {
     }
     fn looped(
         &mut self,
-        targets: Option<(LoopId, Option<Id>)>,
         test: impl FnOnce(&mut Self) -> Result<Id>,
         work: impl FnOnce(&mut Self, Id) -> Result<()>,
         increment: impl FnOnce(&mut Self) -> Result<()>,
@@ -598,9 +615,6 @@ impl<'m, 'p> Body<'m, 'p> {
         self.raw(Op::LoopMerge, &[end, next, 0]);
         self.jump(check);
         self.label(check);
-        if let Some((id, slot)) = targets {
-            self.loops.insert(id, (next, end, slot));
-        }
         let cond = test(self)?;
         self.branch(cond, body, end);
         self.label(body);
@@ -612,9 +626,6 @@ impl<'m, 'p> Body<'m, 'p> {
         increment(self)?;
         self.jump(head);
         self.label(end);
-        if let Some((id, _)) = targets {
-            self.loops.remove(&id);
-        }
         Ok(())
     }
     fn count(
@@ -627,7 +638,6 @@ impl<'m, 'p> Body<'m, 'p> {
         let ty = self.m.int(false, false);
         let cursor = self.spill(ty, start);
         self.looped(
-            None,
             |s| {
                 let i = s.load(ty, cursor);
                 Ok(s.ibool(Op::ULessThan, i, end))
@@ -1028,7 +1038,7 @@ impl Body<'_, '_> {
             let input = if signed && width < 32 {
                 let mask = self
                     .m
-                    .literal(ty, &Constant::Integer((1 << width) - 1), self.span)?;
+                    .literal(ty, &Literal::Int((1 << width) - 1), self.span)?;
                 self.op(Op::BitwiseAnd, st, &[a, mask])
             } else {
                 a
@@ -1039,7 +1049,7 @@ impl Body<'_, '_> {
         if matches!(op, WrappingShl | WrappingShr) {
             let mask = self
                 .m
-                .literal(ty, &Constant::Integer((width - 1).into()), self.span)?;
+                .literal(ty, &Literal::Int((width - 1).into()), self.span)?;
             b = self.op(Op::BitwiseAnd, st, &[b, mask]);
         }
         let binary = match op {
@@ -1152,9 +1162,8 @@ fn is_scalar(ty: &Type) -> bool {
 impl Body<'_, '_> {
     fn read_place(&mut self, p: Place, ty: &Type) -> Result<Val> {
         Ok(match p {
-            Place::View(view) => Val::View(view),
+            Place::Static(v) => v,
             Place::Storage(view, ix, offset) => Val::Data(self.read_at(view, ix, offset, ty)?),
-            Place::TileRow(base) => Val::Data(base),
             Place::Local(ptr) | Place::Shared(ptr) => {
                 let st = self.m.ty(ty, self.span)?;
                 Val::Data(self.load(st, ptr))
@@ -1175,158 +1184,11 @@ impl Body<'_, '_> {
         let st = self.m.ty(ty, self.span)?;
         Ok(self.op(Op::CompositeExtract, st, &[value, index]))
     }
-    fn place(&mut self, p: &CheckedPlace, f: &CheckedFunction) -> Result<Place> {
-        let mut place = *self
-            .locals
-            .get(&p.root)
-            .ok_or_else(|| unsupported(p.span))?;
-        let mut ty = &f.locals[p.root.0].ty;
-        for part in &p.projections {
-            (place, ty) = self.project(place, ty, part, f)?;
-        }
-        Ok(place)
-    }
-    fn project<'a>(
-        &mut self,
-        place: Place,
-        ty: &'a Type,
-        projection: &Projection,
-        f: &CheckedFunction,
-    ) -> Result<(Place, &'a Type)>
-    where
-        Self: 'a,
-    {
-        let program = self.m.program;
-        let (index, elem) = match projection {
-            Projection::Field(i) => {
-                let elem = *fields(program, ty)
-                    .get(*i)
-                    .ok_or_else(|| unsupported(self.span))?;
-                (self.m.u(*i as u32), elem)
-            }
-            Projection::Index(expr) => {
-                let index = self.expr(expr, f)?.data(expr.span)?;
-                match program.gpu.descriptor(ty) {
-                    Some((GpuType::Span | GpuType::MutSpan, [elem])) => {
-                        let Place::View(view) = place else {
-                            return Err(unsupported(self.span));
-                        };
-                        let i = self.narrow(index);
-                        let offset = self.byte_index(i, elem)?;
-                        return Ok((Place::Storage(view, index, offset), elem));
-                    }
-                    Some((GpuType::Tile, [elem, _, c])) => {
-                        if let Place::TileRow(base) = place {
-                            return Ok((Place::Shared(self.tile_ptr(elem, base, index)?), elem));
-                        }
-                        let base = self.read_place(place, ty)?.data(self.span)?;
-                        let index = self.narrow(index);
-                        let index = self.word_const(Op::IMul, index, c.array_length() as u32);
-                        let offset = self.word(Op::IAdd, base, index);
-                        // The caller needs the checked TileRow type for a following projection.
-                        return Ok((Place::TileRow(offset), ty));
-                    }
-                    Some((GpuType::TileRow, [elem, _])) => {
-                        let base = self.read_place(place, ty)?.data(self.span)?;
-                        return Ok((Place::Shared(self.tile_ptr(elem, base, index)?), elem));
-                    }
-                    _ => (index, lanes(ty).ok_or_else(|| unsupported(self.span))?.0),
-                }
-            }
-            _ => return Err(unsupported(self.span)),
-        };
-        let place = match place {
-            Place::Local(slot) | Place::Shared(slot) => {
-                let st = self.m.ty(elem, self.span)?;
-                if matches!(place, Place::Local(_)) {
-                    Place::Local(self.access(FUNCTION, st, slot, &[index]))
-                } else {
-                    Place::Shared(self.access(WORKGROUP, st, slot, &[index]))
-                }
-            }
-            Place::Storage(view, ix, offset) => {
-                let offset = match projection {
-                    Projection::Field(i) => self.offset(offset, self.transfer_fields(ty)[*i].1)?,
-                    Projection::Index(expr) => {
-                        let i = if wide(&expr.ty) {
-                            self.narrow(index)
-                        } else if signed(&expr.ty) {
-                            let word = self.m.int(false, false);
-                            self.op(Op::Bitcast, word, &[index])
-                        } else {
-                            index
-                        };
-                        let field = self.byte_index(i, elem)?;
-                        self.word(Op::IAdd, offset, field)
-                    }
-                    _ => unreachable!(),
-                };
-                Place::Storage(view, ix, offset)
-            }
-            _ => return Err(unsupported(self.span)),
-        };
-        Ok((place, elem))
-    }
-    fn tile_ptr(&mut self, elem: &Type, base: Id, index: Id) -> Result<Id> {
+    fn tile_ptr(&mut self, elem: &Type, var: Id, base: Id, index: Id) -> Result<Id> {
         let st = self.m.ty(elem, self.span)?;
-        let var = self
-            .m
-            .scratch
-            .get(&st)
-            .ok_or_else(|| unsupported(self.span))?
-            .0;
         let index = self.narrow(index);
         let index = self.word(Op::IAdd, base, index);
         Ok(self.access(WORKGROUP, st, var, &[index]))
-    }
-    fn bind_local(&mut self, id: LocalId, ty: &Type, value: Val) -> Result<()> {
-        let slot = match value {
-            Val::View(view) => Place::View(view),
-            Val::Void => return Ok(()),
-            Val::Data(value) => {
-                let ty = self.m.ty(ty, self.span)?;
-                let slot = match self.locals.get(&id) {
-                    Some(Place::Local(slot)) => *slot,
-                    _ => self.slot(ty),
-                };
-                self.store(slot, value);
-                Place::Local(slot)
-            }
-        };
-        self.locals.insert(id, slot);
-        Ok(())
-    }
-    fn pattern_children<'a>(
-        &mut self,
-        p: &'a CheckedPattern,
-        value: Id,
-    ) -> Result<Vec<(Id, &'a CheckedPattern)>> {
-        let mut children = vec![];
-        match &p.kind {
-            CheckedPatternKind::Tuple(items) => {
-                for (i, item) in items.iter().enumerate() {
-                    children.push((self.extract(value, i as u32, &item.ty)?, item));
-                }
-            }
-            CheckedPatternKind::Record(_, items) => {
-                for (i, item) in items {
-                    children.push((self.extract(value, *i as u32, &item.ty)?, item));
-                }
-            }
-            CheckedPatternKind::Variant(variant, items) => {
-                let index = self.variant_index(&p.ty, *variant)?;
-                let ts = super::layout::variant_fields(self.m.program, &p.ty, *variant)
-                    .into_iter()
-                    .cloned()
-                    .collect();
-                let payload = self.extract(value, index, &Type::Tuple(ts))?;
-                for (i, item) in items {
-                    children.push((self.extract(payload, *i as u32, &item.ty)?, item));
-                }
-            }
-            _ => {}
-        }
-        Ok(children)
     }
     fn sum(
         &mut self,
@@ -1362,338 +1224,6 @@ impl Body<'_, '_> {
             .map(|i| i as u32 + 1)
             .ok_or_else(|| unsupported(self.span))
     }
-    fn bind(&mut self, p: &CheckedPattern, value: Val, f: &CheckedFunction) -> Result<()> {
-        match p.kind {
-            CheckedPatternKind::Bind(id) => self.bind_local(id, &f.locals[id.0].ty, value),
-            CheckedPatternKind::Tuple(_)
-            | CheckedPatternKind::Record(..)
-            | CheckedPatternKind::Variant(..) => {
-                for (v, pattern) in self.pattern_children(p, value.data(p.span)?)? {
-                    self.bind(pattern, Val::Data(v), f)?;
-                }
-                Ok(())
-            }
-            _ => Ok(()),
-        }
-    }
-    fn matches(&mut self, p: &CheckedPattern, value: Val) -> Result<Id> {
-        use CheckedPatternKind as P;
-        let mut test = self.m.literal(&Type::Bool, &Constant::Bool(true), p.span)?;
-        match &p.kind {
-            P::Literal(lit) => {
-                let lit = self.m.literal(&p.ty, lit, p.span)?;
-                return self.binary(BinaryOp::Eq, &p.ty, value.data(p.span)?, lit);
-            }
-            P::IntegerRange(a, b) => {
-                let id = value.data(p.span)?;
-                let a = self.m.literal(&p.ty, &Constant::Integer(*a), p.span)?;
-                let b = self.m.literal(&p.ty, &Constant::Integer(*b), p.span)?;
-                let lo = self.binary(BinaryOp::Ge, &p.ty, id, a)?;
-                let hi = self.binary(BinaryOp::Le, &p.ty, id, b)?;
-                return Ok(self.ibool(Op::LogicalAnd, lo, hi));
-            }
-            P::Bind(_) | P::Wildcard => return Ok(test),
-            P::Variant(v, _) => {
-                let tag = self.extract(value.data(p.span)?, 0, &Type::U32)?;
-                let n = self.m.u(super::layout::variant_tag(*v));
-                test = self.ibool(Op::IEqual, tag, n);
-            }
-            P::Tuple(_) | P::Record(..) => {}
-        }
-        for (v, child) in self.pattern_children(p, value.data(p.span)?)? {
-            let cond = self.matches(child, Val::Data(v))?;
-            test = self.ibool(Op::LogicalAnd, test, cond);
-        }
-        Ok(test)
-    }
-    fn block(&mut self, b: &CheckedBlock, f: &CheckedFunction) -> Result<Val> {
-        for stmt in &b.statements {
-            match stmt {
-                CheckedStmt::Bind {
-                    pattern,
-                    value,
-                    otherwise: None,
-                } => {
-                    let v = self.expr(value, f)?;
-                    if self.live {
-                        self.bind(pattern, v, f)?;
-                    }
-                }
-                CheckedStmt::Bind {
-                    pattern,
-                    value,
-                    otherwise: Some(otherwise),
-                } => {
-                    let v = self.expr(value, f)?;
-                    let test = self.matches(pattern, v)?;
-                    self.choose(
-                        test,
-                        |s| s.bind(pattern, v, f),
-                        |s| {
-                            s.block(otherwise, f)?;
-                            Ok(())
-                        },
-                    )?;
-                }
-                CheckedStmt::Assign { place, op, value } => {
-                    let mut v = self.expr(value, f)?.data(value.span)?;
-                    let p = self.place(place, f)?;
-                    if let Some(op) = op {
-                        let old = self.read_place(p, &place.ty)?.data(place.span)?;
-                        v = self.binary(*op, &place.ty, old, v)?;
-                    }
-                    self.put(p, &place.ty, v)?;
-                }
-                CheckedStmt::Expression(e) => {
-                    self.expr(e, f)?;
-                }
-                _ => return Err(unsupported(b.span)),
-            }
-            if !self.live {
-                return Ok(Val::Void);
-            }
-        }
-        b.tail.as_ref().map_or(Ok(Val::Void), |e| self.expr(e, f))
-    }
-    fn expr(&mut self, e: &CheckedExpr, f: &CheckedFunction) -> Result<Val> {
-        use CheckedExprKind as E;
-        let ty = &e.ty;
-        let span = e.span;
-        let v = match &e.kind {
-            E::Literal(c) => self.m.literal(ty, c, span)?,
-            E::Const(id) => self
-                .m
-                .literal(ty, &self.m.program.consts[id.0].value, span)?,
-            E::Place(p) => {
-                let place = self.place(p, f)?;
-                return self.read_place(place, ty);
-            }
-            E::Project(base, p) => {
-                let value = self.expr(base, f)?;
-                match (value, p) {
-                    (Val::Data(value), Projection::Field(i)) => {
-                        self.extract(value, *i as u32, ty)?
-                    }
-                    (Val::Data(value), _) => {
-                        let st = self.m.ty(&base.ty, span)?;
-                        let slot = self.spill(st, value);
-                        let (p, _) = self.project(Place::Local(slot), &base.ty, p, f)?;
-                        return self.read_place(p, ty);
-                    }
-                    (Val::View(view), Projection::Index(index)) => {
-                        let i = self.expr(index, f)?.data(index.span)?;
-                        self.read_view(view, i, ty)?
-                    }
-                    _ => return Err(unsupported(span)),
-                }
-            }
-            E::Tuple(items) | E::Array(items) => {
-                let mut args = vec![];
-                for item in items {
-                    args.push(self.expr(item, f)?.data(item.span)?);
-                }
-                let st = self.m.ty(ty, span)?;
-                self.op(Op::CompositeConstruct, st, &args)
-            }
-            E::Repeat(item, _) => {
-                let item = self.expr(item, f)?.data(item.span)?;
-                let n = lanes(ty).ok_or_else(|| unsupported(span))?.1;
-                self.splat(ty, n, item)?
-            }
-            E::Record(_, items) => {
-                let mut args = vec![0; fields(self.m.program, ty).len()];
-                for (i, item) in items {
-                    args[*i] = self.expr(item, f)?.data(item.span)?;
-                }
-                if args.contains(&0) {
-                    return Err(unsupported(span));
-                }
-                let st = self.m.ty(ty, span)?;
-                self.op(Op::CompositeConstruct, st, &args)
-            }
-            E::Variant(variant, items) => {
-                let ts = super::layout::variant_fields(self.m.program, ty, *variant);
-                let mut payload = vec![0; ts.len()];
-                for (i, item) in items {
-                    payload[*i] = self.expr(item, f)?.data(item.span)?;
-                }
-                if payload.contains(&0) {
-                    return Err(unsupported(span));
-                }
-                let tag = self.m.u(super::layout::variant_tag(*variant));
-                self.sum(ty, tag, *variant, &payload, span)?
-            }
-            E::Unary(op, a) => {
-                let value = self.expr(a, f)?.data(a.span)?;
-                if let Some((lane, n)) = lanes(ty) {
-                    self.map_lanes(ty, n, |s, i| {
-                        let a = s.extract(value, i, lane)?;
-                        s.unary(*op, lane, a)
-                    })?
-                } else {
-                    self.unary(*op, ty, value)?
-                }
-            }
-            E::Binary(op @ (BinaryOp::And | BinaryOp::Or), a, b) => {
-                let lhs = self.expr(a, f)?.data(a.span)?;
-                let st = self.m.ty(ty, span)?;
-                let temp = self.spill(st, lhs);
-                let cond = if *op == BinaryOp::Or {
-                    self.op(Op::LogicalNot, st, &[lhs])
-                } else {
-                    lhs
-                };
-                self.when(cond, |s| {
-                    let rhs = s.expr(b, f)?;
-                    if s.live {
-                        s.store(temp, rhs.data(b.span)?);
-                    }
-                    Ok(())
-                })?;
-                self.load(st, temp)
-            }
-            E::Binary(op, a, b) => {
-                let av = self.expr(a, f)?.data(a.span)?;
-                let bv = self.expr(b, f)?.data(b.span)?;
-                if let Some((lane, n)) = lanes(&a.ty) {
-                    self.map_lanes(ty, n, |s, i| {
-                        let a = s.extract(av, i, lane)?;
-                        let b = s.extract(bv, i, lane)?;
-                        s.binary(*op, lane, a, b)
-                    })?
-                } else {
-                    self.binary(*op, &a.ty, av, bv)?
-                }
-            }
-            E::Block(b) => return self.block(b, f),
-            E::If(condition, yes, no, _) => {
-                let (cond, bind) = self.condition(condition, f)?;
-                let out = self.result_slot(ty, span)?;
-                self.choose(
-                    cond,
-                    |s| {
-                        if let Some((p, v)) = bind {
-                            s.bind(p, v, f)?;
-                        }
-                        let v = s.block(yes, f)?;
-                        s.deliver(out, v)
-                    },
-                    |s| {
-                        if let Some(no) = no {
-                            let v = s.expr(no, f)?;
-                            s.deliver(out, v)?;
-                        }
-                        Ok(())
-                    },
-                )?;
-                return self.result_value(out, ty);
-            }
-            E::Match(input, arms) => {
-                let value = self.expr(input, f)?;
-                let bool_ty = self.m.ty(&Type::Bool, span)?;
-                let initial = self.m.zero(bool_ty);
-                let done = self.spill(bool_ty, initial);
-                let out = self.result_slot(ty, span)?;
-                for arm in arms {
-                    let already = self.load(bool_ty, done);
-                    let pending = self.op(Op::LogicalNot, bool_ty, &[already]);
-                    let test = self.matches(&arm.pattern, value)?;
-                    let cond = self.ibool(Op::LogicalAnd, pending, test);
-                    self.when(cond, |s| {
-                        s.bind(&arm.pattern, value, f)?;
-                        let select = |s: &mut Self| {
-                            let yes = s.m.literal(&Type::Bool, &Constant::Bool(true), span)?;
-                            s.store(done, yes);
-                            let v = s.expr(&arm.body, f)?;
-                            s.deliver(out, v)
-                        };
-                        if let Some(guard) = &arm.guard {
-                            let cond = s.expr(guard, f)?.data(guard.span)?;
-                            s.when(cond, select)
-                        } else {
-                            select(s)
-                        }
-                    })?;
-                }
-                if *ty == Type::Never {
-                    self.terminate(Op::Unreachable, &[]);
-                }
-                return self.result_value(out, ty);
-            }
-            E::Transfer { exit, value, .. } => {
-                let v = if let Some(value) = value {
-                    self.expr(value, f)?
-                } else {
-                    Val::Void
-                };
-                // Evaluating the operand may itself have transferred control.
-                if !self.live {
-                    return Ok(Val::Void);
-                }
-                match exit {
-                    Exit::Return => match v {
-                        Val::Void => self.terminate(Op::Return, &[]),
-                        _ => self.terminate(Op::ReturnValue, &[v.data(span)?]),
-                    },
-                    Exit::Break(id) => {
-                        let (_, end, out) = self.loops[id];
-                        self.deliver(out, v)?;
-                        self.jump(end);
-                    }
-                    Exit::Continue(id) => {
-                        let (next, _, _) = self.loops[id];
-                        self.jump(next);
-                    }
-                    _ => return Err(unsupported(span)),
-                }
-                return Ok(Val::Void);
-            }
-            E::Call(target, args) => return self.call(target, args, e, f),
-            E::Loop(id, head, body, _) => return self.user_loop(*id, head, body, e, f),
-            _ => return Err(unsupported(span)),
-        };
-        Ok(Val::Data(v))
-    }
-    fn condition<'a>(
-        &mut self,
-        c: &'a CheckedCondition,
-        f: &CheckedFunction,
-    ) -> Result<(Id, Option<(&'a CheckedPattern, Val)>)> {
-        match c {
-            CheckedCondition::Value(e) => Ok((self.expr(e, f)?.data(e.span)?, None)),
-            CheckedCondition::Let(p, e) => {
-                let v = self.expr(e, f)?;
-                Ok((self.matches(p, v)?, Some((p, v))))
-            }
-            _ => Err(unsupported(self.span)),
-        }
-    }
-    fn result_slot(&mut self, ty: &Type, span: Span) -> Result<Option<Id>> {
-        if matches!(ty, Type::Void | Type::Never) {
-            Ok(None)
-        } else {
-            let ty = self.m.ty(ty, span)?;
-            Ok(Some(self.slot(ty)))
-        }
-    }
-    fn deliver(&mut self, slot: Option<Id>, value: Val) -> Result<()> {
-        if self.live
-            && let Some(slot) = slot
-        {
-            self.store(slot, value.data(self.span)?);
-        }
-        Ok(())
-    }
-    fn result_value(&mut self, out: Option<Id>, ty: &Type) -> Result<Val> {
-        if self.live
-            && let Some(out) = out
-        {
-            let st = self.m.ty(ty, self.span)?;
-            Ok(Val::Data(self.load(st, out)))
-        } else {
-            Ok(Val::Void)
-        }
-    }
     fn map_lanes(
         &mut self,
         ty: &Type,
@@ -1716,225 +1246,32 @@ impl Body<'_, '_> {
 }
 
 impl Body<'_, '_> {
-    fn user_loop(
-        &mut self,
-        id: LoopId,
-        head: &CheckedLoopHead,
-        body: &CheckedBlock,
-        e: &CheckedExpr,
-        f: &CheckedFunction,
-    ) -> Result<Val> {
-        let out = self.result_slot(&e.ty, e.span)?;
-        let targets = Some((id, out));
-        match head {
-            CheckedLoopHead::Expanded(iterations) => {
-                for b in iterations {
-                    self.block(b, f)?;
-                    if !self.live {
-                        break;
-                    }
-                }
-            }
-            CheckedLoopHead::Loop | CheckedLoopHead::While(_) | CheckedLoopHead::Cursor(_) => {
-                let condition = std::cell::Cell::new(None);
-                self.looped(
-                    targets,
-                    |s| {
-                        if let CheckedLoopHead::While(c) | CheckedLoopHead::Cursor(c) = head {
-                            let (test, bind) = s.condition(c, f)?;
-                            condition.set(bind);
-                            Ok(test)
-                        } else {
-                            s.m.literal(&Type::Bool, &Constant::Bool(true), e.span)
-                        }
-                    },
-                    |s, _| {
-                        if let Some((pattern, value)) = condition.get() {
-                            s.bind(pattern, value, f)?;
-                        }
-                        s.block(body, f)?;
-                        Ok(())
-                    },
-                    |_| Ok(()),
-                )?;
-            }
-            CheckedLoopHead::For(pattern, src) => {
-                if let CheckedExprKind::Range {
-                    start: Some(lo),
-                    end: Some(hi),
-                    inclusive,
-                } = &src.kind
-                {
-                    let start = self.expr(lo, f)?.data(lo.span)?;
-                    let end = self.expr(hi, f)?.data(hi.span)?;
-                    let st = self.m.ty(&lo.ty, e.span)?;
-                    let cursor = self.spill(st, start);
-                    let bool_st = self.m.ty(&Type::Bool, e.span)?;
-                    let initial = self.m.zero(bool_st);
-                    let done = self.spill(bool_st, initial);
-                    self.looped(
-                        targets,
-                        |s| {
-                            let i = s.load(st, cursor);
-                            let cond = s.binary(
-                                if *inclusive {
-                                    BinaryOp::Le
-                                } else {
-                                    BinaryOp::Lt
-                                },
-                                &lo.ty,
-                                i,
-                                end,
-                            )?;
-                            if !inclusive {
-                                return Ok(cond);
-                            }
-                            let finished = s.load(bool_st, done);
-                            let active = s.op(Op::LogicalNot, bool_st, &[finished]);
-                            Ok(s.ibool(Op::LogicalAnd, active, cond))
-                        },
-                        |s, _| {
-                            let i = s.load(st, cursor);
-                            s.bind(pattern, Val::Data(i), f)?;
-                            s.block(body, f)?;
-                            Ok(())
-                        },
-                        |s| {
-                            let i = s.load(st, cursor);
-                            if *inclusive {
-                                let last = s.binary(BinaryOp::Eq, &lo.ty, i, end)?;
-                                s.store(done, last);
-                            }
-                            let one = s.m.literal(&lo.ty, &Constant::Integer(1), e.span)?;
-                            let next = s.binary(BinaryOp::Add, &lo.ty, i, one)?;
-                            s.store(cursor, next);
-                            Ok(())
-                        },
-                    )?;
-                } else if self.m.program.gpu.kind(&src.ty) == Some(GpuType::Partition) {
-                    let view = self.expr(src, f)?.view(src.span)?;
-                    let CheckedPatternKind::Bind(local) = pattern.kind else {
-                        return Err(unsupported(pattern.span));
-                    };
-                    let [cx, cy] = self.shape.map(|x| self.m.i64(x.into()));
-                    let nx = self.coord(24, 0);
-                    let nx = self.widen(nx); // NumWorkgroups
-                    let ny = self.coord(24, 1);
-                    let ny = self.widen(ny);
-                    let gx = self.coord(26, 0);
-                    let gx = self.widen(gx); // WorkgroupId
-                    let gy = self.coord(26, 1);
-                    let gy = self.widen(gy);
-                    let lx = self.coord(27, 0);
-                    let lx = self.widen(lx); // LocalInvocationId
-                    let ly = self.coord(27, 1);
-                    let ly = self.widen(ly);
-                    let i = self.long(Op::IMul, gy, nx);
-                    let i = self.long(Op::IAdd, i, gx);
-                    let i = self.long(Op::IMul, i, cy);
-                    let i = self.long(Op::IAdd, i, ly);
-                    let i = self.long(Op::IMul, i, cx);
-                    let i = self.long(Op::IAdd, i, lx);
-                    let step = self.long(Op::IMul, nx, ny);
-                    let step = self.long(Op::IMul, step, cx);
-                    let step = self.long(Op::IMul, step, cy);
-                    let st = self.m.int(true, true);
-                    let cursor = self.spill(st, i);
-                    let len = self.length(view);
-                    self.looped(
-                        targets,
-                        |s| {
-                            let i = s.load(st, cursor);
-                            Ok(s.ibool(Op::SLessThan, i, len))
-                        },
-                        |s, _| {
-                            let i = s.load(st, cursor);
-                            let ix = s.narrow(i);
-                            let offset = s.byte_index(ix, &f.locals[local.0].ty)?;
-                            s.locals.insert(local, Place::Storage(view, i, offset));
-                            s.block(body, f)?;
-                            Ok(())
-                        },
-                        |s| {
-                            let i = s.load(st, cursor);
-                            let remaining = s.long(Op::ISub, len, i);
-                            let more = s.ibool(Op::SLessThan, step, remaining);
-                            let next = s.long(Op::IAdd, i, step);
-                            let next = s.op(Op::Select, st, &[more, next, len]);
-                            s.store(cursor, next);
-                            Ok(())
-                        },
-                    )?;
-                } else if let Some((elem, n)) = lanes(&src.ty) {
-                    let values = self.expr(src, f)?.data(src.span)?;
-                    let st = self.m.ty(&src.ty, src.span)?;
-                    let array = self.spill(st, values);
-                    let ty = self.m.ty(elem, src.span)?;
-                    let word = self.m.int(false, false);
-                    let zero = self.m.u(0);
-                    let cursor = self.spill(word, zero);
-                    let end = self.m.u(u32::try_from(n).map_err(|_| unsupported(e.span))?);
-                    self.looped(
-                        targets,
-                        |s| {
-                            let i = s.load(word, cursor);
-                            Ok(s.ibool(Op::ULessThan, i, end))
-                        },
-                        |s, _| {
-                            let i = s.load(word, cursor);
-                            let p = s.access(FUNCTION, ty, array, &[i]);
-                            let v = s.load(ty, p);
-                            s.bind(pattern, Val::Data(v), f)?;
-                            s.block(body, f)?;
-                            Ok(())
-                        },
-                        |s| {
-                            let i = s.load(word, cursor);
-                            let n = s.word_const(Op::IAdd, i, 1);
-                            s.store(cursor, n);
-                            Ok(())
-                        },
-                    )?;
-                } else {
-                    return Err(unsupported(src.span));
-                }
-            }
-            _ => return Err(unsupported(e.span)),
-        }
-        if self.live && e.ty == Type::Never {
-            self.terminate(Op::Unreachable, &[]);
-        }
-        self.result_value(out, &e.ty)
-    }
     fn function(&mut self, id: FnId, args: &[Val]) -> Result<(Id, Id, Vec<Id>)> {
         let f = &self.m.program.functions[id.0];
         let mut body = Body::new(self.m, self.shape, f.span, self.loop_depth);
         let mut params = vec![];
         let mut values = vec![];
+        let mut inputs = Vec::with_capacity(args.len());
+        if args.len() != f.params.len() {
+            return Err(unsupported(f.span));
+        }
         for (p, value) in f.params.iter().zip(args) {
             if p.intent.access() == ParamIntent::Mut && !matches!(value, Val::View(_)) {
                 return Err(unsupported(p.span));
             }
             let value = match *value {
-                Val::Data(value) => {
+                Val::Data(value) | Val::Tile(Tile { base: value, .. }) | Val::Row(_, value) => {
                     let ty = body.m.ty(&p.ty, p.span)?;
                     let param = body.m.id();
                     params.push((ty, param));
                     values.push(value);
-                    Val::Data(param)
+                    body.typed(&p.ty, param)?
                 }
                 other => other,
             };
-            body.bind_local(p.local, &p.ty, value)?;
+            inputs.push(value);
         }
-        let result = body.block(&f.body, f)?;
-        if body.live {
-            if f.return_ty == Type::Void {
-                body.terminate(Op::Return, &[]);
-            } else {
-                body.terminate(Op::ReturnValue, &[result.data(f.span)?]);
-            }
-        }
+        body.emit_mir(id, &inputs)?;
         let ret = body.m.ty(&f.return_ty, f.span)?;
         Ok((body.finish(ret, &params), ret, values))
     }
@@ -1942,78 +1279,64 @@ impl Body<'_, '_> {
         let (fun, ret, params) = self.function(id, args)?;
         let args: Vec<_> = std::iter::once(fun).chain(params).collect();
         let result = self.op(Op::FunctionCall, ret, &args);
-        Ok(if self.m.program.functions[id.0].return_ty == Type::Void {
-            Val::Void
-        } else {
-            Val::Data(result)
-        })
+        self.typed(&self.m.program.functions[id.0].return_ty, result)
     }
-    fn call(
+    fn builtin(
         &mut self,
-        target: &CallTarget,
-        args: &[CheckedArgument],
-        e: &CheckedExpr,
-        f: &CheckedFunction,
+        target: &BuiltinOp,
+        values: &[Val],
+        types: &[&Type],
+        ty: &Type,
+        captures: Vec<Val>,
     ) -> Result<Val> {
-        let mut values = vec![Val::Void; args.len()];
-        let mut types = vec![&Type::Void; args.len()];
-        for arg in args {
-            types[arg.parameter] = &arg.value.ty;
-            if !matches!(arg.value.kind, CheckedExprKind::Closure(_)) {
-                values[arg.parameter] = self.expr(&arg.value, f)?;
-            }
-        }
-        let data = |i: usize| values[i].data(e.span);
+        let span = self.span;
+        let data = |i: usize| values[i].data(span);
         let value = match target {
-            CallTarget::Function(id, _)
-            | CallTarget::Callable {
-                direct: Some(id), ..
-            } => return self.invoke(*id, &values),
-            CallTarget::Builtin(BuiltinOp::IndexWiden) => data(0)?,
-            CallTarget::Builtin(BuiltinOp::ToBits) if *types[0] == Type::Bool => {
-                let st = self.m.ty(&Type::U64, e.span)?;
-                let one = self.m.literal(&Type::U64, &Constant::Integer(1), e.span)?;
-                let zero = self.m.literal(&Type::U64, &Constant::Integer(0), e.span)?;
+            BuiltinOp::IndexWiden => data(0)?,
+            BuiltinOp::ToBits if *types[0] == Type::Bool => {
+                let st = self.m.ty(&Type::U64, span)?;
+                let one = self.m.literal(&Type::U64, &Literal::Int(1), span)?;
+                let zero = self.m.literal(&Type::U64, &Literal::Int(0), span)?;
                 self.op(Op::Select, st, &[data(0)?, one, zero])
             }
-            CallTarget::Builtin(BuiltinOp::ToBits) if let Type::Mask(n) = types[0] => {
-                let st = self.m.ty(&Type::U64, e.span)?;
-                let mut acc = self.m.literal(&Type::U64, &Constant::Integer(0), e.span)?;
+            BuiltinOp::ToBits if let Type::Mask(n) = types[0] => {
+                let st = self.m.ty(&Type::U64, span)?;
+                let mut acc = self.m.literal(&Type::U64, &Literal::Int(0), span)?;
                 let zero = acc;
-                for i in 0..u32::try_from(n.array_length()).map_err(|_| unsupported(e.span))? {
+                for i in 0..u32::try_from(n.array_length()).map_err(|_| unsupported(span))? {
                     let lane = self.extract(data(0)?, i, &Type::Bool)?;
                     let bit = self
                         .m
-                        .literal(&Type::U64, &Constant::Integer(1i128 << i), e.span)?;
+                        .literal(&Type::U64, &Literal::Int(1i128 << i), span)?;
                     let add = self.op(Op::Select, st, &[lane, bit, zero]);
                     acc = self.op(Op::BitwiseOr, st, &[acc, add]);
                 }
                 acc
             }
-            CallTarget::Builtin(BuiltinOp::ToBits | BuiltinOp::FromBits) => {
-                let st = self.m.ty(&e.ty, e.span)?;
+            BuiltinOp::ToBits | BuiltinOp::FromBits => {
+                let st = self.m.ty(ty, span)?;
                 self.op(Op::Bitcast, st, &[data(0)?])
             }
-            CallTarget::Builtin(BuiltinOp::MulAdd) => {
-                self.strict(FloatOp::Fma, &e.ty, &e.ty, &[data(0)?, data(1)?, data(2)?])?
+            BuiltinOp::MulAdd => {
+                self.strict(FloatOp::Fma, ty, ty, &[data(0)?, data(1)?, data(2)?])?
             }
-            CallTarget::Builtin(BuiltinOp::Integer(op)) => {
+            BuiltinOp::Integer(op) => {
                 let a = data(0)?;
                 let b = if *op == IntegerOp::CountOnes {
                     None
                 } else {
                     Some(data(1)?)
                 };
-                self.integer(*op, &e.ty, a, b)?
+                self.integer(*op, ty, a, b)?
             }
-            CallTarget::Builtin(BuiltinOp::SimdPreferredWidth(width)) => self.m.literal(
+            BuiltinOp::SimdPreferredWidth(width) => self.m.literal(
                 &Type::Int,
-                &Constant::Integer(width.expect("specialized preferred_width") as i128),
-                e.span,
+                &Literal::Int(width.expect("specialized preferred_width") as i128),
+                span,
             )?,
-            CallTarget::Builtin(BuiltinOp::Simd(op)) => self.simd(*op, &values, &types, e)?,
-            CallTarget::Builtin(BuiltinOp::Gpu(op)) => return self.gpu(*op, &values, args, e, f),
-            _ => return Err(unsupported(e.span)),
+            BuiltinOp::Simd(op) => self.simd(*op, values, types, ty)?,
+            BuiltinOp::Gpu(op) => return self.gpu(*op, values, types, ty, captures),
+            _ => return Err(unsupported(span)),
         };
         Ok(Val::Data(value))
     }
@@ -2021,10 +1344,11 @@ impl Body<'_, '_> {
         &mut self,
         op: GpuOp,
         v: &[Val],
-        args: &[CheckedArgument],
-        e: &CheckedExpr,
-        f: &CheckedFunction,
+        types: &[&Type],
+        ty: &Type,
+        mut args: Vec<Val>,
     ) -> Result<Val> {
+        let span = self.span;
         let value = match op {
             GpuOp::Groups | GpuOp::Index | GpuOp::Lane => {
                 let builtin = match op {
@@ -2036,11 +1360,11 @@ impl Body<'_, '_> {
                 let x = self.widen(x);
                 let y = self.coord(builtin, 1);
                 let y = self.widen(y);
-                let st = self.m.ty(&e.ty, e.span)?;
+                let st = self.m.ty(ty, span)?;
                 self.op(Op::CompositeConstruct, st, &[x, y])
             }
-            GpuOp::Block => self.m.literal(&Type::Bool, &Constant::Bool(true), e.span)?,
-            GpuOp::Len => self.length(v[0].view(e.span)?),
+            GpuOp::Block => return Ok(Val::Void),
+            GpuOp::Len => self.length(v[0].view(span)?),
             GpuOp::AsSpan => return Ok(v[0]),
             GpuOp::Partition => return Ok(v[1]),
             GpuOp::Sync => {
@@ -2048,30 +1372,22 @@ impl Body<'_, '_> {
                 return Ok(Val::Void);
             }
             GpuOp::Tabulate(Some(id)) => {
-                let CheckedExprKind::Closure(captures) = &args[1].value.kind else {
-                    return Err(unsupported(e.span));
-                };
-                let mut args = vec![];
-                for c in captures {
-                    args.push(self.expr(&c.value, f)?);
-                }
                 let x = self.coord(27, 0);
                 let y = self.coord(27, 1);
                 let lx = self.widen(x);
                 let ly = self.widen(y);
                 args.extend([Val::Data(ly), Val::Data(lx)]);
-                let Some((GpuType::Tile, [elem, r, c])) = self.m.program.gpu.descriptor(&e.ty)
-                else {
-                    return Err(unsupported(e.span));
+                let Some((GpuType::Tile, [elem, r, c])) = self.m.program.gpu.descriptor(ty) else {
+                    return Err(unsupported(span));
                 };
-                let cols = u32::try_from(c.array_length()).map_err(|_| unsupported(e.span))?;
+                let cols = u32::try_from(c.array_length()).map_err(|_| unsupported(span))?;
                 let cells = u32::try_from(r.array_length())
                     .ok()
                     .and_then(|r| r.checked_mul(cols))
-                    .ok_or_else(|| unsupported(e.span))?;
-                let st = self.m.ty(elem, e.span)?;
+                    .ok_or_else(|| unsupported(span))?;
+                let st = self.m.ty(elem, span)?;
                 let size = self.shared_size(elem);
-                let (var, offset) = self.m.shared(st, cells, size, e.span)?;
+                let (var, offset) = self.m.shared(st, cells, size, span)?;
                 let i = self.word_const(Op::IMul, y, cols);
                 let i = self.word(Op::IAdd, i, x);
                 let i = self.word_const(Op::IAdd, i, offset);
@@ -2079,17 +1395,20 @@ impl Body<'_, '_> {
                 if self.loop_depth != 0 {
                     self.barrier();
                 }
-                let cell = self.invoke(id, &args)?.data(e.span)?;
+                let cell = self.invoke(id, &args)?.data(span)?;
                 self.store(dst, cell);
                 self.barrier();
-                self.m.u(offset)
+                return Ok(Val::Tile(Tile {
+                    var,
+                    base: self.m.u(offset),
+                }));
             }
             GpuOp::MaskedLoad | GpuOp::MaskedStore => {
-                let view = v[0].view(e.span)?;
-                let base = v[1].data(e.span)?;
-                let mask = v[2].data(e.span)?;
-                let values = v[3].data(e.span)?;
-                let simd = &args.iter().find(|a| a.parameter == 3).unwrap().value.ty;
+                let view = v[0].view(span)?;
+                let base = v[1].data(span)?;
+                let mask = v[2].data(span)?;
+                let values = v[3].data(span)?;
+                let simd = types[3];
                 let Some((lane, n)) = lanes(simd) else {
                     // Simd[T, 1] and Mask[1] are T and bool, not composites.
                     if op == GpuOp::MaskedStore {
@@ -2106,7 +1425,7 @@ impl Body<'_, '_> {
                         s.masked_read(view, base, i, lane, test, default)
                     })?
                 } else {
-                    for i in 0..u32::try_from(n).map_err(|_| unsupported(e.span))? {
+                    for i in 0..u32::try_from(n).map_err(|_| unsupported(span))? {
                         let test = self.extract(mask, i, &Type::Bool)?;
                         self.when(test, |s| {
                             let value = s.extract(values, i, lane)?;
@@ -2118,7 +1437,7 @@ impl Body<'_, '_> {
                     return Ok(Val::Void);
                 }
             }
-            _ => return Err(unsupported(e.span)),
+            _ => return Err(unsupported(span)),
         };
         Ok(Val::Data(value))
     }
@@ -2166,21 +1485,22 @@ impl Body<'_, '_> {
         }
         super::layout::layout_of(self.m.program, ty).size.max(4)
     }
-    fn simd(&mut self, op: SimdOp, v: &[Val], types: &[&Type], e: &CheckedExpr) -> Result<Id> {
-        let read = |i: usize| v[i].data(e.span);
+    fn simd(&mut self, op: SimdOp, v: &[Val], types: &[&Type], ty: &Type) -> Result<Id> {
+        let span = self.span;
+        let read = |i: usize| v[i].data(span);
         match op {
             SimdOp::MaskFrom | SimdOp::FromArray => {
-                return if matches!(e.ty, Type::Simd(..) | Type::Mask(_)) {
+                return if matches!(*ty, Type::Simd(..) | Type::Mask(_)) {
                     read(0)
                 } else {
-                    self.extract(read(0)?, 0, &e.ty)
+                    self.extract(read(0)?, 0, ty)
                 };
             }
             SimdOp::Widen | SimdOp::RoundTo => {
                 let input = read(0)?;
                 let src = lanes(types[0]).map_or(types[0], |(t, _)| t);
-                let (dest, n) = lanes(&e.ty).unwrap_or((&e.ty, 1));
-                let st = self.m.ty(dest, e.span)?;
+                let (dest, n) = lanes(ty).unwrap_or((ty, 1));
+                let st = self.m.ty(dest, span)?;
                 let convert = |s: &mut Self, x| {
                     if matches!(dest, Type::F32 | Type::F64) {
                         return if src == dest {
@@ -2211,7 +1531,7 @@ impl Body<'_, '_> {
                 return if n == 1 {
                     convert(self, input)
                 } else {
-                    self.map_lanes(&e.ty, n, |s, i| {
+                    self.map_lanes(ty, n, |s, i| {
                         let x = s.extract(input, i, src)?;
                         convert(s, x)
                     })
@@ -2221,15 +1541,15 @@ impl Body<'_, '_> {
                 return if matches!(types[0], Type::Simd(..)) {
                     read(0)
                 } else {
-                    self.splat(&e.ty, 1, read(0)?)
+                    self.splat(ty, 1, read(0)?)
                 };
             }
-            SimdOp::Splat if !matches!(e.ty, Type::Simd(..)) => return read(0),
+            SimdOp::Splat if !matches!(*ty, Type::Simd(..)) => return read(0),
             SimdOp::Compare(cmp) if !matches!(types[0], Type::Simd(..)) => {
                 return self.binary(cmp, types[0], read(0)?, read(1)?);
             }
             SimdOp::Select if *types[0] == Type::Bool => {
-                let st = self.m.ty(&e.ty, e.span)?;
+                let st = self.m.ty(ty, span)?;
                 return Ok(self.op(Op::Select, st, &[read(0)?, read(1)?, read(2)?]));
             }
             SimdOp::Extract if !matches!(types[0], Type::Simd(..) | Type::Mask(_)) => {
@@ -2246,12 +1566,12 @@ impl Body<'_, '_> {
             }
             SimdOp::MaskPrefix => {
                 let count = read(0)?;
-                if e.ty == Type::Bool {
+                if *ty == Type::Bool {
                     let zero = self.m.i64(0);
                     return self.binary(BinaryOp::Gt, &Type::Int, count, zero);
                 }
-                let (_, n) = lanes(&e.ty).ok_or_else(|| unsupported(e.span))?;
-                return self.map_lanes(&e.ty, n, |s, i| {
+                let (_, n) = lanes(ty).ok_or_else(|| unsupported(span))?;
+                return self.map_lanes(ty, n, |s, i| {
                     let idx = s.m.i64(u64::from(i));
                     s.binary(BinaryOp::Lt, &Type::Int, idx, count)
                 });
@@ -2261,34 +1581,32 @@ impl Body<'_, '_> {
                 let mut index = self.m.i64(0);
                 let mut found = mask;
                 if let Some((lane, n)) = lanes(types[0]) {
-                    let st = self.m.ty(&Type::Int, e.span)?;
-                    found = self
-                        .m
-                        .literal(&Type::Bool, &Constant::Bool(false), e.span)?;
+                    let st = self.m.ty(&Type::Int, span)?;
+                    found = self.m.literal(&Type::Bool, &Literal::Bool(false), span)?;
                     // Visit high lanes first so the lowest true lane wins.
-                    for i in (0..u32::try_from(n).map_err(|_| unsupported(e.span))?).rev() {
+                    for i in (0..u32::try_from(n).map_err(|_| unsupported(span))?).rev() {
                         let active = self.extract(mask, i, lane)?;
                         let pos = self.m.i64(i.into());
                         index = self.op(Op::Select, st, &[active, pos, index]);
                         found = self.ibool(Op::LogicalOr, found, active);
                     }
                 }
-                let tag_ty = self.m.ty(&Type::U32, e.span)?;
+                let tag_ty = self.m.ty(&Type::U32, span)?;
                 let some = self.m.u(super::layout::variant_tag(VariantId::Some));
                 let none = self.m.u(super::layout::variant_tag(VariantId::None));
                 let tag = self.op(Op::Select, tag_ty, &[found, some, none]);
-                return self.sum(&e.ty, tag, VariantId::Some, &[index], e.span);
+                return self.sum(ty, tag, VariantId::Some, &[index], span);
             }
             SimdOp::MaskCount => {
-                let st = self.m.ty(&Type::Int, e.span)?;
+                let st = self.m.ty(&Type::Int, span)?;
                 let one = self.m.i64(1);
                 let zero = self.m.i64(0);
                 if *types[0] == Type::Bool {
                     return Ok(self.op(Op::Select, st, &[read(0)?, one, zero]));
                 }
-                let (_, n) = lanes(types[0]).ok_or_else(|| unsupported(e.span))?;
+                let (_, n) = lanes(types[0]).ok_or_else(|| unsupported(span))?;
                 let mut acc = zero;
-                for i in 0..u32::try_from(n).map_err(|_| unsupported(e.span))? {
+                for i in 0..u32::try_from(n).map_err(|_| unsupported(span))? {
                     let lane = self.extract(read(0)?, i, &Type::Bool)?;
                     let inc = self.op(Op::Select, st, &[lane, one, zero]);
                     acc = self.op(Op::IAdd, st, &[acc, inc]);
@@ -2298,26 +1616,26 @@ impl Body<'_, '_> {
             _ => {}
         }
         let (lane, n) = lanes(types[usize::from(op == SimdOp::Select)])
-            .or_else(|| lanes(&e.ty))
-            .ok_or_else(|| unsupported(e.span))?;
+            .or_else(|| lanes(ty))
+            .ok_or_else(|| unsupported(span))?;
         match op {
-            SimdOp::Splat => self.splat(&e.ty, n, read(0)?),
-            SimdOp::Compare(op) => self.map_lanes(&e.ty, n, |s, i| {
+            SimdOp::Splat => self.splat(ty, n, read(0)?),
+            SimdOp::Compare(op) => self.map_lanes(ty, n, |s, i| {
                 let a = s.extract(read(0)?, i, lane)?;
                 let b = s.extract(read(1)?, i, lane)?;
                 s.binary(op, lane, a, b)
             }),
-            SimdOp::Select => self.map_lanes(&e.ty, n, |s, i| {
+            SimdOp::Select => self.map_lanes(ty, n, |s, i| {
                 let cond = s.extract(read(0)?, i, &Type::Bool)?;
                 let a = s.extract(read(1)?, i, lane)?;
                 let b = s.extract(read(2)?, i, lane)?;
-                let st = s.m.ty(lane, e.span)?;
+                let st = s.m.ty(lane, span)?;
                 Ok(s.op(Op::Select, st, &[cond, a, b]))
             }),
             SimdOp::Extract | SimdOp::Replace => {
-                let st = self.m.ty(types[0], e.span)?;
+                let st = self.m.ty(types[0], span)?;
                 let slot = self.spill(st, read(0)?);
-                let item = self.m.ty(lane, e.span)?;
+                let item = self.m.ty(lane, span)?;
                 let ptr = self.access(FUNCTION, item, slot, &[read(1)?]);
                 if op == SimdOp::Extract {
                     Ok(self.load(item, ptr))
@@ -2331,7 +1649,7 @@ impl Body<'_, '_> {
             | SimdOp::ReduceMin
             | SimdOp::ReduceMax => {
                 let mut out = self.extract(read(0)?, 0, lane)?;
-                for i in 1..u32::try_from(n).map_err(|_| unsupported(e.span))? {
+                for i in 1..u32::try_from(n).map_err(|_| unsupported(span))? {
                     let other = self.extract(read(0)?, i, lane)?;
                     out = if matches!(op, SimdOp::ReduceSum | SimdOp::ReduceWrappingSum) {
                         self.binary(BinaryOp::Add, lane, out, other)?
@@ -2341,7 +1659,7 @@ impl Body<'_, '_> {
                 }
                 Ok(out)
             }
-            _ => Err(unsupported(e.span)),
+            _ => Err(unsupported(span)),
         }
     }
     fn simd_minmax(&mut self, ty: &Type, a: Id, b: Id, min: bool) -> Result<Id> {
@@ -2375,7 +1693,11 @@ impl Body<'_, '_> {
     }
 }
 
-pub(super) fn kernel(program: &CheckedProgram, id: FnId) -> Result<Vec<u32>> {
+pub(super) fn kernel(
+    program: &CheckedProgram,
+    mir: &MirModule<Type, Specialized>,
+    id: FnId,
+) -> Result<Vec<u32>> {
     let f = &program.functions[id.0];
     let [rows, cols] = program.gpu.kernels[&id].shape.each_ref().map(|d| {
         d.as_const_integer()
@@ -2383,10 +1705,9 @@ pub(super) fn kernel(program: &CheckedProgram, id: FnId) -> Result<Vec<u32>> {
             .ok_or_else(|| unsupported(f.span))
     });
     let shape = [cols?, rows?];
-    let mut m = Module::new(program);
+    let mut m = Module::new(program, mir);
     let mut body = Body::new(&mut m, shape, f.span, 0);
-    let grid = body.m.literal(&Type::Bool, &Constant::Bool(true), f.span)?;
-    let mut values = vec![Val::Data(grid)];
+    let mut values = vec![Val::Void];
     for (i, p) in f.params.iter().skip(1).enumerate() {
         values.push(
             if let Some(kind @ (GpuType::Span | GpuType::MutSpan)) = program.gpu.kind(&p.ty) {
@@ -2408,13 +1729,14 @@ pub(super) fn kernel(program: &CheckedProgram, id: FnId) -> Result<Vec<u32>> {
 
 pub(super) fn compute(
     program: &CheckedProgram,
+    mir: &MirModule<Type, Specialized>,
     op: ComputeOp,
     input: &Type,
     output: &Type,
     span: Span,
 ) -> Result<Vec<u32>> {
     let shape = [COMPUTE_WIDTH, 1];
-    let mut m = Module::new(program);
+    let mut m = Module::new(program, mir);
     let mut body = Body::new(&mut m, shape, span, 0);
     let input_view = View {
         binding: 1,
@@ -2568,7 +1890,6 @@ impl Body<'_, '_> {
         let st = self.m.int(true, true);
         let cursor = self.spill(st, start);
         self.looped(
-            None,
             |s| {
                 let i = s.load(st, cursor);
                 Ok(s.ibool(Op::SLessThan, i, end))
@@ -2754,6 +2075,12 @@ mod tests {
                 | 254 => {
                     references.extend(args[result.map_or(0, |n| n + 1)..].iter().copied());
                 }
+                251 => {
+                    references.extend(&args[..2]);
+                    let (cases, rest) = args[2..].as_chunks::<2>();
+                    assert!(rest.is_empty());
+                    references.extend(cases.iter().map(|pair| pair[1]));
+                }
                 246 => references.extend(&args[..2]),
                 247 | 249 => {
                     references.insert(args[0]);
@@ -2831,13 +2158,14 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let p = checked(&root.join("tests/specimens/gpu-transpose/main.vro"));
         let p = &p.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
         assert_eq!(p.gpu.kernels.len(), 2);
         for (&id, k) in &p.gpu.kernels {
             let shape = k
                 .shape
                 .each_ref()
                 .map(|dim| dim.as_const_integer().unwrap() as u32);
-            let words = kernel(p, id).unwrap();
+            let words = kernel(p, &mir, id).unwrap();
             if shape == [1, 1] {
                 let ins = inspect("square", &words, shape);
                 assert!(ins.iter().any(|(op, _)| *op == 133)); // FMul
@@ -2852,14 +2180,53 @@ mod tests {
     }
 
     #[test]
+    fn loop_reuses_workgroup_tile() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        fs::write(
+            &path,
+            r#"
+import std.gpu
+kernel[gpu] fn reuse(grid: gpu.Grid[2, 2]) {
+    let block = grid.block()
+    for i in 0..2 {
+        let tile = block.tabulate(|r, c| { return if r == c { i } else { 0 } })
+        let (x, y) = block.lane()
+        let _ = tile[x][y]
+    }
+}
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    d.submit(reuse, gpu.tiled.[2, 2]((1, 1)))?.wait()?
+}
+"#,
+        )
+        .unwrap();
+        let native = checked(&path);
+        let p = &native.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
+        let id = *p.gpu.kernels.keys().next().unwrap();
+        let words = kernel(p, &mir, id).unwrap();
+        let ins = inspect("tile-loop", &words, [2, 2]);
+        assert_eq!(
+            ins.iter()
+                .filter(|(op, _)| *op == Op::ControlBarrier as u32)
+                .count(),
+            2
+        );
+    }
+
+    #[test]
     fn simd_mask_operations() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/simd_masks.vro");
         let native = checked(&path);
         let p = &native.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
         let map = FnId(p.functions.iter().position(|f| f.name == "probe").unwrap());
         let f = &p.functions[map.0];
         let words = compute(
             p,
+            &mir,
             ComputeOp::MapToHost { map: Some(map) },
             &f.params[0].ty,
             &f.return_ty,
@@ -2887,6 +2254,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/integer_bits.vro");
         let native = checked(&path);
         let p = &native.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
         for (name, counts) in [
             ("narrow", 3),
             ("wide", 2),
@@ -2897,6 +2265,7 @@ mod tests {
             let f = &p.functions[map.0];
             let words = compute(
                 p,
+                &mir,
                 ComputeOp::MapToHost { map: Some(map) },
                 &f.params[0].ty,
                 &f.return_ty,
@@ -2918,8 +2287,9 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vulkan_checked.vro");
         let native = checked(&path);
         let p = &native.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
         let (&id, _) = p.gpu.kernels.iter().next().unwrap();
-        let words = kernel(p, id).unwrap();
+        let words = kernel(p, &mir, id).unwrap();
         let ins = inspect("record-fill", &words, [1, 1]);
         assert!(ins.iter().any(|(op, _)| *op == Op::AtomicAnd as u32));
         assert!(ins.iter().any(|(op, _)| *op == Op::AtomicOr as u32));
@@ -2928,6 +2298,7 @@ mod tests {
         let f = &p.functions[map.0];
         let words = compute(
             p,
+            &mir,
             ComputeOp::MapToHost { map: Some(map) },
             &f.params[0].ty,
             &f.return_ty,
@@ -2948,6 +2319,37 @@ mod tests {
                 .count()
                 >= 2
         );
+    }
+
+    #[test]
+    fn captured_transform() {
+        use crate::mir::{MirBuiltinOp, MirCallTarget};
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/physics-table/main.vro");
+        let native = checked(&path);
+        let p = &native.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
+        let map = mir
+            .functions
+            .values()
+            .flat_map(|b| b.0.semantics.calls.iter())
+            .find_map(|call| match call.target {
+                MirCallTarget::Builtin(MirBuiltinOp::Checked(BuiltinOp::Compute(
+                    ComputeOp::MapToHost { map },
+                ))) => map,
+                _ => None,
+            })
+            .unwrap();
+        let words = compute(
+            p,
+            &mir,
+            ComputeOp::MapToHost { map: Some(map) },
+            &Type::F32,
+            &Type::F32,
+            p.functions[map.0].span,
+        )
+        .unwrap();
+        inspect("captured-transform", &words, [COMPUTE_WIDTH, 1]);
     }
 
     #[test]
@@ -2983,10 +2385,11 @@ fn main() -> ! gpu.Error {
 "#).unwrap();
         let p = checked(&path);
         let p = &p.checked;
+        let mir = crate::mir::lower::build_specialized_module(p);
         assert_eq!(p.gpu.kernels.len(), 2);
         for (&id, k) in &p.gpu.kernels {
             let cols = k.shape[1].as_const_integer().unwrap() as u32;
-            let words = kernel(p, id).unwrap();
+            let words = kernel(p, &mir, id).unwrap();
             let ins = inspect(&format!("fill-{cols}"), &words, [cols, 1]);
             assert!(ins.iter().any(|(op, a)| *op == 71 && a[1..] == [33, 1]));
         }
@@ -3020,7 +2423,7 @@ fn main() -> ! gpu.Error {
                 234,
             ),
         ] {
-            let words = compute(p, op, &tin, &tout, span).unwrap();
+            let words = compute(p, &mir, op, &tin, &tout, span).unwrap();
             let ins = inspect(name, &words, [COMPUTE_WIDTH, 1]);
             assert!(ins.iter().any(|(op, _)| *op == required));
             if name == "histogram_u8" {

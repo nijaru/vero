@@ -53,14 +53,6 @@ mod erasure;
 mod expr;
 mod hash;
 pub(crate) use erasure::{Vtable, VtableEntry};
-/// Static drop-readiness cuts derived while lowering checked places.
-pub(crate) type DropPaths = BTreeMap<LocalId, BTreeSet<Vec<usize>>>;
-
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
-pub(crate) enum DropBody {
-    Function(FnId),
-    Test(usize),
-}
 
 // None denotes the entry diagnostic buffer; otherwise the key is the
 // concrete sink's specialized write_str function.
@@ -72,7 +64,6 @@ pub struct NativeProgram {
     pub(crate) debug_hooks: DebugHooks,
     pub(crate) vtables: Vec<Vtable>,
     pub(crate) library_exports: BTreeSet<FnId>,
-    pub(crate) drop_paths: BTreeMap<DropBody, DropPaths>,
 }
 
 pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
@@ -151,8 +142,6 @@ pub(crate) fn specialize_for_artifact(
         induction_values: BTreeMap::new(),
         comptime_error: None,
         used_locals: BTreeSet::new(),
-        drop_paths: BTreeMap::new(),
-        pending_drop_paths: DropPaths::new(),
     };
 
     // Monomorphize constants (always concrete, 1-to-1 ConstId preservation).
@@ -189,7 +178,7 @@ pub(crate) fn specialize_for_artifact(
         }
     }
 
-    for (index, test) in program.tests.iter().enumerate() {
+    for test in &program.tests {
         let err_ty = test.err_ty.as_ref().map(|t| {
             spec.register_debug(t, &Type::TextBuilder, None);
             spec.mono_type(t)
@@ -200,7 +189,6 @@ pub(crate) fn specialize_for_artifact(
         if let Some(error) = spec.comptime_error.take() {
             return Err(error);
         }
-        spec.finish_drop_paths(DropBody::Test(index));
         let locals = spec.lower_locals(&test.locals, &[]);
         spec.out.tests.push(CheckedTest {
             name: test.name.clone(),
@@ -236,7 +224,6 @@ pub(crate) fn specialize_for_artifact(
         debug_hooks: spec.debug_hooks,
         vtables: spec.vtables,
         library_exports,
-        drop_paths: spec.drop_paths,
     })
 }
 
@@ -285,8 +272,6 @@ struct Specializer<'a> {
     induction_values: BTreeMap<LocalId, Constant>,
     comptime_error: Option<Diagnostic>,
     used_locals: BTreeSet<LocalId>,
-    drop_paths: BTreeMap<DropBody, DropPaths>,
-    pending_drop_paths: DropPaths,
 }
 
 impl Specializer<'_> {
@@ -859,7 +844,6 @@ impl Specializer<'_> {
         if let Some(error) = self.comptime_error.take() {
             return Err(error);
         }
-        self.finish_drop_paths(DropBody::Function(mono_id));
         let mut locals = self.lower_locals(&f.locals, src_subst);
         locals.append(&mut self.extra_locals);
         self.functions[mono_id.0] = Some(CheckedFunction {

@@ -1,76 +1,94 @@
 use super::{
     Entry, ModuleEmitter, NativeProgram, host_legalize, indirect, layout_of, param_abi_ty,
 };
-use crate::checked::CheckedExprKind as Expr;
 use crate::checked::*;
 use crate::diag::Result;
 use crate::diag::SourceMap;
+use crate::mir::{
+    Body, InstKind, MirBuiltinOp, MirCallTarget, MirConstantValue, MirModule, PlaceProjection,
+    Specialized, Terminator,
+};
 use std::collections::{BTreeMap, BTreeSet};
+
+type Module = MirModule<Type, Specialized>;
+
 // A specialized traversal can live in a different unit from its mapper
 // and reducer. Give LLVM the same small arithmetic expressions it would
 // see in a direct loop. Bound duplication; don't chase calls or import
 // arbitrary single-expression bodies (which can contain whole loops).
-fn scalar_leaf(f: &crate::checked::CheckedFunction) -> bool {
-    use crate::checked::BuiltinOp as Op;
-    fn small(e: &CheckedExpr, depth: u8) -> bool {
-        if e.ty.integer_layout().is_none() && !matches!(e.ty, Type::Bool | Type::F32 | Type::F64) {
+fn scalar_leaf(body: &Body<Type, Specialized>) -> bool {
+    if body.param_count > 3 || body.blocks.len() != 1 {
+        return false;
+    }
+    let block = &body.blocks[body.entry];
+    let Terminator::Return(Some(_)) = block.terminator else {
+        return false;
+    };
+    let mut depth = vec![0u8; body.values.len()];
+    for inst in &block.instructions {
+        let Some(v) = inst.result else { return false };
+        let Some(ty) = body.values[v].ty.as_value() else {
+            return false;
+        };
+        if ty.integer_layout().is_none() && !matches!(ty, Type::Bool | Type::F32 | Type::F64) {
             return false;
         }
-        match &e.kind {
-            Expr::Literal(_) => true,
-            // Only fixed offsets, never indexing, columns or box indirection.
-            Expr::Place(p) => {
-                p.projections.len() <= 2
-                    && p.projections
-                        .iter()
-                        .all(|p| matches!(p, Projection::Field(_)))
+        let d = match inst.kind {
+            InstKind::Constant(_) => 0,
+            InstKind::Acquire(a) => {
+                let path = &body.places[body.semantics.accesses[a].place].projections;
+                if path.len() > 2 || !path.iter().all(|p| matches!(p, PlaceProjection::Field(_))) {
+                    return false;
+                }
+                0
             }
-            _ if depth == 0 => false,
-            Expr::Unary(_, x) => small(x, depth - 1),
-            Expr::Binary(_, x, y) => small(x, depth - 1) && small(y, depth - 1),
-            Expr::Call(
-                CallTarget::Builtin(
-                    Op::Integer(_)
-                    | Op::Simd(crate::checked::SimdOp::Widen | crate::checked::SimdOp::RoundTo)
-                    | Op::Min
-                    | Op::Max
-                    | Op::MulAdd,
-                ),
-                args,
-            ) => args.iter().all(|a| small(&a.value, depth - 1)),
-            _ => false,
+            InstKind::Unary(_, x) => depth[x.0 as usize] + 1,
+            InstKind::Binary(_, x, y) => depth[x.0 as usize].max(depth[y.0 as usize]) + 1,
+            InstKind::Call(id) => {
+                let call = &body.semantics.calls[id];
+                if !matches!(
+                    call.target,
+                    MirCallTarget::Builtin(MirBuiltinOp::Checked(
+                        BuiltinOp::Integer(_)
+                            | BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo)
+                            | BuiltinOp::Min
+                            | BuiltinOp::Max
+                            | BuiltinOp::MulAdd
+                    ))
+                ) {
+                    return false;
+                }
+                call.args
+                    .iter()
+                    .map(|a| depth[a.value.0 as usize])
+                    .max()
+                    .unwrap_or(0)
+                    + 1
+            }
+            _ => return false,
+        };
+        if d > 2 {
+            return false;
         }
+        depth[v.0 as usize] = d;
     }
-    // A named mapper returns explicitly; an expression closure has a tail.
-    let expression = match (f.body.statements.as_slice(), f.body.tail.as_deref()) {
-        ([], Some(e)) | ([CheckedStmt::Expression(e)], None) => e,
-        _ => return false,
-    };
-    let result = match &expression.kind {
-        Expr::Transfer {
-            exit: crate::checked::Exit::Return,
-            value: Some(value),
-            ..
-        } => value.as_ref(),
-        _ if f.body.statements.is_empty() => expression,
-        _ => return false,
-    };
-    f.params.len() <= 3
-        && matches!(
-            f.body.cleanup.as_slice(),
-            [] | [crate::checked::CleanupStep::ProtectOutgoing]
-        )
-        && small(result, 2)
+    true
 }
 
 // Only the compiler-provided operator witnesses, never user trait bodies.
-pub(super) fn mask_operator(f: &crate::checked::CheckedFunction) -> bool {
-    f.is_builtin
-        && matches!(f.return_ty, Type::Mask(_) | Type::Bool)
-        && matches!(
-            f.body.tail.as_deref().map(|e| &e.kind),
-            Some(Expr::Binary(..) | Expr::Unary(..))
-        )
+pub(super) fn mask_operator(program: &CheckedProgram, mir: &Module, id: FnId) -> bool {
+    let body = &mir.functions[&id].0;
+    program.functions[id.0].is_builtin
+        && matches!(body.return_ty, Type::Mask(_) | Type::Bool)
+        && body.blocks.iter().any(|block| {
+            let Terminator::Return(Some(v)) = block.terminator else {
+                return false;
+            };
+            block.instructions.iter().any(|inst| {
+                inst.result == Some(v)
+                    && matches!(inst.kind, InstKind::Binary(..) | InstKind::Unary(..))
+            })
+        })
 }
 
 fn stable_fn_symbols(program: &CheckedProgram, sources: &SourceMap) -> Vec<String> {
@@ -123,197 +141,33 @@ fn collect_callee(id: FnId, out: &mut BTreeSet<usize>, count: usize) {
     }
 }
 
-fn collect_projection(projection: &Projection, out: &mut BTreeSet<usize>, count: usize) {
-    if let Projection::Index(index) = projection {
-        collect_expr(index, out, count);
-    }
-}
-
-fn collect_condition(condition: &CheckedCondition, out: &mut BTreeSet<usize>, count: usize) {
-    match condition {
-        CheckedCondition::Value(expr) | CheckedCondition::Let(_, expr) => {
-            collect_expr(expr, out, count)
-        }
-        CheckedCondition::Comptime(predicate) => {
-            if let crate::checked::ComptimePredicate::Scalar(expr) = predicate {
-                collect_expr(expr, out, count);
+pub(super) fn call_graph(mir: &Module, count: usize) -> Vec<BTreeSet<usize>> {
+    let mut edges = vec![BTreeSet::new(); count];
+    for id in &mir.host_functions {
+        let body = &mir.functions[id].0;
+        let mut add = |callee| collect_callee(callee, &mut edges[id.0], count);
+        for call in body.semantics.calls.iter() {
+            match call.target {
+                MirCallTarget::Function { id, .. }
+                | MirCallTarget::Callable {
+                    direct: Some(id), ..
+                } => add(id),
+                _ => {}
             }
         }
-    }
-}
-
-fn collect_block(block: &CheckedBlock, out: &mut BTreeSet<usize>, count: usize) {
-    for statement in &block.statements {
-        match statement {
-            CheckedStmt::Bind {
-                value, otherwise, ..
-            } => {
-                collect_expr(value, out, count);
-                if let Some(otherwise) = otherwise {
-                    collect_block(otherwise, out, count);
-                }
-            }
-            CheckedStmt::Assign { place, value, .. } => {
-                for projection in &place.projections {
-                    collect_projection(projection, out, count);
-                }
-                collect_expr(value, out, count);
-            }
-            CheckedStmt::Defer(_, expr)
-            | CheckedStmt::Yield(expr)
-            | CheckedStmt::YieldIfPresent(expr)
-            | CheckedStmt::Expression(expr) => collect_expr(expr, out, count),
-        }
-    }
-    if let Some(tail) = &block.tail {
-        collect_expr(tail, out, count);
-    }
-}
-
-fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
-    match &expr.kind {
-        Expr::Literal(_) | Expr::Const(_) | Expr::ConstParam(_) | Expr::ConstValue(_) => {}
-        Expr::Place(place) => {
-            for projection in &place.projections {
-                collect_projection(projection, out, count);
-            }
-        }
-        Expr::Block(block) => collect_block(block, out, count),
-        Expr::Scope { deadline, body, .. } => {
-            if let Some(deadline) = deadline {
-                collect_expr(deadline, out, count);
-            }
-            collect_block(body, out, count);
-        }
-        Expr::Spawn {
-            registrar,
-            task,
-            direct,
-        } => {
-            collect_callee(*direct, out, count);
-            collect_expr(registrar, out, count);
-            collect_expr(task, out, count);
-        }
-        Expr::Tuple(values) | Expr::Array(values) => {
-            for value in values {
-                collect_expr(value, out, count);
-            }
-        }
-        Expr::Repeat(value, _) => collect_expr(value, out, count),
-        Expr::Record(_, fields) | Expr::Variant(_, fields) => {
-            for (_, value) in fields {
-                collect_expr(value, out, count);
-            }
-        }
-        Expr::Project(value, projection) => {
-            collect_expr(value, out, count);
-            collect_projection(projection, out, count);
-        }
-        Expr::Call(target, args) => {
-            match target {
-                CallTarget::Function(id, _) => collect_callee(*id, out, count),
-                CallTarget::Callable { callee, direct, .. } => {
-                    collect_expr(callee, out, count);
-                    if let Some(id) = direct {
-                        collect_callee(*id, out, count);
+        for inst in body.blocks.iter().flat_map(|b| &b.instructions) {
+            match inst.kind {
+                InstKind::Spawn { direct, .. } => add(direct),
+                InstKind::Constant(c) => {
+                    if let MirConstantValue::FunctionAddress { id, .. } =
+                        body.semantics.constants[c].value
+                    {
+                        add(id)
                     }
                 }
                 _ => {}
             }
-            for arg in args {
-                collect_expr(&arg.value, out, count);
-            }
         }
-        Expr::Closure(captures) => {
-            for capture in captures {
-                collect_expr(&capture.value, out, count);
-            }
-        }
-        Expr::FunctionAddress(id, _) => collect_callee(*id, out, count),
-        Expr::Unary(_, value) => collect_expr(value, out, count),
-        Expr::Binary(_, lhs, rhs) => {
-            collect_expr(lhs, out, count);
-            collect_expr(rhs, out, count);
-        }
-        Expr::Range { start, end, .. } => {
-            for value in [start, end].into_iter().flatten() {
-                collect_expr(value, out, count);
-            }
-        }
-        Expr::Propagate { value, .. } => collect_expr(value, out, count),
-        Expr::Catch(value, arm) => {
-            collect_expr(value, out, count);
-            if let Some(guard) = &arm.guard {
-                collect_expr(guard, out, count);
-            }
-            collect_expr(&arm.body, out, count);
-        }
-        Expr::Coalesce(lhs, rhs) => {
-            collect_expr(lhs, out, count);
-            collect_expr(rhs, out, count);
-        }
-        Expr::If(condition, then, otherwise, _) => {
-            collect_condition(condition, out, count);
-            collect_block(then, out, count);
-            if let Some(otherwise) = otherwise {
-                collect_expr(otherwise, out, count);
-            }
-        }
-        Expr::WithProjection {
-            accessor,
-            args,
-            body,
-            otherwise,
-            ..
-        } => {
-            collect_callee(*accessor, out, count);
-            for arg in args {
-                collect_expr(&arg.value, out, count);
-            }
-            collect_block(body, out, count);
-            if let Some(otherwise) = otherwise {
-                collect_expr(otherwise, out, count);
-            }
-        }
-        Expr::Match(scrutinee, arms) => {
-            collect_expr(scrutinee, out, count);
-            for arm in arms {
-                if let Some(guard) = &arm.guard {
-                    collect_expr(guard, out, count);
-                }
-                collect_expr(&arm.body, out, count);
-            }
-        }
-        Expr::Loop(_, head, body, _) => {
-            match head.as_ref() {
-                CheckedLoopHead::Loop => {}
-                CheckedLoopHead::While(condition) | CheckedLoopHead::Cursor(condition) => {
-                    collect_condition(condition, out, count)
-                }
-                CheckedLoopHead::For(_, expr) | CheckedLoopHead::ComptimeFor(_, expr) => {
-                    collect_expr(expr, out, count)
-                }
-                CheckedLoopHead::Expanded(blocks) => {
-                    for block in blocks {
-                        collect_block(block, out, count);
-                    }
-                }
-            }
-            collect_block(body, out, count);
-        }
-        Expr::Transfer { value, .. } => {
-            if let Some(value) = value {
-                collect_expr(value, out, count);
-            }
-        }
-    }
-}
-
-pub(super) fn call_graph(program: &CheckedProgram) -> Vec<BTreeSet<usize>> {
-    let count = program.functions.len();
-    let mut edges = vec![BTreeSet::new(); count];
-    for (index, function) in program.functions.iter().enumerate() {
-        collect_block(&function.body, &mut edges[index], count);
     }
     edges
 }
@@ -551,19 +405,14 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
         return Ok((vec![("program".into(), text)], c_source));
     }
 
-    let edges = call_graph(program);
+    let mir = super::super::verified(native)?;
+    let edges = call_graph(&mir, program.functions.len());
     let cyclic = cyclic_functions(&edges);
     let owners = recursive_unit_owners(program, &edges, &cyclic);
     // Default to the defining file except where a recursive caller needs
     // visibility into helpers borrowing its stack slots.
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (index, function) in program.functions.iter().enumerate() {
-        if program.gpu.device_functions.contains(&FnId(index))
-            || function.boundary == FunctionBoundary::CImport
-            || function.accessor.is_some()
-        {
-            continue;
-        }
+    for &FnId(index) in &mir.host_functions {
         let file = program.functions[owners[index]].span.file;
         let key = if file.0 == u32::MAX {
             "builtin".to_owned()
@@ -573,21 +422,16 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
         groups.entry(key).or_default().push(index);
     }
     if groups.len() <= 1 {
-        let (text, c_source) = super::super::lower_native_to_llvm_ir_with_ffi(
-            native,
-            sources,
-            entry,
-            triple,
-            data_layout,
-        )?;
-        return Ok((vec![("program".into(), text)], c_source));
+        let (module, c_source) =
+            super::emit_module(native, &mir, sources, entry, triple, data_layout)?;
+        return Ok((vec![("program".into(), module.render())], c_source));
     }
 
-    let mir = super::super::verified(native)?;
     let symbols = stable_fn_symbols(program, sources);
     let new_unit = || {
         ModuleEmitter::new(
             native,
+            &mir,
             sources,
             matches!(entry, Entry::Tests(_)),
             triple,
@@ -621,9 +465,12 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
             .difference(&defined)
             .copied()
             .filter(|id| {
-                let f = &program.functions[id.0];
-                mask_operator(f)
-                    || ((inline_leaves || unit.callbacks.contains(id)) && scalar_leaf(f))
+                if !mir.host_functions.contains(id) {
+                    return false;
+                }
+                mask_operator(program, &mir, *id)
+                    || ((inline_leaves || unit.callbacks.contains(id))
+                        && scalar_leaf(&mir.functions[id].0))
             })
             .collect();
         for id in imports {
@@ -643,7 +490,7 @@ pub(in crate::backend) fn lower_cgus_with_ffi(
     }
     glue.llvm.export_tables = true;
     glue.emit_vtables()?;
-    glue.emit_entry(&mir, entry)?;
+    glue.emit_entry(entry)?;
     let adapters = std::mem::take(&mut glue.ffi).c_source();
     units.push(("cgu_glue".into(), glue.finish_unit(&BTreeSet::new())));
     Ok((units, adapters))

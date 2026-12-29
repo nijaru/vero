@@ -63,9 +63,10 @@ pub fn emit_module(
 ) -> Result<(LlvmModule, String)> {
     let program = &native.checked;
     let test_entry = matches!(entry, Entry::Tests(_));
-    let cyclic = cgu::cyclic_functions(&cgu::call_graph(program));
+    let cyclic = cgu::cyclic_functions(&cgu::call_graph(mir, program.functions.len()));
     let mut ctx = ModuleEmitter::new(
         native,
+        mir,
         sources,
         test_entry,
         triple,
@@ -74,8 +75,8 @@ pub fn emit_module(
         None,
     );
     ctx.emit_vtables()?;
-    for (&fn_id, structured_body) in &mir.functions {
-        let host_body = host_legalize(structured_body.clone());
+    for &fn_id in &mir.host_functions {
+        let host_body = host_legalize(mir.functions[&fn_id].clone());
         let name = format!("vero_fn_{}", fn_id.0);
         let linkage = if matches!(entry, Entry::Library) && native.library_exports.contains(&fn_id)
         {
@@ -89,13 +90,14 @@ pub fn emit_module(
         }
     }
 
-    ctx.emit_entry(mir, entry)?;
+    ctx.emit_entry(entry)?;
     Ok((ctx.llvm, ctx.ffi.c_source()))
 }
 
 mod cgu;
 pub(in crate::backend) use cgu::lower_cgus_with_ffi;
 struct ModuleEmitter<'a> {
+    mir: &'a MirModule<Type, Specialized>,
     program: &'a CheckedProgram,
     native: &'a NativeProgram,
     sources: &'a SourceMap,
@@ -114,8 +116,10 @@ struct ModuleEmitter<'a> {
 }
 
 impl<'a> ModuleEmitter<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         native: &'a NativeProgram,
+        mir: &'a MirModule<Type, Specialized>,
         sources: &'a SourceMap,
         test_entry: bool,
         triple: &str,
@@ -124,6 +128,7 @@ impl<'a> ModuleEmitter<'a> {
         symbols: Option<&'a [String]>,
     ) -> Self {
         Self {
+            mir,
             program: &native.checked,
             cyclic,
             symbols,
@@ -149,7 +154,7 @@ impl<'a> ModuleEmitter<'a> {
             format!("@vero_fn_{index}")
         }
     }
-    fn emit_entry(&mut self, mir: &MirModule<Type, Specialized>, entry: Entry<'_>) -> Result<()> {
+    fn emit_entry(&mut self, entry: Entry<'_>) -> Result<()> {
         match entry {
             Entry::Library => {}
             Entry::Executable(entry_id) => {
@@ -157,7 +162,7 @@ impl<'a> ModuleEmitter<'a> {
             }
             Entry::Tests(tests) => {
                 for &idx in tests {
-                    let structured_body = &mir.tests[&idx];
+                    let structured_body = &self.mir.tests[&idx];
                     let host_body = host_legalize(structured_body.clone());
                     let name = format!("vero_test_{idx}");
                     self.emit_function(&name, "internal ", &host_body, None)?;
@@ -506,7 +511,7 @@ impl<'a> ModuleEmitter<'a> {
         if let Some(id) = fn_id {
             func.attrs = if self.cyclic[id.0] {
                 " noinline"
-            } else if cgu::mask_operator(&self.program.functions[id.0]) {
+            } else if cgu::mask_operator(self.program, self.mir, id) {
                 " alwaysinline"
             } else {
                 ""

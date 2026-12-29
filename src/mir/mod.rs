@@ -6,6 +6,7 @@
 //! MIR) share one builder and one verifier, with native-only tables kept
 //! outside `mir::Body`.
 
+pub mod device;
 pub mod fmt;
 mod lane;
 pub mod lower;
