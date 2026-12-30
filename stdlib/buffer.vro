@@ -176,7 +176,7 @@ impl[W: Write] Write for Writer[W] {
         if input.is_empty() {
             return
         }
-        if input.len() <= self.capacity - self.bytes.len() {
+        if input.len() < self.capacity and input.len() <= self.capacity - self.bytes.len() {
             self.bytes.extend_reserved(input)
             return
         }

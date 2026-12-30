@@ -72,6 +72,10 @@ test "small writes coalesce and flush forwards even when empty" -> ! Refusal {
     outer.flush()?
     let nested = (take outer).discard().discard()
     assert(nested.data[..] == b"nested" and nested.flushes == 1)
+    var exact = Writer.new(sink(), 4) catch e => fail .Storage(e)
+    exact.write_all(b"abcd")?
+    let forwarded = (take exact).discard()
+    assert(forwarded.data[..] == b"abcd" and forwarded.writes == 1)
 }
 
 test "failed drains neither retry nor flush the inner output" -> ! Refusal {

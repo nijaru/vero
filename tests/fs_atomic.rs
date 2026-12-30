@@ -246,12 +246,23 @@ fn main() -> ! IoError {
     fs.sync_dir(".")?
     let Err(.NotFound) = fs.sync_dir("missing") else { assert(false); return }
     let Err(.Read) = fs.sync_dir("sub/data.txt") else { assert(false); return }
+    let Err(.Read) = fs.sync_dir("fifo") else { assert(false); return }
     let Err(.InvalidPath) = fs.sync_dir("") else { assert(false); return }
     let Err(.InvalidPath) = fs.sync_dir("sub\0ignored") else { assert(false); return }
 }
 "#,
     )
     .unwrap();
+    #[cfg(unix)]
+    assert!(
+        Command::new("mkfifo")
+            .arg(root.join("fifo"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    #[cfg(not(unix))]
+    fs::write(root.join("fifo"), b"x").unwrap();
     for args in [&["check"][..], &["run"]] {
         success(
             Command::new(env!("CARGO_BIN_EXE_vero"))

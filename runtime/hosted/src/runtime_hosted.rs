@@ -279,10 +279,47 @@ unsafe extern "C" fn __vero_fs_read_dir(
     })())
 }
 
+#[cfg(target_os = "macos")]
+const DIR_OPEN_FLAGS: i32 = 0x0010_0000 | 0x0004; // O_DIRECTORY | O_NONBLOCK
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const DIR_OPEN_FLAGS: i32 = 0x0001_0000 | 0x0800; // O_DIRECTORY | O_NONBLOCK
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const DIR_OPEN_FLAGS: i32 = 0x0000_4000 | 0x0800; // O_DIRECTORY | O_NONBLOCK
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
     status((|| {
         let path = path(unsafe { bytes(p, n) })?;
+        #[cfg(any(
+            target_os = "macos",
+            all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )
+        ))]
+        let directory = {
+            use std::os::unix::fs::OpenOptionsExt;
+            retry(|| {
+                fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(DIR_OPEN_FLAGS)
+                    .open(path)
+            })
+            .map_err(|e| {
+                if e.kind() == io::ErrorKind::NotADirectory {
+                    Error::Read
+                } else {
+                    os_error(&e).unwrap_or(Error::Open)
+                }
+            })?
+        };
+        #[cfg(not(any(
+            target_os = "macos",
+            all(
+                target_os = "linux",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )
+        )))]
         let directory =
             retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         if !retry(|| directory.metadata())
