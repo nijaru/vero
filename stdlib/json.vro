@@ -20,10 +20,10 @@ pub enum Kind {
 @derive(Copy)
 struct Node {
     kind: Kind,
+    escaped: bool,
     start: int,
     end: int,
-    width: int,
-    escaped: bool
+    width: int
 }
 
 pub view struct Document {
@@ -249,7 +249,7 @@ impl Tape {
         if index == self.limit {
             fail .Nodes(start)
         }
-        let node = Node { kind: kind, start: start, end: end, width: 1, escaped: escaped }
+        let node = Node { kind: kind, escaped: escaped, start: start, end: end, width: 1 }
         self.nodes.push(node) catch err => fail .Allocation(err)
         return index
     }
