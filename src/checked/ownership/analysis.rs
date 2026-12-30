@@ -23,10 +23,23 @@ impl Analyzer<'_> {
             .find(|(_, p)| p.local == local)
     }
 
-    // Rebinding a shared descriptor changes the cursor, not its backing.
-    // Captures have no external writeback sources, so each visit can only
-    // forward the capture's incoming dependencies or static values. Never
-    // use that proof for a fresh borrow of the changing place itself.
+    // The capture already selected this inline element. Applying [*] again
+    // would include the address of its local storage, whether we return
+    // the descriptor or copy it into another capture.
+    pub(super) fn selected_array_backing(&self, source: usize, dep: &Dependency) -> bool {
+        self.captures
+            .exit_inputs
+            .get(&source)
+            .is_some_and(|accesses| {
+                accesses
+                    .iter()
+                    .any(|a| matches!(a.path.as_slice(), [Part::Index(Some(_))]))
+            })
+            && self.incoming_carrier(dep).is_some()
+    }
+
+    // Keep incoming descriptors separate from fresh storage borrows.
+    // Surviving writes from previous visits are added to the exit summary.
     pub(super) fn visit_source_mode(
         &self,
         states: &States,
@@ -37,6 +50,7 @@ impl Analyzer<'_> {
         let param = &self.params[source];
         match param.intent {
             ParamIntent::Read | ParamIntent::RangeRead => Some(match &dep.via {
+                Some(_) if self.selected_array_backing(source, dep) => TransferMode::VisitBacking,
                 Some(path) if path.is_empty() => TransferMode::WholeValue,
                 Some(path) => TransferMode::Selector(path.clone()),
                 None => {

@@ -205,7 +205,9 @@ impl Analyzer<'_> {
         if source == target || !self.captures.params.contains(&source) {
             return None;
         }
-        let mode = if let Some(loan) = &dep.loan {
+        let mode = if self.selected_array_backing(source, dep) {
+            TransferMode::VisitBacking
+        } else if let Some(loan) = &dep.loan {
             if let Some(pos) = loan.backing.path.iter().position(|p| *p == Part::Referent) {
                 if pos == 0 {
                     TransferMode::WholeValue

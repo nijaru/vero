@@ -417,6 +417,51 @@ fn main() {{ assert(select("first", "second") == "first") }}
 }
 
 #[test]
+fn nested_visitors_keep_the_selected_array_element_backing() {
+    let source = r#"
+fn pick(a: Str, b: Str) -> Str from value a {
+    var slots = [a, b]
+    for _ in [1] {
+        for n in [1, 2] {
+            defer { slots[0] = b }
+            return slots[0]
+        }
+    }
+    return a
+}
+fn main() { assert(pick("first", "second") == "first") }
+"#;
+    run(source);
+    run(&source.replace("defer { slots[0] = b }", ""));
+    let copy = r#"
+fn pick(a: Str, b: Str) -> Str from value a {
+    let slots = [a, b]
+    var x = a
+    for _ in [1] { x = slots[0] }
+    return x
+}
+fn main() { assert(pick("first", "second") == "first") }
+"#;
+    run(copy);
+    run(&copy.replace("[a, b]", "[a]"));
+    reject(
+        &copy.replace("slots[0]", "slots[1]"),
+        "returned view would escape",
+    );
+    for wrong in [
+        source.replace("slots[0]", "slots[1]"),
+        source.replace("return slots[0]", "if n == 1 { continue }; return slots[0]"),
+        source.replace(
+            "defer { slots[0] = b }",
+            "if n == 1 { slots[0] = slots[1]; continue }",
+        ),
+        source.replace("return slots[0]", "return slots[n - 1]"),
+    ] {
+        reject(&wrong, "returned view would escape");
+    }
+}
+
+#[test]
 fn overwritten_capture_writes_do_not_depend_on_an_unrelated_exit_slot() {
     let source = r#"
 fn select(a: Str, b: Str) -> Str from value a {

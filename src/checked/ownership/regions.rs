@@ -371,7 +371,13 @@ pub(super) fn writeback_carriers(
     };
     let ty = fields.iter().fold(ty.clone(), |ty, part| match part {
         Part::Field(field) => ty.project_field(program, generics, *field),
-        _ => unreachable!("a capture path contains only fields and a terminal region"),
+        Part::Index(Some(_)) => {
+            let Type::Array { elem, .. } = ty else {
+                unreachable!("indexed array capture")
+            };
+            *elem
+        }
+        _ => unreachable!("invalid capture path"),
     });
     let carriers = |member: Option<usize>| {
         let (mut prefix, ty) = (fields.to_vec(), ty.clone());
@@ -507,12 +513,19 @@ pub(super) fn capture_profile<'a>(
         if !is_outer(place.root) {
             return;
         }
-        // Evaluate an index on invocation, not at environment formation.
-        let path: Path = place
-            .path
-            .into_iter()
-            .take_while(|part| matches!(part, Part::Field(_) | Part::Region(_)))
-            .collect();
+        // Capture the stable address. A known index can narrow which array
+        // element is used without evaluating an index at formation.
+        let mut path = Vec::new();
+        for part in place.path {
+            match part {
+                Part::Field(_) | Part::Region(_) => path.push(part),
+                Part::Index(Some(_)) => {
+                    path.push(part);
+                    break;
+                }
+                _ => break,
+            }
+        }
         let capture = CapturePlace {
             root: place.root,
             fields: path
@@ -639,24 +652,34 @@ impl CaptureProfile {
     pub(in super::super) fn finish(
         self,
         capture: &CapturePlace,
+        array_visitor: bool,
     ) -> (ParamIntent, Span, Vec<CaptureAccess>) {
         let &(intent, span) = self
             .uses
             .values()
             .max_by_key(|(intent, _)| *intent)
             .unwrap();
-        // Keep the ordinary capture path for groups that don't need a regional
-        // footprint. By-value formation also always acquires actual storage.
-        let accesses = if intent != ParamIntent::Take
+        // A whole or dynamic use defeats the single-cell proof. Keep the
+        // array as the physical capture, just as for a regional receiver.
+        let single_cell = array_visitor
+            && self.uses.len() == 1
             && self
                 .uses
                 .keys()
-                .any(|p| matches!(p.last(), Some(Part::Region(_))))
-        {
+                .any(|p| matches!(&p[capture.fields.len()..], [Part::Index(Some(_))]));
+        let regional = self
+            .uses
+            .keys()
+            .any(|p| matches!(p.last(), Some(Part::Region(_))));
+        let accesses = if intent != ParamIntent::Take && (single_cell || regional) {
             self.uses
                 .into_iter()
                 .map(|(path, (intent, span))| CaptureAccess {
-                    path: path[capture.fields.len()..].to_vec(),
+                    path: path[capture.fields.len()..]
+                        .iter()
+                        .take_while(|p| single_cell || !matches!(p, Part::Index(_)))
+                        .copied()
+                        .collect(),
                     span,
                     acquisition: if intent.access() == ParamIntent::Mut {
                         Acquisition::Mut

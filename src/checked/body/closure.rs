@@ -425,9 +425,23 @@ impl Body<'_, '_> {
         )?;
         bindings.params = params.len()..params.len() + profiles.len();
         for (capture, profile) in profiles {
-            let (intent, site, accesses) = profile.finish(&capture);
             let root = capture.root;
             let owned = selected.map_or(owned, |locals| locals.contains(&root));
+            let original = child.locals[root.0].clone();
+            let ty = capture
+                .fields
+                .iter()
+                .fold(original.ty.clone(), |ty, index| {
+                    ty.project_field(child.program(), &child.env.generics, *index)
+                });
+            let (intent, site, accesses) = profile.finish(
+                &capture,
+                !owned
+                    && child.visit.is_some()
+                    && matches!(ty, Type::Array { .. })
+                    && ty.may_carry_view(child.program(), &child.env.generics)
+                    && ownership::shared_access(child.program(), &child.env.generics, &ty, &[]),
+            );
             if !owned && selected.is_some() {
                 signature.owned = false;
                 if intent == ParamIntent::Take {
@@ -437,13 +451,6 @@ impl Body<'_, '_> {
                     ));
                 }
             }
-            let original = child.locals[root.0].clone();
-            let ty = capture
-                .fields
-                .iter()
-                .fold(original.ty.clone(), |ty, index| {
-                    ty.project_field(child.program(), &child.env.generics, *index)
-                });
             if matches!(expected, Some(Type::FnPointer(want)) if !want.owned || !owned) {
                 return Err(invalid(
                     site,
