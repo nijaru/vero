@@ -227,6 +227,7 @@ pub(super) struct Liveness<'a> {
     pub points: Vec<BTreeMap<Node, Live<'a>>>,
     // Original MIR edge index (also the refinement key), successor context.
     pub edges: BTreeMap<Point, Vec<(usize, usize)>>,
+    pub more_returns: BTreeSet<Point>,
 }
 
 impl Body {
@@ -362,7 +363,11 @@ impl Body {
     }
 }
 
-pub(super) fn liveness(body: &Body) -> Liveness<'_> {
+pub(super) fn liveness<'a>(
+    body: &'a Body,
+    program: &CheckedProgram,
+    captures: &CaptureBindings,
+) -> Liveness<'a> {
     let mut predecessors: BTreeMap<Point, Vec<Point>> = BTreeMap::new();
     let mut live = Liveness::default();
     let mut work = VecDeque::new();
@@ -379,9 +384,13 @@ pub(super) fn liveness(body: &Body) -> Liveness<'_> {
     } else {
         body.needed_routes()
     };
-    let mut contexts = BTreeMap::from([(Routes::new(), 0)]);
-    let mut pending = vec![(body.entry, 0, Routes::new())];
-    while let Some((bb, context, routes)) = pending.pop() {
+    // Stop and More can share a return through the same defer chain. Keep
+    // their states separate until cleanup has finished, just like pending
+    // exit routes. Only More can pass a rebound capture to the next visit.
+    let visitor = !captures.exit_slots.is_empty();
+    let mut contexts = BTreeMap::from([((Routes::new(), false), 0)]);
+    let mut pending = vec![(body.entry, 0, Routes::new(), false)];
+    while let Some((bb, context, routes, mut stopped)) = pending.pop() {
         let point = (bb, context);
         if !queued.insert(point) {
             continue;
@@ -390,14 +399,26 @@ pub(super) fn liveness(body: &Body) -> Liveness<'_> {
             .resize_with(live.points.len().max(context + 1), BTreeMap::new);
         live.points[context].insert((bb, 0), Live::new());
         work.push_front(point);
+        if visitor {
+            if let Some((Exit::Return, Some(value), _)) = body.facts().exits.get(&bb)
+                && let Some(InstKind::Aggregate(mir::AggregateKind::Variant(tag), _)) =
+                    body.definition(*value)
+                && *tag == program.builtins.control_case(true)
+            {
+                stopped = true;
+            }
+            if !stopped && matches!(body.blocks[bb].terminator, Terminator::Return(_)) {
+                live.more_returns.insert(point);
+            }
+        }
         let edges = live.edges.entry(point).or_default();
         for (idx, next, mut routes) in body.routes(bb, routes) {
             routes.retain(|&spec, _| needed.contains(&(next, spec)));
             let n = contexts.len();
-            let target = *contexts.entry(routes.clone()).or_insert(n);
+            let target = *contexts.entry((routes.clone(), stopped)).or_insert(n);
             predecessors.entry((next, target)).or_default().push(point);
             edges.push((idx, target));
-            pending.push((next, target, routes));
+            pending.push((next, target, routes, stopped));
         }
     }
     while let Some((bb, context)) = work.pop_front() {
@@ -643,6 +664,35 @@ impl Analyzer<'_> {
                 if matches!(body.locals[local].kind, mir::LocalKind::GpuRegistrar { .. }) =>
             {
                 self.end_gpu_scope(state, node, &local.index(), &span, validate)?
+            }
+            Op::DropLocal { local } => {
+                if validate
+                    && let Some(&backing_val) = self.facts().temp_backing_values.get(&local)
+                    && let Some((borrower, site)) = self
+                        .facts()
+                        .flows
+                        .get(&backing_val)
+                        .and_then(|f| f.temporary)
+                {
+                    let escaped = self.live.points[self.context][&(node.0, node.1 + 1)]
+                        .keys()
+                        .filter_map(|slot| state.values.get(slot))
+                        .flatten()
+                        .any(|dep| {
+                            matches!(dep.origin, BackingOrigin::Temporary(id, _) if id == borrower)
+                        });
+                    if escaped {
+                        let mut error = Diagnostic::invalid(
+                            "V1005",
+                            "view of temporary storage cannot outlive its backing",
+                        )
+                        .at(span);
+                        error
+                            .related
+                            .push((site, "temporary backing storage is acquired here".into()));
+                        return Err(error);
+                    }
+                }
             }
             Op::StorageDead { local } => {
                 if let Some(l) = body.locals[local].checked_local {

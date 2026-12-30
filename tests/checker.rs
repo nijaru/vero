@@ -6116,3 +6116,65 @@ fn call_argument_diagnostics_point_to_callee_and_parameter() {
         }
     }
 }
+
+#[test]
+fn mut_span_array_writeback_and_temporary_backing_regressions() {
+    let mut_span_src = r#"fn save(mut dst: [view [u8]] <= value src, src: [u8]) {
+    dst[0] = src
+}
+fn main() {
+    var slots: Array[view [u8], 1] = [b""]
+    {
+        let short: Array[u8, 1] = [7]
+        save(mut slots, short[..])
+    }
+    assert(slots[0][0] == 7)
+}"#;
+    reject(
+        "mut span array coercion preserves writeback dependencies",
+        mut_span_src,
+        "V1004",
+        "access conflicts with a live loan",
+        line(mut_span_src, "let short"),
+        None,
+    );
+
+    let temp_text_src = r#"view struct Packet {
+    owner: Text,
+    label: Str,
+}
+fn read(p: Packet) -> Str from p {
+    return p.owner.str()
+}
+fn dangling() -> Str {
+    return read(Packet {
+        owner: text("gone") catch _ => trap(),
+        label: "",
+    })
+}
+fn main() { assert(dangling().len() == 4) }"#;
+    reject(
+        "temporary dependent aggregate with Text cannot escape",
+        temp_text_src,
+        "V1005",
+        "returned view would escape",
+        line(temp_text_src, "return read"),
+        None,
+    );
+
+    let match_temp_src = r#"fn check(s: Str) { assert(s == "owned") }
+fn main() {
+    check(match true {
+        true => (text("owned") catch _ => trap()).str(),
+        false => "",
+    })
+}"#;
+    reject(
+        "match arm temporary backing cannot outlive arm cleanup",
+        match_temp_src,
+        "V1005",
+        "view of temporary storage cannot outlive its backing",
+        line(match_temp_src, "true =>"),
+        None,
+    );
+}

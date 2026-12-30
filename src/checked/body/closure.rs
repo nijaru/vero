@@ -398,9 +398,7 @@ impl Body<'_, '_> {
         };
         if let Some(visit) = &child.visit {
             for pending in &visit.pending {
-                if let Some(value) = &pending.protected
-                    && value.acquisition == Some(Acquisition::Move)
-                {
+                if let Some(value) = &pending.protected {
                     bindings.exit_moves.insert(
                         pending.slot,
                         (
@@ -537,7 +535,9 @@ impl Body<'_, '_> {
                     inputs.registrar = Some(local);
                 }
             }
-            if mode == CallableMode::Once && formation == Acquisition::Move {
+            if mode == CallableMode::Once
+                && matches!(formation, Acquisition::Move | Acquisition::Copy)
+            {
                 once_captures.push(local);
             }
             child.locals.push(CheckedLocal {

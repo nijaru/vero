@@ -1842,4 +1842,16 @@ fn main() {
         "V1005",
         "undeclared or self-referential view dependency",
     );
+    reject(
+        r#"
+fn dangling() -> view [u8] {
+    let data: Array[u8, 3] = [1, 2, 3]
+    let extract = own once || data[..]
+    return extract()
+}
+fn main() { assert(dangling()[0] == 1) }
+"#,
+        "V1004",
+        "access conflicts with a live loan",
+    );
 }

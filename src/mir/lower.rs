@@ -178,9 +178,9 @@ pub(crate) fn function_body<E: MirTypeEnv, P: Phase>(
                 .iter()
                 .filter(|p| {
                     p.writeback_sources().next().is_some()
-                        || builder
-                            .closure
-                            .is_some_and(|c| c.exit_slots.contains(&p.local))
+                        || builder.closure.is_some_and(|c| {
+                            !c.exit_slots.is_empty() && p.intent.access() == ParamIntent::Mut
+                        })
                 })
                 .map(|p| builder.local_map[&p.local])
                 .collect();
@@ -382,6 +382,7 @@ pub struct Builder<'p, 'e, E: MirTypeEnv, P: Phase> {
     generics: GenericParams,
     closure: Option<&'p ClosureContext>,
     operands: BTreeMap<ExprId, ValueId>,
+    cursor_indices: BTreeMap<ExprId, PlaceId>,
     temporaries: BTreeMap<ExprId, CleanupAction>,
     cleanup: Vec<CleanupAction>,
     caller_projections: Vec<CallerProjection>,
@@ -435,6 +436,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             generics: GenericParams::default(),
             closure: None,
             operands: BTreeMap::new(),
+            cursor_indices: BTreeMap::new(),
             temporaries: BTreeMap::new(),
             cleanup: Vec::new(),
             caller_projections: Vec::new(),
@@ -1078,12 +1080,31 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
     fn lower_place(&mut self, place: &CheckedPlace) -> Option<PlaceId> {
         let root = self.local_map[&place.root];
+        let projections = self.lower_projections(place)?;
+        let ty = self.resolve_ty(&place.ty);
+        Some(self.body.places.push(Place {
+            root,
+            projections,
+            ty,
+        }))
+    }
+
+    fn lower_projections(&mut self, place: &CheckedPlace) -> Option<Box<[PlaceProjection<E::Ty>]>> {
         let mut projections = Vec::with_capacity(place.projections.len());
         for proj in &place.projections {
             let start = (
                 self.current,
                 self.body.blocks[self.current].instructions.len(),
             );
+            if let Projection::Index(expr) = proj
+                && let Some(slot) = self.cursor_indices.remove(&expr.id)
+            {
+                projections.push(PlaceProjection::Index {
+                    index: self.copy_place(slot, expr.span),
+                    proven_in_bounds: self.program.proven_indexes.contains(&expr.id),
+                });
+                continue;
+            }
             let lowered = self.lower_projection(proj)?;
             if let Projection::Index(expr) = proj
                 && !P::IS_SPECIALIZED
@@ -1103,12 +1124,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             }
             projections.push(lowered);
         }
-        let ty = self.resolve_ty(&place.ty);
-        Some(self.body.places.push(Place {
-            root,
-            projections: projections.into_boxed_slice(),
-            ty,
-        }))
+        Some(projections.into_boxed_slice())
     }
 
     fn full_expression<T>(
@@ -2563,8 +2579,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
     fn spill_backing(&mut self, e: &CheckedExpr, value: ValueId) -> PlaceId {
         let place = self.spill_temp(value, e.span);
+        let root = self.body.places[place].root;
+        if let Some(facts) = &mut self.body.semantics.ownership {
+            facts.temp_backing_values.insert(root, value);
+        }
         if let Some(action) = self.temporaries.get_mut(&e.id) {
-            *action = CleanupAction::Backing(self.body.places[place].root);
+            *action = CleanupAction::Backing(root);
             self.cleanup.push(*action);
         }
         place
@@ -3048,6 +3068,28 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 bound,
             },
         );
+
+        // Evaluate cursor indices under the usual projection pins. Keep the checked
+        // place intact for constant-index disjointness and reborrow on each step.
+        // A resumed accessor may enter the loop without SSA preheader dominance.
+        if let CheckedLoopHead::Cursor(CheckedCondition::Let(_, step)) = head
+            && let Expr::Call(_, args) = &step.kind
+            && let Some(place) = args[0].value.place()
+            && place
+                .projections
+                .iter()
+                .any(|p| matches!(p, Projection::Index(_)))
+        {
+            let projections = self.lower_projections(place)?;
+            for (proj, lowered) in place.projections.iter().zip(&projections) {
+                if let (Projection::Index(expr), PlaceProjection::Index { index, .. }) =
+                    (proj, lowered)
+                {
+                    let slot = self.spill_temp(*index, expr.span);
+                    self.cursor_indices.insert(expr.id, slot);
+                }
+            }
+        }
 
         // For-range loops evaluate the range once before entering the header.
         let range_state = if indexed.is_none()

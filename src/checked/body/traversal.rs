@@ -16,12 +16,8 @@ impl Body<'_, '_> {
     }
 
     fn control_case(&mut self, span: Span, stop: bool) -> CheckedExpr {
-        let id = self.program().builtins.control_enum;
-        self.node(
-            span,
-            self.control(),
-            C::Variant(VariantId::Enum(id, usize::from(stop)), Vec::new()),
-        )
+        let case = self.program().builtins.control_case(stop);
+        self.node(span, self.control(), C::Variant(case, Vec::new()))
     }
 
     pub(super) fn slot_expr(&mut self, local: LocalId, span: Span) -> CheckedExpr {
@@ -573,13 +569,15 @@ impl Body<'_, '_> {
             return value;
         }
         let outer = self.outer_count.expect("visit has an enclosing frame");
+        // Move stable owners only after the visitor releases its captures.
+        // Snapshot copied descriptors in the pending slot before any defer
+        // can reassign their source; the slot keeps their backing live.
         let protect = value.place().is_some_and(|p| {
             p.root.0 < outer
                 && p.projections
                     .iter()
                     .all(|part| matches!(part, Projection::Field(_)))
-        }) && (value.acquisition == Some(Acquisition::Move)
-            || value.ty.may_carry_view(self.program(), &self.env.generics));
+        }) && value.acquisition == Some(Acquisition::Move);
         let (value, protected) = if protect {
             (self.node(span, Type::Void, C::Tuple(vec![])), Some(value))
         } else {

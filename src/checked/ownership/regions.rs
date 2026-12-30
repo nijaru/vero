@@ -571,14 +571,9 @@ pub(super) fn capture_profile<'a>(
                 })
                 .collect(),
         };
-        let intent = if value.acquisition == Some(Acquisition::Move) {
-            ParamIntent::Mut
-        } else {
-            ParamIntent::Read
-        };
-        // A pending move already pins the place exclusively. The visitor
-        // can update it until ProtectExit, but cannot consume the capture.
-        // A copied view only pins its source for reading.
+        // The visitor can update the owner until ProtectPlace, but cannot
+        // consume it before dispatch moves it out of the enclosing frame.
+        let intent = ParamIntent::Mut;
         if groups.iter().any(|(other, profile)| {
             (other.prefix_of(&capture) || capture.prefix_of(other))
                 && profile.uses.values().any(|(access, _)| *access > intent)

@@ -186,6 +186,12 @@ pub(crate) enum ParameterBinder {
     Owned { slot: usize, opaque: OpaqueId },
 }
 
+impl Builtins {
+    fn control_case(&self, stop: bool) -> VariantId {
+        VariantId::Enum(self.control_enum, usize::from(stop))
+    }
+}
+
 impl CheckedProgram {
     pub(crate) fn parameter_binder(&self, span: Span) -> Option<ParameterBinder> {
         self.parameter_binders

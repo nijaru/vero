@@ -750,4 +750,19 @@ fn main() {
         );
         reject(reject_dir.path(), &source, diagnostic, line);
     }
+    reject(
+        reject_dir.path(),
+        r#"
+struct Job {
+    run: Box[own once () -> int],
+}
+fn main() {
+    let f: Box[own once () -> int] = Box.new(own once || 7) catch _ => trap()
+    let job = Box.new(Job { run: f }) catch _ => trap()
+    assert((job.run)() == 7)
+}
+"#,
+        "cannot move a payload or field out of a Box",
+        "job.run",
+    );
 }

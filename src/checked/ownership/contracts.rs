@@ -546,7 +546,7 @@ impl Contracts<'_> {
                 place,
                 &arg.value,
                 &[],
-                Vec::new(),
+                incoming(),
                 opaque || reorder,
             );
         } else if arg.acquisition == Acquisition::Mut

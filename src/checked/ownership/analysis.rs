@@ -1,6 +1,11 @@
 use super::*;
 use std::collections::VecDeque;
 
+pub(super) struct Solution {
+    pub states: States,
+    pub prior_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>>,
+}
+
 impl Analyzer<'_> {
     fn parameter(&self, local: LocalId) -> Option<(usize, &CheckedParam)> {
         self.params
@@ -708,7 +713,7 @@ impl Analyzer<'_> {
         }
         Ok(states)
     }
-    pub(super) fn solve(&self, initial: State) -> Result<States> {
+    pub(super) fn solve(&self, initial: State) -> Result<Solution> {
         let partitions = self.partitions(initial)?;
         // Check settled latch states before a synthetic next iteration can
         // report the same move as a use-after-move in the loop body.
@@ -757,7 +762,25 @@ impl Analyzer<'_> {
                     .map(|&(i, target)| (edges[i].target, target)),
             );
         }
-        Ok(Self::summarize(partitions))
+        let mut prior_writes = BTreeMap::<LocalId, BTreeSet<CaptureWriteback>>::new();
+        for &(bb, context) in &self.live.more_returns {
+            let state = &partitions[context][&self.body.end(bb)];
+            for target in self.captures.params.clone() {
+                let local = self.params[target].local;
+                if self.captures.exit_slots.contains(&local) {
+                    continue;
+                }
+                for dep in state.values.get(&Slot::Local(local)).into_iter().flatten() {
+                    if let Some(write) = self.capture_writeback(target, dep, false) {
+                        prior_writes.entry(local).or_default().insert(write);
+                    }
+                }
+            }
+        }
+        Ok(Solution {
+            states: Self::summarize(partitions),
+            prior_writes,
+        })
     }
 
     pub(super) fn require(&self, state: &mut State, r: &sem::Requirement) -> Result<()> {

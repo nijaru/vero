@@ -176,6 +176,51 @@ pub(crate) struct CaptureWriteback {
     mode: TransferMode,
 }
 
+impl Analyzer<'_> {
+    fn capture_writeback(
+        &self,
+        target: usize,
+        dep: &Dependency,
+        assignment: bool,
+    ) -> Option<CaptureWriteback> {
+        if dep.role != DependencyRole::Provenance {
+            return None;
+        }
+        let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
+            return None;
+        };
+        if source == target || !self.captures.params.contains(&source) {
+            return None;
+        }
+        let mode = if let Some(loan) = &dep.loan {
+            if let Some(pos) = loan.backing.path.iter().position(|p| *p == Part::Referent) {
+                if pos == 0 {
+                    TransferMode::WholeValue
+                } else {
+                    TransferMode::Selector(loan.backing.path[..pos].to_vec())
+                }
+            } else if let Some(region) = borrowed_region(dep, &self.params[source]) {
+                TransferMode::Region(region)
+            } else {
+                TransferMode::Whole
+            }
+        } else if let Some(via) = &dep.via {
+            if via.is_empty() {
+                TransferMode::WholeValue
+            } else {
+                TransferMode::Selector(via.clone())
+            }
+        } else {
+            TransferMode::Whole
+        };
+        Some(CaptureWriteback {
+            assignment,
+            param: source,
+            mode,
+        })
+    }
+}
+
 fn borrowed_region(dep: &Dependency, param: &CheckedParam) -> Option<RegionId> {
     let loan = dep.loan.as_ref()?;
     match loan.backing.path.as_slice() {
@@ -288,7 +333,7 @@ pub(super) fn check(
     let body = &mir.0;
     let facts = body.facts();
     let mut exprs = facts.templates.clone();
-    let liveness = liveness(body);
+    let liveness = liveness(body, program, capture_bindings);
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
         let dependencies = incoming_views(
@@ -338,8 +383,12 @@ pub(super) fn check(
         }
     }
     let seed = checker.provider_checks.enabled.then(|| initial.clone());
-    let states = analyzer.solve(initial)?;
+    let analysis::Solution {
+        states,
+        prior_writes,
+    } = analyzer.solve(initial)?;
     let mut capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>> = BTreeMap::new();
+
     let mut_captures: Vec<(usize, LocalId)> = capture_bindings
         .params
         .clone()
@@ -363,46 +412,11 @@ pub(super) fn check(
         if !mut_captures.is_empty() {
             for &(target, local) in &mut_captures {
                 for dep in after.values.get(&Slot::Local(local)).into_iter().flatten() {
-                    if dep.role != DependencyRole::Provenance {
-                        continue;
+                    if let Some(write) =
+                        analyzer.capture_writeback(target, dep, assignment.is_some())
+                    {
+                        capture_writes.entry(local).or_default().insert(write);
                     }
-                    let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
-                        continue;
-                    };
-                    if source == target || !capture_bindings.params.contains(&source) {
-                        continue;
-                    }
-                    let mode = if let Some(loan) = &dep.loan {
-                        if let Some(pos) =
-                            loan.backing.path.iter().position(|p| *p == Part::Referent)
-                        {
-                            if pos == 0 {
-                                TransferMode::WholeValue
-                            } else {
-                                TransferMode::Selector(loan.backing.path[..pos].to_vec())
-                            }
-                        } else if let Some(region) = borrowed_region(dep, &params[source]) {
-                            TransferMode::Region(region)
-                        } else {
-                            TransferMode::Whole
-                        }
-                    } else if let Some(via) = &dep.via {
-                        if via.is_empty() {
-                            TransferMode::WholeValue
-                        } else {
-                            TransferMode::Selector(via.clone())
-                        }
-                    } else {
-                        TransferMode::Whole
-                    };
-                    capture_writes
-                        .entry(local)
-                        .or_default()
-                        .insert(CaptureWriteback {
-                            assignment: assignment.is_some(),
-                            param: source,
-                            mode,
-                        });
                 }
             }
         }
@@ -543,7 +557,9 @@ pub(super) fn check(
         let extra: Vec<VisitSource> = sources
             .iter()
             .flat_map(|src| {
-                capture_writes
+                // The store already captured this visit's dependencies.
+                // Only writes from an earlier visit can change its inputs.
+                prior_writes
                     .get(&params[src.param].local)
                     .into_iter()
                     .flatten()
@@ -892,7 +908,7 @@ impl ProviderChecks {
                     BodyOwner::Function { id, .. } => &program.mir.functions[&id].0,
                     BodyOwner::Test { index, .. } => &program.mir.tests[&index].0,
                 };
-                let live = liveness(mir);
+                let live = liveness(mir, program, &body.captures);
                 let states = Analyzer {
                     program,
                     live: &live,
@@ -906,7 +922,8 @@ impl ProviderChecks {
                     task_inputs: body.task_inputs.as_ref(),
                     is_drop: body.is_drop,
                 }
-                .solve(body.initial.clone())?;
+                .solve(body.initial.clone())?
+                .states;
                 derived.extend(provider::establish(
                     mir,
                     &body.captures,

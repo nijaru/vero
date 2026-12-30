@@ -326,3 +326,134 @@ fn main() {
 }
 "#);
 }
+
+#[test]
+fn only_repeating_visits_contribute_writebacks_to_later_snapshots() {
+    let choose = |body: &str| {
+        format!(
+            r#"
+fn choose(a: Str, b: Str) -> Str from value a {{
+    var x = a
+    for n in [1, 2] {{
+        {body}
+    }}
+    return a
+}}
+fn main() {{ assert(choose("original", "changed") == "original") }}
+"#
+        )
+    };
+    for body in [
+        "defer { x = b }; return x",
+        "if n == 1 { x = b; x = a; continue }; return x",
+        "defer { assert(n > 0) }; if n == 1 { x = b; break }; if n == 2 { return x }",
+    ] {
+        run(&choose(body));
+    }
+    // A stopped traversal still publishes its writes to the enclosing frame.
+    reject(
+        &choose("defer { x = b }; break").replace("return a", "return x"),
+        "returned view would escape",
+    );
+    for body in [
+        "if n == 1 { x = b; continue }; return x",
+        "if n == 1 { defer { x = b }; continue }; return x",
+        "if n == 1 { x = b } else { return x }",
+        "defer { x = b }; if n == 1 { continue }; return x",
+        "x = b; return x",
+    ] {
+        let wrong = choose(body);
+        reject(&wrong, "returned view would escape");
+        run(&wrong
+            .replace("from value a", "from (value a, value b)")
+            .replace("== \"original\"", "== \"changed\""));
+    }
+}
+
+#[test]
+fn visitor_snapshots_copied_views_before_cleanup() {
+    run(r#"
+fn choose() -> Str {
+    var answer = ""
+    for _ in [1] {
+        answer = "chosen"
+        defer { answer = "clobbered" }
+        return answer
+    }
+    return ""
+}
+fn main() { assert(choose() == "chosen") }
+"#);
+    reject(
+        r#"
+fn choose(mut owner: Text) -> Str from owner {
+    let answer = owner.str()
+    for _ in [1] {
+        defer { owner = text("changed") catch _ => trap() }
+        return answer
+    }
+    return ""
+}
+fn main() {}
+"#,
+        "V1004",
+    );
+}
+
+#[test]
+fn cursor_index_pins_the_owner_but_preserves_disjoint_elements() {
+    let types = r#"
+struct Counter { n: Array[int, 1] }
+impl Counter {
+    fn next(mut self) -> int? { return None }
+    fn peek(self) -> view [int] from self { return self.n[..] }
+}
+struct Owner { cells: Array[Counter, 1] }
+fn index(mut owner: Box[Owner]) -> int { return 0 }
+"#;
+    reject(
+        &format!(
+            r#"{types}
+fn main() {{
+    var owner = Box.new(Owner {{ cells: [Counter {{ n: [1] }}] }})?
+    for n in mut owner.cells[index(mut owner)] {{ assert(n > 0) }}
+}}
+"#
+        ),
+        "V1004",
+    );
+    run(&format!(
+        r#"{types}
+fn main() {{
+    var cs = [Counter {{ n: [1] }}, Counter {{ n: [2] }}]
+    let x = cs[1].peek()
+    for n in mut cs[0] {{ assert(n > 0) }}
+    assert(x[0] == 2)
+}}
+"#
+    ));
+}
+
+#[test]
+fn indexed_mutable_cursor_source_evaluates_index_once() {
+    run(r#"
+struct Counter { n: int }
+impl Counter {
+    fn next(mut self) -> int? {
+        if self.n == 2 { return None }
+        self.n += 1
+        return Some(self.n)
+    }
+}
+fn pick(mut calls: int) -> int {
+    calls += 1
+    return 0
+}
+fn main() {
+    var calls = 0
+    var cursors = [Counter { n: 0 }]
+    for n in mut cursors[pick(mut calls)] { assert(n > 0) }
+    assert(calls == 1)
+}
+"#);
+}

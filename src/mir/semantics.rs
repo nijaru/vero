@@ -29,6 +29,8 @@ pub struct Ownership {
     pub spawns: BTreeMap<ValueId, SpawnPlan>,
     /// The destructor observes the old backing before this drop or overwrite.
     pub drop_uses: BTreeMap<InstId, LocalId>,
+    /// Spilled temporary backing local -> the temporary value whose `ValueFlow::temporary` it backs.
+    pub temp_backing_values: BTreeMap<LocalId, ValueId>,
     /// A failed guard may have changed the source place of this scrutinee.
     pub guarded: BTreeSet<ValueId>,
     pub stores: BTreeMap<InstId, Assignment>,

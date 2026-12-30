@@ -51,21 +51,11 @@ impl Body<'_, '_> {
             )
             .at(expr.span));
         }
-        if !self.is_copy(&expr.ty)
-            && expr.place().is_some_and(|p| {
-                p.projections
-                    .iter()
-                    .any(|part| matches!(part, Projection::BoxPayload))
-            })
-        {
-            return Err(invalid(
-                expr.span,
-                "cannot move a payload or field out of a Box",
-            ));
-        }
-        if matches!(expr.kind, C::Project(..)) && !self.is_copy(&expr.ty) {
+        if !self.is_copy(&expr.ty) {
             self.check_project_move(&expr)?;
-            expr.acquisition = Some(Acquisition::Move);
+            if matches!(expr.kind, C::Project(..)) {
+                expr.acquisition = Some(Acquisition::Move);
+            }
         }
         if expr.acquisition == Some(Acquisition::Move)
             && let Some(place) = expr.place()
@@ -81,6 +71,17 @@ impl Body<'_, '_> {
     }
 
     pub(super) fn check_project_move(&self, expr: &CheckedExpr) -> Result<()> {
+        if expr.place().is_some_and(|p| {
+            p.projections
+                .iter()
+                .any(|part| matches!(part, Projection::BoxPayload))
+        }) {
+            return Err(invalid(
+                expr.span,
+                "cannot move a payload or field out of a Box",
+            ));
+        }
+
         let mut ancestor = expr;
         if expr.projects_through_pool_view() {
             return Err(

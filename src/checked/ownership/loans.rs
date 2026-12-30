@@ -39,18 +39,29 @@ pub(crate) fn may_own_backing(
     let field =
         |ty: &Type, args: &[Type]| owns(&ty.substitute_and_normalize(program, generics, args));
     match ty {
-        Type::Sync(SyncKind::Shared | SyncKind::Arc | SyncKind::MutexGuard, _) => true,
+        Type::Sync(
+            SyncKind::Shared | SyncKind::Arc | SyncKind::Mutex | SyncKind::MutexGuard,
+            _,
+        ) => true,
         // An opaque result can own storage as well as carry loans. Its
         // public dependencies say nothing about the absence of such storage.
         Type::Opaque(..)
+        | Type::Text
+        | Type::TextBuilder
+        | Type::Args
         | Type::FileLines
         | Type::Array { .. }
         | Type::List(_)
         | Type::Deque(_)
+        | Type::Map { .. }
+        | Type::Table(TableKind::Owned, _)
+        | Type::Pool(PoolKind::Pool, _)
+        | Type::Box(_)
         | Type::Arena
         | Type::ArenaVal(_)
         | Type::Param(_)
         | Type::AssocProj { .. } => true,
+        Type::Callable(sig) => sig.owned,
         // A scoped environment can still own storage alongside its loans.
         Type::Closure(shape) => {
             shape.signature.owned
