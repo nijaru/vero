@@ -5712,6 +5712,29 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
     // (name, source, primary fragment, [(related fragment, exact label)])
     let cases: &[(&str, &str, &str, &[(&str, &str)])] = &[
         (
+            "trait implementation cannot extend the writeback contract",
+            r#"trait Sink { fn part(mut self, bytes: [u8]) }
+view struct Cache { saved: view [u8] }
+impl Sink for Cache {
+    fn part(mut self,
+        bytes: [u8]) {
+        self.saved = bytes
+    }
+}
+fn main() {}"#,
+            "self.saved = bytes",
+            &[
+                (
+                    "        bytes: [u8]",
+                    "the 'Sink' trait does not allow 'self' to retain a view of 'bytes'; use it during the call or store owned data",
+                ),
+                (
+                    "    fn part(mut self,",
+                    "writeback target 'self' declared here",
+                ),
+            ],
+        ),
+        (
             "assign undeclared param",
             "fn replace(mut dst: [view [u8]],\n    src: view [u8]) {\n    dst[0] = src\n}\nfn main() { assert(true) }\n",
             "dst[0] = src",

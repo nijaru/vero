@@ -226,6 +226,17 @@ impl Analyzer<'_> {
                                 source_param.name
                             ),
                         ));
+                    } else if let Some(imp) = self
+                        .captures
+                        .function
+                        .and_then(|id| self.program.functions[id.0].impl_trait)
+                    {
+                        let trait_id = self.program.impls[imp.0].trait_ref.trait_id;
+                        let trait_name = &self.program.traits[trait_id.0].name;
+                        error.related.push((source_span, format!(
+                            "the '{trait_name}' trait does not allow '{}' to retain a view of '{}'; use it during the call or store owned data",
+                            target.name, source_param.name
+                        )));
                     } else {
                         let qualifier = if dep.via.is_some() { "value " } else { "" };
                         error.related.push((
