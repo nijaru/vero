@@ -96,6 +96,13 @@ macro_rules! api {
     ($api:ident { $($field:ident: $name:literal ($($arg:ty),*) -> $ret:ty;)* }) => {
         struct $api { $($field: unsafe extern "system" fn($($arg),*) -> $ret,)* }
         impl $api {
+            #[cfg(test)]
+            fn stubs() -> Self {
+                $(unsafe extern "system" fn $field($(_: $arg),*) -> $ret {
+                    panic!("unexpected Vulkan call: {}", stringify!($field));
+                })*
+                Self { $($field,)* }
+            }
             unsafe fn load(resolve: Proc, owner: Id) -> Result<Self, i32> {
                 unsafe { Ok(Self { $($field: resolve!(resolve, owner, $name, unsafe extern "system" fn($($arg),*) -> $ret),)* }) }
             }
@@ -248,25 +255,9 @@ fn check_submit(result: VkResult, idle: impl FnMut() -> VkResult) -> Result<(), 
     check(result, EXECUTION)
 }
 
-#[test]
-fn failures_do_not_publish_handles_or_skip_retirement() {
-    let sentinel = std::ptr::dangling_mut::<u8>().cast();
-    for error in [ALLOCATION, ADMISSION] {
-        let mut owned = null_mut();
-        let result = acquire(error, |out| {
-            unsafe { *out = sentinel };
-            -3
-        })
-        .map(|handle| owned = handle);
-        assert_eq!(result, Err(error));
-        assert!(owned.is_null());
-    }
-    let mut status = [-1, -2, -4].into_iter();
-    assert_eq!(check_submit(-4, || status.next().unwrap()), Err(EXECUTION));
-    assert_eq!(status.next(), None);
-    assert_eq!(check_submit(-2, || unreachable!()), Err(ALLOCATION));
-    assert_eq!(check_submit(0, || unreachable!()), Ok(()));
-}
+#[cfg(test)]
+#[path = "vulkan_faults.rs"]
+mod faults;
 
 fn enumerate<T>(call: impl Fn(*mut u32, *mut T) -> VkResult) -> Result<Vec<T>, i32> {
     loop {

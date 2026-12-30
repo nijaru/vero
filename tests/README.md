@@ -99,6 +99,25 @@ backend, passing checker tests do not establish device execution.
 Unset both variables for container GPU runs. Setting either to `0` still
 requests that backend. `--sanitizers` does not run these GPU suites.
 
+To require Vulkan through MoltenVK on Apple silicon, point the loader at
+its ICD and set the library path **in the test process**. Cargo can replace
+an inherited `DYLD_LIBRARY_PATH`. With Homebrew's `vulkan-loader` and
+`molten-vk` installed:
+
+```sh
+(
+  export VERO_TEST_VULKAN=1
+  export VK_DRIVER_FILES="$(brew --prefix molten-vk)/etc/vulkan/icd.d/MoltenVK_icd.json"
+  export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="/usr/bin/env DYLD_LIBRARY_PATH=$(brew --prefix)/lib"
+  python3 scripts/verify.py --suite gpu_gate4 &&
+    python3 scripts/verify.py --suite gpu_compute
+)
+```
+
+`cargo test --locked --manifest-path runtime/Cargo.toml -p vero-gpu`
+checks partial acquisition, retirement and failed readbacks with an injected
+Vulkan driver. It requires no GPU and does not qualify a physical device.
+
 ### Editors
 
 Full runs check the [grammar and queries](../editors/README.md)
