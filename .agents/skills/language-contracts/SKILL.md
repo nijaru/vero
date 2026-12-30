@@ -5,20 +5,15 @@ description: Use when designing or reviewing Vero syntax, semantics, or standard
 
 # Evaluate a language change
 
-Read the [specification](../../../docs/spec/README.md),
-[standard library](../../../docs/stdlib/README.md), and private design records in
-`~/github/nijaru/knowledge/projects/vero/` (`constraints.md`,
-`roadmap.md`, `design/constitution.md`, `design/README.md`). The specification
-defines current semantics, not the current compiler's acceptance or a roadmap
-entry.
+Read the affected [spec](../../../docs/spec/README.md) or
+[API](../../../docs/stdlib/README.md). Compiler acceptance isn't the contract.
+In `~/github/nijaru/knowledge/projects/vero/`, use `constraints.md` and
+`design/constitution.md` for adopted principles. Follow `design/README.md`
+to the relevant alternatives, not the whole study history. Keep sketches
+in `design/` with `text` fences and label predicted behavior and costs.
 
-Keep unsettled proposals and design sketches in
-`~/github/nijaru/knowledge/projects/vero/design/` with `text` fences, labeling
-predicted behavior and costs. Only migrate the specification and callers after
-adoption.
-
-1. Start with the application and change in the request or active sprint. Write
-   the desired caller before consulting current solutions. Compare the same edit
+1. Start with a concrete application edit. Write the desired caller before
+   consulting current solutions. Compare the same edit
    without the disputed mechanism. Use [existing specimens](../../../tests/specimens/README.md)
    as counterexamples, not assignments. Show what must still fail and why.
 2. Compare idiomatic solutions using `~/github/nijaru/knowledge/projects/vero/research/comparisons.md`.
@@ -35,8 +30,8 @@ adoption.
    order, retained backing and writes, the actual owner after refusal, retry
    state, and exactly-once cleanup. Check indirect calls when relevant. Require
    an interface-level reason for each right granted to another module.
-5. Update the owning contract (`docs/spec/` or `docs/stdlib/`), examples, and
-   expected outcomes together. Mark [intentional rejections](../../../tests/README.md#executable-documentation)
+5. After adoption, update the owning contract, examples and expected
+   outcomes together. Mark [intentional rejections](../../../tests/README.md#executable-documentation)
    with `vero,reject`. For unresolved alternatives record the discriminating
    case and missing evidence privately, not a second specification.
 
