@@ -255,9 +255,9 @@ by `std.sync` and `std.time` and implements `Debug`.
 `std.sync.Channel.[T].bounded(capacity: int) -> (Sender[T], Receiver[T]) ! ChannelError`
 reserves an empty FIFO with fixed positive capacity. Creation can fail
 on invalid capacity or allocation refusal. Channels accept storage-eligible
-owned `T` without scoped view dependencies. The affine endpoints
-support shared or cloned producers and one consumer. With `T: Send`,
-the sender is `Send + Share` and the receiver is `Send`.
+owned `T` without scoped view dependencies. With `T: Send`, both endpoints
+are `Send + Share`. Senders can be cloned. The receiver has one owner;
+multiple workers can borrow it to take distinct items from the same queue.
 
 ```vero
 enum SendError[T] { Closed(T), Cancelled(T) }
@@ -269,10 +269,42 @@ fn Sender.send(self, take item: T) -> void ! SendError[T]
 fn Sender.try_send(self, take item: T) -> void ! TrySendError[T]
 fn Sender.clone(self) -> Sender[T]
 fn Sender.close(take self) -> void
-fn Receiver.recv(mut self) -> T? ! RecvError
-fn Receiver.try_recv(mut self) -> T ! TryRecvError
+fn Receiver.recv(self) -> T? ! RecvError
+fn Receiver.try_recv(self) -> T ! TryRecvError
 fn Receiver.close(self) -> void
 ```
+
+Workers need no lock around `recv`. Each item goes to one worker, not
+to all of them. FIFO orders removal, not processing or completion.
+Which worker gets the next item is unspecified.
+
+```vero,run
+import std.sync.{Atomic, Channel}
+
+fn main() -> ! SpawnError {
+    let (tx, jobs) = Channel.[int].bounded(2) catch _ => trap()
+    let total = Atomic.[int].new(0)
+    scope pool {
+        for _ in 0..3 {
+            pool.spawn(|| {
+                for let Some(n) = jobs.recv() catch _ => break {
+                    total.fetch_add(n);
+                }
+            })?;
+        }
+        for n in 1..11 {
+            tx.send(n) catch _ => trap()
+        }
+        (take tx).close()
+    }
+    assert(total.load() == 55)
+}
+```
+
+Close or drop the last sender **before** normal scope drain. Otherwise
+workers waiting on an empty queue can keep the scope from finishing.
+Any borrower can call `Receiver.close` to stop new sends for everyone.
+Cancelling a pending receive affects only that wait, not the channel.
 
 A full queue parks `send`. An empty, open queue parks `recv`.
 `try_send` and `try_recv` are non-suspending: `try_send` immediately

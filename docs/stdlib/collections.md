@@ -528,6 +528,6 @@ storage, not allocations by elements or callbacks. For example,
   allocator where applicable. They are `Share` when those types are `Share`.
 - `Box[dyn Trait + M]` is `Send` exactly when `M` includes `Send`, and
   `Share` exactly when it includes `Share`.
-- When `T: Send`, `Sender[T]` is `Send` and `Share`, and `Receiver[T]`
-  is `Send` only.
+- Both `Sender[T]` and `Receiver[T]` implement `Send` and `Share` when
+  `T: Send`. Receiving transfers the item rather than lending it.
 - `Arena` and `ArenaVal[T]` are neither `Send` nor `Share`.

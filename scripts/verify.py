@@ -23,6 +23,7 @@ SANITIZER_SUITES = (
     "map_gate2",
     "pool",
     "scope_gate3",
+    "mutex_channel",
     "net_io",
     "ffi",
     "stdlib_contracts",

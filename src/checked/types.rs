@@ -2128,8 +2128,9 @@ fn concurrency_marker(
         Type::Sync(SyncKind::Arc | SyncKind::ArcWeak, elem) => {
             need(elem, b.send_trait) && need(elem, b.share_trait)
         }
-        Type::Sync(SyncKind::Mutex | SyncKind::Sender, elem) => need(elem, b.send_trait),
-        Type::Sync(SyncKind::Receiver, elem) => marker == b.send_trait && need(elem, b.send_trait),
+        Type::Sync(SyncKind::Mutex | SyncKind::Sender | SyncKind::Receiver, elem) => {
+            need(elem, b.send_trait)
+        }
         Type::Sync(SyncKind::Atomic, elem) => elem.is_atomic_item(),
         Type::Closure(shape)
             if marker != b.share_trait || shape.signature.mode != CallableMode::Mut =>

@@ -332,6 +332,7 @@ fn broken_installations_fail_before_tool_discovery() {
         reject(field);
     }
     for (field, value) in [
+        ("compiler_contract", Value::from("1")),
         ("features", serde_json::json!(["qualification"])),
         ("producer_key", Value::from("A".repeat(64))),
         (

@@ -53,7 +53,9 @@ def check(path):
     ).read_bytes(), "GPU ABI definitions diverged"
     data = json.loads(path.read_text())
     assert (
-        data["format"] == 1 and data["runtime_abi"] == data["compiler_contract"] == "1"
+        data["format"] == 1
+        and data["runtime_abi"] == "1"
+        and data["compiler_contract"] == "2"
     )
     assert data["llvm_version"] == 23 and data["data_layout"]
     assert re.fullmatch("[0-9a-f]{64}", data["producer_key"])

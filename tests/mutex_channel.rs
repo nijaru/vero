@@ -252,13 +252,14 @@ fn channel_storage_and_endpoint_markers_are_checked() {
         root.join("main.vro"),
         format!(
             r#"{IMPORTS}
+import std.net.TcpStream
 fn both[T: Send + Share]() {{}}
-fn send[T: Send]() {{}}
 fn main() {{
     both.[Mutex[Receiver[int]]]()
     both.[Sender[Receiver[int]]]()
-    send.[Receiver[int]]()
-    send.[SendError[Receiver[int]]]()
+    both.[Receiver[int]]()
+    both.[Receiver[TcpStream]]()
+    both.[SendError[Receiver[int]]]()
     both.[SendError[int]]()
     both.[RecvError]()
 }}
@@ -269,17 +270,16 @@ fn main() {{
     success(vero(root, &["check", "main.vro"]));
     reject(
         root,
-        r#"fn read_receiver(rx: Receiver[int]) {}
-fn main() -> ! SpawnError {
+        r#"fn main() -> ! SpawnError {
     let (tx, rx) = Channel.[int].bounded(1) catch _ => return
     scope s {
-        s.spawn(|| read_receiver(rx))?;
-        s.spawn(|| read_receiver(rx))?;
+        s.spawn(|| { let _ = rx.recv() })?;
+        drop(take rx)
     }
 }
 "#,
-        "        s.spawn",
-        "Share",
+        "        drop",
+        "live loan",
     );
     reject(
         root,
@@ -308,7 +308,7 @@ fn main() {{
         root,
         r#"fn share[T: Share]() {}
 fn main() {
-    share.[SendError[Receiver[int]]]()
+    share.[Receiver[Shared[int]]]()
 }
 "#,
         "    share.[",
@@ -347,8 +347,8 @@ fn main() {{}}
             r#"{IMPORTS}
 pub fn blocking_lock(m: Mutex[int]) {{ let g = m.lock() }}
 pub fn blocking_send(tx: Sender[int]) {{ tx.send(1) catch _ => {{}} }}
-pub fn blocking_recv(mut rx: Receiver[int]) {{ let _ = rx.recv() }}
-pub fn nonblocking(m: Mutex[int], take tx: Sender[int], mut rx: Receiver[int]) {{
+pub fn blocking_recv(rx: Receiver[int]) {{ let _ = rx.recv() }}
+pub fn nonblocking(m: Mutex[int], take tx: Sender[int], rx: Receiver[int]) {{
     if let Some(g) = m.try_lock() {{ (take g).unlock() }}
     tx.try_send(1) catch _ => {{}}
     let _ = rx.try_recv()

@@ -232,7 +232,8 @@ impl Sysroot {
         for (field, valid) in [
             ("format", m.format == 1),
             ("runtime_abi", m.runtime_abi == "1"),
-            ("compiler_contract", m.compiler_contract == "1"),
+            // Earlier runtimes have only one receive slot per channel.
+            ("compiler_contract", m.compiler_contract == "2"),
             ("target", m.target == env!("VERO_TARGET")),
             ("llvm_version", m.llvm_version == 23),
             ("sanitize", m.sanitize == sanitize),

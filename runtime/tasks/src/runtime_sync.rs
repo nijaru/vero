@@ -11,7 +11,7 @@ use std::ptr;
 use std::sync::{Arc, Mutex};
 
 // Native calls are emitted only for checked handles. The owning mutex backs
-// every guard and a receiver's mutable borrow covers the entire recv call.
+// every guard and each endpoint borrow covers the entire channel call.
 // Payload pointers are monomorphic, aligned, and valid for the call; blocking
 // operations keep that stack storage live until the completion is observed.
 type DropFn = Option<unsafe extern "C" fn(*mut u8)>;
@@ -226,8 +226,8 @@ struct Queue {
     // A queued sender found a full ring. Each pop admits the oldest
     // non-cancelled sender before exposing the empty slot to newcomers.
     waiting_senders: VecDeque<Pending>,
-    // The exclusive receiver is the only operation that can wait on empty.
-    waiting_receiver: Option<Pending>,
+    // Each shared borrow may park with its own output slot.
+    waiting_receivers: VecDeque<Pending>,
 }
 
 impl Queue {
@@ -239,7 +239,7 @@ impl Queue {
         for sender in self.waiting_senders.drain(..) {
             sender.complete(CLOSED, |_| {});
         }
-        if let Some(receiver) = self.waiting_receiver.take() {
+        for receiver in self.waiting_receivers.drain(..) {
             debug_assert_eq!(self.len, 0);
             receiver.complete(CLOSED, |_| {});
         }
@@ -253,6 +253,36 @@ struct Channel {
 }
 
 impl Channel {
+    fn park(
+        &self,
+        mut queue: std::sync::MutexGuard<'_, Queue>,
+        item: *mut u8,
+        waiters: impl Fn(&mut Queue) -> &mut VecDeque<Pending>,
+    ) -> u8 {
+        let pending = Pending::new(item);
+        let ready = pending.ready.clone();
+        let context = pending.context.clone();
+        waiters(&mut queue).push_back(pending);
+        drop(queue);
+
+        let cancel = context.as_ref().and_then(|context| {
+            let ready = ready.clone();
+            register_cancel_waiter(context, Box::new(move || ready.complete(CANCELLED)))
+        });
+        let result = ready.wait();
+        unregister_cancel_waiter(cancel);
+        if result == CANCELLED {
+            // Retire this call's storage before returning to LLVM. A racing
+            // commit may already have skipped us; never unlink a peer.
+            let mut queue = self.state.lock().unwrap();
+            let pending = waiters(&mut queue);
+            if let Some(index) = pending.iter().position(|p| Arc::ptr_eq(&p.ready, &ready)) {
+                pending.remove(index);
+            }
+        }
+        result
+    }
+
     unsafe fn push(&self, base: *mut Self, queue: &mut Queue, item: *const u8) {
         let index = (queue.head + queue.len) % self.capacity;
         if self.storage.size != 0 {
@@ -310,7 +340,7 @@ unsafe extern "C" fn __vero_channel_bounded(
                 senders: 1,
                 consumer: Consumer::Open,
                 waiting_senders: VecDeque::new(),
-                waiting_receiver: None,
+                waiting_receivers: VecDeque::new(),
             }),
             storage,
             capacity,
@@ -329,31 +359,17 @@ unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8, try_
     }
     if queue.len < channel.capacity {
         unsafe { channel.push(base, &mut queue, item) };
-        if let Some(receiver) = queue.waiting_receiver.take() {
-            receiver.complete(OK, |out| unsafe { channel.pop(base, &mut queue, out) });
+        while let Some(receiver) = queue.waiting_receivers.pop_front() {
+            if receiver.complete(OK, |out| unsafe { channel.pop(base, &mut queue, out) }) {
+                break;
+            }
         }
         return OK;
     }
     if try_only {
         return CANCELLED;
     }
-    let pending = Pending::new(item);
-    let ready = pending.ready.clone();
-    let context = pending.context.clone();
-    queue.waiting_senders.push_back(pending);
-    drop(queue);
-    let result = wait_for_channel(&ready, context.as_ref());
-    if result == CANCELLED {
-        // Remove before returning to LLVM, where the original owner may move
-        // again. A racing commit sees the cancelled context before touching it.
-        channel
-            .state
-            .lock()
-            .unwrap()
-            .waiting_senders
-            .retain(|sender| !Arc::ptr_eq(&sender.ready, &ready));
-    }
-    result
+    channel.park(queue, item, |q| &mut q.waiting_senders)
 }
 
 #[unsafe(no_mangle)]
@@ -375,27 +391,7 @@ unsafe extern "C" fn __vero_channel_recv(base: *mut Channel, out: *mut u8, try_o
     if try_only {
         return CANCELLED;
     }
-    let pending = Pending::new(out);
-    let ready = pending.ready.clone();
-    let context = pending.context.clone();
-    debug_assert!(queue.waiting_receiver.is_none());
-    queue.waiting_receiver = Some(pending);
-    drop(queue);
-    let result = wait_for_channel(&ready, context.as_ref());
-    if result == CANCELLED {
-        channel.state.lock().unwrap().waiting_receiver.take();
-    }
-    result
-}
-
-fn wait_for_channel(ready: &Arc<Wait<u8>>, context: Option<&Arc<CancelContext>>) -> u8 {
-    let cancel = context.and_then(|context| {
-        let ready = ready.clone();
-        register_cancel_waiter(context, Box::new(move || ready.complete(CANCELLED)))
-    });
-    let result = ready.wait();
-    unregister_cancel_waiter(cancel);
-    result
+    channel.park(queue, out, |q| &mut q.waiting_receivers)
 }
 
 #[unsafe(no_mangle)]
@@ -454,6 +450,34 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
+    fn send_skips_cancelled_receivers_and_close_releases_every_remaining_waiter() {
+        unsafe {
+            let mut channel = ptr::null_mut();
+            assert_eq!(__vero_channel_bounded(1, 1, 1, None, &mut channel), OK);
+            let cancelled = CancelContext::new(None, u64::MAX);
+            let mut outputs = [0_u8; 4];
+            let waits = outputs.each_mut().map(|out| {
+                let ready = Wait::new();
+                let mut queue = (*channel).state.lock().unwrap();
+                let first = queue.waiting_receivers.is_empty();
+                queue.waiting_receivers.push_back(Pending {
+                    item: out,
+                    ready: ready.clone(),
+                    context: first.then(|| cancelled.clone()),
+                });
+                ready
+            });
+            cancelled.cancel();
+            assert_eq!(__vero_channel_send(channel, &mut 42, true), OK);
+            __vero_receiver_close(channel);
+            assert_eq!(waits.map(|w| w.wait()), [CANCELLED, OK, CLOSED, CLOSED]);
+            assert_eq!(outputs, [0, 42, 0, 0]);
+            __vero_sender_close(channel);
+            __vero_receiver_drop(channel);
+        }
+    }
+
+    #[test]
     fn cancellation_and_commit_leave_only_the_winning_effect() {
         unsafe {
             let mut channel = ptr::null_mut();
@@ -466,11 +490,16 @@ mod tests {
             // itself. The stale receiver must not take the newly queued byte.
             let cancelled = CancelContext::new(None, u64::MAX);
             let ready = Wait::new();
-            channel_ref.state.lock().unwrap().waiting_receiver = Some(Pending {
-                item: &mut out,
-                ready: ready.clone(),
-                context: Some(cancelled.clone()),
-            });
+            channel_ref
+                .state
+                .lock()
+                .unwrap()
+                .waiting_receivers
+                .push_back(Pending {
+                    item: &mut out,
+                    ready: ready.clone(),
+                    context: Some(cancelled.clone()),
+                });
             cancelled.cancel();
             assert_eq!(__vero_channel_send(channel, &mut item, false), OK);
             assert_eq!(ready.wait(), CANCELLED);

@@ -693,7 +693,48 @@ fn eof_before_completion(local: bool) {
     }
 }
 
+fn shared_receive() -> ! AllocationError {
+    let drops = Arc.new(Atomic.new(0))?
+    let (tx, rx) = Channel.[Item].bounded(3) catch _ => trap()
+    let seen = Mutex.new([false; 257])?
+    scope workers {
+        for _ in 0..8 {
+            workers.spawn(|| {
+                for let Some(value) = rx.recv() catch _ => trap() {
+                    var guard = seen.lock()
+                    with mut flags = guard.access() {
+                        assert(not flags[value.weight])
+                        flags[value.weight] = true
+                    }
+                }
+            }) catch _ => trap();
+        }
+        # A different scope can cancel its receive without taking any of
+        # the workers off the queue. No producer has sent an item yet.
+        scope attempt(deadline: Instant.now().after(Duration.ms(5))) {
+            let Err(.Cancelled) = rx.recv() else {
+                trap()
+            }
+        }
+        for i in 1..257 {
+            tx.send(item(drops, i)) catch _ => trap()
+        }
+        (take tx).close()
+    }
+    let guard = seen.lock()
+    with flags = guard.inspect() {
+        for i in 1..257 {
+            assert(flags[i])
+        }
+    }
+    assert(count(drops) == 32896)
+    let Err(.Closed) = rx.try_recv() else {
+        trap()
+    }
+}
+
 fn main() {
+    shared_receive()?
     eof_before_completion(true)
     eof_before_completion(false)
     prefetch()

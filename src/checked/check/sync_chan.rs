@@ -131,7 +131,7 @@ impl Checker<'_> {
         method(
             "recv",
             receiver.clone(),
-            vec![("self", Mut, receiver.clone())],
+            vec![("self", Read, receiver.clone())],
             optional(elem.clone()),
             Some(Type::Enum(recv_error, vec![])),
             vec![],
@@ -140,7 +140,7 @@ impl Checker<'_> {
         method(
             "try_recv",
             receiver.clone(),
-            vec![("self", Mut, receiver.clone())],
+            vec![("self", Read, receiver.clone())],
             elem.clone(),
             Some(Type::Enum(try_recv_error, vec![])),
             vec![],

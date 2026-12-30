@@ -204,8 +204,13 @@ even when cancellation was already requested.
 A send transfers its item exactly once at acceptance by the queue or
 receiver. If closure or cancellation wins first, `SendError[T]` returns
 the actual unaccepted item in `.Closed(T)` or `.Cancelled(T)`.
-`recv(mut self) -> T? ! RecvError` returns `None` when closed and drained
-and fails with `.Cancelled` if cancellation wins. Close wakes waiters
+Shared borrows of the same receiver can wait concurrently. Each item goes
+to exactly one successful receive, in FIFO order of removal. This does
+not order the tasks' returns or their subsequent work. No task is
+guaranteed a particular item or share of the work.
+`recv(self) -> T? ! RecvError` returns `None` when closed and drained
+and fails with `.Cancelled` if cancellation wins. Cancelling one wait
+does not close the channel or cancel other waits. Close wakes all waiters
 and leaves buffered items available to receive. Parking preserves worker
 affinity.
 
