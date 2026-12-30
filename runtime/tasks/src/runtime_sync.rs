@@ -57,6 +57,28 @@ pub(super) struct VeroMutex {
     storage: Storage,
 }
 
+// Linux's std estimate also parses cgroup files, which allocates. This
+// non-allocating query estimates hardware parallelism from the calling
+// thread's affinity; scheduler sizing still uses the quota-aware estimate.
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub(super) extern "C" fn __vero_available_parallelism() -> i64 {
+    unsafe extern "C" {
+        fn sched_getaffinity(pid: i32, size: usize, mask: *mut usize) -> i32;
+    }
+    let mut mask = [0usize; 1024 / usize::BITS as usize];
+    // SAFETY: pid zero selects the caller; the aligned mask is writable for
+    // exactly the byte count passed. A larger kernel mask yields EINVAL.
+    if unsafe { sched_getaffinity(0, size_of_val(&mask), mask.as_mut_ptr()) } != 0 {
+        return 1;
+    }
+    mask.iter()
+        .map(|word| i64::from(word.count_ones()))
+        .sum::<i64>()
+        .max(1)
+}
+
+#[cfg(not(target_os = "linux"))]
 #[unsafe(no_mangle)]
 pub(super) extern "C" fn __vero_available_parallelism() -> i64 {
     std::thread::available_parallelism()
