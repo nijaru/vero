@@ -1216,6 +1216,49 @@ fn main() -> ! SpawnError {
 }
 
 #[test]
+fn local_channel_wake_reaches_an_idle_worker_before_the_sender_yields() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "main.vro",
+        r#"
+import std.sync.{Atomic, Channel}
+import std.time.{Duration, Instant, sleep}
+fn main() -> ! SpawnError {
+    let done = Atomic.new(0)
+    var (tx, rx) = Channel.[int].bounded(1) catch _ => trap()
+    scope s {
+        s.spawn(|| {
+            for i in 1..129 {
+                assert((rx.recv() catch _ => trap()) == Some(i))
+                done.store(i)
+            }
+        })?
+        s.spawn(|| {
+            for i in 1..129 {
+                # Let the receiver park and both workers go idle between sends.
+                sleep(Duration.ms(1)) catch _ => trap()
+                tx.send(i) catch _ => trap()
+                let start = Instant.now()
+                for done.load() != i { assert(start.elapsed().as_secs() < 5) }
+            }
+        })?;
+    }
+    assert(done.load() == 128)
+}
+"#,
+    );
+    success(
+        cli(root)
+            .env("VERO_WORKERS", "2")
+            .args(["run", "main.vro"])
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
 fn single_worker_channel_ping_pong_does_not_starve_older_local_task() {
     let dir = temp();
     let root = dir.path();

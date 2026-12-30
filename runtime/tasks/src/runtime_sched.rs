@@ -264,9 +264,16 @@ struct Queues {
     pinned: Mutex<VecDeque<Strong<Fiber>>>,
 }
 
+// A claimed sleeper owes the publishing worker one scan of its local queue.
+// Encode that source in the same word as the sleep handshake so the claim
+// cannot outlive the transition back to running.
+const ACTIVE: usize = 0;
+const IDLE: usize = 1;
+const CLAIMED: usize = 2;
+
 struct Worker {
     queues: Queues,
-    idle: AtomicBool,
+    wake: AtomicUsize,
     thread: Thread,
 }
 
@@ -357,7 +364,7 @@ impl Scheduler {
             let Ok(worker) = worker else { break };
             workers.push(Worker {
                 queues: Queues::default(),
-                idle: AtomicBool::new(false),
+                wake: AtomicUsize::new(ACTIVE),
                 thread: worker.thread().clone(),
             });
             starters.push(send);
@@ -389,8 +396,15 @@ impl Scheduler {
             worker.thread.unpark();
             return;
         }
-        self.ready_queue().lock().unwrap().push_back(fiber);
-        self.wake_worker();
+        let mut queue = self.ready_queue().lock().unwrap();
+        queue.push_back(fiber);
+        let single = queue.len() == 1;
+        drop(queue);
+        if single && let Some(id) = worker_id() {
+            self.wake_thief(id);
+        } else {
+            self.wake_worker();
+        }
     }
 
     fn ready_queue(&self) -> &Mutex<VecDeque<Strong<Fiber>>> {
@@ -400,11 +414,36 @@ impl Scheduler {
         }
     }
 
+    // A lone local resumption often runs here before a thief can wake (e.g.
+    // channel ping-pong). Reuse an outstanding wake for this queue, but never
+    // assume this worker will yield: it may block immediately after sending.
+    fn wake_thief(&self, id: usize) {
+        let claim = CLAIMED + id;
+        for offset in 1..self.workers.len() {
+            let worker = &self.workers[(id + offset) % self.workers.len()];
+            match worker
+                .wake
+                .compare_exchange(IDLE, claim, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => {
+                    worker.thread.unpark();
+                    return;
+                }
+                Err(source) if source == claim => return,
+                _ => {}
+            }
+        }
+    }
+
     fn wake_worker(&self) {
         let first = self.next_wake.fetch_add(1, Ordering::Relaxed);
         for offset in 0..self.workers.len() {
             let worker = &self.workers[first.wrapping_add(offset) % self.workers.len()];
-            if worker.idle.swap(false, Ordering::AcqRel) {
+            if worker
+                .wake
+                .compare_exchange(IDLE, ACTIVE, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
                 worker.thread.unpark();
                 break;
             }
@@ -457,15 +496,29 @@ impl Scheduler {
             let fiber = self.next(id, tick).or_else(|| {
                 // Advertise idle before the second scan; a publication either
                 // precedes that scan or leaves an OS unpark token for us.
-                worker.idle.store(true, Ordering::Release);
-                self.next(id, tick)
+                worker.wake.store(IDLE, Ordering::Release);
+                let found = self.next(id, tick);
+                if found.is_none() {
+                    thread::park();
+                }
+                // Retire the claim *before* checking the source: a later
+                // publication must arrange its own wake. If the second scan
+                // already found work, pass any remaining work to another thief.
+                let source = worker.wake.swap(ACTIVE, Ordering::AcqRel);
+                if source >= CLAIMED {
+                    let queue = &self.workers[source - CLAIMED].queues.local;
+                    if found.is_none() {
+                        return queue.lock().unwrap().pop_front();
+                    }
+                    if !queue.lock().unwrap().is_empty() {
+                        self.wake_worker();
+                    }
+                }
+                found
             });
             let Some(fiber) = fiber else {
-                thread::park();
-                worker.idle.store(false, Ordering::Relaxed);
                 continue;
             };
-            worker.idle.store(false, Ordering::Relaxed);
             tick = tick.wrapping_add(1);
             {
                 let mut state = fiber.state.lock().unwrap();
