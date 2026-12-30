@@ -28,6 +28,16 @@ impl[R: Read] Reader[R] {
             self.end = n
         }
     }
+    pub fn fill(mut self) -> view [u8] ! R.Error from self {
+        assert(not self.bytes.is_empty())
+        self.check_pending()?
+        self.refill()?
+        return self.bytes[self.start..self.end]
+    }
+    pub fn consume(mut self, n: int) {
+        assert(n >= 0 and n <= self.end - self.start)
+        self.start += n
+    }
     fn copy_prefix(mut self, mut buf: [u8], n: int) {
         var dst = mut buf[..n]
         dst.copy_from(self.bytes[self.start..self.start + n])

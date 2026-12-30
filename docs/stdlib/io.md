@@ -241,6 +241,8 @@ fn new(take inner: R, capacity: int) -> Self ! AllocationError
 fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R)
 fn read(mut self, mut buf: [u8]) -> int ! R.Error
 fn read_line(mut self, mut buf: [u8]) -> int ! R.Error
+fn fill(mut self) -> view [u8] ! R.Error from self
+fn consume(mut self, n: int) -> void
 fn into_inner(take self) -> R
 ```
 
@@ -252,13 +254,21 @@ never allocates after construction. `read` serves
 buffered bytes first. When empty it can read directly into an offer at
 least as large as the buffer. A zero capacity disables read-ahead.
 
+Use `fill` to inspect unread bytes without copying. It requires positive
+capacity and traps at zero. If the buffer is empty, it makes one read;
+it does not wait for a full buffer. An empty result means EOF. Otherwise
+repeated calls return the same bytes until you advance the reader.
+Finish using the view before calling `consume(n)` to discard an inspected
+prefix, or before any other mutable use of the reader. `consume` never
+reads and traps if `n` is negative or exceeds the unread length.
+
 `read_line` copies raw bytes through LF inclusive, up to EOF or until the
 caller buffer fills, whichever comes first. It does not decode UTF-8 or
 strip CR. Continue a long line with another call. Both operations return
 zero for an empty offer without reading. With nonempty storage zero means
 EOF. If a refill fails before any bytes are copied, `read_line` returns
 the error immediately. After copying a prefix it returns the byte count
-instead. The next nonempty `read` or `read_line` reports that error once,
+instead. The next `fill`, nonempty `read` or nonempty `read_line` reports that error once,
 without touching the destination or reading more input. Empty requests
 leave it pending. Further reads depend on the inner reader’s recovery
 contract. `into_inner` discards unread buffered bytes and any pending

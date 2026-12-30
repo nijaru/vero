@@ -65,6 +65,21 @@ fn main() {
         let inner = (take r).into_inner()
         assert(inner.at == 7)
     }
+    var window = Reader.new(Source { at: 0, stop: 2 }, 8)?
+    assert(window.fill()? == b"ab")
+    window.consume(0)
+    assert(window.fill()? == b"ab")
+    window.consume(1)
+    assert(window.fill()? == b"b")
+    assert(window.read_line(mut buf)? == 1 and buf[0] == b'b')
+    let Err(.Stop) = window.fill() else { assert(false); return }
+    assert(window.fill()? == b"c\n")
+    window.consume(2)
+    assert(window.fill()? == b"d\n")
+    assert(window.read(mut buf)? == 2 and buf[..2] == b"d\n")
+    assert(window.fill()? == b"e")
+    window.consume(1)
+    assert(window.fill()?.is_empty())
     let Err((_, back)) = Reader.new_recover(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
     assert(back.at == 2)
 }
@@ -104,6 +119,35 @@ impl Read for Source {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn buffered_views_exclude_mutation_and_check_consumption() {
+    for (cap, action, rejects) in [
+        (0, "drop(input.fill()?)", false),
+        (2, "input.consume(-1)", false),
+        (2, "input.consume(1)", false),
+        (
+            2,
+            "let bytes = input.fill()?; input.consume(0); assert(bytes.is_empty())",
+            true,
+        ),
+    ] {
+        let dir = project(&format!(
+            r#"
+import std.buffer.Reader
+import std.io.stdin
+fn main() {{
+    var input = Reader.new(stdin(), {cap})?
+    {action}
+}}
+"#
+        ));
+        let out = vero(&dir, if rejects { "check" } else { "run" });
+        let err = String::from_utf8_lossy(&out.stderr);
+        let reason = if rejects { "loan" } else { "assertion failed" };
+        assert!(!out.status.success() && err.contains(reason), "{err}");
+    }
 }
 
 #[test]
