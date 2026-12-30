@@ -1018,6 +1018,24 @@ impl Proof<'_> {
                 "possible individual-lane arithmetic trap in GPU kernel",
             ));
         }
+        // A quotient or shifted sample need not itself be affine. Prove
+        // the operation total without inventing an address for its result.
+        if matches!(op, BinaryOp::Div | BinaryOp::Rem | BinaryOp::Shr)
+            && let Some((signed, bits)) = ty.integer_layout()
+            && let Value::Num(n) = &right
+            && let Some((lo, hi)) = domain.interval(n)
+            && lo <= hi
+        {
+            let safe = if op == BinaryOp::Shr {
+                lo >= 0 && hi < i128::from(bits)
+            } else {
+                // Exclude signed MIN / -1 (and backend MIN % -1).
+                lo > 0 || (signed && hi < -1)
+            };
+            if safe {
+                return Ok(binary(op, left, right));
+            }
+        }
         let value = binary(op, left, right);
         if matches!(
             op,

@@ -597,6 +597,100 @@ fn main() -> ! gpu.Error {
 }
 
 #[test]
+fn gpu_scalar_safety_depends_on_the_entire_operand_range() {
+    let source = r#"
+import std.gpu
+import std.compute.DeviceMutSpan
+kernel[gpu] fn change(grid: gpu.Grid[1, 4], mut data: DeviceMutSpan[int])
+    requires grid.groups().0 == 1 and grid.groups().1 == 1 and data.len() == 4
+{
+    let (x, _) = grid.block().lane()
+    let v = data[x]
+    data[x] = (v / (x + 1)) >> x
+}
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var data = d.upload.[int]([-13, -13, -13, -13])?
+    d.submit(change, gpu.tiled.[1, 4]((1, 1)), mut data.span())?.wait()?
+    var result = [0; 4]
+    d.download_async(data.span(), mut result)?.wait()?
+    assert(result[0] == -13 and result[1] == -3 and result[2] == -1 and result[3] == -1)
+}
+"#;
+    let f = Fixture::new(source, "");
+    ok(f.cli(&["check"]));
+    if gpu_required() {
+        ok(f.cli(&["run"]));
+    }
+    for expr in ["v / x", "v / -1", "v % x", "v >> (x - 1)", "v << 1"] {
+        f.write("main.vro", &source.replace("(v / (x + 1)) >> x", expr));
+        f.reject("main.vro", expr, "arithmetic trap");
+    }
+}
+
+#[test]
+fn partial_tiles_keep_coordinate_bounds_and_check_scalar_divisors() {
+    let source = r#"
+import std.gpu
+import std.compute.{DeviceSpan, DeviceMutSpan}
+
+kernel[gpu] fn sample(grid: gpu.Grid[2, 2], src: DeviceSpan[u32], mut dst: DeviceMutSpan[u32])
+    requires src.len() == 15 and dst.len() == 15
+{
+    let (bx, by) = grid.block().index()
+    let (lx, ly) = grid.block().lane()
+    let x = bx * 2 + lx
+    let y = by * 2 + ly
+    if x >= 5 or y >= 3 { return }
+    let i = y * 5 + x
+    var n = src[i] / 8
+    if y > 0 and y < 2 {
+        n = (src[i + 5] >> 3).wrapping_add(src[i - 5] % 8)
+    }
+    dst[i] = n
+}
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var a = d.allocate_filled.[u32](15, 4294967295u32)?
+    var b = d.allocate_zeroed.[u32](15)?
+    d.submit(sample, gpu.tiled.[2, 2]((3, 2)), a.span(), mut b.span())?.wait()?
+    var result = [0u32; 15]
+    d.download_async(b.span(), mut result)?.wait()?
+    for i in 0..15 {
+        let expected = if i >= 5 and i < 10 { 536870918u32 } else { 536870911u32 }
+        assert(result[i] == expected)
+    }
+}
+"#;
+    let f = Fixture::new(source, "");
+    ok(f.cli(&["check"]));
+    if gpu_required() {
+        ok(f.cli(&["run"]));
+    }
+    // An excess column also aliases the next row's first destination.
+    f.write("main.vro", &source.replace("x >= 5", "x > 5"));
+    f.reject("main.vro", "dst[i]", "disjointness proof failed");
+    for (from, to, site) in [
+        ("y >= 3", "y > 3", "src[i]"),
+        ("y < 2", "y <= 2", "src[i + 5]"),
+        ("y > 0", "y >= 0", "src[i - 5]"),
+        ("src.len() == 15", "src.len() == 14", "src[i]"),
+    ] {
+        f.write("main.vro", &source.replace(from, to));
+        f.reject("main.vro", site, "bounds proof failed");
+    }
+    for (from, to) in [
+        ("/ 8", "/ 0"),
+        ("% 8", "% 0"),
+        (">> 3", ">> 32"),
+        ("/ 8", "+ 1"),
+    ] {
+        f.write("main.vro", &source.replace(from, to));
+        f.reject("main.vro", to, "arithmetic trap");
+    }
+}
+
+#[test]
 fn scalar_masked_device_io_proves_only_active_accesses() {
     let source = r#"
 import std.gpu

@@ -239,13 +239,47 @@ impl Domain {
     }
 
     pub fn nonpositive(&self, value: &Affine) -> bool {
-        self.interval(value).is_some_and(|(_, max)| max <= 0)
-            || self.facts.iter().any(|fact| {
-                value
-                    .add(fact, -1)
-                    .and_then(|n| self.interval(&n))
-                    .is_some_and(|(_, max)| max <= 0)
-            })
+        let bounded = |n: &Affine| self.interval(n).is_some_and(|(_, max)| max <= 0);
+        if bounded(value)
+            || self
+                .facts
+                .iter()
+                .any(|fact| value.add(fact, -1).as_ref().is_some_and(bounded))
+        {
+            return true;
+        }
+        // Keep each guarded coordinate intact: bounding block and lane
+        // separately loses the partial last tile. Subtracting a positive
+        // multiple of a nonpositive fact only increases the upper bound.
+        // Cancel whole groups of terms, e.g. width * y and then x.
+        let mut rest = value.clone();
+        while rest.terms.len() >= 2 {
+            // Prefer the tightest bound, e.g. the inner border guard over
+            // the earlier whole-grid guard. Each step removes at least two terms.
+            let best = self
+                .facts
+                .iter()
+                .filter(|f| f.terms.len() >= 2)
+                .filter_map(|fact| {
+                    let (axis, coef) = fact.terms.first_key_value()?;
+                    let scale = rest.terms.get(axis)?.checked_div(*coef)?;
+                    if scale <= 0 {
+                        return None;
+                    }
+                    let next = rest.add(fact, -scale)?;
+                    if next.terms.len() + fact.terms.len() != rest.terms.len() {
+                        return None;
+                    }
+                    Some((self.interval(&next)?.1, next))
+                })
+                .min_by_key(|(max, _)| *max);
+            let Some((max, next)) = best else { break };
+            if max <= 0 {
+                return true;
+            }
+            rest = next;
+        }
+        false
     }
 
     pub fn in_span(&self, index: &Affine, span: usize) -> bool {
