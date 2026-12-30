@@ -24,11 +24,24 @@ fn module(src: &str) -> MirModule<Type, Generic> {
     verify(&stage1::check(src).0)
 }
 fn body<'a>(m: &'a MirModule<Type, Generic>, name: &str) -> &'a Body<Type, Generic> {
-    &m.functions
-        .values()
-        .find(|b| matches!(&b.0.owner,BodyOwner::Function{name:n,..} if n==name))
-        .unwrap()
+    // Standard methods (e.g. Command.run) can share a fixture function's name.
+    let module = &m.functions[&m.entry.expect("fixture entry")]
         .0
+        .stable_key
+        .module_path;
+    let mut matches = m
+        .functions
+        .values()
+        .map(|b| &b.0)
+        .filter(|b| &b.stable_key.module_path == module && b.stable_key.owner_name == name);
+    let body = matches
+        .next()
+        .unwrap_or_else(|| panic!("missing fixture function {name}"));
+    assert!(
+        matches.next().is_none(),
+        "ambiguous fixture function {name}"
+    );
+    body
 }
 
 #[test]
