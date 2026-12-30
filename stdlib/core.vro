@@ -1,4 +1,5 @@
 import std.ops.{CloneError, Equal}
+import std.simd.Simd
 
 impl[T: TryClone + Storable] TryClone for List[T] {
     type Error = CloneError[T.Error]
@@ -48,6 +49,23 @@ impl u8 {
         } else {
             self
         }
+    }
+}
+
+impl view [u8] {
+    pub fn count_byte(self, target: u8) -> int {
+        let (groups, tail) = self.simd_chunks.[16]()
+        let needle = Simd.[u8, 16].splat(target)
+        var matches = 0
+        for group in groups {
+            matches += (group == needle).count()
+        }
+        for byte in tail {
+            if byte == target {
+                matches += 1
+            }
+        }
+        return matches
     }
 }
 

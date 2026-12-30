@@ -1849,6 +1849,14 @@ fn main() {
     assert(bytes.find_bytes(b"") == Some(0))
     assert(bytes.find_bytes(b"", reverse: true) == Some(12))
     assert(bytes.find_bytes(b"xyz") == None)
+    assert(bytes.count_byte(0) == 2 and bytes.count_byte(255) == 2)
+    let repeated: Array[u8, 66] = [255; 66]
+    for n in 0..66 {
+        let part = repeated[1..n + 1]
+        assert(part.count_byte(255) == n and part.count_byte(0) == 0)
+    }
+    let mixed = b"0123456789abcde\0\0abcde0123456789\0"
+    assert(mixed.count_byte(0) == 3 and mixed.count_byte(b'a') == 2)
     let Some(body) = drop_header(bytes) else { assert(false); return }
     assert(body.len() == 9)
     assert(body.starts_with(b"ab\0"))
