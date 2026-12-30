@@ -222,12 +222,29 @@ impl Body {
 // once so both fixed points and diagnostic walks use exactly the same edges.
 type Point = (BlockId, usize);
 type Routes = BTreeMap<mir::PendingExitId, u32>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum VisitOutcome {
+    More,
+    Break,
+    Exit(LocalId),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Pass<'a> {
+    Propagate,
+    Validate(&'a States),
+    /// Observe all publications at one instruction, never fed back into dataflow.
+    Summarize,
+}
+
 #[derive(Default)]
 pub(super) struct Liveness<'a> {
     pub points: Vec<BTreeMap<Node, Live<'a>>>,
     // Original MIR edge index (also the refinement key), successor context.
     pub edges: BTreeMap<Point, Vec<(usize, usize)>>,
-    pub more_returns: BTreeSet<Point>,
+    pub visit_returns: BTreeMap<Point, VisitOutcome>,
+    // Each synthetic exit slot belongs to exactly one dispatch.
+    pub dispatches: BTreeMap<LocalId, mir::EnvironmentId>,
 }
 
 impl Body {
@@ -384,13 +401,16 @@ pub(super) fn liveness<'a>(
     } else {
         body.needed_routes()
     };
-    // Stop and More can share a return through the same defer chain. Keep
-    // their states separate until cleanup has finished, just like pending
-    // exit routes. Only More can pass a rebound capture to the next visit.
-    let visitor = !captures.exit_slots.is_empty();
-    let mut contexts = BTreeMap::from([((Routes::new(), false), 0)]);
-    let mut pending = vec![(body.entry, 0, Routes::new(), false)];
-    while let Some((bb, context, routes, mut stopped)) = pending.pop() {
+    for (&id, env) in &body.facts().environments {
+        for (slot, _, _) in &env.captures.visit_result {
+            live.dispatches.insert(body.local(*slot), id);
+        }
+    }
+    // Keep distinct published exits separate through shared defer chains.
+    // A local break writes to the caller but doesn't start another visit.
+    let mut contexts = BTreeMap::from([((Routes::new(), VisitOutcome::More), 0)]);
+    let mut pending = vec![(body.entry, 0, Routes::new(), VisitOutcome::More)];
+    while let Some((bb, context, routes, mut outcome)) = pending.pop() {
         let point = (bb, context);
         if !queued.insert(point) {
             continue;
@@ -399,26 +419,35 @@ pub(super) fn liveness<'a>(
             .resize_with(live.points.len().max(context + 1), BTreeMap::new);
         live.points[context].insert((bb, 0), Live::new());
         work.push_front(point);
-        if visitor {
-            if let Some((Exit::Return, Some(value), _)) = body.facts().exits.get(&bb)
+        if captures.is_visitor {
+            for inst in &body.blocks[bb].instructions {
+                if let Some(store) = body.facts().stores.get(&inst.id)
+                    && let slot = body.local(store.root)
+                    && captures.exit_slots.contains(&slot)
+                {
+                    outcome = VisitOutcome::Exit(slot);
+                }
+            }
+            if outcome == VisitOutcome::More
+                && let Some((Exit::Return, Some(value), _)) = body.facts().exits.get(&bb)
                 && let Some(InstKind::Aggregate(mir::AggregateKind::Variant(tag), _)) =
                     body.definition(*value)
                 && *tag == program.builtins.control_case(true)
             {
-                stopped = true;
+                outcome = VisitOutcome::Break;
             }
-            if !stopped && matches!(body.blocks[bb].terminator, Terminator::Return(_)) {
-                live.more_returns.insert(point);
+            if matches!(body.blocks[bb].terminator, Terminator::Return(_)) {
+                live.visit_returns.insert(point, outcome);
             }
         }
         let edges = live.edges.entry(point).or_default();
         for (idx, next, mut routes) in body.routes(bb, routes) {
             routes.retain(|&spec, _| needed.contains(&(next, spec)));
             let n = contexts.len();
-            let target = *contexts.entry((routes.clone(), stopped)).or_insert(n);
+            let target = *contexts.entry((routes.clone(), outcome)).or_insert(n);
             predecessors.entry((next, target)).or_default().push(point);
             edges.push((idx, target));
-            pending.push((next, target, routes, stopped));
+            pending.push((next, target, routes, outcome));
         }
     }
     while let Some((bb, context)) = work.pop_front() {
@@ -531,6 +560,7 @@ impl Analyzer<'_> {
                     .entry(Slot::Value(v))
                     .or_default()
                     .insert(Dependency {
+                        visit_guard: None,
                         origin,
                         component: vec![],
                         role: DependencyRole::Provenance,
@@ -553,7 +583,26 @@ impl Analyzer<'_> {
         }
         Ok(())
     }
-    fn changes(&self, state: &mut State, op: &sem::Operation, validate: bool) -> Result<()> {
+    fn apply_writeback(&self, state: &mut State, w: &sem::Writeback, pass: Pass<'_>) -> Result<()> {
+        let validate = matches!(pass, Pass::Validate(_));
+        self.writeback(state, w, validate)?;
+        self.regional(state, w.span, validate)?;
+        // Validate the whole publication, including the destination region,
+        // before retiring overwritten sources. The single-instruction summary
+        // keeps them so an enclosing closure checks its caller's grants too.
+        if !matches!(pass, Pass::Summarize)
+            && w.incoming
+                .iter()
+                .any(|t| matches!(t.mode, TransferMode::Guarded(VisitGuard::Transient, _)))
+        {
+            for deps in state.values.values_mut() {
+                deps.retain(|d| d.visit_guard != Some(VisitGuard::Transient));
+            }
+        }
+        Ok(())
+    }
+    fn changes(&self, state: &mut State, op: &sem::Operation, pass: Pass<'_>) -> Result<()> {
+        let validate = matches!(pass, Pass::Validate(_));
         if validate {
             for r in &op.requirements {
                 self.require(state, r)?;
@@ -562,8 +611,7 @@ impl Analyzer<'_> {
         // Resolve nested descriptors with their pre-call slice bounds
         // before opaque element mutation widens the selected cells.
         for w in &op.writebacks {
-            self.writeback(state, w, validate)?;
-            self.regional(state, w.span, validate)?;
+            self.apply_writeback(state, w, pass)?;
         }
         for (v, w) in &op.element_writes {
             self.rebind_elements(state, *v, w, validate)?;
@@ -610,8 +658,9 @@ impl Analyzer<'_> {
         node: Node,
         op: &Op,
         span: Span,
-        validate: bool,
+        pass: Pass<'_>,
     ) -> Result<()> {
+        let validate = matches!(pass, Pass::Validate(_));
         let body = self.body;
         match *op {
             Op::EndStep { receiver, ref span } => self.end_step(
@@ -650,8 +699,7 @@ impl Analyzer<'_> {
             } => {
                 if let Some(op) = self.facts().projections.get(&activation) {
                     for w in &op.release_writebacks {
-                        self.writeback(state, w, validate)?;
-                        self.regional(state, w.span, validate)?;
+                        self.apply_writeback(state, w, pass)?;
                     }
                 }
                 self.end_projection(state, node, &body.local(binding), validate)?;
@@ -716,12 +764,11 @@ impl Analyzer<'_> {
         }
         Ok(())
     }
-    pub(super) fn apply(
-        &self,
-        node: Node,
-        state: &mut State,
-        states: Option<&States>,
-    ) -> Result<()> {
+    pub(super) fn apply(&self, node: Node, state: &mut State, pass: Pass<'_>) -> Result<()> {
+        let states = match pass {
+            Pass::Validate(states) => Some(states),
+            _ => None,
+        };
         let validate = states.is_some();
         let body = self.body;
         let f = self.facts();
@@ -732,7 +779,7 @@ impl Analyzer<'_> {
             }
         }
         if let Some(op) = body.operation(node) {
-            self.changes(state, op, validate)?;
+            self.changes(state, op, pass)?;
         }
         let Some(inst) = body.inst(node) else {
             if validate && let Some((exit, payload, span)) = f.exits.get(&node.0) {
@@ -765,7 +812,7 @@ impl Analyzer<'_> {
             return Ok(());
         }
         match inst.kind {
-            InstKind::Effect(ref op) => return self.apply_effect(state, node, op, span, validate),
+            InstKind::Effect(ref op) => return self.apply_effect(state, node, op, span, pass),
             InstKind::Store(id) => {
                 if let Some(out) = body.defined_slot(inst) {
                     self.value(

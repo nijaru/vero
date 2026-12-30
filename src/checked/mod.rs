@@ -1206,7 +1206,7 @@ pub struct Capture {
     pub accesses: Vec<CaptureAccess>,
     /// Sources by result component for a visitor's synthetic exit slot.
     /// Parameter indices refer to the visitor's captures, never the item.
-    pub(crate) exit_sources: Vec<ownership::VisitSource>,
+    pub(crate) exit_sources: Option<Vec<ownership::VisitSource>>,
     /// Captured-to-captured writebacks proven in a scoped closure body.
     /// Parameter indices refer to the closure's captures.
     pub(crate) writebacks: Vec<ownership::CaptureWriteback>,

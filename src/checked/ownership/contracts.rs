@@ -713,7 +713,22 @@ impl Contracts<'_> {
                     Transfer {
                         slot: Operand::Expr(source.id),
                         component: Vec::new(),
-                        mode: wb.mode.clone(),
+                        mode: match wb.visit_guard {
+                            None => wb.mode.clone(),
+                            Some(guard) => {
+                                let guard = match guard {
+                                    VisitGuard::Transient => VisitGuard::Transient,
+                                    VisitGuard::Exit(index) => {
+                                        let slot = captures[index]
+                                            .value
+                                            .place()
+                                            .expect("visitor exit slot");
+                                        VisitGuard::Exit(slot.root)
+                                    }
+                                };
+                                TransferMode::Guarded(guard, Box::new(wb.mode.clone()))
+                            }
+                        },
                         place: self.place(source),
                         window: Some((None, None)),
                         coerced: false,
@@ -980,6 +995,8 @@ impl Contracts<'_> {
     ) -> (LocalId, Vec<Transfer>) {
         let sources = capture
             .exit_sources
+            .as_deref()
+            .expect("visitor exit slot")
             .iter()
             .map(|source| {
                 let value = &captures[source.param].value;

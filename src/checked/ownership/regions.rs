@@ -125,7 +125,7 @@ impl Analyzer<'_> {
                 return None;
             }
             let mut after = state.clone();
-            if self.apply(node, &mut after, None).is_err() {
+            if self.apply(node, &mut after, Pass::Propagate).is_err() {
                 return None;
             }
             for dep in after

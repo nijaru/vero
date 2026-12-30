@@ -371,6 +371,126 @@ fn main() {{ assert(choose("original", "changed") == "original") }}
 }
 
 #[test]
+fn nested_snapshots_follow_the_selected_exit_through_cleanup() {
+    let select = |body: &str| {
+        format!(
+            r#"
+fn select(a: Str, b: Str) -> Str from value a {{
+    var x = a
+    'outer: for n in [1, 2] {{
+        for m in [1, 2] {{
+            {body}
+        }}
+    }}
+    return a
+}}
+fn main() {{ assert(select("first", "second") == "first") }}
+"#
+        )
+    };
+    for body in [
+        "defer { x = b }; return x",
+        "for _ in [1] { defer { x = b }; return x }",
+        "defer { x = b }; if n == 1 { break 'outer }; return x",
+        "if m == 1 { x = b; x = a; continue }; return x",
+    ] {
+        run(&select(body));
+    }
+    let singleton = select("defer { x[0] = b }; return x[0]").replace("var x = a", "var x = [a]");
+    run(&singleton);
+    reject(
+        &singleton.replace("return x[0]", "if n == 1 { continue 'outer }; return x[0]"),
+        "returned view would escape",
+    );
+    for body in [
+        "x = b; return x",
+        "defer { x = b }; if m == 1 { continue }; return x",
+        "defer { x = b }; if n == 1 { continue 'outer }; return x",
+        "if n == 1 { x = b; break }; return x",
+    ] {
+        let wrong = select(body);
+        reject(&wrong, "returned view would escape");
+        run(&wrong
+            .replace("from value a", "from (value a, value b)")
+            .replace("== \"first\"", "== \"second\""));
+    }
+}
+
+#[test]
+fn overwritten_capture_writes_do_not_depend_on_an_unrelated_exit_slot() {
+    let source = r#"
+fn select(a: Str, b: Str) -> Str from value a {
+    var x = a
+    for n in [1, 2] {
+        x = b
+        x = a
+        break
+    }
+    return x
+}
+fn main() { assert(select("first", "second") == "first") }
+"#;
+    run(source);
+    run(&source.replace("x = b", "if n == 3 { return a }; x = b"));
+    reject(
+        &source.replace("        x = a", ""),
+        "returned view would escape",
+    );
+}
+
+#[test]
+fn nested_dispatch_preserves_caller_writeback_obligations() {
+    let source = r#"
+fn choose() {
+    var owner = text("old") catch _ => trap()
+    var saved = "stable"
+    'outer: for n in [1, 2] {
+        for _ in [1] {
+            if n == 2 { break 'outer }
+            defer { saved = owner.str() }
+            return
+        }
+    }
+    owner = text("new") catch _ => trap()
+    assert(saved == "stable")
+}
+fn main() { choose() }
+"#;
+    run(source);
+    for exit in ["break", "continue", "break 'outer", "continue 'outer"] {
+        reject(
+            &source.replace("            return", &format!("            {exit}")),
+            "V1004",
+        );
+    }
+    // Overwriting a descriptor removes it from the next iteration, but
+    // does not authorize an undeclared store through a caller parameter.
+    for body in [
+        r#"x = b; x = "ok"; break"#,
+        r#"x = b; x = "ok"; return"#,
+        r#"for _ in [1] { x = b; x = "ok"; return }"#,
+    ] {
+        let wrong = format!(
+            r#"
+fn write(mut x: Str, b: Str) {{
+    for _ in [1] {{ {body} }}
+}}
+fn main() {{
+    var x = "start"
+    write(mut x, "second")
+    assert(x == "ok")
+}}
+"#
+        );
+        reject(
+            &wrong,
+            "undeclared or self-referential writeback dependency",
+        );
+        run(&wrong.replace("mut x: Str", "mut x: Str <= value b"));
+    }
+}
+
+#[test]
 fn visitor_snapshots_copied_views_before_cleanup() {
     run(r#"
 fn choose() -> Str {

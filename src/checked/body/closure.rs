@@ -346,7 +346,7 @@ impl Body<'_, '_> {
                 formation: arg.acquisition,
                 value: arg.value,
                 accesses: Vec::new(),
-                exit_sources: Vec::new(),
+                exit_sources: None,
                 writebacks: Vec::new(),
             }
         });
@@ -394,6 +394,7 @@ impl Body<'_, '_> {
         });
         let mut bindings = ownership::CaptureBindings {
             is_closure: true,
+            is_visitor: child.visit.is_some(),
             ..Default::default()
         };
         if let Some(visit) = &child.visit {
@@ -802,7 +803,7 @@ impl Body<'_, '_> {
                 formation,
                 value,
                 accesses,
-                exit_sources: effects.exits.remove(&local).unwrap_or_default(),
+                exit_sources: effects.exits.remove(&local),
                 writebacks: effects.writebacks.remove(&local).unwrap_or_default(),
             });
         }

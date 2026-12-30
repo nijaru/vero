@@ -178,9 +178,9 @@ pub(crate) fn function_body<E: MirTypeEnv, P: Phase>(
                 .iter()
                 .filter(|p| {
                     p.writeback_sources().next().is_some()
-                        || builder.closure.is_some_and(|c| {
-                            !c.exit_slots.is_empty() && p.intent.access() == ParamIntent::Mut
-                        })
+                        || builder
+                            .closure
+                            .is_some_and(|c| c.is_visitor && p.intent.access() == ParamIntent::Mut)
                 })
                 .map(|p| builder.local_map[&p.local])
                 .collect();

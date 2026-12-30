@@ -4,7 +4,7 @@ use crate::mir::{
     self, BlockId, BodyOwner, InstKind, ObligationOp, Terminator, ValueId, semantics as sem,
 };
 mod dataflow;
-use dataflow::liveness;
+use dataflow::{Pass, liveness};
 type Body = mir::Body<Type, mir::Generic>;
 type Node = (BlockId, usize);
 type States = BTreeMap<Node, State>;
@@ -107,6 +107,8 @@ enum BackingOrigin {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Dependency {
+    /// Unresolved until the enclosing traversal dispatches its exit.
+    visit_guard: Option<VisitGuard<LocalId>>,
     // A dynamic projection strips the selected prefix from component, but
     // alternatives must remain distinct until the operation is applied.
     carrier: Option<Box<[Part]>>,
@@ -152,6 +154,7 @@ pub(crate) enum TransferMode {
     Empty,
     ArrayStorage,
     Region(RegionId),
+    Guarded(VisitGuard<LocalId>, Box<TransferMode>),
     VisitBacking,
     VisitFields(Vec<usize>),
     Whole,
@@ -168,9 +171,19 @@ pub(crate) struct VisitSource {
     mode: TransferMode,
 }
 
+/// A write is always checked against the caller's contract, even when
+/// overwritten before the visitor returns. Only surviving writes flow on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum VisitGuard<T> {
+    Transient,
+    Exit(T),
+}
+
 /// A captured-to-captured writeback observed in a scoped closure body.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CaptureWriteback {
+    /// Exit indices refer to capture parameters, not caller locals.
+    visit_guard: Option<VisitGuard<usize>>,
     assignment: bool,
     param: usize,
     mode: TransferMode,
@@ -214,6 +227,7 @@ impl Analyzer<'_> {
             TransferMode::Whole
         };
         Some(CaptureWriteback {
+            visit_guard: None,
             assignment,
             param: source,
             mode,
@@ -291,6 +305,7 @@ fn incoming_views(
             let mut path = component.clone();
             path.push(Part::Referent);
             Dependency {
+                visit_guard: None,
                 origin,
                 loan: Some(Loan {
                     projection: None,
@@ -386,10 +401,10 @@ pub(super) fn check(
     let analysis::Solution {
         states,
         prior_writes,
+        mut capture_writes,
     } = analyzer.solve(initial)?;
-    let mut capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>> = BTreeMap::new();
 
-    let mut_captures: Vec<(usize, LocalId)> = capture_bindings
+    let mut_captures: Vec<_> = capture_bindings
         .params
         .clone()
         .map(|index| (index, &params[index]))
@@ -401,21 +416,39 @@ pub(super) fn check(
                         .is_some()))
                 && !capture_bindings.exit_slots.contains(&param.local)
         })
-        .map(|(index, param)| (index, param.local))
+        .map(|(index, param)| {
+            (
+                index,
+                param.local,
+                analyzer.summarize_at_visit_return(param),
+            )
+        })
         .collect();
     for (&node @ (bb, i), state) in &states {
         let block = &body.blocks[bb];
         let inst = block.instructions.get(i);
         let assignment = inst.and_then(|inst| facts.stores.get(&inst.id));
         let mut after = state.clone();
-        analyzer.apply(node, &mut after, None)?;
+        analyzer.apply(node, &mut after, Pass::Summarize)?;
         if !mut_captures.is_empty() {
-            for &(target, local) in &mut_captures {
+            for &(target, local, partitioned) in &mut_captures {
                 for dep in after.values.get(&Slot::Local(local)).into_iter().flatten() {
-                    if let Some(write) =
+                    if let Some(mut write) =
                         analyzer.capture_writeback(target, dep, assignment.is_some())
                     {
-                        capture_writes.entry(local).or_default().insert(write);
+                        let writes = capture_writes.entry(local).or_default();
+                        if partitioned {
+                            // Surviving effects were collected from partitioned
+                            // return states. Check any remaining writes too.
+                            if writes
+                                .iter()
+                                .any(|w| w.param == write.param && w.mode == write.mode)
+                            {
+                                continue;
+                            }
+                            write.visit_guard = Some(VisitGuard::Transient);
+                        }
+                        writes.insert(write);
                     }
                 }
             }
@@ -592,6 +625,7 @@ pub(super) struct CaptureBindings {
     pub function: Option<FnId>,
     /// A closure cannot declare its own result sources, even with no captures.
     pub is_closure: bool,
+    pub is_visitor: bool,
     /// Ordinary capture parameters, after any bound task input and before
     /// invocation arguments. Only these can publish capture writebacks.
     pub params: std::ops::Range<usize>,
@@ -614,7 +648,7 @@ pub(super) struct CaptureBindings {
 pub(crate) struct ClosureContext {
     pub owner: Option<super::DefinitionOwner>,
     pub task: Option<TaskInputs>,
-    pub exit_slots: BTreeSet<LocalId>,
+    pub is_visitor: bool,
     pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
 }
 impl walk::Visitor for CaptureBindings {
@@ -650,7 +684,7 @@ impl CaptureBindings {
         ClosureContext {
             owner,
             task,
-            exit_slots: self.exit_slots.clone(),
+            is_visitor: self.is_visitor,
             exit_moves: self.exit_moves.clone(),
         }
     }

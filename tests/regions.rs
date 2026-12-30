@@ -1177,6 +1177,42 @@ impl Cursor {{
 }
 
 #[test]
+fn overwritten_visitor_stores_still_require_the_destination_region_grant() {
+    let dir = temp();
+    for body in [
+        r#"self.text = path; self.text = """#,
+        r#"for _ in [1] { self.text = path; self.text = ""; return }"#,
+    ] {
+        let source = format!(
+            r#"
+view struct Entry {{
+    text: Str, file: Str,
+    region content {{ text }}
+    region origin {{ file }}
+}}
+impl Entry {{
+    fn set(mut(content <= value line) mut(origin <= value path) self, line: Str, path: Str) {{
+        for _ in [1] {{ {body} }}
+    }}
+}}
+fn main() {{
+    var entry = Entry {{ text: "old", file: "name" }}
+    entry.set("new", "file")
+    assert(entry.text == "")
+}}
+"#
+        );
+        reject(&source, "V1005", "writeback to region 'content'");
+        write(
+            dir.path(),
+            "main.vro",
+            &source.replace("self.text = path", "self.text = line"),
+        );
+        success(vero(dir.path(), &["run", "main.vro"]));
+    }
+}
+
+#[test]
 fn paired_writebacks_keep_region_sources_separate_on_both_exits() {
     let library = r#"pub view struct Entry {
     text: Str,

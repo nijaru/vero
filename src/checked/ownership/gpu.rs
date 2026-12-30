@@ -67,6 +67,7 @@ pub(super) fn admit(
         }
     }
     carried.insert(Dependency {
+        visit_guard: None,
         carrier: None,
         lent: None,
         origin: BackingOrigin::GpuScope(scope, span.file, span.start, span.end),
@@ -76,6 +77,7 @@ pub(super) fn admit(
         via: None,
     });
     carried.insert(Dependency {
+        visit_guard: None,
         origin: BackingOrigin::Known(Origin::Static),
         loan: None,
         component: path,

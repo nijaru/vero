@@ -92,6 +92,7 @@ pub(super) fn key(name: &str, component: &[Part]) -> Vec<String> {
 
 pub(super) fn marker(path: Key, step: bool) -> Dependency {
     Dependency {
+        visit_guard: None,
         origin: BackingOrigin::Known(Origin::Static),
         loan: None,
         component: vec![],

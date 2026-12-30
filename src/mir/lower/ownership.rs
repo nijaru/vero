@@ -610,7 +610,7 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
                     .map(|r| self.requirement(r)),
             );
             self.changes(&mut op, c.capture_changes(cap, captures));
-            if !cap.exit_sources.is_empty() {
+            if cap.exit_sources.is_some() {
                 let (local, sources) = c.visit(cap, captures);
                 op.visit_result.push((
                     self.local_map[&local],

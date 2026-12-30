@@ -4,9 +4,18 @@ use std::collections::VecDeque;
 pub(super) struct Solution {
     pub states: States,
     pub prior_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>>,
+    pub capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>>,
 }
 
 impl Analyzer<'_> {
+    // Indirect stores through writable views can survive a later rebind.
+    // Use the final descriptor only for captures with shared backing.
+    pub(super) fn summarize_at_visit_return(&self, param: &CheckedParam) -> bool {
+        self.captures.is_visitor
+            && param.intent.access() == ParamIntent::Mut
+            && loans::only_shared_backing(self.program, self.generics, &param.ty)
+    }
+
     fn parameter(&self, local: LocalId) -> Option<(usize, &CheckedParam)> {
         self.params
             .iter()
@@ -107,7 +116,11 @@ impl Analyzer<'_> {
             }
             ParamIntent::Mut | ParamIntent::RangeMut => {
                 (dep.via.as_ref().is_some_and(|path| {
-                    carrier_paths(self.program, self.generics, &param.ty).contains(path)
+                    // A singleton array has an exact storage index, but its
+                    // inherited selector uses the same [] as other arrays.
+                    carrier_paths(self.program, self.generics, &param.ty)
+                        .iter()
+                        .any(|carrier| normalize_selector(carrier) == *path)
                 }) && dep.loan.as_ref().is_some_and(|loan| {
                     !loan.exclusive
                         && loan.backing.root == param.local
@@ -623,7 +636,7 @@ impl Analyzer<'_> {
                     state.retire_values(&self.live.points[context][&(bb, i)]);
                     states[context].insert((bb, i), state.clone());
                 }
-                analyzer.apply((bb, i), &mut state, None)?;
+                analyzer.apply((bb, i), &mut state, Pass::Propagate)?;
             }
             let edges = block.terminator.edges(&body.semantics);
             for &(index, target) in &self.live.edges[&(bb, context)] {
@@ -752,7 +765,7 @@ impl Analyzer<'_> {
             let mut state = states[&(bb, 0)].clone();
             for i in 0..=block.instructions.len() {
                 state.retire_values(&self.live.points[context][&(bb, i)]);
-                analyzer.apply((bb, i), &mut state, Some(states))?;
+                analyzer.apply((bb, i), &mut state, Pass::Validate(states))?;
             }
             let edges = block.terminator.edges(&self.body.semantics);
             work.extend(
@@ -763,7 +776,8 @@ impl Analyzer<'_> {
             );
         }
         let mut prior_writes = BTreeMap::<LocalId, BTreeSet<CaptureWriteback>>::new();
-        for &(bb, context) in &self.live.more_returns {
+        let mut capture_writes = BTreeMap::<LocalId, BTreeSet<CaptureWriteback>>::new();
+        for (&(bb, context), &outcome) in &self.live.visit_returns {
             let state = &partitions[context][&self.body.end(bb)];
             for target in self.captures.params.clone() {
                 let local = self.params[target].local;
@@ -771,8 +785,18 @@ impl Analyzer<'_> {
                     continue;
                 }
                 for dep in state.values.get(&Slot::Local(local)).into_iter().flatten() {
-                    if let Some(write) = self.capture_writeback(target, dep, false) {
-                        prior_writes.entry(local).or_default().insert(write);
+                    let Some(mut write) = self.capture_writeback(target, dep, false) else {
+                        continue;
+                    };
+                    if outcome == dataflow::VisitOutcome::More {
+                        prior_writes.entry(local).or_default().insert(write.clone());
+                    }
+                    if self.summarize_at_visit_return(&self.params[target]) {
+                        if let dataflow::VisitOutcome::Exit(slot) = outcome {
+                            let index = self.parameter(slot).expect("visitor exit slot").0;
+                            write.visit_guard = Some(VisitGuard::Exit(index));
+                        }
+                        capture_writes.entry(local).or_default().insert(write);
                     }
                 }
             }
@@ -780,6 +804,7 @@ impl Analyzer<'_> {
         Ok(Solution {
             states: Self::summarize(partitions),
             prior_writes,
+            capture_writes,
         })
     }
 
@@ -997,6 +1022,42 @@ impl Analyzer<'_> {
             tag,
             matches,
         } = r;
+        // A pending slot is tested immediately after the traversal, before
+        // caller code resumes. Its value may have been moved out, so use
+        // the acquisition, not just the still-readable refinement place.
+        if *tag == VariantId::Some
+            && !self.live.dispatches.is_empty()
+            && let Some(group) = self.facts().accesses.get(source)
+            && let slot = self.body.local(group.root)
+            && let Some(dispatch) = self.live.dispatches.get(&slot)
+        {
+            for deps in state.values.values_mut() {
+                if !deps.iter().any(|d| d.visit_guard.is_some()) {
+                    continue;
+                }
+                *deps = std::mem::take(deps)
+                    .into_iter()
+                    .filter_map(|mut dep| {
+                        match dep.visit_guard {
+                            Some(VisitGuard::Exit(exit)) if exit == slot => {
+                                if !matches {
+                                    return None;
+                                }
+                                dep.visit_guard = None;
+                            }
+                            Some(VisitGuard::Exit(exit))
+                                if *matches
+                                    && self.live.dispatches.get(&exit) == Some(dispatch) =>
+                            {
+                                return None;
+                            }
+                            _ => {}
+                        }
+                        Some(dep)
+                    })
+                    .collect();
+            }
+        }
         let source = &Slot::Value(*source);
         let place = &self.footprint(place);
         scope::refine_admission(state, *source, place.as_ref(), *tag, *matches);
@@ -1402,6 +1463,7 @@ impl Analyzer<'_> {
                 values.insert(Dependency {
                     carrier: None,
                     lent: None,
+                    visit_guard: None,
                     origin: BackingOrigin::Known(self.backing_origin(place.root)),
                     loan: Some(Loan {
                         projection: None,
@@ -1432,6 +1494,7 @@ impl Analyzer<'_> {
                     values.insert(Dependency {
                         carrier: None,
                         lent: None,
+                        visit_guard: None,
                         origin,
                         loan: Some(Loan {
                             projection: None,
@@ -1468,6 +1531,7 @@ impl Analyzer<'_> {
                 values.insert(Dependency {
                     carrier: None,
                     lent: None,
+                    visit_guard: None,
                     origin: BackingOrigin::Known(self.backing_origin(actual.root)),
                     loan: Some(Loan {
                         projection: None,
@@ -3207,6 +3271,7 @@ impl Analyzer<'_> {
                 values.insert(Dependency {
                     carrier: Some(Box::default()),
                     lent: None,
+                    visit_guard: None,
                     origin: BackingOrigin::Known(Origin::Static),
                     loan: None,
                     component: vec![],
@@ -3285,6 +3350,15 @@ impl Analyzer<'_> {
         };
         let mut values = match &transfer.mode {
             TransferMode::Empty => return Dependencies::new(),
+            TransferMode::Guarded(guard, mode) => {
+                return nested(mode)
+                    .into_iter()
+                    .map(|mut dep| {
+                        dep.visit_guard = Some(*guard);
+                        dep
+                    })
+                    .collect();
+            }
             TransferMode::Apply(app, mode) => {
                 // Retain one level beyond any contract so loop joins converge
                 // without a truncated chain ever satisfying a shorter proof.

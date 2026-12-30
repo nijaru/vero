@@ -119,6 +119,7 @@ impl Analyzer<'_> {
             }
         }
         deps.insert(Dependency {
+            visit_guard: None,
             carrier: None,
             lent: None,
             origin: BackingOrigin::Known(Origin::Static),
