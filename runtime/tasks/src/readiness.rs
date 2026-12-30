@@ -24,6 +24,7 @@ struct Registration {
 struct Registrations {
     last_token: u64,
     by_token: HashMap<u64, Registration>,
+    by_fd: HashMap<RawFd, u64>,
 }
 
 pub(super) struct Readiness {
@@ -55,6 +56,7 @@ impl Readiness {
             .checked_add(1)
             .ok_or_else(|| io::Error::other("fd token overflow"))?;
         pending.by_token.try_reserve(1).map_err(io::Error::other)?;
+        pending.by_fd.try_reserve(1).map_err(io::Error::other)?;
         pending.last_token = token;
         // A single operation can wait on an affine socket at a time. Holding
         // the lock across ADD makes even immediately-ready events observable.
@@ -62,11 +64,19 @@ impl Readiness {
         pending
             .by_token
             .insert(token, Registration { fd, interest, wait });
+        // A successful ADD after descriptor reuse supersedes the closed socket.
+        // Retire its token now so a late callback cannot remove the new filter.
+        if let Some(old) = pending.by_fd.insert(fd, token) {
+            let previous = pending.by_token.remove(&old).unwrap();
+            drop(pending);
+            previous.wait.complete(Wake::Failed);
+        }
         Ok(token)
     }
 
     pub(super) fn fail_pending(&self) {
         let mut pending = self.pending.lock().unwrap();
+        pending.by_fd.clear();
         for (_, registration) in pending.by_token.drain() {
             let _ = self.poll.remove(registration.fd, registration.interest);
             registration.wait.complete(Wake::Failed);
@@ -78,6 +88,7 @@ impl Readiness {
         // and callbacks identify the old registration, never a reused fd.
         let mut pending = self.pending.lock().unwrap();
         if let Some(registration) = pending.by_token.remove(&token) {
+            pending.by_fd.remove(&registration.fd);
             // A delivered one-shot (ENOENT) or a closed socket (EBADF)
             // already has no kernel registration on either supported host.
             let wake = match self.poll.remove(registration.fd, registration.interest) {
@@ -115,6 +126,34 @@ fn closed_and_failed_registrations_wake_once() {
     reactor.fail_pending();
     reactor.finish(token, Wake::Ready);
     assert!(matches!(failed.wait(), Wake::Failed));
+    assert!(reactor.pending.lock().unwrap().by_token.is_empty());
+
+    // Closing an fd and reusing its numeric descriptor before the old token
+    // finishes must not remove the newer registration from the kernel poller.
+    let (old_a, _old_b) = UnixStream::pair().unwrap();
+    let old_fd = old_a.as_raw_fd();
+    let old_wait = Wait::new();
+    let old_token = reactor
+        .arm(old_fd, Interest::Read, old_wait.clone())
+        .unwrap();
+    let (new_a, mut new_b) = UnixStream::pair().unwrap();
+    unsafe extern "C" {
+        fn dup2(old: RawFd, new: RawFd) -> RawFd;
+    }
+    // Both sockets are private to this test. Atomically replace old_a's fd
+    // so parallel tests cannot take it between close and open.
+    assert_eq!(unsafe { dup2(new_a.as_raw_fd(), old_fd) }, old_fd);
+    let new_wait = Wait::new();
+    let new_token = reactor
+        .arm(old_fd, Interest::Read, new_wait.clone())
+        .unwrap();
+    reactor.finish(old_token, Wake::Cancelled);
+    assert!(matches!(old_wait.wait(), Wake::Failed));
+    use std::io::Write;
+    new_b.write_all(b"x").unwrap();
+    reactor.dispatch(Some(Duration::from_millis(200))).unwrap();
+    reactor.finish(new_token, Wake::Cancelled);
+    assert!(matches!(new_wait.wait(), Wake::Ready));
     assert!(reactor.pending.lock().unwrap().by_token.is_empty());
 }
 

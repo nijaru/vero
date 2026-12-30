@@ -414,6 +414,13 @@ impl Scheduler {
                 return Some(task);
             }
         }
+        // A steady stream of local wakeups can otherwise starve older tasks
+        // forever on one worker. Use a different tick from injection fairness.
+        if tick % 32 == 16 {
+            if let Some(task) = here.local.lock().unwrap().pop_front() {
+                return Some(task);
+            }
+        }
         if let Some(task) = here.pinned.lock().unwrap().pop_front() {
             return Some(task);
         }

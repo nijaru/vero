@@ -1182,6 +1182,90 @@ fn main() -> void ! SpawnError {
 }
 
 #[test]
+fn descendant_keeps_original_scalar_storage_and_takes_its_own_input() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "main.vro",
+        r#"
+fn main() -> ! SpawnError {
+    let value = 41
+    let owned = text("ok") catch _ => trap()
+    scope s {
+        s.spawn(|| {
+            let _ = s.spawn_with(1, |x| {
+                assert(value + x == 42)
+                assert(owned.str() == "ok")
+                drop(take owned)
+            }) catch _ => trap()
+        })?;
+    }
+}
+"#,
+    );
+    for opt in ["0", "2"] {
+        success(
+            cli(root)
+                .env("VERO_WORKERS", "1")
+                .args(["run", "--no-cache", "--opt", opt, "main.vro"])
+                .output()
+                .unwrap(),
+        );
+    }
+}
+
+#[test]
+fn single_worker_channel_ping_pong_does_not_starve_older_local_task() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.sync.{Atomic, Channel}
+import std.time.{Duration, Instant}
+fn main() -> void ! SpawnError {
+    let done = Atomic.new(false)
+    var (tx1, rx1) = Channel.[int].bounded(1) catch _ => trap()
+    var (tx2, rx2) = Channel.[int].bounded(1) catch _ => trap()
+    scope s(deadline: Instant.now().after(Duration.secs(5))) {
+        s.spawn(|| {
+            let _ = s.spawn(|| { done.store(true) }) catch _ => trap()
+            let _ = s.spawn(|| {
+                for i in 0..128 {
+                    tx1.send(i) catch _ => trap()
+                    assert((rx2.recv() catch _ => trap()) == Some(i))
+                }
+                # No timer or channel closure should be needed to run the older task.
+                assert(done.load())
+            }) catch _ => trap()
+            let _ = s.spawn(|| {
+                for i in 0..128 {
+                    assert((rx1.recv() catch _ => trap()) == Some(i))
+                    tx2.send(i) catch _ => trap()
+                }
+            }) catch _ => trap()
+        })?;
+    }
+    assert(done.load())
+}
+"#,
+    )
+    .unwrap();
+    let out = cli(root)
+        .env("VERO_WORKERS", "1")
+        .args(["run", "main.vro"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn shared_and_arena_cannot_cross_workers_in_a_task_capture() {
     let dir = temp();
     for (setup, body, marker) in [

@@ -1,5 +1,5 @@
 use super::{
-    Entry, ModuleEmitter, NativeProgram, host_legalize, indirect, layout_of, param_abi_ty,
+    Entry, ModuleEmitter, NativeProgram, fn_param_abi_ty, host_legalize, indirect, layout_of,
 };
 use crate::checked::*;
 use crate::diag::Result;
@@ -651,7 +651,7 @@ impl ModuleEmitter<'_> {
                 layout_of(self.program, &f.call_type()).ty,
                 f.params
                     .iter()
-                    .map(|p| param_abi_ty(self.program, p))
+                    .map(|p| fn_param_abi_ty(self.program, f, p))
                     .collect(),
                 "",
             );

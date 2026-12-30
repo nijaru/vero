@@ -976,7 +976,9 @@ impl Specializer<'_> {
             body: empty_block(f.span),
             boundary: f.boundary,
             may_suspend: f.may_suspend,
-            closure: None,
+            // A descendant may borrow through a task parameter after this task returns.
+            // Keep the original storage identity, even for normally by-value reads.
+            closure: f.closure.as_ref().filter(|c| c.task.is_some()).cloned(),
             once_captures: f.once_captures.clone(),
             span: f.span,
         });

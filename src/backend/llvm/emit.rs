@@ -31,8 +31,8 @@ mod traverse;
 
 use super::ir::{LlvmFunction, LlvmModule, LlvmParam, LlvmPhi, LlvmType, LlvmVal};
 use super::layout::{
-    indirect, layout_of, mir_ty_layout, param_abi_ty, pending_exit_layout, variant_fields,
-    variant_tag,
+    fn_param_abi_ty, fn_param_indirect, indirect, layout_of, mir_ty_layout, param_abi_ty,
+    pending_exit_layout, variant_fields, variant_tag,
 };
 use crate::checked::Acquisition;
 use crate::checked::gpu::{GpuOp, GpuType};
@@ -423,7 +423,8 @@ impl<'a> ModuleEmitter<'a> {
             ));
         };
         let layout = layout_of(self.program, ty).ty;
-        let params = &self.program.functions[direct.0].params;
+        let function = &self.program.functions[direct.0];
+        let params = &function.params;
         let mut args = Vec::new();
         for (i, field) in fields.iter().enumerate() {
             let param = &params[i];
@@ -431,8 +432,8 @@ impl<'a> ModuleEmitter<'a> {
             if *field == Type::CaptureAddress {
                 addr = f.load(bb, &addr, LlvmType::Ptr);
             }
-            let abi = param_abi_ty(self.program, param);
-            args.push(if indirect(param) {
+            let abi = fn_param_abi_ty(self.program, function, param);
+            args.push(if fn_param_indirect(function, param) {
                 addr
             } else if abi.has_abi_slot() {
                 f.load(bb, &addr, abi)
@@ -478,18 +479,18 @@ impl<'a> ModuleEmitter<'a> {
         let body = &host.0;
         let ret_ty = layout_of(self.program, &body.return_ty).ty;
 
-        let checked_params = fn_id
-            .map(|id| self.program.functions[id.0].params.as_slice())
-            .unwrap_or(&[]);
-        let allow_noalias = fn_id.is_some_and(|id| {
-            self.program.functions[id.0].boundary == crate::checked::FunctionBoundary::Safe
-        }) && !checked_params
-            .iter()
-            .any(|p| cgu::contains_raw_ptr(self.program, &p.ty));
+        let checked_fn = fn_id.map(|id| &self.program.functions[id.0]);
+        let checked_params = checked_fn.map(|f| f.params.as_slice()).unwrap_or(&[]);
+        let allow_noalias = checked_fn
+            .is_some_and(|f| f.boundary == crate::checked::FunctionBoundary::Safe)
+            && !checked_params
+                .iter()
+                .any(|p| cgu::contains_raw_ptr(self.program, &p.ty));
         let mut llvm_params = Vec::new();
         let mut param_arg_names: BTreeMap<usize, LlvmVal> = BTreeMap::new();
         for (idx, param) in checked_params.iter().enumerate() {
-            let abi = param_abi_ty(self.program, param);
+            let function = checked_fn.expect("parameter belongs to a function");
+            let abi = fn_param_abi_ty(self.program, function, param);
             let name = format!("%arg{idx}");
             if abi.has_abi_slot() {
                 llvm_params.push(LlvmParam {
@@ -498,7 +499,7 @@ impl<'a> ModuleEmitter<'a> {
                     noalias: allow_noalias
                         && param.intent.access() == crate::checked::ParamIntent::Mut
                         && param.regions.is_empty()
-                        && indirect(param)
+                        && fn_param_indirect(function, param)
                         && !cgu::contains_sync(self.program, &param.ty),
                 });
                 param_arg_names.insert(idx, LlvmVal::local(abi, name));
@@ -561,7 +562,7 @@ impl<'a> ModuleEmitter<'a> {
                 LocalKind::Param { index, .. } => {
                     let checked_param = &checked_params[index];
                     let arg_val = param_arg_names[&index].clone();
-                    if indirect(checked_param) {
+                    if fn_param_indirect(checked_fn.unwrap(), checked_param) {
                         local_slots.push(LocalStorage::DirectPtr(arg_val));
                     } else {
                         let ty = layout_of(self.program, &local.ty).ty;

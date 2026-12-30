@@ -295,10 +295,31 @@ pub fn indirect(param: &CheckedParam) -> bool {
     indirect_input(param.intent, &param.ty)
 }
 
+pub fn fn_param_indirect(func: &crate::checked::CheckedFunction, param: &CheckedParam) -> bool {
+    indirect(param)
+        || func
+            .closure
+            .as_ref()
+            .and_then(|c| c.task.as_ref())
+            .is_some_and(|task| task.borrowed.contains(&param.local))
+}
+
 pub(crate) use crate::mir::lower::indirect_input;
 
 pub fn param_abi_ty(program: &CheckedProgram, param: &CheckedParam) -> LlvmType {
     if indirect(param) {
+        LlvmType::Ptr
+    } else {
+        layout_of(program, &param.ty).ty
+    }
+}
+
+pub fn fn_param_abi_ty(
+    program: &CheckedProgram,
+    func: &crate::checked::CheckedFunction,
+    param: &CheckedParam,
+) -> LlvmType {
+    if fn_param_indirect(func, param) {
         LlvmType::Ptr
     } else {
         layout_of(program, &param.ty).ty
