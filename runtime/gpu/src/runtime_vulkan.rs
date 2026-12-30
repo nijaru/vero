@@ -219,6 +219,55 @@ fn check(value: VkResult, error: i32) -> Result<(), i32> {
     })
 }
 
+// Failed Vulkan calls can leave undefined handles in their output slots.
+// Do not expose those slots to owners whose Drop releases partial builds.
+fn acquire(error: i32, call: impl FnOnce(*mut Id) -> VkResult) -> Result<Id, i32> {
+    let mut id = null_mut();
+    check(call(&mut id), error)?;
+    Ok(id)
+}
+
+// The caller holds the queue lock. Only success and device loss establish
+// that resources are no longer in use.
+fn retire_queue(mut idle: impl FnMut() -> VkResult) {
+    loop {
+        match idle() {
+            0 | -4 => return,
+            -1 | -2 => std::thread::yield_now(),
+            _ => std::process::abort(),
+        }
+    }
+}
+
+fn check_submit(result: VkResult, idle: impl FnMut() -> VkResult) -> Result<(), i32> {
+    // DEVICE_LOST counts as submission for resource lifetime, but must not
+    // publish a ticket or a successful readback.
+    if result == -4 {
+        retire_queue(idle);
+    }
+    check(result, EXECUTION)
+}
+
+#[test]
+fn failures_do_not_publish_handles_or_skip_retirement() {
+    let sentinel = std::ptr::dangling_mut::<u8>().cast();
+    for error in [ALLOCATION, ADMISSION] {
+        let mut owned = null_mut();
+        let result = acquire(error, |out| {
+            unsafe { *out = sentinel };
+            -3
+        })
+        .map(|handle| owned = handle);
+        assert_eq!(result, Err(error));
+        assert!(owned.is_null());
+    }
+    let mut status = [-1, -2, -4].into_iter();
+    assert_eq!(check_submit(-4, || status.next().unwrap()), Err(EXECUTION));
+    assert_eq!(status.next(), None);
+    assert_eq!(check_submit(-2, || unreachable!()), Err(ALLOCATION));
+    assert_eq!(check_submit(0, || unreachable!()), Ok(()));
+}
+
 fn enumerate<T>(call: impl Fn(*mut u32, *mut T) -> VkResult) -> Result<Vec<T>, i32> {
     loop {
         let mut count = 0;
@@ -507,10 +556,7 @@ impl Memory {
         let q = queue.raw;
         let a = &queue.api;
         unsafe {
-            check(
-                (a.buffer)(q, &info, null_mut(), &mut data.buffer),
-                ALLOCATION,
-            )?;
+            data.buffer = acquire(ALLOCATION, |out| (a.buffer)(q, &info, null_mut(), out))?;
             (a.requirements)(q, data.buffer, &mut req);
             let memory_type = (0..queue.mem.count)
                 .filter(|i| req.types & (1 << i) != 0)
@@ -523,15 +569,11 @@ impl Memory {
                 size: req.size,
                 memory_type,
             };
-            check(
-                (a.allocate)(q, &info, null_mut(), &mut data.memory),
-                ALLOCATION,
-            )?;
+            data.memory = acquire(ALLOCATION, |out| (a.allocate)(q, &info, null_mut(), out))?;
             check((a.bind)(q, data.buffer, data.memory, 0), ALLOCATION)?;
-            check(
-                (a.map)(q, data.memory, 0, size as u64, 0, &mut data.mapped),
-                ALLOCATION,
-            )?;
+            data.mapped = acquire(ALLOCATION, |out| {
+                (a.map)(q, data.memory, 0, size as u64, 0, out)
+            })?;
             std::ptr::write_bytes(data.mapped.cast::<u8>(), 0, size);
         }
         Ok(Arc::new(data))
@@ -666,8 +708,8 @@ impl Pipeline {
             bindings: slots.as_ptr(),
         };
         unsafe {
-            check((a.shader)(q, &shader, null_mut(), &mut p.shader), ADMISSION)?;
-            check((a.set_layout)(q, &set, null_mut(), &mut p.set), ADMISSION)?;
+            p.shader = acquire(ADMISSION, |out| (a.shader)(q, &shader, null_mut(), out))?;
+            p.set = acquire(ADMISSION, |out| (a.set_layout)(q, &set, null_mut(), out))?;
             let layout = PipelineLayoutInfo {
                 tag: 30,
                 next: null_mut(),
@@ -677,10 +719,9 @@ impl Pipeline {
                 ranges: 0,
                 range_ptr: null_mut(),
             };
-            check(
-                (a.pipeline_layout)(q, &layout, null_mut(), &mut p.layout),
-                ADMISSION,
-            )?;
+            p.layout = acquire(ADMISSION, |out| {
+                (a.pipeline_layout)(q, &layout, null_mut(), out)
+            })?;
             let stage = StageInfo {
                 tag: 18,
                 next: null_mut(),
@@ -699,10 +740,9 @@ impl Pipeline {
                 base: null_mut(),
                 base_index: -1,
             };
-            check(
-                (a.pipeline)(q, null_mut(), 1, &pipe, null_mut(), &mut p.pipe),
-                ADMISSION,
-            )?;
+            p.pipe = acquire(ADMISSION, |out| {
+                (a.pipeline)(q, null_mut(), 1, &pipe, null_mut(), out)
+            })?;
         }
         Ok(Arc::new(p))
     }
@@ -747,10 +787,9 @@ impl Pending {
         };
         let mut cmd = null_mut();
         unsafe {
-            check(
-                (a.command_pool)(q, &pool, null_mut(), &mut self.commands),
-                ALLOCATION,
-            )?;
+            self.commands = acquire(ALLOCATION, |out| {
+                (a.command_pool)(q, &pool, null_mut(), out)
+            })?;
             let alloc = CommandInfo {
                 tag: 40,
                 next: null_mut(),
@@ -792,15 +831,11 @@ impl Pending {
             if !cmd.is_null() {
                 check((a.end)(cmd), EXECUTION)?;
             }
-            check(
-                (a.fence)(q, &fence, null_mut(), &mut self.fence),
-                ALLOCATION,
-            )?;
+            self.fence = acquire(ALLOCATION, |out| (a.fence)(q, &fence, null_mut(), out))?;
             let _guard = self.queue.lock.lock().unwrap();
-            check(
-                (a.submit)(self.queue.queue, 1, &info, self.fence),
-                EXECUTION,
-            )?;
+            check_submit((a.submit)(self.queue.queue, 1, &info, self.fence), || {
+                (a.idle)(self.queue.queue)
+            })?;
             self.submitted = true;
         }
         Ok(())
@@ -845,10 +880,8 @@ impl Pending {
                 sizes: &size,
             };
             unsafe {
-                check(
-                    (a.descriptors)(q, &pool, null_mut(), &mut self.descriptors),
-                    ALLOCATION,
-                )?;
+                self.descriptors =
+                    acquire(ALLOCATION, |out| (a.descriptors)(q, &pool, null_mut(), out))?;
                 let info = DescriptorSetInfo {
                     tag: 34,
                     next: null_mut(),
@@ -967,14 +1000,7 @@ impl Pending {
         if result != 0 && result != -4 {
             // VK_ERROR_DEVICE_LOST is terminal.
             let _lock = self.queue.lock.lock().unwrap();
-            loop {
-                match unsafe { (a.idle)(self.queue.queue) } {
-                    0 | -4 => break,
-                    -1 | -2 => std::thread::yield_now(),
-                    // An unexpected driver status is not proof of quiescence.
-                    _ => std::process::abort(),
-                }
-            }
+            retire_queue(|| unsafe { (a.idle)(self.queue.queue) });
         }
         self.submitted = false;
         check(result, EXECUTION)?;
