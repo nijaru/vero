@@ -259,6 +259,8 @@ def installed_tests(vero, cwd, minimum):
 def runtime_tests(temp):
     cargo = ["cargo", "test", "--locked", "--manifest-path", "runtime/Cargo.toml"]
     run(*cargo)
+    # A fresh scheduler forces both handle and queue storage to grow.
+    run(*cargo, "-p", "vero-tasks", "admission_storage_refusal", "--", "--ignored")
     # Admission counters are process-wide. Arm the refusal in isolation.
     receipt = temp / "admission"
     env = dict(

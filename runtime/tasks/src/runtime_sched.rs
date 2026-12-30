@@ -1,6 +1,11 @@
 //! Hosted stackful scheduler. A worker owns a fiber's machine context until
 //! it has switched back to its own stack, including during the park handshake.
 
+#[cfg(test)]
+mod refusal;
+mod strong;
+use strong::Strong;
+
 use super::readiness::Readiness;
 use std::alloc::{Layout, alloc, dealloc};
 use std::arch::naked_asm;
@@ -228,24 +233,25 @@ struct FiberState {
     pins: u32,
 }
 
-pub(super) struct Fiber {
+struct Fiber {
     scheduler: Arc<Scheduler>,
     state: Mutex<FiberState>,
     registers: UnsafeCell<Registers>,
     stack: Option<Stack>,
-    job: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    job: Cell<Option<Job>>,
     context: Mutex<Option<Arc<CancelContext>>>,
 }
 
 // Only the running worker and that fiber may access the registers; queue
 // publication transfers this right after the save on the worker stack.
+// The producer sets job before publication; only the first dispatch takes it.
 unsafe impl Sync for Fiber {}
 
 impl Drop for Fiber {
     fn drop(&mut self) {
         if let Some(stack) = self.stack.take() {
             let mut pool = self.scheduler.stacks.lock().unwrap();
-            if pool.len() < 128 {
+            if pool.len() < 128 && pool.try_reserve(1).is_ok() {
                 pool.push(stack);
             }
         }
@@ -254,8 +260,8 @@ impl Drop for Fiber {
 
 #[derive(Default)]
 struct Queues {
-    local: Mutex<VecDeque<Arc<Fiber>>>,
-    pinned: Mutex<VecDeque<Arc<Fiber>>>,
+    local: Mutex<VecDeque<Strong<Fiber>>>,
+    pinned: Mutex<VecDeque<Strong<Fiber>>>,
 }
 
 struct Worker {
@@ -266,7 +272,7 @@ struct Worker {
 
 struct Scheduler {
     workers: Vec<Worker>,
-    inject: Mutex<VecDeque<Arc<Fiber>>>,
+    inject: Mutex<VecDeque<Strong<Fiber>>>,
     stacks: Mutex<Vec<Stack>>,
     next_wake: AtomicUsize,
 }
@@ -293,16 +299,13 @@ fn worker_id() -> Option<usize> {
     unsafe { worker_slot().as_ref().map(|slot| slot.id) }
 }
 
-pub(super) fn current_fiber() -> Option<Arc<Fiber>> {
+fn current_fiber() -> Option<Strong<Fiber>> {
     let fiber = unsafe { worker_slot().as_ref()? }.running.get();
     if fiber.is_null() {
         return None;
     }
     // The worker's dispatch frame holds a strong reference until switch-back.
-    unsafe {
-        Arc::increment_strong_count(fiber);
-        Some(Arc::from_raw(fiber))
-    }
+    Some(unsafe { Strong::retain(fiber) })
 }
 
 // Publish only successful starts. Serialize the slow path so competing
@@ -379,23 +382,25 @@ impl Scheduler {
         cached.or_else(Stack::allocate)
     }
 
-    fn enqueue(&self, fiber: Arc<Fiber>, pin: Option<usize>) {
+    fn enqueue(&self, fiber: Strong<Fiber>, pin: Option<usize>) {
         if let Some(id) = pin {
             let worker = &self.workers[id];
             worker.queues.pinned.lock().unwrap().push_back(fiber);
             worker.thread.unpark();
             return;
         }
-        if let Some(id) = worker_id() {
-            self.workers[id]
-                .queues
-                .local
-                .lock()
-                .unwrap()
-                .push_back(fiber);
-        } else {
-            self.inject.lock().unwrap().push_back(fiber);
+        self.ready_queue().lock().unwrap().push_back(fiber);
+        self.wake_worker();
+    }
+
+    fn ready_queue(&self) -> &Mutex<VecDeque<Strong<Fiber>>> {
+        match worker_id() {
+            Some(id) => &self.workers[id].queues.local,
+            None => &self.inject,
         }
+    }
+
+    fn wake_worker(&self) {
         let first = self.next_wake.fetch_add(1, Ordering::Relaxed);
         for offset in 0..self.workers.len() {
             let worker = &self.workers[first.wrapping_add(offset) % self.workers.len()];
@@ -406,7 +411,7 @@ impl Scheduler {
         }
     }
 
-    fn next(&self, id: usize, tick: usize) -> Option<Arc<Fiber>> {
+    fn next(&self, id: usize, tick: usize) -> Option<Strong<Fiber>> {
         let here = &self.workers[id].queues;
         // Periodically service FIFO queues before depth-first local work.
         if tick % 32 == 0 {
@@ -468,7 +473,7 @@ impl Scheduler {
                 state.worker = id;
                 state.run = RunState::Running;
             }
-            slot.running.set(Arc::as_ptr(&fiber));
+            slot.running.set(fiber.as_ptr());
             unsafe { switch(slot.saved.get().cast(), fiber.registers.get()) };
             slot.running.set(ptr::null());
             let mut state = fiber.state.lock().unwrap();
@@ -489,12 +494,15 @@ impl Scheduler {
 
 extern "C" fn fiber_start() -> ! {
     let fiber = current_fiber().unwrap();
-    let job = fiber.job.lock().unwrap().take().unwrap();
-    job();
+    let job = fiber.job.take().unwrap();
+    if let Some(hold) = job.hold {
+        hold.wait(&job.scope.context);
+    }
+    run_task(job.scope, job.task, job.env, job.entry, job.env_drop);
     replace_context(None);
     fiber.state.lock().unwrap().run = RunState::Finished;
     let registers = fiber.registers.get();
-    drop(fiber); // This stack will never resume; don't leave an Arc on it.
+    drop(fiber); // This stack will never resume; release its reference.
     unsafe { switch(registers, (*worker_slot()).saved.get().cast()) };
     trap("resumed a finished fiber")
 }
@@ -517,7 +525,7 @@ pub(super) fn park_current() {
     unsafe { switch(fiber.registers.get(), (*worker_slot()).saved.get().cast()) };
 }
 
-pub(super) fn unpark_fiber(fiber: &Arc<Fiber>) {
+fn unpark_fiber(fiber: &Strong<Fiber>) {
     let mut state = fiber.state.lock().unwrap();
     match state.run {
         RunState::Running => state.run = RunState::Notified,
@@ -562,7 +570,7 @@ extern "C" fn __vero_sched_worker_id() -> usize {
 // One-shot predicate plus wakeup, usable by both a fiber and an external
 // caller. A wake before the waiter is installed just leaves the value ready.
 pub(super) struct Wait<T> {
-    state: Mutex<(Option<T>, Option<Arc<Fiber>>)>,
+    state: Mutex<(Option<T>, Option<Strong<Fiber>>)>,
     host: Condvar,
 }
 
@@ -1082,7 +1090,7 @@ enum ResultState {
 }
 
 struct Record {
-    _task: Arc<Task>, // keeps the ABI's affine borrowed handle alive
+    _task: Strong<Task>, // keeps the ABI's affine borrowed handle alive
     result: ResultState,
 }
 
@@ -1214,10 +1222,23 @@ unsafe extern "C" fn __vero_cleanup_exit(frame: *mut CleanupFrame) {
     replace_context(previous);
 }
 
-fn select_entry(
+struct Job {
+    scope: Arc<Scope>,
+    task: Strong<Task>,
+    env: Buffer,
+    entry: Option<Entry>,
+    env_drop: Option<DropPayload>,
+    hold: Option<HeldEntry>,
+}
+
+struct HeldEntry {
     hook: &'static EntryHold,
-    state: &mut ScopeState,
-) -> Option<impl FnOnce(&Arc<CancelContext>) + use<>> {
+    admission: u64,
+    gate: Arc<Wait<Release>>,
+    draining: bool,
+}
+
+fn select_entry(hook: &'static EntryHold, state: &mut ScopeState) -> Option<HeldEntry> {
     let admission = hook.admissions.fetch_add(1, Ordering::Relaxed) + 1;
     if admission != hook.at {
         return None;
@@ -1227,7 +1248,22 @@ fn select_entry(
     if matches!(hook.release, Release::Drain) && !draining {
         state.held_entry = Some(gate.clone());
     }
-    Some(move |context: &Arc<CancelContext>| {
+    Some(HeldEntry {
+        hook,
+        admission,
+        gate,
+        draining,
+    })
+}
+
+impl HeldEntry {
+    fn wait(self, context: &Arc<CancelContext>) {
+        let Self {
+            hook,
+            admission,
+            gate,
+            draining,
+        } = self;
         use std::io::Write;
         // Registration observes cancellation even if it preceded dispatch.
         let cancel = match hook.release {
@@ -1255,7 +1291,7 @@ fn select_entry(
             .open(&hook.receipt)
             .and_then(|mut file| file.write_all(line.as_bytes()))
             .expect("write entry hold receipt");
-    })
+    }
 }
 
 fn injected_refusal() -> bool {
@@ -1288,50 +1324,15 @@ unsafe extern "C" fn __vero_scope_spawn(
     ) else {
         return ptr::null();
     };
-    let task = Arc::new(Task {
+    let Some(task) = Strong::new(Task {
         scope: Arc::downgrade(scope),
         result,
         result_drop,
-    });
-    let handle = Arc::as_ptr(&task);
-    let mut state = scope.state.lock().unwrap();
-    let tree = scope.context.tree.lock().unwrap();
-    // The clock check, in the same critical section as admission, also
-    // prevents an overdue but not yet dispatched reactor timer admitting work.
-    let expired = scope.context.expired();
-    if state.closed
-        || expired
-        || tree.nodes[&scope.context.id].cancelled
-        || state.handles.try_reserve(1).is_err()
-    {
-        drop(tree);
-        drop(state);
-        if expired {
-            scope.context.refresh_deadline();
-        }
+    }) else {
         return ptr::null();
-    }
-    state.active += 1;
-    state.handles.insert(
-        handle.addr(),
-        Record {
-            _task: task.clone(),
-            result: ResultState::Running(None),
-        },
-    );
-    let hold = HOLD.get().and_then(|hook| select_entry(hook, &mut state));
-    drop(tree);
-    drop(state);
-    unsafe { env.copy_from(source) };
-    let scope = scope.clone();
-    let context = Some(scope.context.clone());
-    let job = Box::new(move || {
-        if let Some(wait) = hold {
-            wait(&scope.context);
-        }
-        run_task(scope, task, env, entry, env_drop)
-    });
-    let fiber = Arc::new(Fiber {
+    };
+    let handle = task.as_ptr();
+    let Some(fiber) = Strong::new(Fiber {
         scheduler: scheduler.clone(),
         state: Mutex::new(FiberState {
             run: RunState::Queued,
@@ -1340,16 +1341,65 @@ unsafe extern "C" fn __vero_scope_spawn(
         }),
         registers: UnsafeCell::new(Registers::initial(&stack)),
         stack: Some(stack),
-        job: Mutex::new(Some(job)),
-        context: Mutex::new(context),
-    });
-    scheduler.enqueue(fiber, None);
+        job: Cell::new(None),
+        context: Mutex::new(Some(scope.context.clone())),
+    }) else {
+        return ptr::null();
+    };
+    let mut state = scope.state.lock().unwrap();
+    if state.closed || state.handles.try_reserve(1).is_err() {
+        return ptr::null();
+    }
+    let tree = scope.context.tree.lock().unwrap();
+    if tree.nodes[&scope.context.id].cancelled {
+        return ptr::null();
+    }
+    // Reserve the last slot under the queue lock: another producer must
+    // not consume it between admission and publication. Consumers release
+    // this lock before inspecting a fiber or touching its scope.
+    let mut queue = scheduler.ready_queue().lock().unwrap();
+    if queue.try_reserve(1).is_err() {
+        return ptr::null();
+    }
+    // Time spent waiting for the queue counts against the deadline even
+    // if the reactor has not dispatched the timer yet.
+    if scope.context.expired() {
+        drop(queue);
+        drop(tree);
+        drop(state);
+        scope.context.refresh_deadline();
+        return ptr::null();
+    }
+    let hold = HOLD.get().and_then(|hook| select_entry(hook, &mut state));
+    state.active += 1;
+    state.handles.insert(
+        handle.addr(),
+        Record {
+            _task: task.clone(),
+            result: ResultState::Running(None),
+        },
+    );
+    drop(tree);
+    drop(state);
+    // From this point admission cannot fail. Only now transfer the payload.
+    unsafe { env.copy_from(source) };
+    fiber.job.set(Some(Job {
+        scope: scope.clone(),
+        task,
+        env,
+        entry,
+        env_drop,
+        hold,
+    }));
+    queue.push_back(fiber);
+    drop(queue);
+    scheduler.wake_worker();
     handle
 }
 
 fn run_task(
     scope: Arc<Scope>,
-    task: Arc<Task>,
+    task: Strong<Task>,
     env: Buffer,
     entry: Option<Entry>,
     env_drop: Option<DropPayload>,
@@ -1364,7 +1414,7 @@ fn run_task(
         unsafe { env_drop(env.ptr()) };
     }
     drop(env);
-    let id = Arc::as_ptr(&task).addr();
+    let id = task.as_ptr().addr();
     if let Some(result_drop) = task.result_drop {
         pin_current();
         let disposition = {
@@ -1405,11 +1455,8 @@ fn run_task(
 }
 
 // Handle pointers are valid until consumed or until their registrar drains.
-unsafe fn task_ref(task: *const Task) -> Arc<Task> {
-    unsafe {
-        Arc::increment_strong_count(task);
-        Arc::from_raw(task)
-    }
+unsafe fn task_ref(task: *const Task) -> Strong<Task> {
+    unsafe { Strong::retain(task) }
 }
 
 #[unsafe(no_mangle)]
