@@ -555,6 +555,24 @@ pub portable fn wrap(a: u32, b: u32) -> u32 { return A.step(a, b) }
 }
 
 #[test]
+fn shadowing_a_private_function_with_a_callback_changes_drop_safety() {
+    let dep = r#"import std.time.{Duration, sleep}
+fn tick() {}
+fn wait() { sleep(Duration.ns(0)) catch _ => {} }
+fn invoke(callback: () -> void) { tick() }
+pub fn flush() { invoke(wait) }
+"#;
+    // Only the parameter name changes. The identical call now invokes the
+    // supplied callable rather than the non-suspending module function.
+    dependency_edit(
+        "import lib.flush\nstruct Token {}\nimpl Drop for Token { fn drop(mut self) { flush() } }\nfn main() {}\n",
+        dep,
+        &dep.replace("callback:", "tick:"),
+        Some("Drop.drop must be non-suspending"),
+    );
+}
+
+#[test]
 fn private_generic_effects_invalidate_drop_through_public_wrapper() {
     let dep = r#"import std.time.{Duration, sleep}
 struct Sink {}
