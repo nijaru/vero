@@ -216,7 +216,21 @@ impl Body<'_, '_> {
                 };
                 let (_, variant, payload, _) = self.pattern_variant(head, &ty)?;
                 let types = match payload {
+                    VariantPayload::Unit
+                        if parts.is_empty() && matches!(pattern.kind, P::Constructor(..)) =>
+                    {
+                        return Err(super::construct::unit_variant_call(span));
+                    }
                     VariantPayload::Unit => Vec::new(),
+                    VariantPayload::Tuple(types)
+                        if types.is_empty() && matches!(pattern.kind, P::Path { .. }) =>
+                    {
+                        return Err(invalid(
+                            span,
+                            "a positional variant pattern requires parentheses",
+                        )
+                        .hint("Add () after the variant name."));
+                    }
                     VariantPayload::Tuple(types) => types,
                     _ => return Err(invalid(span, "variant requires a record pattern")),
                 };

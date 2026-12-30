@@ -308,6 +308,43 @@ fn main() {
 }
 
 #[test]
+fn unit_values_and_zero_argument_constructors_have_distinct_shapes() {
+    run(r#"
+enum Stage { End, Ready() }
+fn main() {
+    let make = Stage.Ready
+    let .Ready() = make() else { trap() }
+    let .End = Stage.End else { trap() }
+    let value: int? = None
+    let None = value else { trap() }
+}
+"#);
+    for body in [
+        "let _ = Stage.End()",
+        "let v: Stage = .End()",
+        "let v: int? = None()",
+        "let _ = Item.Empty()",
+        "let .End() = Stage.End else { trap() }",
+        "let .Ready = Stage.Ready() else { trap() }",
+    ] {
+        let source = format!(
+            "enum Stage {{ End, Ready() }}\nenum Item[T] {{ Empty, Full(T) }}\nfn main() {{ {body} }}"
+        );
+        let out = vero("check", &source);
+        let err = String::from_utf8_lossy(&out.stderr);
+        let message = if body.contains("Ready") {
+            "positional variant pattern requires parentheses"
+        } else {
+            "unit variant is a value"
+        };
+        assert!(
+            !out.status.success() && err.contains(message),
+            "{body}: {err}"
+        );
+    }
+}
+
+#[test]
 fn inherited_view_dependencies_survive_consuming_methods() {
     run(r#"
 fn trim(input: Str?) -> Str? from value input { return input.map(|s| s.trim()) }

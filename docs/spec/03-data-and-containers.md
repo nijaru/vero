@@ -10,6 +10,12 @@ finite set of cases, each with no payload, a positional payload, or a
 named payload. Tuples are structural products with positional fields.
 A `type` alias names an existing type without creating a distinct type.
 
+Construction and patterns follow the declaration. For a unit case declared
+`End`, write `.End`, never `.End()`. This also applies to `None`. A positional
+case declared `Ready()` instead has a zero-argument constructor: write
+`.Ready()` to build or match the value. The bare constructor is a
+[callable](06-callables-and-erasure.md).
+
 ```vero
 struct Point {
     x: f32,

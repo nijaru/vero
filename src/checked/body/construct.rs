@@ -1,6 +1,11 @@
 use super::call::partial_subst;
 use super::*;
 
+pub(super) fn unit_variant_call(span: Span) -> Diagnostic {
+    invalid(span, "a unit variant is a value, not a constructor")
+        .hint("Remove the parentheses and use the variant name alone.")
+}
+
 enum VariantArgs<'a> {
     Tuple(&'a [&'a ast::Expr]),
     Record(&'a [ast::Argument]),
@@ -418,6 +423,7 @@ impl Body<'_, '_> {
             (VariantArgs::Record(args), VariantPayload::Record(fields)) => {
                 self.record_values_inferred(fields, owner, args, &mut solved, span)?
             }
+            (VariantArgs::Tuple([]), VariantPayload::Unit) => return Err(unit_variant_call(span)),
             (VariantArgs::Record(_), _) => {
                 return Err(invalid(span, "constructor does not have record fields"));
             }
@@ -648,7 +654,8 @@ impl Body<'_, '_> {
         let (ty, id, payload, _) = self.variant_expr(constructor, expected)?;
         self.expect(span, &ty, expected)?;
         let types = match payload {
-            VariantPayload::Unit => Vec::new(),
+            VariantPayload::Unit if args.is_empty() => return Err(unit_variant_call(span)),
+            VariantPayload::Unit => return Err(invalid(span, "incorrect variant arity")),
             VariantPayload::Tuple(types) => types,
             VariantPayload::Record(_) => {
                 return Err(invalid(span, "variant requires named fields"));
