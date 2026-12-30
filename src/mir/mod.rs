@@ -1,10 +1,8 @@
 //! Vero Mid-level Intermediate Representation (MIR).
 //!
 //! Generic MIR is the authoritative executable form of a checked Vero program.
-//! The representation is parametric over its type domain (`MirTypeEnv::Ty`) so
-//! Stage 1 (concrete specialization) and Stage 4 (pre-specialization Generic
-//! MIR) share one builder and one verifier, with native-only tables kept
-//! outside `mir::Body`.
+//! Generic and specialized bodies share a type-parametric builder and verifier
+//! (`MirTypeEnv::Ty`). Native-only tables stay outside `mir::Body`.
 
 pub mod device;
 pub mod fmt;
@@ -503,7 +501,7 @@ pub enum InstKind {
         value: ValueId,
         proven_in_bounds: bool,
     },
-    /// Sequence/span view over a place (`[T; N]` / `List[T]` -> `Span` / `MutSpan`).
+    /// Borrow an `Array[T, N]` or `List[T]` place as `view [T]` or `view mut [T]`.
     MakeSpan {
         place: PlaceId,
         mutable: bool,

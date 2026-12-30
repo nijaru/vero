@@ -43,7 +43,7 @@ Run affected suites locally from the repository root. Add checks by change:
 | Ownership, runtime or FFI | [Host and Linux sanitizers](#native-correctness-checks). Only Linux checks leaks. Neither instruments the Rust runtime archive. |
 | Lowering or formatting | Run `--suite differential_prop` once. It [checks both versions](#native-correctness-checks). |
 | GPU runtime | [Both GPU suites on the target backend](#gpu-qualification). |
-| Editor integration | `--editors` to require grammar and Zed checks. |
+| Editor integration | `--editors` to require Tree-sitter, VS Code grammar and Zed checks. |
 | Documentation | [Executable examples](#executable-documentation) in addition to the link check in `--quick`. |
 
 ```sh
@@ -62,26 +62,14 @@ python3 scripts/verify.py --doctests             # Complete Markdown examples
 `frontend` suite and `vero fmt --check` on examples, the standard library,
 specimens and test fixtures. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
-just `tests/NAME.rs`. On either host, `--installed` installs a
-release build and sysroot into a temporary directory, removes Rust tools
-from `PATH`, runs the README example and tests a new package outside the checkout. It moves the generated greeting
-into a submodule, checks both diagnostic locations after a breaking edit,
-then restores the signature and runs the tests. `check --all` includes
-unimported modules, not test files. The verifier leaves your installed CLI alone.
+just `tests/NAME.rs`. Use [`--installed`](#compatibility-check) to exercise
+the installed CLI outside the checkout.
 
 **Host (macOS or Linux).** Prefer the host for repeated runs: Cargo can
 reuse the checkout's build artifacts, and hardware tests exercise the
-actual device. Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
-Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
-Native builds verify LLVM IR with `opt` and compile it with `clang`.
-Optimized hot imports need `llvm-link`, and libraries need `llvm-ar`.
-The verifier prepares and reuses a matching sysroot. Before running native
-Cargo suites directly, run `python3 scripts/build_sysroot.py --out target/vero-sysroot`.
-For `cargo test --lib`, repeat with `--qualification` to build the separate
-allocation and failure probes.
-Without an explicit override, both Vero and the runner try `PATH`,
-then `/opt/homebrew/opt/{llvm@23,llvm}/bin` on macOS or
-`/usr/lib/llvm/23/bin` and `/usr/lib/llvm-23/bin` on Linux.
+actual device. See [prerequisites](../CONTRIBUTING.md#prerequisites) for
+Rust, LLVM discovery and preparing a sysroot for direct Cargo runs.
+The verifier prepares and reuses a matching sysroot automatically.
 
 On macOS, run `brew install llvm@23`. To avoid installing LLVM when its
 Homebrew dependencies are already installed, cache the bottle with
@@ -121,15 +109,19 @@ when the Rust `wasm32-wasip2` target is installed. For editor changes, run
 
 ## Compatibility check
 
-`--installed` builds Frequency, Interpreter, Ledger and Logscope from the current checkout with
-the installed compiler. It runs their tests, compares output and checks
-the ownership information in Ledger's public API. Update these checks
-alongside intentional changes.
+`--installed` installs a release build and sysroot into a temporary directory
+and removes Rust tools from the test `PATH`. It runs the [single-file examples](../examples/README.md#single-file-programs)
+and creates a package outside the checkout. It moves the generated greeting
+into a submodule, checks both diagnostic locations after a breaking edit,
+then restores the signature and runs the tests. Your installed CLI is untouched.
 
-To investigate an older caller, pass a trusted examples directory:
+On the host, `--installed` also builds and tests Frequency, Interpreter,
+Ledger and Logscope, compares output and checks the ownership information
+in Ledger's public API. To investigate older callers, pass a trusted directory:
 `python3 scripts/verify.py --installed /path/to/checkout/examples`.
-This is optional until the first release; thereafter use the published examples
-as the compatibility baseline.
+This compatibility mode checks only Ledger and Logscope from that directory.
+`--linux --installed` mounts the examples separately and uses the same
+compatibility mode, even for the current checkout.
 
 ## Native correctness checks
 

@@ -2215,9 +2215,8 @@ fn main() {
         line(via_arg, "let local"),
         Some(line(via_arg, "saved = idv(ms[0])")),
     );
-    // Packet 1D audit: the broad `from ms` form retains the container loan,
-    // so overwriting the slot itself rejects; the element-copy release
-    // below uses the narrower `from value ms[*]` contract.
+    // `from ms` retains the container loan and blocks a slot overwrite.
+    // `from value ms[*]` below retains only the copied element's backing.
     let via_broad = r#"fn first(mut ms: [view [u8]]) -> view [u8] from ms { return ms[0] }
 fn main() {
     var outer: Array[view [u8], 1] = [b""]
@@ -2991,7 +2990,7 @@ fn update(present: bool) {
 
 #[test]
 fn adversarial_slice_one_soundness_and_visibility_regressions() {
-    // Bug 1: writing a local view through a MutSpan parameter or outer local MutSpan.
+    // A mutable slice can outlive the local backing stored through it.
     let mut_span_param = r#"
 fn leak(mut out: [view [u8]]) {
     let local: Array[u8, 1] = [1]
@@ -3027,7 +3026,7 @@ fn main() {
         None,
     );
 
-    // Bug 2A & 2B: mut param self-borrow and cross-field view aliasing.
+    // Distinguish borrowing a sibling's inline storage from copying its view.
     let self_borrow = r#"
 fn poison(mut out: (Array[u8, 1], view [u8])) {
     out.1 = out.0[..]
@@ -3062,7 +3061,7 @@ fn dangling() -> view [u8] {
         Some(line(cross_field_alias, "let local")),
     );
 
-    // Bug 3: Project through read-only Span cannot move affine values or call mut methods.
+    // Projection through a shared slice grants neither ownership nor exclusive access.
     let affine_dup = r#"
 struct Affine { n: int }
 fn duplicate(s: [Affine]) -> (Affine, Affine) {
@@ -3114,7 +3113,7 @@ fn main() {
         None,
     );
 
-    // Bug 4: writing through moved MutSpan or moved affine Array rejects with V1001.
+    // An indexed write cannot reinitialize a moved slice or array.
     let moved_mut_span = r#"
 fn main() {
     var a: Array[u8, 2] = [0, 0]
@@ -3149,7 +3148,7 @@ fn main() {
         Some(line(moved_affine_array, "drop(take a)")),
     );
 
-    // Bug 5: temporary view-bearing aggregate with inline storage cannot escape.
+    // A view of inline storage cannot outlive the temporary aggregate.
     let temp_tuple_view = r#"
 fn borrow_first(p: (Array[u8, 4], view [u8])) -> view [u8] {
     return p.0[..]
@@ -3181,7 +3180,7 @@ fn dangling() -> view [u8] { return borrow_buf(OwnedInView { buf: [1, 2, 3, 4] }
         None,
     );
 
-    // Bug 6: pub enum record variant fields inherit visibility in --api and across modules.
+    // Record variant fields inherit the enum's visibility in imports and `inspect --api`.
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     put(
         tmp.path(),
@@ -3232,9 +3231,6 @@ fn main() {
     assert_eq!(diag["message"], "unresolved callable", "{diag}");
 }
 
-// Temporary probe harness for Packet 1D audit Tasks 1-4. Each case records
-// accept/reject plus the first diagnostic line so unrelated syntax/type
-// errors cannot masquerade as soundness rejections.
 fn probe_single(source: &str) -> (bool, String) {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     put(tmp.path(), "main.vro", source);
@@ -4133,7 +4129,7 @@ fn packet1d_audit_regressions() {
                 ));
             }
         };
-    // ---- Task 1: broad from xs must retain container loan ----
+    // A broad `from xs` retains the container loan across the module boundary.
     let dep_packet = "pub view struct Packet {\n    pub data: Array[u8, 8],\n    pub payload: view [u8],\n}\npub fn borrow_container(xs: [Packet]) -> Packet from xs {\n    return Packet { data: [0; 8], payload: xs[0].data[..] }\n}\npub fn copy_payload(xs: [Packet]) -> Packet from value xs[*] {\n    return Packet { data: [0; 8], payload: xs[0].payload }\n}\n";
     let wrap = |body: &str| {
         format!(
@@ -4224,7 +4220,7 @@ fn packet1d_audit_regressions() {
         &mut failures,
     );
 
-    // ---- Task 2: WholeValue vs coercions ----
+    // `from value` must retain loans created by argument coercion.
     report(
         "T2 id_span array mutate",
         false,
@@ -4326,7 +4322,7 @@ fn packet1d_audit_regressions() {
         &mut failures,
     );
 
-    // ---- Task 3: temporary take writebacks ----
+    // Writebacks through a consumed temporary must reach the caller's storage.
     report(
         "T3 failure path temp take",
         false,
@@ -4384,7 +4380,7 @@ fn packet1d_audit_regressions() {
         &mut failures,
     );
 
-    // ---- Task 4: dyn dispatch ----
+    // Dynamic dispatch must preserve writebacks and result selectors.
     report(
         "T4 dyn writeback short reject",
         false,
@@ -4418,12 +4414,8 @@ fn packet1d_audit_regressions() {
         &mut failures,
     );
 
-    // ---- Task 4: inspect --api lock and warm-cache invalidation ----
-    // Every checked dependency-effect field is rendered: from_sources with
-    // the inherited flag, selector and text, plus trait and function
-    // writebacks. The summary hash driving incremental caches is the hash
-    // of this rendering, so changing only a source term must flip both the
-    // rendered API and the warm checker outcome.
+    // `inspect --api` must expose inherited sources, selectors and writebacks
+    // for callers that cannot see the implementation.
     {
         let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
         put(
@@ -4488,9 +4480,8 @@ fn packet1d_audit_regressions() {
             "{save}"
         );
 
-        // Warm-cache flip: broad `from p` rejects killing the packet while
-        // the payload copy is live; rewriting only the source term to
-        // `from value p.payload` accepts on the next (warm) check.
+        // Change only the helper's source term. The API and the next check
+        // must agree that the copied payload can now outlive the packet.
         let dep_broad = "pub view struct Packet {\n    pub payload: view [u8],\n    pub data: Array[u8, 2],\n}\npub fn payload_of(p: Packet) -> view [u8] from p { return p.payload }\n";
         let main = "import .helper.{Packet, payload_of}\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: view [u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing[..], data: [1, 2] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)\n}\n";
         put(tmp.path(), "src/helper/lib.vro", dep_broad);
@@ -4525,7 +4516,7 @@ fn packet1d_audit_regressions() {
 
 #[test]
 fn overload_resolution_is_stable_across_modules() {
-    // W2-3 control: same-name operations in different modules must not
+    // Same-name operations in different modules must not
     // silently retarget a resolved call when another candidate appears.
     // Methods live in per-type namespaces, qualified free functions stay
     // distinct under aliases, and an unqualified duplicate binding

@@ -515,7 +515,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         }
     }
 
-    // Pass 2b: Resolve trait supertraits, associated types, and method signatures.
+    // Pass 2b: Resolve supertraits and associated types before nominal fields.
     let mut trait_defaults: Vec<PendingTraitDefault<'_>> = Vec::new();
     for &(trait_id, decl_id) in &trait_decls {
         let decl = hir.declaration(decl_id);
@@ -570,7 +570,6 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         checker.checked.traits[trait_id.0].assoc_types = assoc_types;
     }
 
-    // Check for cyclic supertraits.
     checker.validate_trait_cycles()?;
 
     // Resolve unused aliases too. References can force earlier resolution.
@@ -627,7 +626,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         }
     }
 
-    // Pass 3: Validate nominal layouts & views, evaluate constants.
+    // Pass 3: Validate nominal storage, resolve trait methods and evaluate constants.
     checker.validate_nominal_layouts()?;
     checker.infer_nominal_storage()?;
     // Forward nominal targets now have their complete field layouts.
@@ -639,7 +638,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         checker.checked.aliases.get_mut(&id).unwrap().generics = env.generics;
     }
 
-    // Now resolve trait method signatures (with all traits' supertraits and assoc types populated).
+    // Method contracts can select fields of types declared after the trait.
     for &(trait_id, decl_id) in &trait_decls {
         let decl = hir.declaration(decl_id);
         let DeclKind::Trait { members, .. } = &decl.kind else {
@@ -1244,7 +1243,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         }
     }
 
-    // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
+    // Pass 6: Check each required body once, before specialization. Check
+    // deferred stdlib and builtin bodies only when reachability demands them.
     checker.checked.rebuild_inherent_index();
     crate::util::timing(|t| {
         t.phase(
@@ -1284,9 +1284,9 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     while let Some(&key) = checker.pending_callbacks.keys().next() {
         checker.prepare_callback_default(key)?;
     }
-    // Collect every publishing body as one group. Calls between publishers
-    // use signatures only; their saved graphs are validated together before
-    // checking any ordinary transition. Keep source order within each group.
+    // Calls between publishers use signatures only. Validate their saved
+    // graphs together before ordinary functions unless a publishing trait
+    // default still needs checking. Preserve source order within each group.
     let (publishers, ordinary): (Vec<_>, Vec<_>) = functions.into_iter().partition(|pending| {
         !checker.checked.functions[pending.id.0]
             .lending
@@ -1898,7 +1898,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        // Any already-checked closure functions created during eager Pass 6.
+        // Include bodies created during eager checking, such as closures.
         for (idx, f) in self.checked.functions.iter().enumerate() {
             let id = FnId(idx);
             if !self.deferred_builtin_bodies.contains_key(&id)
@@ -1909,10 +1909,8 @@ impl<'a> Checker<'a> {
             }
         }
 
-        // Seed traits whose impls may be invoked implicitly during lowering
-        // (Drop always; Debug/Display/Write if there are tests).
-        // Derived Equal/Order/Clone/Hash/Debug impls are only instantiated
-        // when a call site reaches their TraitMethod or BuiltinOp.
+        // Cleanup and test reporting can invoke trait methods without an
+        // explicit call in the checked body. Seed those traits here.
         let b = self.checked.builtins;
         let mut seed_traits = vec![b.drop_trait];
         if !self.checked.tests.is_empty() {

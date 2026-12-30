@@ -1,4 +1,4 @@
-# Minimum widths count UTF-8 bytes. Measuring a field never calls Display.
+# Report the display's UTF-8 byte count, capped at int.max, without emitting it.
 pub trait Width {
     fn display_width(self) -> int
 }

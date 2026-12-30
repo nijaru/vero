@@ -269,7 +269,8 @@ module topology or import resolution requires a fresh check. Dependency
 edits require revalidation. The compiler can recheck just the dependency
 and reuse the caller’s successful check if the import routes and checked
 facts still agree. Identical written signatures alone are insufficient:
-a body edit can change `may_suspend`. `inspect` reuses a rendered answer
+a body edit can change `may_suspend`, and adding `@must_use` can invalidate
+callers that discard a result. `inspect` reuses a rendered answer
 only for the same query and matching sources, since even a private edit
 can shift locations. `inspect --llvm` always regenerates the IR because it
 also depends on the sysroot and partitioning policy. Neither cache supplies
@@ -310,10 +311,12 @@ cache. Whole-program builds, static libraries, builds requiring C ABI
 adapters and programs with only one group compile as one unit.
 
 `--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
-Native cache keys include manifest link lists, **not the contents of
-external native libraries**. If you replace one in place, use `--no-cache`
-for each affected build, run or test, or remove the package’s `.vero-cache`
-before resuming cached builds. A bypass does not refresh an old artifact.
+If `LIBRARY_PATH`, `CPATH` or `C_INCLUDE_PATH` contains a relative or empty
+search entry, the working directory contributes to the native cache key.
+The key includes manifest link lists, **not the contents of external native
+libraries**. If you replace one in place, use `--no-cache` for each affected
+build, run or test, or remove the package’s `.vero-cache` before resuming
+cached builds. A bypass does not refresh an old artifact.
 
 ### Compiler timings
 
@@ -345,7 +348,6 @@ entry point through helpers to the offending operation. Export causal
 spans for known requirements so traces continue through imported helpers
 without exposing their bodies. If checking stops at an interface with
 insufficient guarantees, identify the interface and the missing guarantee.
-[Slang capability checking](https://docs.shader-slang.org/en/stable/external/slang/docs/user-guide/05-capabilities.html)
 
 | Class | Meaning |
 |---|---|
@@ -551,7 +553,10 @@ loaded analyses, not every file in the workspace.
 Rename supports unambiguous `let` and `var` locals, eligible package
 declarations and struct fields. For cross-file edits the server checks
 participating callers, including unopened files, and verifies the proposed
-edits before returning them. Edits stay within the defining package. The
+edits before returning them. It declines the rename if production and test
+builds disagree about which shared references name the declaration, for
+example when a test-only declaration shadows a wildcard import.
+Edits stay within the defining package. The
 server declines a rename that would break a known open consumer rather
 than editing a dependency or the standard library. See the
 [editor guide](../../editors/README.md).

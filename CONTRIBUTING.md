@@ -9,7 +9,8 @@ and compiler internals evolve freely without backward-compatibility shims.
   and runtime. Use Python 3.11+ for the verification and sysroot scripts.
 - **LLVM 23** (`llvm-link`, `opt`, `clang`,
   `llvm-ar`) for native compilation, running Vero programs, and native tests:
-  - **macOS (Homebrew):** `brew install llvm@23`
+  - **macOS (Homebrew):** `brew install llvm@23`. The verifier checks
+    `/opt/homebrew/opt/{llvm@23,llvm}/bin` after `PATH`.
   - **Linux:** install the LLVM 23 tools and matching Clang. The verifier
     checks `/usr/lib/llvm/23/bin` and `/usr/lib/llvm-23/bin` after `PATH`.
 
@@ -34,19 +35,9 @@ Start with the quick gate (no LLVM required):
 python3 scripts/verify.py --quick
 ```
 
-Run broader suites as needed:
-
-```sh
-python3 scripts/verify.py                         # Full host suite (macOS arm64 / Linux x86-64)
-python3 scripts/verify.py --installed             # Exercise a temporary source install outside the checkout
-python3 scripts/verify.py --doctests              # Compile and run Markdown documentation examples
-python3 scripts/verify.py --sanitizers            # Native suites under ASan and UBSan
-python3 scripts/verify.py --linux --arch amd64    # Linux x86-64 + software Vulkan (Lavapipe)
-python3 scripts/verify.py --editors               # Tree-sitter grammar, VS Code, and Zed checks
-```
-
-See [tests/README.md](tests/README.md) for suite selection, differential tests,
-and GPU qualification details.
+Use the [test guide](tests/README.md#verify-a-checkout) to choose checks
+for your change. `python3 scripts/verify.py` runs the full host suite;
+installation, sanitizers and executable documentation have separate gates.
 
 ## Repository layout
 

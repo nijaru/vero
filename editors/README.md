@@ -113,9 +113,7 @@ source needs no fetch. Restart Helix after updating the parser or queries.
 
 The [TextMate grammar](vscode-vero/syntaxes/vero.tmLanguage.json) is ready
 for `source.vero`. It does not by itself enable GitHub highlighting.
-Linguist submission awaits [public adoption](https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md#language-extension-and-filename-usage-requirements):
-at least 2,000 public `.vro` files indexed in the last year, excluding forks,
-with usage spread across owners and repositories.
+GitHub recognition depends on [Linguist's adoption requirements](https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md#language-extension-and-filename-usage-requirements).
 
 For Shiki, register the grammar as a custom language. With `shiki` installed,
 run this as a Node.js ES module from the repository root:
@@ -164,15 +162,18 @@ done
 `overrides` queries use Zed capture conventions. `locals.scm` describes
 syntactic scopes, not compiler name resolution.
 
-From the repository root, check the Zed adapter and TextMate grammar:
+To check all three integrations from the repository root, install the
+[Zed adapter target](zed-vero/README.md#install-from-a-local-checkout) and
+[VS Code dependencies](vscode-vero/README.md#build-and-install), then run:
 
 ```sh
-cargo build --locked --target wasm32-wasip2 --manifest-path editors/zed-vero/Cargo.toml
-cd editors/vscode-vero
-npm ci
-npm run build
-npm test
+python3 scripts/verify.py --editors
 ```
+
+This regenerates the parser in a temporary copy and compares it with the
+checked-in files. It also builds the Zed adapter and runs the TextMate
+grammar test. It does not build the TypeScript language client; run
+`npm run build` in `editors/vscode-vero` for client changes.
 
 The [grammar test](vscode-vero/test/validate_grammar.mjs) compiles every
 regex with Oniguruma and tokenizes examples and standard library files

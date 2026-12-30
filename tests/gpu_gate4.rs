@@ -691,7 +691,6 @@ fn main() -> ! gpu.Error {
 
 #[test]
 fn ticket_carriers_and_same_site_retirement_are_discriminating() {
-    // Packet 1A D2/D3 retirement transitions with supported carriers.
     // A live ticket protects its host buffer no matter which supported
     // carrier holds it (local, tuple element, view-struct field, array
     // element); waiting through the carrier releases protection. A

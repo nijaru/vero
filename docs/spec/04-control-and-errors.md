@@ -317,6 +317,26 @@ to a longer-lived owner. Iteration bodies clean up on each ordinary
 exit, including `continue`. A labeled transfer crosses only the
 scopes between the transfer and its target.
 
+For a copied view, the outgoing value is the descriptor selected before
+cleanup. Reassigning the local in a `defer` cannot redirect that result.
+The backing itself must still outlive the returned view.
+
+```vero,run
+fn choose(first: Str, fallback: Str) -> Str from value first {
+    var current = first
+    for _ in [1, 2] {
+        defer { current = fallback }
+        return current
+    }
+    return first
+}
+fn main() { assert(choose("a", "b") == "a") }
+```
+
+If the first iteration instead executes `continue` after registering the
+`defer`, the second iteration can return `fallback`. The result then needs
+`from (value first, value fallback)`.
+
 A trap aborts without unwinding. `trap() -> never` raises one explicitly
 at the call site. A trap during cleanup stops that cleanup and all
 subsequent cleanup.

@@ -61,10 +61,9 @@ line without a terminator.
   second file while the caller scans the first. Each scan uses
   `file.lines(crlf: true)` and reuses its input buffer. There is no preset
   file or line limit. Summary and JSON memory depend on the longest lines
-  and distinct services, not the number of requests. A filter scan returns
-  one text buffer, not a list. The caller reserves a slot only for a
-  nonempty result and moves it into the batch. Nothing is printed until
-  the last file passes validation.
+  and distinct services, not the number of requests. `filter` retains all
+  matching lines in memory, one text buffer per file with matches, so it
+  can validate the last file before printing anything.
 - [record](src/record/lib.vro) splits each line into views. `LogRecord.parse`
   returns `(LogRecord from value line) ! ParseError`. The service, level and
   message borrow the input. Errors can outlive a refill. Numeric failures

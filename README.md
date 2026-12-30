@@ -4,7 +4,7 @@
 
 A native language for scalable software.
 
-[Learn Vero](docs/guide/README.md) · [Specification](docs/spec/README.md) · [Standard Library](docs/stdlib/README.md) · [Examples](examples/README.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Learn Vero](docs/guide/README.md) · [Specification](docs/spec/README.md) · [Standard library](docs/stdlib/README.md) · [Examples](examples/README.md) · [Contributing](CONTRIBUTING.md)
 
 Vero is a general-purpose native programming language for CLI tools, libraries,
 concurrent services, and data-parallel CPU/GPU compute. This repository contains
@@ -89,25 +89,30 @@ cargo install --locked --path . --root "$prefix"
 python3 scripts/build_sysroot.py --out "$prefix/lib/vero"
 ```
 
-The installed compiler never runs Rust tools. Put `$prefix/bin` on `PATH`.
-Checking, formatting, LSP and most inspection need only `vero`.
-Native builds and `inspect --llvm` use the prebuilt runtime in `lib/vero`
-next to `bin`. Native builds also need LLVM. Set `VERO_SYSROOT` to use a
-different runtime directory.
+The installed compiler never runs Rust tools. Checking, formatting, LSP
+and most inspection need only `vero`. Native builds and `inspect --llvm`
+use the prebuilt runtime in `lib/vero` next to `bin`. Native builds also
+need LLVM. Set `VERO_SYSROOT` to use a different runtime directory.
 
-Create and run a new package:
+Put the compiler on `PATH` and create a package beside the checkout:
 
 ```sh
+export PATH="$prefix/bin:$PATH"
+cd ..
 vero init hello
 cd hello
 vero run
 vero test
 ```
 
-Common commands:
+`vero run` prints `Hello, Vero!`. `vero test` runs the greeting test in
+`src/main_test.vro`. Next, try the [tour](docs/guide/01-tour.md) or
+[build a multi-module package](docs/guide/05-modules-and-projects.md).
 
-- `vero check [path]` — check a file or module directory. Run `vero check --all` inside a package to include unimported modules.
-- `vero build [--opt 0|1|2|3]` — build a native binary (default `--opt 2`).
+[Common commands](docs/spec/09-representation-and-tooling.md#project-and-target-selection):
+
+- `vero check [path]` — check a standalone file or a package module. `vero check --all` includes unimported modules, not test files.
+- `vero build [--opt 0|1|2|3]` — build a native executable or library (default `--opt 2`).
 - `vero fmt [--check]` — format Vero source files.
 - `vero inspect --public` / `--api` — print the selected module's public interface as text or JSON.
 - [`vero inspect --mir`, `--llvm` or `--layout`](docs/spec/09-representation-and-tooling.md#inspecting-generated-code-and-layout) — examine generated code or data layout.
@@ -123,14 +128,9 @@ Common commands:
 | Vulkan (Linux) | Tested on Mesa Lavapipe (software) and NVIDIA RTX 4090 |
 | CUDA (Linux) | Tested on NVIDIA RTX 4090 |
 
-## Documentation
-
-- [Learn Vero](docs/guide/README.md) — six-chapter guided tutorial
-- [Language specification](docs/spec/README.md) — authoritative semantics
-- [Standard library](docs/stdlib/README.md) — module APIs, costs, and failure contracts
-- [Examples](examples/README.md) — single-file scripts and multi-module packages
-- [Editor setup](editors/README.md) — `vero lsp`, Zed, and VS Code
-- [Contributing](CONTRIBUTING.md) — building from source and running tests
+See [GPU qualification](tests/README.md#gpu-qualification) to require a
+specific backend in tests and [compute placement](docs/stdlib/compute.md#mapping-to-a-host-result)
+to select one at runtime.
 
 ## License
 

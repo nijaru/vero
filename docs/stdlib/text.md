@@ -364,15 +364,14 @@ otherwise its `Write.Error`. A generic `W: Write` therefore always receives
 bytes, even when a caller supplies a type that also implements `TextSink`.
 Use `text.build(|mut b| print(value, to: mut b))` to keep an owned
 line and handle allocation failure. Even an empty print returns a checked
-result. This is one built-in operation. Ordinary parameter
-defaults cannot yet supply a mutable writer with its own error type.
+result.
 
 Values implement `Display`. The named options `sep:` and `end:` default
 to a space and LF. An empty pack writes just the terminator. Arguments,
 including the exclusive destination loan, are prepared in written order.
 Values render left to right. The first sink failure stops rendering and
-preserves earlier accepted output.
-can report `IoError.Write` rather than terminating by signal.
+preserves earlier accepted output. See [standard streams](io.md#standard-streams)
+for broken pipes and buffering.
 
 A format literal is one argument. `print(f"total: {count}")?` writes
 the same line as `print("total:", count)?`. Use

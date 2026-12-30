@@ -275,8 +275,7 @@ values, not the bytes those values own.
 
 Use caller-provided arrays and spans for fixed storage. A scoped
 [`Arena`](#scoped-arena) owns its chunks; it does not redirect allocations
-made by its payloads. Caller-selected allocators and freestanding
-constructors remain design targets.
+made by its payloads.
 
 Use `try_clone()?` to duplicate a list or a concrete box. Neither owner
 implements infallible `Clone`. If allocation or an element clone fails,

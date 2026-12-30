@@ -27,8 +27,10 @@ in-memory `Str` input) and `count` (for any `std.io.Read` source):
 
 - `count` reads into a fixed 8 KiB stack buffer, borrows complete words for
   map lookup, and only allocates owned `Text` when inserting a new key.
-- Words split across read boundaries or multi-byte UTF-8 scalars split across
-  chunks are buffered only for the trailing fragment.
+- A word can span any number of reads. `pending` grows to hold the split
+  word, so the 8 KiB read buffer is not a word length or memory limit.
+  Up to three bytes of an incomplete UTF-8 scalar stay in the read buffer
+  for the next read.
 - EOF completes a final word. A read or UTF-8 failure drops the unfinished
   fragment and leaves earlier counts intact; the CLI prints only after a
   successful scan.

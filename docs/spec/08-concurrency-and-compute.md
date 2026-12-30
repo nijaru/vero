@@ -425,5 +425,7 @@ scope or a runtime retirement operation. Borrowed storage has a
 lexical completion obligation that outlives the handle and drains
 before the backing storage can be reused or destroyed.
 
-See [submission and dependent passes](../stdlib/compute.md#owned-submission-and-dependent-passes)
-for library completion operations.
+See [GPU geometry and transfer](../stdlib/compute.md#gpu-geometry-and-transfer)
+for borrowed submission and `wait()`. To reuse one pass's output in a
+second pass, wait for the first to complete successfully. The result can
+stay on the device.

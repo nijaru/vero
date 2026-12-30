@@ -809,10 +809,9 @@ fn main() {
 
 #[test]
 fn defer_reads_are_checked_per_exit_edge_against_partial_moves() {
-    // Packet 1A control E: a defer body is validated against moved state on
-    // every exit edge, including the typed-failure edge. Reading a field
-    // moved before `fail` rejects at the defer; reading an unmoved field or
-    // restoring the field before exit accepts and runs.
+    // The defer sees the move state on each exit, including `fail`.
+    // Reading a moved field fails at the defer; restoring it before exit
+    // or reading an unmoved sibling is valid.
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let dir = dir.path();
     let prefix = "struct Token { v: int }\nstruct Pair { a: Token, b: int }\n";

@@ -84,10 +84,11 @@ vero run
 
 `vero fmt` rewrites files; `--check` only reports differences. Checking
 `src/stats` follows its imports. `--all` also finds modules the executable
-doesn't import. `test --list` discovers the two tests without running them.
-`inspect --public src` shows what the root exports as readable text;
-`inspect --api src` emits that interface as versioned JSON for tools. The last command prints
-the total in decimal and hexadecimal:
+doesn't import. `test --list` discovers the two tests without checking
+their bodies or running them. `vero test` does both. `inspect --public src`
+shows what the root exports as readable text; `inspect --api src` emits
+that interface as versioned JSON for tools. The last command prints the
+total in decimal and hexadecimal:
 
 ```text
 42 2a

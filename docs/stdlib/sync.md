@@ -145,7 +145,9 @@ invalid orderings. An invalid runtime ordering traps before the operation.
 
 `std.sync.available_parallelism() -> int` returns an estimate of the host's
 available hardware parallelism (always at least `1`) without allocating or
-suspending.
+suspending. On Linux it counts CPUs in the calling thread's affinity mask
+and returns `1` if the query fails. It does not account for cgroup CPU
+quotas or report the scheduler's worker count.
 
 `s.spawn(self, task) -> TaskHandle[R] ! SpawnError from s` is intrinsic to
 `Scope`. It takes a shared registrar receiver and a single-use zero-argument

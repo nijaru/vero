@@ -281,7 +281,7 @@ fn bypass(mut store: MemoryStore, take replacement: Text) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("unsafe"), "{stderr}");
 
-    // 4. log-aggregator Gate 2 README witness: structural insert during entry_mut projection rejects.
+    // 4. counts.set needs exclusive access while entry_mut still lends n.
     let log_case = root.join("log-overlap");
     copy_dir(&specimens.join("log-aggregator"), &log_case);
     let log_main = log_case.join("main.vro");

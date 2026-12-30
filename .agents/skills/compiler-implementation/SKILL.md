@@ -9,8 +9,8 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
    [standard APIs](../../../docs/stdlib/README.md),
    [specimens](../../../tests/specimens/README.md), and private qualification
    and witness records in `~/github/nijaru/knowledge/projects/vero/`
-   (`qualification.md`, `design/witnesses.md`). A witness is an expectation, not
-   proof of support. Use [language-contracts](../language-contracts/SKILL.md)
+   (`constraints.md`, `qualification.md`, `design/witnesses.md`). A witness is
+   an expectation, not proof of support. Use [language-contracts](../language-contracts/SKILL.md)
    for an unsettled rule.
 2. Pick a complete caller and an edit with an observable difference. Name
    the success, rejection, recovery, and cleanup behavior that matters. Trace
@@ -25,7 +25,8 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
 4. Exercise the [real CLI or editor entry point](../../../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
    and [affected suites](../../../tests/README.md). Use a separate module when
    the caller relies on an interface. Run intended rejections through the
-   checker only; verify the rule and causal span. Never execute unsafe probes.
+   checker only; verify the rule and causal span. Pair each rejection with a
+   repair. Compare warm and `--no-cache` results after dependency edits.
    Test defined traps separately from invalid source. Select checks by
    [change type](../../../tests/README.md#verify-a-checkout). For GPU changes,
    [require the intended backend](../../../tests/README.md#gpu-qualification)
@@ -34,7 +35,7 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
    optimized builds. Record workload, target, variability, and safety settings.
    Inspect optimized code or measure phases before attributing a gap to
    lowering. Measure check/build latency when the change affects the edit loop.
-6. Reconcile affected claims in `~/github/nijaru/knowledge/projects/vero/`
-   (`roadmap.md`, `qualification.md`, `research/comparisons.md`) with the routes
-   actually run. Distinguish compiler support from hardware qualification.
-   Report unrun targets explicitly.
+6. Record changed qualification claims in `qualification.md` with the exact
+   revision, target and checks run. Separate software Vulkan from hardware
+   results and earlier runs from final-tree checks. Update `roadmap.md` only
+   when the next decision or remaining work changes.

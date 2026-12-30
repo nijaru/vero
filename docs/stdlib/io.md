@@ -177,8 +177,13 @@ worker; it does not park a fiber or report scope cancellation.
 `Stdout` and `Stderr` implement `TextSink`, `Write` and `Output` with
 `IoError` as their error type. As with `print`, writes go directly to the OS
 and retry interrupts. They may report `IoError.Write` after accepting a
-prefix. `flush` succeeds without further I/O because there is no Vero
-buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#stdbuffer) to batch small writes.
+prefix. On macOS and Linux, Vero executables ignore `SIGPIPE` so a broken
+pipe can return `IoError.Write`. A [C-hosted library](system.md#stdenv)
+leaves the host's signal disposition unchanged.
+
+`flush` succeeds without further I/O because there is no Vero buffer; it
+does not imply delivery or durability. Use [`std.buffer.Writer`](#writer)
+to batch small writes.
 
 ## `std.query`
 
@@ -302,9 +307,12 @@ second
   capacity directly to the inner writer and copies smaller ones into
   the buffer. The buffer never grows. Success can mean buffered acceptance,
   so a later operation may report an earlier write's failure.
-- `ProgressWrite.write_some` also buffers an offer that fits, and returns
-  its byte count as accepted. Otherwise it drains pending bytes through
-  `write_all_progress`. Short writes advance a view of the buffer.
+- `ProgressWrite.write_some` buffers any offer that fits and returns its
+  byte count as accepted. Unlike `write_all`, this includes a full-capacity
+  offer to an empty buffer. If the offer won't fit, it first drains pending
+  bytes through `write_all_progress`, then forwards offers at least as large
+  as the capacity to the inner `write_some` and buffers smaller ones.
+  During the drain, short writes advance a view of the buffer.
   A complete drain clears it; a stopped drain moves the remaining suffix
   to the front at most once.
   The returned count covers only the current offer; draining previously

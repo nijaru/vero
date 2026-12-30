@@ -51,7 +51,8 @@ impl Specializer<'_> {
         let tr = &self.src.traits[trait_id.0];
         let method = &tr.methods[method_index];
 
-        // 1. Check explicit CheckedImpl blocks in `self.src.impls`.
+        // A matching impl takes precedence over synthesized helpers, even
+        // when it inherits the trait's default method.
         if let Some((impl_id, impl_subst)) = find_matching_impl(
             self.src,
             &empty,
@@ -74,7 +75,6 @@ impl Specializer<'_> {
             unreachable!("checked impl missing required method {}", method.name);
         }
 
-        // 2. Built-in / `@derive` implementations of Equal, Order, Clone.
         let b = self.src.builtins;
         if trait_id == b.partial_order_trait || b.operator(trait_id).is_some() {
             return self.builtin_operator(trait_id, concrete_recv);

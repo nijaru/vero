@@ -7,15 +7,15 @@ description: Use when designing or reviewing Vero syntax, semantics, or standard
 
 Read the [specification](../../../docs/spec/README.md),
 [standard library](../../../docs/stdlib/README.md), and private design records in
-`~/github/nijaru/knowledge/projects/vero/` (`design/constitution.md`,
-`roadmap.md`, `design/README.md`, `research/comparisons.md`). The specification
+`~/github/nijaru/knowledge/projects/vero/` (`constraints.md`,
+`roadmap.md`, `design/constitution.md`, `design/README.md`). The specification
 defines current semantics, not the current compiler's acceptance or a roadmap
 entry.
 
 Keep unsettled proposals and design sketches in
 `~/github/nijaru/knowledge/projects/vero/design/` with `text` fences, labeling
-predicted behavior and costs. Step 5's specification and caller migration
-applies only after adoption.
+predicted behavior and costs. Only migrate the specification and callers after
+adoption.
 
 1. Start with the application and change in the request or active sprint. Write
    the desired caller before consulting current solutions. Compare the same edit
@@ -36,12 +36,9 @@ applies only after adoption.
    state, and exactly-once cleanup. Check indirect calls when relevant. Require
    an interface-level reason for each right granted to another module.
 5. Update the owning contract (`docs/spec/` or `docs/stdlib/`), examples, and
-   expected outcomes together. Run `python3 tests/check_docs.py` for links and
-   `python3 scripts/verify.py --doctests` for
-   [executable examples](../../../tests/README.md#executable-documentation).
-   Mark intentional rejections with `vero,reject`. State the trade-off and
-   remaining qualification gap. For unresolved alternatives record the
-   discriminating case in `knowledge/`, not a second specification.
+   expected outcomes together. Mark [intentional rejections](../../../tests/README.md#executable-documentation)
+   with `vero,reject`. For unresolved alternatives record the discriminating
+   case and missing evidence privately, not a second specification.
 
 For independent review, give reviewers the same pinned program and contracts,
 including uncommitted changes. Verify findings against the actual survivor

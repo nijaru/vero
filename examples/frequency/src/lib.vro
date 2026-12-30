@@ -46,7 +46,7 @@ fn consume(mut counts: Map[Text, int], mut pending: Bytes, bytes: [u8]) -> int !
     for i < bytes.len() {
         let b = bytes[i]
         var next = i + 1
-        # Unicode White_Space includes vertical tab; ASCII whitespace does not.
+        # Unicode White_Space includes vertical tab; is_ascii_whitespace omits it.
         var separator = b.is_ascii_whitespace() or b == 11
         if b >= 128 {
             let width = if b < 224 {

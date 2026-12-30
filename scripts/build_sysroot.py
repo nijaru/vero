@@ -124,8 +124,8 @@ def symbols(nm, path, apple):
 
 
 def compile_runtime(work, asan, qualification):
-    # Build rlibs, not six staticlibs. Keep the compiler's actual member set
-    # and native library list from a single terminal rustc invocation.
+    # Link the component rlibs into one staticlib so the archive members
+    # and native library list come from the same rustc invocation.
     rustc = ["rustc", *FLAGS, "--out-dir", work, "-L", work]
     if qualification:
         rustc.extend(["--cfg", 'feature="qualification"'])

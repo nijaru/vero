@@ -179,7 +179,7 @@ The operations allocate no storage and carry no span loan beyond the call.
 `compute.Tensor[T]` currently owns a one-dimensional host sequence.
 `compute.Tensor.from_span` copies the input elements in order. The tensor
 retains no loan on the input, and construction performs no GPU upload.
-General tensor slicing and tiling are design targets. A GPU block's
+A GPU block’s
 `tabulate` returns a `Tile` that lends read-only access to workgroup
 scratch, not a slice of a `Tensor`.
 
@@ -344,11 +344,19 @@ The [transpose specimen](../../tests/specimens/gpu-transpose/main.vro) explicitl
 after each kernel before reusing its buffers and again before reading the
 host result.
 
-On the experimental CUDA backend, a failed wait does not copy staged data
-into the host destination. The runtime retries synchronization, not the
-operation. If it still cannot confirm that the stream has finished, it
-aborts the process rather than returning access to storage the GPU may
-still be using. This applies to scope cleanup as well as explicit waits.
+On Vulkan and CUDA a failed wait does not copy staged data into the host
+destination. The runtime retries synchronization, not the operation. These
+rules apply to scope cleanup as well as explicit waits:
+
+- Vulkan retries fence timeouts. Device loss ends the wait with an error.
+  For other fence errors, the runtime waits for the queue to become idle
+  or report device loss before releasing resources. Device loss during
+  submission also requires this queue check and returns no handle. The
+  queue check retries resource exhaustion and aborts on unexpected errors.
+- The experimental CUDA backend retries a failed stream synchronization.
+  If it cannot confirm that
+  the stream has finished, it aborts the process rather than returning
+  access to storage the GPU may still be using.
 
 ### GPU tiled transpose
 
@@ -376,17 +384,3 @@ cells. Both `tabulate` and `sync` require workgroup-uniform
 participation. `grid.partition(mut xs)` assigns each element to exactly
 one lane. A lane can receive an empty slice or multiple elements. See
 [direct GPU kernels](../spec/08-concurrency-and-compute.md#direct-gpu-kernels).
-
-### Owned submission and dependent passes
-
-**Design target, not a current API.** Owned submission would return the
-original owners unchanged on refusal and transfer them to the work on
-admission. Completion would return the storage and outcome after the last
-hardware access, including on failure.
-
-An explicit dependency would let a successor use a predecessor's results
-without a host copy or wait between passes. Refusing the successor would
-leave the predecessor handle and completion obligation with the caller.
-If the predecessor failed, work requiring its result would not run. All
-admitted operations that could still access the storage would drain before
-release. For current borrowed submissions, use the explicit waits above.

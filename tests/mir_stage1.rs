@@ -1,4 +1,5 @@
-//! Stage 0–1 MIR foundation, verifier, and hard-fixture qualification tests.
+//! Exercise MIR lowering and specialization, then corrupt verified bodies
+//! to check that the verifier rejects invalid transformations.
 
 mod stage1;
 use vero::backend::llvm;

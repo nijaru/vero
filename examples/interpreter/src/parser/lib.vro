@@ -96,7 +96,7 @@ impl Parser {
         }
         return self.pos != start
     }
-    # Resolve local names to slots. Only the outermost program reads source bytes.
+    # Only top-level loads use source offsets at runtime. Closures use slots.
     fn load(mut self, input: Str, name: Name) -> ! ParseError {
         if self.parameters.is_empty() {
             self.emit(.Global(name.start, name.end))?

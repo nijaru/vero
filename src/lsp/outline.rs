@@ -1,4 +1,4 @@
-//! Syntax-only assistance. Never use outline matches as semantic references.
+//! Syntax-based outlines. Never use outline matches as semantic references.
 use super::*;
 
 struct Item {
@@ -92,8 +92,8 @@ impl Server<'_> {
             return json!([]);
         };
         let mut symbols = items(tree);
-        // Keep rendered trait implementations when checking succeeded. Parentage
-        // and method selections always come from the current syntax.
+        // Navigation can supply rendered impl names even after syntax recovery.
+        // Keep parentage and selection ranges from the current syntax.
         if let Some(program) = analysis.navigation() {
             let implementations: BTreeMap<_, _> = inspect::symbols(program, id)
                 .into_iter()

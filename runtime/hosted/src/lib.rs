@@ -40,9 +40,6 @@ mod file_io {
         fn read(fd: c_int, buf: *mut c_void, len: usize) -> isize;
     }
 
-    // A File slot owns a descriptor: 0 is closed, +(fd+1) is readable,
-    // -(fd+1) is writable. C helpers return 0 on success, 1 on I/O failure
-    // and only initialize out parameters on success.
     pub(super) fn retry<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
         loop {
             match call() {
@@ -52,6 +49,8 @@ mod file_io {
         }
     }
 
+    // A File slot owns a descriptor: 0 is closed, +(fd+1) is readable,
+    // -(fd+1) is writable. Decode only open handles.
     fn fd(handle: i64) -> RawFd {
         (handle.abs() - 1) as RawFd
     }
@@ -104,6 +103,7 @@ mod file_io {
         unsafe { read_into(Input::Stdin, buf, len, out) }
     }
 
+    // Reads return 0 with a byte count on success, 1 with `out` untouched on error.
     unsafe fn read_into(input: Input, buf: *mut u8, len: usize, out: &mut i64) -> i32 {
         if len == 0 {
             *out = 0;
@@ -298,6 +298,8 @@ mod file_io {
         }))
     }
 
+    // EOF succeeds with len = -1. Only a nonnegative length on success
+    // supplies a pointer, borrowed until the next advance or cursor drop.
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __vero_lines_next(
         cursor: &mut LineCursor,

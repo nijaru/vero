@@ -1,7 +1,5 @@
-//! Slice 5 Wave 1A numeric lane: f32/f64 IEEE conversion builtins and
-//! `mul_add`, qualified through the real CLI routes (`vero run`, `vero test`,
-//! `vero check`). Positive witnesses execute natively; intended rejections are
-//! checker-only and never executed.
+//! Exercise numeric conversions, bit preservation and fused `mul_add` through
+//! the CLI. Run valid programs natively and use `vero check` for rejections.
 
 use serde_json::Value;
 use std::fs;

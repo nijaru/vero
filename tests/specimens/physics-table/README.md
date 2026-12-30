@@ -23,7 +23,7 @@ particles.push(Particle { x: 0.0, vx: 0.0 })?
 Growth can invalidate the live column view that the subsequent calls
 use, so this `push` rejects. Once all column views have had their last
 use, the table can grow. The final `push` succeeds because
-`let v = rows.x[0]` copies a scalar, leaving no loan behind.
+`let v = shared.x[0]` copies a scalar, leaving no loan behind.
 
 ## Cost and lowering
 
