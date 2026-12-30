@@ -6,7 +6,7 @@ mod dir_entries;
 use super::file_io::{close_fd, retry};
 use super::runtime_text::{__vero_text_release, Buffer, NativeList, View, bytes, new_buffer};
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CStr, OsStr, OsString, c_char};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::mem::ManuallyDrop;
@@ -381,9 +381,33 @@ unsafe extern "C" fn __vero_env_get_var(p: *const u8, n: usize, out: *mut *mut B
     status((|| {
         let name = unsafe { bytes(p, n) };
         check_env_name(name)?;
-        let text = match std::env::var_os(OsStr::from_bytes(name)) {
-            Some(value) => utf8_buffer(value.into_encoded_bytes())?,
-            None => ptr::null_mut(),
+        unsafe extern "C" {
+            fn getenv(name: *const c_char) -> *const c_char;
+        }
+        // var_os allocates the value infallibly. Keep short keys on the stack
+        // and reserve both longer keys and the result before copying.
+        let mut short = [0u8; 256];
+        let mut long = Vec::new();
+        let key = if name.len() < short.len() {
+            short[..name.len()].copy_from_slice(name);
+            short.as_ptr()
+        } else {
+            long.try_reserve_exact(name.len() + 1)
+                .map_err(|_| Error::Allocation)?;
+            long.extend_from_slice(name);
+            long.push(0);
+            long.as_ptr()
+        };
+        // SAFETY: the key is NUL-terminated. On Darwin and Linux getenv
+        // supports concurrent readers. Vero never mutates the process
+        // environment (Command.env only configures the child). Copy before
+        // leaving this call; foreign code must not race environment mutation.
+        let value = unsafe { getenv(key.cast()) };
+        let text = if value.is_null() {
+            ptr::null_mut()
+        } else {
+            let bytes = unsafe { CStr::from_ptr(value) }.to_bytes();
+            utf8_buffer(copy_bytes(bytes)?)?
         };
         unsafe { out.write(text) };
         Ok(())

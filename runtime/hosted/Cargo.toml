@@ -9,3 +9,7 @@ vero-core = { path = "../core" }
 
 [features]
 qualification = []
+
+[[test]]
+name = "env_refusal"
+harness = false
