@@ -517,13 +517,26 @@ fn read_manifest(
         let entry = package
             .get("entry")
             .map(|value| {
-                relative(dir, string(Some(value), "package.entry")?)
-                    .map_err(|e| at_item(e.hint("Set package.entry to a module directory relative to vero.toml, not a .vro file."), Some(value)))
+                let raw = string(Some(value), "package.entry")?;
+                relative(dir, raw).map_err(|e| {
+                    if let Some(files) = report.build_files.as_deref_mut() {
+                        files.insert(normalize_probe(dir, raw));
+                    }
+                    at_item(
+                        e.hint(
+                            "Set package.entry to a module directory relative to vero.toml, not a .vro file.",
+                        ),
+                        Some(value),
+                    )
+                })
             })
             .transpose()?;
         if let Some(path) = &entry
             && (!path.is_dir() || !path.starts_with(&root) || !owned(path, &root, id))
         {
+            if let Some(files) = report.build_files.as_deref_mut() {
+                files.insert(path.clone());
+            }
             return Err(at_item(
                 error("package.entry must be a module directory inside package.root"),
                 package.get("entry"),

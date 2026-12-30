@@ -525,3 +525,21 @@ fn specimens_roundtrip_in_copies() {
         assert_eq!(before, after, "{name}");
     }
 }
+
+#[test]
+fn contextual_pure_keeps_newline_separator_in_import_group() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let file = dir.path().join("pure_import.vro");
+    fs::write(&file, "import .model.{pure\nother}\n").unwrap();
+    success(invoke(dir.path(), "fmt", &[file.to_str().unwrap()]));
+    let formatted = fs::read_to_string(&file).unwrap();
+    assert!(
+        formatted.contains("pure\n"),
+        "lost separator: {formatted:?}"
+    );
+    success(invoke(
+        dir.path(),
+        "fmt",
+        &["--check", file.to_str().unwrap()],
+    ));
+}

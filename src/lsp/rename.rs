@@ -311,13 +311,62 @@ fn occurrences(
             matches!(reference.target, SourceTarget::StructField(..)),
         )?;
     }
+    if graph.root_package().include_tests {
+        // Production references can resolve differently when test-only declarations
+        // shadow wildcard imports. Compare the exact sites on both sides of the edit.
+        let host = CompilerHost::default();
+        let compile = host.database(SelectionMode::Compile);
+        let mut production = compile
+            .load(
+                &graph.root_package().root,
+                overlays,
+                &mut SourceMap::default(),
+                None,
+            )
+            .ok()?;
+        production.selected = production.root_package().modules.keys().cloned().collect();
+        let files: BTreeSet<_> = production
+            .root_package()
+            .modules
+            .values()
+            .flatten()
+            .collect();
+        let mut shared = sites.clone();
+        shared.retain(|path, spans| {
+            if !files.contains(path) {
+                return false;
+            }
+            spans.retain(|_, span| {
+                !program.tests.iter().any(|test| {
+                    test.span.file == span.file
+                        && test.span.start <= span.start
+                        && span.end <= test.span.end
+                })
+            });
+            !spans.is_empty()
+        });
+        if files.contains(&key.path) {
+            let (_, actual) = occurrences(&compile, &production, overlays, key)?;
+            if shared.len() != actual.len()
+                || shared.iter().any(|(file, spans)| {
+                    actual
+                        .get(file)
+                        .is_none_or(|others| spans.keys().ne(others.keys()))
+                })
+            {
+                return None;
+            }
+        } else if !shared.is_empty() {
+            return None;
+        }
+    }
     Some((sources, sites))
 }
 
 // Field references cover a whole projection, literal, pattern or region.
 // Select only its own label, not a same-named local in the value, or a
 // nested record's label. Shorthand also binds a local: decline that edit.
-fn field_name<'a>(tokens: &'a [Token], name: &str) -> Option<&'a Token> {
+pub(super) fn field_name<'a>(tokens: &'a [Token], name: &str) -> Option<&'a Token> {
     let matches = |token: &Token| matches!(&token.kind,Kind::Ident(id) if id == name);
     if let [.., dot, last] = tokens
         && dot.kind == Kind::Symbol(".")

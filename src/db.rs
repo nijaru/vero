@@ -74,7 +74,11 @@ impl TrackedInputs {
         let Some(parent) = path.parent() else {
             return false;
         };
-        if self.build_files.contains(path) {
+        if self
+            .build_files
+            .iter()
+            .any(|tracked| path.starts_with(tracked))
+        {
             return true;
         }
         let manifest = path.ends_with("vero.toml");

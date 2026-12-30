@@ -658,7 +658,19 @@ impl Server<'_> {
                         let tokens = lexed.entry(reference.span.file).or_insert_with(|| {
                             lexer::lex(&source.text, reference.span.file).unwrap_or_default()
                         });
-                        name_span(tokens, reference.span, name).unwrap_or(reference.span)
+                        if matches!(reference.target, inspect::SourceTarget::StructField(..)) {
+                            let start =
+                                tokens.partition_point(|t| t.span.start < reference.span.start);
+                            let end = tokens.partition_point(|t| t.span.start < reference.span.end);
+                            tokens
+                                .get(start..end)
+                                .and_then(|slice| rename::field_name(slice, name))
+                                .map(|t| t.span)
+                                .or_else(|| name_span(tokens, reference.span, name))
+                                .unwrap_or(reference.span)
+                        } else {
+                            name_span(tokens, reference.span, name).unwrap_or(reference.span)
+                        }
                     }
                     None => reference.span,
                 };
@@ -771,15 +783,27 @@ fn target_identity(
 /// `None` when the position is outside the text or splits a surrogate
 /// pair or a line terminator.
 fn edit_offset(text: &str, line: usize, character: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
     let mut start = 0;
-    let mut rest = text;
     for _ in 0..line {
-        let newline = rest.find('\n')?;
-        start += newline + 1;
-        rest = &rest[newline + 1..];
+        let mut i = start;
+        while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            return None;
+        }
+        start = if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+            i + 2
+        } else {
+            i + 1
+        };
     }
-    let line_text = rest.split('\n').next().unwrap_or(rest);
-    let line_text = line_text.strip_suffix('\r').unwrap_or(line_text);
+    let mut end = start;
+    while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b'\r' {
+        end += 1;
+    }
+    let line_text = &text[start..end];
     let mut units = 0;
     for (index, ch) in line_text.char_indices() {
         if units == character {

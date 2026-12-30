@@ -854,23 +854,12 @@ impl Printer<'_> {
             let gap = &self.text[cursor..end];
             // These tokens require their continuation. In contrast, a break
             // after a transfer or open-ended range may terminate a statement.
-            let required_continuation = prev.is_some_and(|t| {
-                matches!(
-                    word(t),
-                    "@" | ":"
-                        | "="
-                        | "=>"
-                        | "fn"
-                        | "pub"
-                        | "extern"
-                        | "pure"
-                        | "portable"
-                        | "const"
-                        | "struct"
-                        | "view"
-                        | "enum"
-                        | "trait"
-                )
+            let required_continuation = prev.is_some_and(|t| match word(t) {
+                "@" | ":" | "=" | "=>" | "fn" | "pub" | "extern" | "const" | "struct" | "view"
+                | "enum" | "trait" | "portable" => true,
+                // `pure` can also end an import item or a statement.
+                "pure" => matches!(s, "fn" | "own" | "("),
+                _ => false,
             });
             self.gap(
                 gap,

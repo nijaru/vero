@@ -1152,6 +1152,25 @@ fn bare_import_tracks_missing_and_empty_parent_membership() {
 }
 
 #[test]
+fn creating_a_missing_entry_refreshes_an_unrelated_open_module() {
+    use vero::db::{CompilerHost, SelectionMode};
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    write(
+        &root,
+        "vero.toml",
+        "[package]\nname = 'demo'\nentry = './src/bin'\n",
+    );
+    let caller = write(&root, "src/lib.vro", "fn helper() {}\n");
+    let host = CompilerHost::default();
+    let mut db = host.database(SelectionMode::Test);
+    assert!(db.verified_selection(&caller).checked.is_err());
+    let main = write(&root, "src/bin/main.vro", "fn main() {}\n");
+    db.notify_fs_change(&[main]);
+    assert!(db.verified_selection(&caller).checked.is_ok());
+}
+
+#[test]
 fn listed_build_file_invalidates_valid_and_failed_graphs() {
     use vero::db::{CompilerHost, SelectionKey, SelectionMode};
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
@@ -1710,6 +1729,94 @@ fn main() {
         "{report}"
     );
 
+    client.close(&model_uri);
+    client.close(&main_uri);
+    client.finish();
+}
+
+#[test]
+fn lsp_field_references_cr_edits_and_compile_mode_rename() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    write(root, "vero.toml", "[package]\nname = \"app\"\n");
+    write(root, "src/model/lib.vro", "pub fn work() {}\n");
+    let main_src = "import .model.*\nstruct Item { count: int }\nfn read(count: Item) -> int { return count.count }\nfn main() { work(); assert(read(Item { count: 1 }) == 1) }\n";
+    let main_uri = uri(&write(root, "src/main.vro", main_src));
+    let model_uri = uri(&root.join("src/model/lib.vro"));
+    let shadow_uri = uri(&write(root, "src/shadow_test.vro", "fn work() {}\n"));
+
+    let mut client = Client::launch(root);
+    client.open(&main_uri, main_src);
+    assert_eq!(client.diagnostics(&main_uri)["diagnostics"], json!([]));
+    client.open(&model_uri, "pub fn work() {}\n");
+    assert_eq!(client.diagnostics(&model_uri)["diagnostics"], json!([]));
+
+    // Field reference on `count.count` must highlight the `.count` field, not receiver `count`.
+    let refs = client.request(
+        "textDocument/references",
+        json!({
+            "textDocument": { "uri": main_uri },
+            "position": { "line": 1, "character": 14 },
+            "context": { "includeDeclaration": false }
+        }),
+    );
+    let list = refs.as_array().unwrap();
+    assert_eq!(list.len(), 2, "{refs}");
+    assert_eq!(list[0]["range"]["start"]["line"], 2, "{refs}");
+    assert_eq!(
+        list[0]["range"]["start"]["character"],
+        main_src.lines().nth(2).unwrap().rfind("count").unwrap(),
+        "{refs}"
+    );
+
+    // Renaming `model.work` must be declined because `shadow_test.vro` shadows it in test mode.
+    let rename = client.request(
+        "textDocument/rename",
+        json!({
+            "textDocument": { "uri": model_uri },
+            "position": { "line": 0, "character": 7 },
+            "newName": "execute"
+        }),
+    );
+    assert!(rename.is_null(), "rename should be declined: {rename}");
+
+    client.open(&shadow_uri, "fn work() {}\n");
+    assert_eq!(client.diagnostics(&shadow_uri)["diagnostics"], json!([]));
+    let reverse = client.request(
+        "textDocument/rename",
+        json!({
+            "textDocument": {"uri": shadow_uri}, "position": {"line": 0, "character": 4},
+            "newName": "execute"
+        }),
+    );
+    assert!(reverse.is_null(), "test rename edits production: {reverse}");
+    client.close(&shadow_uri);
+
+    // CR-only document accepts incremental line 1 edit.
+    let cr_src = "fn first() {}\rfn second() -> int { return 1 }\r";
+    let cr_uri = uri(&write(root, "src/cr.vro", cr_src));
+    client.open(&cr_uri, cr_src);
+    assert_eq!(client.diagnostics(&cr_uri)["diagnostics"], json!([]));
+    client.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument": { "uri": cr_uri, "version": 2 },
+            "contentChanges": [{
+                "range": {
+                    "start": { "line": 1, "character": 28 },
+                    "end": { "line": 1, "character": 29 }
+                },
+                "text": "true"
+            }]
+        }),
+    );
+    let report = client.diagnostics(&cr_uri);
+    assert!(
+        !report["diagnostics"].as_array().unwrap().is_empty(),
+        "CR-only incremental edit was ignored: {report}"
+    );
+
+    client.close(&cr_uri);
     client.close(&model_uri);
     client.close(&main_uri);
     client.finish();
