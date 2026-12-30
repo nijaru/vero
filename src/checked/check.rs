@@ -365,6 +365,9 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                     if derives(decl, "Zeroable") {
                         checker.checked.zeroable_structs.insert(index);
                     }
+                    if must_use(decl) {
+                        checker.checked.must_use_structs.insert(index);
+                    }
                     checker.checked.structs.push(CheckedStruct {
                         name,
                         is_pub,
@@ -392,6 +395,9 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                     let index = EnumId(checker.checked.enums.len());
                     if derives(decl, "Zeroable") {
                         checker.checked.zeroable_enums.insert(index);
+                    }
+                    if must_use(decl) {
+                        checker.checked.must_use_enums.insert(index);
                     }
                     checker.checked.enums.push(CheckedEnum {
                         name,
@@ -686,6 +692,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                         .predicates
                         .extend_from_slice(&method_env.generics.predicates[signature_predicates..]);
                     let method_index = checker.checked.traits[trait_id.0].methods.len();
+                    if must_use(member) {
+                        checker
+                            .checked
+                            .must_use_trait_methods
+                            .insert((trait_id, method_index));
+                    }
                     let default_body = if f.body.is_some() {
                         let fn_id = checker.reserve_function(member, None, None, base_len);
                         if portable {
@@ -1151,7 +1163,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         let package = graph.package(&module.package);
         let mut exports = Vec::new();
         let mut module_exports = Vec::new();
-        for (name, binding) in checker.public_bindings(path)? {
+        let (bindings, ambiguous_exports) = checker.public_bindings(path)?;
+        for (name, binding) in bindings {
             match binding {
                 Binding::Declaration(id) => exports.push((name, declarations[&id])),
                 Binding::Module(path) => {
@@ -1183,6 +1196,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             files: module.files.clone(),
             exports,
             module_exports,
+            ambiguous_exports,
         });
         if selected.contains(path)
             && (package.name.is_none() || package.entry.as_ref() == Some(path))
@@ -1602,6 +1616,12 @@ fn unsupported(span: Span, feature: &str) -> Diagnostic {
         format!("{feature} is not supported by the checker"),
     )
     .at(span)
+}
+
+fn must_use(decl: &ast::Decl) -> bool {
+    decl.attributes
+        .iter()
+        .any(|a| matches!(a, ast::Attribute::MustUse))
 }
 
 fn derives(decl: &ast::Decl, marker: &str) -> bool {

@@ -19,6 +19,9 @@ impl Checker<'_> {
         impl_generic_count: usize,
     ) -> FnId {
         let id = FnId(self.checked.functions.len());
+        if must_use(decl) {
+            self.checked.must_use_functions.insert(id);
+        }
         self.checked.functions.push(CheckedFunction {
             lending: Default::default(),
             name: decl.name().unwrap().into(),

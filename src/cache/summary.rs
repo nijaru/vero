@@ -426,6 +426,7 @@ impl Facts<'_> {
                 },
                 f.is_pub,
                 f.may_suspend,
+                p.must_use_functions.contains(&id),
                 format!("{:?}", f.boundary),
                 params,
                 ty(&f.call_type()),
@@ -564,6 +565,7 @@ pub(super) fn module_hash(p: &CheckedProgram, module: &CheckedModule) -> String 
                     s.is_debug,
                     s.is_hash,
                     p.zeroable_structs.contains(&StructId(i)),
+                    p.must_use_structs.contains(&StructId(i)),
                 ),
                 fields(&s.fields, &s.generics),
                 regions,
@@ -604,13 +606,18 @@ pub(super) fn module_hash(p: &CheckedProgram, module: &CheckedModule) -> String 
                 e.is_debug,
                 e.is_hash,
                 p.zeroable_enums.contains(&EnumId(i)),
+                p.must_use_enums.contains(&EnumId(i)),
                 variants,
             ))
         })
         .collect::<Vec<_>>();
     let mut defaults = Vec::new();
+    let mut must_use_trait_methods = Vec::new();
     for (i, tr) in p.traits.iter().enumerate().filter(|(_, t)| owns(t.span)) {
         for (slot, method) in tr.methods.iter().enumerate() {
+            if p.must_use_trait_methods.contains(&(TraitId(i), slot)) {
+                must_use_trait_methods.push((&tr.name, &method.name));
+            }
             if let Some(id) = method.default_body {
                 defaults.push((
                     facts.operation(LendingOperation::Method(TraitId(i), slot)),
@@ -620,7 +627,15 @@ pub(super) fn module_hash(p: &CheckedProgram, module: &CheckedModule) -> String 
         }
     }
     digest(&(
-        providers, functions, constants, opaques, structs, enums, defaults,
+        providers,
+        functions,
+        constants,
+        opaques,
+        structs,
+        enums,
+        defaults,
+        must_use_trait_methods,
+        &module.ambiguous_exports,
     ))
 }
 

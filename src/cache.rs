@@ -100,6 +100,22 @@ pub(crate) fn digest(value: &impl Serialize) -> String {
     sha256_hex(&serde_json::to_vec(value).expect("cache input is serializable"))
 }
 
+fn graph_paths_utf8(graph: &PackageGraph) -> bool {
+    let ok = |p: &Path| p.to_str().is_some();
+    ok(&graph.root)
+        && graph.selected.iter().all(|p| ok(p))
+        && graph.packages.values().all(|pkg| {
+            ok(&pkg.id)
+                && ok(&pkg.root)
+                && pkg.entry.as_ref().is_none_or(|p| ok(p))
+                && pkg.dependencies.values().all(|p| ok(p))
+                && pkg
+                    .modules
+                    .iter()
+                    .all(|(m, files)| ok(m) && files.iter().all(|f| ok(f)))
+        })
+}
+
 pub struct Cache<'a> {
     graph: &'a PackageGraph,
     target: Target<'a>,
@@ -112,7 +128,7 @@ pub struct Cache<'a> {
 
 impl<'a> Cache<'a> {
     pub fn open(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
-        if !enabled() {
+        if !enabled() || !graph_paths_utf8(graph) {
             return None;
         }
         let version = graph.root.parent()?.join(".vero-cache/v1");

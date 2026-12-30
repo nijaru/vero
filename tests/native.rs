@@ -48,6 +48,50 @@ fn silent_success(output: Output) {
     );
 }
 
+#[test]
+fn relative_library_search_paths_follow_the_invocation_directory() {
+    let directory = temp();
+    let root = directory.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'probe'\nentry = 'src'\n[ffi]\nlinks = ['verovalue']\n",
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"
+extern "C" fn verovalue() -> i64
+fn main() -> i64 { unsafe { return verovalue() } }
+"#,
+    );
+    for value in [31, 32] {
+        let cwd = root.join(value.to_string());
+        let lib = cwd.join("lib");
+        write(
+            &lib,
+            "value.c",
+            &format!("long long verovalue(void) {{ return {value}; }}"),
+        );
+        silent_success(output(
+            Command::new("cc").current_dir(&lib).args(["-c", "value.c"]),
+        ));
+        silent_success(output(Command::new("ar").current_dir(&lib).args([
+            "rcs",
+            "libverovalue.a",
+            "value.o",
+        ])));
+        for args in [&["run"][..], &["run", "--no-cache"]] {
+            let result = output(
+                vero(&cwd, args)
+                    .env("LIBRARY_PATH", "lib")
+                    .env_remove("VERO_NO_CACHE"),
+            );
+            expect_code(&result, value);
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn native_cache_tracks_macos_deployment_target() {

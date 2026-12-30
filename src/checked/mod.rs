@@ -257,6 +257,11 @@ pub struct CheckedProgram {
     /// Nominal declarations whose defining modules opt in to zero initialization.
     pub(crate) zeroable_structs: std::collections::BTreeSet<StructId>,
     pub(crate) zeroable_enums: std::collections::BTreeSet<EnumId>,
+    /// Declarations annotated with `@must_use`.
+    pub(crate) must_use_functions: std::collections::BTreeSet<FnId>,
+    pub(crate) must_use_structs: std::collections::BTreeSet<StructId>,
+    pub(crate) must_use_enums: std::collections::BTreeSet<EnumId>,
+    pub(crate) must_use_trait_methods: std::collections::BTreeSet<(TraitId, usize)>,
     /// Array index operands proved in bounds by checking, not by lowering.
     pub(crate) proven_indexes: std::collections::BTreeSet<ExprId>,
     pub builtins: Builtins,
@@ -338,6 +343,7 @@ pub struct CheckedModule {
     pub files: Vec<FileId>,
     pub exports: Vec<(String, Declaration)>,
     pub(crate) module_exports: Vec<(String, Option<PathBuf>, String)>,
+    pub(crate) ambiguous_exports: std::collections::BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]

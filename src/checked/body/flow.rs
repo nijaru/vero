@@ -197,40 +197,15 @@ impl Body<'_, '_> {
 
     pub(super) fn check_must_use(&self, expr: &CheckedExpr) -> Result<()> {
         let program = self.program();
-        let marked = |span: Span| {
-            let Some(file) = self.checker.hir.files.get(&span.file) else {
-                return false;
-            };
-            // Checked headers retain their declaration spans, including impl members.
-            let mut declarations = file.declarations.as_slice();
-            loop {
-                let index = declarations.partition_point(|d| d.span.end <= span.start);
-                let Some(decl) = declarations.get(index) else {
-                    return false;
-                };
-                if decl.span == span {
-                    return decl
-                        .attributes
-                        .iter()
-                        .any(|a| matches!(a, ast::Attribute::MustUse));
-                }
-                match &decl.kind {
-                    DeclKind::Impl { members, .. } | DeclKind::Trait { members, .. } => {
-                        declarations = members
-                    }
-                    _ => return false,
-                }
-            }
-        };
         let required = match &expr.ty {
             Type::Result { .. } => true,
-            Type::Struct(id, _) => marked(program.structs[id.0].span),
-            Type::Enum(id, _) => marked(program.enums[id.0].span),
+            Type::Struct(id, _) => program.must_use_structs.contains(id),
+            Type::Enum(id, _) => program.must_use_enums.contains(id),
             _ => false,
         } || match &expr.kind {
-            C::Call(CallTarget::Function(id, _), _) => marked(program.functions[id.0].span),
+            C::Call(CallTarget::Function(id, _), _) => program.must_use_functions.contains(id),
             C::Call(CallTarget::Callable { callee, .. }, _) => {
-                matches!(callee.kind, C::FunctionAddress(id, _) if marked(program.functions[id.0].span))
+                matches!(callee.kind, C::FunctionAddress(id, _) if program.must_use_functions.contains(&id))
             }
             C::Call(
                 CallTarget::DynMethod {
@@ -239,7 +214,9 @@ impl Body<'_, '_> {
                     ..
                 },
                 _,
-            ) => marked(program.traits[trait_id.0].methods[*method_index].span),
+            ) => program
+                .must_use_trait_methods
+                .contains(&(*trait_id, *method_index)),
             C::Call(
                 CallTarget::TraitMethod {
                     trait_id,
@@ -251,7 +228,9 @@ impl Body<'_, '_> {
                 _,
             ) => {
                 let method = &program.traits[trait_id.0].methods[*method_index];
-                marked(method.span)
+                program
+                    .must_use_trait_methods
+                    .contains(&(*trait_id, *method_index))
                     || types::find_matching_impl(
                         program,
                         &self.env.generics,
@@ -261,7 +240,7 @@ impl Body<'_, '_> {
                     )
                     .is_some_and(|(id, _)| {
                         program.impls[id.0].methods.iter().any(|(name, id)| {
-                            *name == method.name && marked(program.functions[id.0].span)
+                            *name == method.name && program.must_use_functions.contains(id)
                         })
                     })
             }

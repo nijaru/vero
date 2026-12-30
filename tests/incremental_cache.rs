@@ -779,3 +779,103 @@ fn main() { let _ = Guard {} }
     fs::write(&dep, helper_src.replace("{ noop() }", "{ wait() }")).unwrap();
     same_diagnostic(root, &["check"], &main, "V1010");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_module_path_reports_the_same_error_with_or_without_the_cache() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let app = dir.path();
+    write(app, "vero.toml", "[package]\nname = 'app'\n");
+    write(app, "src/main.vro", "fn main() {}\n");
+    let module = app
+        .join("src")
+        .join(std::ffi::OsStr::from_bytes(b"module-\xff"));
+    write(&module, "lib.vro", "pub fn work() {}\n");
+    let cached = vero(app, &["check", "--all"]);
+    let fresh = vero(app, &["check", "--all", "--no-cache"]);
+    assert_eq!(cached.status.code(), Some(1), "{cached:?}");
+    assert_eq!(cached.stderr, fresh.stderr);
+    assert!(
+        String::from_utf8_lossy(&cached.stderr).contains("V0002"),
+        "{cached:?}"
+    );
+}
+
+#[test]
+fn dependency_must_use_changes_invalidate_cached_check() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let lib = dir.path().join("lib");
+    let app = dir.path().join("app");
+    write(&lib, "vero.toml", "[package]\nname = \"lib\"\n");
+    let lib_src = write(
+        &lib,
+        "src/lib.vro",
+        "pub fn request() -> int { return 7 }\n",
+    );
+    write(
+        &app,
+        "vero.toml",
+        "[package]\nname = \"app\"\n\n[dependencies]\nlib = { path = \"../lib\" }\n",
+    );
+    let main = write(
+        &app,
+        "src/main.vro",
+        "import lib.request\nfn main() {\n    request()\n    assert(true)\n}\n",
+    );
+    success(&app, &["check"]);
+    fs::write(
+        &lib_src,
+        "@must_use\npub fn request() -> int { return 7 }\n",
+    )
+    .unwrap();
+    same_diagnostic(&app, &["check"], &main, "V1010");
+
+    let api = "pub struct Job {}\npub trait Inspect {\n    fn score(self) -> int\n}\nimpl Inspect for Job { fn score(self) { return 9 } }\n";
+    fs::write(&lib_src, api).unwrap();
+    let caller = "import lib.{Job, Inspect}\nfn main() { Job {}.score(); assert(true) }\n";
+    fs::write(&main, caller).unwrap();
+    success(&app, &["check"]);
+    fs::write(
+        &lib_src,
+        api.replace("    fn score", "    @must_use\n    fn score"),
+    )
+    .unwrap();
+    same_diagnostic(&app, &["check"], &main, "V1010");
+    fs::write(&lib_src, api).unwrap();
+    success(&app, &["check"]);
+    success(&app, &["check", "--no-cache"]);
+    fs::write(
+        &lib_src,
+        api.replace("    fn score", "    @must_use\n    fn score"),
+    )
+    .unwrap();
+    fs::write(&main, caller.replace("Job {}", "let _ = Job {}")).unwrap();
+    success(&app, &["check"]);
+    success(&app, &["check", "--no-cache"]);
+}
+
+#[test]
+fn wildcard_ambiguity_invalidates_cached_check() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let lib = dir.path().join("lib");
+    let app = dir.path().join("app");
+    write(&lib, "vero.toml", "[package]\nname = \"lib\"\n");
+    write(&lib, "src/a/lib.vro", "pub fn pick() {}\n");
+    write(&lib, "src/b/lib.vro", "pub fn pick() {}\n");
+    let facade = write(&lib, "src/lib.vro", "import .a\nimport .b\n");
+    write(
+        &app,
+        "vero.toml",
+        "[package]\nname = \"app\"\n\n[dependencies]\nlib = { path = \"../lib\" }\n",
+    );
+    write(&app, "src/local/lib.vro", "pub fn pick() {}\n");
+    let main = write(
+        &app,
+        "src/main.vro",
+        "import lib.*\nimport .local.*\nfn main() { pick() }\n",
+    );
+    success(&app, &["check"]);
+    fs::write(&facade, "pub import .a.*\npub import .b.*\n").unwrap();
+    same_diagnostic(&app, &["check"], &main, "V0404");
+}

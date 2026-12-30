@@ -673,6 +673,24 @@ fn parse_direct_linker_probe(stderr: &str, probe_input: &str) -> Option<DirectLi
     })
 }
 
+// Relative (including empty) search entries depend on the invocation
+// directory. Avoid invalidating ordinary absolute-path builds across cwd.
+fn search_base(names: &[&str]) -> Option<Vec<u8>> {
+    if names.iter().any(|name| {
+        std::env::var_os(name)
+            .is_some_and(|val| std::env::split_paths(&val).any(|p| p.is_relative()))
+    }) {
+        Some(
+            std::env::current_dir()
+                .ok()?
+                .into_os_string()
+                .into_encoded_bytes(),
+        )
+    } else {
+        Some(Vec::new())
+    }
+}
+
 fn direct_linker_cache_record(clang_cmd: &Command, triple: &str) -> Option<(PathBuf, String)> {
     if !crate::cache::enabled() {
         return None;
@@ -685,6 +703,7 @@ fn direct_linker_cache_record(clang_cmd: &Command, triple: &str) -> Option<(Path
         std::env::var_os("DEVELOPER_DIR"),
         std::env::var_os("MACOSX_DEPLOYMENT_TARGET"),
         std::env::var_os("LIBRARY_PATH"),
+        search_base(&["LIBRARY_PATH"])?,
     );
     let encoded = serde_json::to_vec(&key_material).ok()?;
     let hash = sha256_hex16(&encoded);
@@ -1246,7 +1265,14 @@ pub(crate) fn native_cache_inputs(
         "C_INCLUDE_PATH",
     ]
     .map(|name| std::env::var_os(name).map(|value| value.as_encoded_bytes().to_vec()));
-    Some((manifest, tools, env, compiler.program_opt, compiler.o2_mode))
+    Some((
+        manifest,
+        tools,
+        env,
+        search_base(&["LIBRARY_PATH", "CPATH", "C_INCLUDE_PATH"])?,
+        compiler.program_opt,
+        compiler.o2_mode,
+    ))
 }
 
 fn native_error(message: impl Into<String>) -> Diagnostic {

@@ -10,6 +10,7 @@ pub const PRELUDE_TYPES: &[&str] = &[
     "NumericError",
 ];
 
+type PublicBindings = (Vec<(String, Binding)>, BTreeSet<String>);
 type Entry = (&'static str, Declaration);
 
 fn collections(b: Builtins) -> impl Iterator<Item = Entry> {
@@ -261,7 +262,7 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn public_bindings(&self, root: &std::path::Path) -> Result<Vec<(String, Binding)>> {
+    pub(super) fn public_bindings(&self, root: &std::path::Path) -> Result<PublicBindings> {
         let mut names = BTreeSet::new();
         let mut visited = BTreeSet::new();
         let mut pending = vec![root];
@@ -277,7 +278,7 @@ impl Checker<'_> {
             }));
         }
         let Some(&file) = self.hir.modules[root].files.first() else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), BTreeSet::new()));
         };
         let site = Span {
             file,
@@ -285,15 +286,20 @@ impl Checker<'_> {
             end: 0,
         };
         let mut exports = Vec::new();
+        let mut ambiguous = BTreeSet::new();
         for name in names {
             match self.hir.public_member(root, name, site) {
                 Ok(Some(binding)) => exports.push((name.clone(), binding)),
-                // Wildcard ambiguity is diagnosed when a source use resolves it.
-                Err(error) if error.code != "V0404" => return Err(error),
-                _ => {}
+                // Wildcard ambiguity is diagnosed when a source use resolves it,
+                // but still changes the module's public export surface for caching.
+                Err(error) if error.code == "V0404" => {
+                    ambiguous.insert(name.clone());
+                }
+                Err(error) => return Err(error),
+                Ok(None) => {}
             }
         }
-        Ok(exports)
+        Ok((exports, ambiguous))
     }
 
     pub(in crate::checked) fn module(&self, file: FileId) -> &std::path::Path {
