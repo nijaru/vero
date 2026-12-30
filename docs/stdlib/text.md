@@ -88,7 +88,7 @@ the number of input bytes. Both `lines` and `split` follow the [scoped iteration
 
 ```vero
 fn find_bytes(self, needle: [u8], reverse: bool = false) -> int?
-fn count_byte(self, target: u8) -> int
+fn count(self, target: u8) -> int
 fn starts_with(self, prefix: [u8]) -> bool
 fn ends_with(self, suffix: [u8]) -> bool
 fn strip_prefix(self, prefix: [u8]) -> Option[view [u8]] from self
@@ -98,9 +98,9 @@ fn split(self, sep: u8) -> opaque Cursor[view [u8]] from self
 fn split_once(self, sep: u8, reverse: bool = false) -> (view [u8], view [u8])? from self
 ```
 
-`count_byte` counts occurrences of one byte in a linear scan without
+`count` counts occurrences of one byte in a linear scan without
 allocating. It returns zero for an empty span and treats NUL like any other
-byte. For example, `data.count_byte(b'\n')` counts LF delimiters, not an
+byte. For example, `data.count(b'\n')` counts LF delimiters, not an
 unterminated final line.
 
 `view [u8].find_bytes`, `starts_with`, `ends_with`, `strip_prefix`, and

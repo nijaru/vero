@@ -53,7 +53,7 @@ impl u8 {
 }
 
 impl view [u8] {
-    pub fn count_byte(self, target: u8) -> int {
+    pub fn count(self, target: u8) -> int {
         let (groups, tail) = self.simd_chunks.[16]()
         let needle = Simd.[u8, 16].splat(target)
         var matches = 0
