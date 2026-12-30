@@ -25,7 +25,7 @@ impl Checker<'_> {
                 "alloc_recover",
                 AllocRecover,
                 Some("T"),
-                vec![("self", Read, Type::Arena), ("v", Take, elem.clone())],
+                vec![("self", Read, Type::Arena), ("value", Take, elem.clone())],
                 owner.clone(),
                 Some(self.allocation_refusal(elem.clone())),
                 vec![DependencySource::broad(0)],
@@ -53,7 +53,7 @@ impl Checker<'_> {
         }
         let mut f = io::io_function(
             "alloc",
-            io::params(&[("self", Read, Type::Arena), ("v", Take, elem)]),
+            io::params(&[("self", Read, Type::Arena), ("value", Take, elem)]),
             owner,
             Some(error),
         );
@@ -62,7 +62,7 @@ impl Checker<'_> {
         f.generics = io::binder("T", vec![io::trait_ref(b.storable_trait)]);
         self.check_io_body(
             &mut f,
-            "fn body() { return self.alloc_recover(take v) catch (err, _) => fail err }",
+            "fn body() { return self.alloc_recover(take value) catch (err, _) => fail err }",
         );
         self.push_io_function(f);
     }

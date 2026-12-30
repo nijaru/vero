@@ -24,8 +24,8 @@ when the [interface permits it](../spec/06-callables-and-erasure.md).
 `std.collections.Box` names the same type.
 
 ```vero
-fn Box.new(take v: T) -> Box[T] ! AllocationError
-fn Box.new_recover(take v: T) -> Box[T] ! (AllocationError, T)
+fn Box.new(take value: T) -> Box[T] ! AllocationError
+fn Box.new_recover(take value: T) -> Box[T] ! (AllocationError, T)
 accessor always inspect(self) -> read T
 ```
 
@@ -41,6 +41,8 @@ For a concrete box, `with value = b.inspect()` borrows the payload as
 immutable storage without allocating a box.
 
 ### Raw pointer operations
+
+Pass arguments to raw pointer methods positionally.
 
 ```vero
 fn Ptr.null() -> Ptr[T]
@@ -58,7 +60,7 @@ Casts and `as_ptr` preserve address and provenance, including null.
 ```vero
 unsafe fn Ptr.read_volatile(self) -> T
 unsafe fn MutPtr.read_volatile(self) -> T
-unsafe fn MutPtr.write_volatile(self, v: T) -> void
+unsafe fn MutPtr.write_volatile(self, value: T) -> void
 ```
 
 Volatile reads and writes dereference the pointer. They require `T: Copy`,
@@ -94,8 +96,8 @@ guarantees initialized, immutable storage for the entire program under the
 
 ```vero
 fn new(capacity: int) -> Arena ! AllocationError
-fn alloc[T](self, take v: T) -> ArenaVal[T] ! AllocationError from self
-fn alloc_recover[T](self, take v: T) -> ArenaVal[T] ! (AllocationError, T) from self
+fn alloc[T](self, take value: T) -> ArenaVal[T] ! AllocationError from self
+fn alloc_recover[T](self, take value: T) -> ArenaVal[T] ! (AllocationError, T) from self
 fn reset(mut self) -> void
 ```
 

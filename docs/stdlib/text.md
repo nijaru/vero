@@ -87,7 +87,7 @@ the number of input bytes. Both `lines` and `split` follow the [scoped iteration
 `view [u8]` provides matching byte-oriented views without UTF-8 validation:
 
 ```vero
-fn find_bytes(self, needle: [u8], reverse: bool = false) -> int?
+fn find(self, needle: [u8], reverse: bool = false) -> int?
 fn count(self, target: u8) -> int
 fn starts_with(self, prefix: [u8]) -> bool
 fn ends_with(self, suffix: [u8]) -> bool
@@ -103,7 +103,7 @@ allocating. It returns zero for an empty span and treats NUL like any other
 byte. For example, `data.count(b'\n')` counts LF delimiters, not an
 unterminated final line.
 
-`view [u8].find_bytes`, `starts_with`, `ends_with`, `strip_prefix`, and
+`view [u8].find`, `starts_with`, `ends_with`, `strip_prefix`, and
 `strip_suffix` mirror the `Str` operations on raw byte spans in linear time
 without UTF-8 validation. `view [u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
 `view [u8].split` visits `k + 1` byte spans around `sep`, and

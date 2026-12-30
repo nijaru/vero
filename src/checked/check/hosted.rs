@@ -200,29 +200,29 @@ impl Checker<'_> {
                 command.clone(),
             ),
             (
-                "arg",
+                "add_arg",
                 CommandArg,
                 params(&[("self", Mut, command.clone()), ("arg", Read, Type::Str)]),
                 Type::Void,
             ),
             (
-                "env",
+                "set_env",
                 CommandArg,
                 params(&[
                     ("self", Mut, command.clone()),
                     ("key", Read, Type::Str),
-                    ("val", Read, Type::Str),
+                    ("value", Read, Type::Str),
                 ]),
                 Type::Void,
             ),
             (
-                "cwd",
+                "set_working_dir",
                 CommandArg,
                 params(&[("self", Mut, command.clone()), ("dir", Read, Type::Str)]),
                 Type::Void,
             ),
             (
-                "stdin_bytes",
+                "set_stdin",
                 CommandArg,
                 params(&[
                     ("self", Mut, command.clone()),
@@ -235,7 +235,7 @@ impl Checker<'_> {
                 Type::Void,
             ),
             (
-                "status",
+                "run",
                 CommandOutput,
                 params(&[
                     ("self", Read, command.clone()),
@@ -244,7 +244,7 @@ impl Checker<'_> {
                 Type::I32,
             ),
             (
-                "output",
+                "capture",
                 CommandOutput,
                 params(&[
                     ("self", Read, command.clone()),
@@ -261,9 +261,9 @@ impl Checker<'_> {
                 None,
             );
             match name {
-                "output" => self.host_int_defaults(id, &[None, Some(67_108_864), Some(30_000)]),
-                "status" => self.host_int_defaults(id, &[None, Some(30_000)]),
-                "cwd" | "arg" => self.primitive_flag(id, name == "cwd"),
+                "capture" => self.host_int_defaults(id, &[None, Some(67_108_864), Some(30_000)]),
+                "run" => self.host_int_defaults(id, &[None, Some(30_000)]),
+                "set_working_dir" | "add_arg" => self.primitive_flag(id, name == "set_working_dir"),
                 _ => {}
             }
         }

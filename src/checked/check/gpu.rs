@@ -245,7 +245,7 @@ impl Checker<'_> {
             Read,
             0,
             transfer_copy.clone(),
-            vec![("n", Read, Type::Int), ("val", Read, t.clone())],
+            vec![("n", Read, Type::Int), ("value", Read, t.clone())],
             buffer.clone(),
             failure.clone(),
             vec![],

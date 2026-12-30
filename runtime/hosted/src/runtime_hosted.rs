@@ -400,7 +400,7 @@ unsafe extern "C" fn __vero_env_get_var(p: *const u8, n: usize, out: *mut *mut B
         };
         // SAFETY: the key is NUL-terminated. On Darwin and Linux getenv
         // supports concurrent readers. Vero never mutates the process
-        // environment (Command.env only configures the child). Copy before
+        // environment (Command.set_env only configures the child). Copy before
         // leaving this call; foreign code must not race environment mutation.
         let value = unsafe { getenv(key.cast()) };
         let text = if value.is_null() {

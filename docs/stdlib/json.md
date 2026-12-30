@@ -170,10 +170,10 @@ pub enum WriteError[E] { State, Depth, NonFinite, Sink(E) }
 # view struct json.Writer[S] for S: TextSink
 fn new(mut sink: S) -> Self from sink
 fn null(mut self) -> ! WriteError[S.Error]
-fn boolean(mut self, v: bool) -> ! WriteError[S.Error]
-fn integer(mut self, v: int) -> ! WriteError[S.Error]
-fn float(mut self, v: f64) -> ! WriteError[S.Error]
-fn str(mut self, v: Str) -> ! WriteError[S.Error]
+fn boolean(mut self, value: bool) -> ! WriteError[S.Error]
+fn integer(mut self, value: int) -> ! WriteError[S.Error]
+fn float(mut self, value: f64) -> ! WriteError[S.Error]
+fn str(mut self, value: Str) -> ! WriteError[S.Error]
 fn begin_array(mut self) -> ! WriteError[S.Error]
 fn end_array(mut self) -> ! WriteError[S.Error]
 fn begin_object(mut self) -> ! WriteError[S.Error]

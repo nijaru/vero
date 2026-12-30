@@ -502,7 +502,7 @@ kernel[gpu] fn bump(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[u8]) {
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
     let other = gpu.open()?
-    var data = d.allocate_filled.[u8](3, 9)?
+    var data = d.allocate_filled.[u8](3, value: 9)?
     var empty = d.allocate_zeroed.[u8](0)?
     var xs = mut data.span()
     match d.submit(reject_overflow, gpu.linear(1), mut xs) {

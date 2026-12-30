@@ -286,7 +286,7 @@ fn tiled[const R: int, const C: int](groups: (int, int)) -> Launch[R, C]
 
 fn upload[T: Transfer + Copy](self, input: [T]) -> DeviceBuffer[T] ! Error
 fn allocate_zeroed[T: Zeroable](self, n: int) -> DeviceBuffer[T] ! Error
-fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
+fn allocate_filled[T: Transfer + Copy](self, n: int, value: T) -> DeviceBuffer[T] ! Error
 fn span(self) -> DeviceSpan[T] from self
 fn len(self) -> int
 ```

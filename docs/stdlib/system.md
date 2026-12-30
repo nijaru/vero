@@ -167,12 +167,12 @@ nonzero exit status is preserved.
 ```vero
 # Command methods
 fn new(program: Str, args: [Str]) -> Command ! IoError
-fn arg(mut self, arg: Str) -> void ! IoError
-fn env(mut self, key: Str, val: Str) -> void ! IoError
-fn cwd(mut self, dir: Str) -> void ! IoError
-fn stdin_bytes(mut self, input: [u8]) -> void ! IoError
-fn status(self, timeout_ms: int = 30000) -> i32 ! IoError
-fn output(self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
+fn add_arg(mut self, arg: Str) -> void ! IoError
+fn set_env(mut self, key: Str, value: Str) -> void ! IoError
+fn set_working_dir(mut self, dir: Str) -> void ! IoError
+fn set_stdin(mut self, input: [u8]) -> void ! IoError
+fn run(self, timeout_ms: int = 30000) -> i32 ! IoError
+fn capture(self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
 fn stream(self, visit: (OutputChannel, view [u8]) -> Result[Control, IoError], timeout_ms: int = 30000) -> Option[i32] ! IoError
 
 pub enum OutputChannel { Stdout, Stderr }
@@ -184,11 +184,11 @@ fn exit(code: i32) -> never
 
 `Command.new("/usr/bin/printf", ["%s", "a b"])?` copies the program
 and two arguments without splitting words or invoking a shell. Pass
-`[]` for no arguments. `arg` appends one more. `env` overrides one
-inherited variable and `cwd` sets the child's working directory. Neither
+`[]` for no arguments. `add_arg` appends one more. `set_env` overrides one
+inherited variable and `set_working_dir` sets the child's working directory. Neither
 changes the parent. For a program without a slash, lookup uses `PATH`.
-`stdin_bytes` copies arbitrary bytes for replay on each run. The last
-successful setting wins, per key for `env`.
+`set_stdin` copies arbitrary bytes for replay on each run. The last
+successful setting wins, per key for `set_env`.
 
 Construction and setters validate and copy their inputs before returning.
 An empty or NUL-containing program or working directory reports
@@ -200,19 +200,21 @@ buffer before spawning and reports `IoError.Allocation` on refusal.
 The host process library copies configuration again at launch; its
 internal allocations are outside this refusal guarantee.
 
-All three run methods borrow the configuration for reading. A stream
-visitor cannot change the command when its input is in use.
+Each call to `run`, `capture` or `stream` starts a new process, borrowing
+the configuration for reading. To get both output and status from one
+run, call `let result = cmd.capture()?` and read `result.stdout`,
+`result.stderr` and `result.status`. A stream visitor cannot change
+the command while it is in use.
 
-`status` inherits stdout and stderr and returns the exit status without
-capturing output. By default
-`status` also inherits stdin; `output` and `stream` use the null device.
+`run` inherits stdout and stderr and returns the exit status. By default
+`run` also inherits stdin; `capture` and `stream` use the null device.
 With configured input all three write to a pipe and close it after the last
 byte, immediately for empty input. Input writes share the deadline and are
 polled alongside captured output so a full pipe cannot prevent draining
 another. Early pipe closure can return `BrokenPipe`. Subprocess I/O blocks
 the calling worker without fiber parking or cancellation.
 
-`output` collects arbitrary bytes into two owned buffers. `max_bytes` limits
+`capture` collects arbitrary bytes into two owned buffers. `max_bytes` limits
 their combined length: exactly the limit is allowed; one more byte returns
 `IoError.TooLarge`. A zero byte limit allows only empty output. Dropping
 `ProcessOutput` releases the buffers it still owns. `success` tests for

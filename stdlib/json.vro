@@ -516,24 +516,24 @@ impl[S: TextSink] Writer[S] {
         self.value()?
         self.emit("null")?
     }
-    pub fn boolean(mut self, v: bool) -> ! WriteError[S.Error] {
+    pub fn boolean(mut self, value: bool) -> ! WriteError[S.Error] {
         self.value()?
-        self.emit(v)?
+        self.emit(value)?
     }
-    pub fn integer(mut self, v: int) -> ! WriteError[S.Error] {
+    pub fn integer(mut self, value: int) -> ! WriteError[S.Error] {
         self.value()?
-        self.emit(v)?
+        self.emit(value)?
     }
-    pub fn float(mut self, v: f64) -> ! WriteError[S.Error] {
-        if not v.is_finite() {
+    pub fn float(mut self, value: f64) -> ! WriteError[S.Error] {
+        if not value.is_finite() {
             fail .NonFinite
         }
         self.value()?
-        self.emit(v)?
+        self.emit(value)?
     }
-    pub fn str(mut self, v: Str) -> ! WriteError[S.Error] {
+    pub fn str(mut self, value: Str) -> ! WriteError[S.Error] {
         self.value()?
-        self.quoted(v)?
+        self.quoted(value)?
     }
     pub fn key(mut self, name: Str) -> ! WriteError[S.Error] {
         if self.failed or not self.in_object() or self.after_key {

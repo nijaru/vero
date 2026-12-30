@@ -228,9 +228,9 @@ fn main() -> ! IoError {
     assert(v.str() == "available")
     assert(not env.current_dir()?.is_empty() and not env.temp_dir()?.is_empty())
     var cmd = Command.new("/bin/sh", [])?
-    cmd.arg("-c")?
-    cmd.arg("printf abc")?
-    let out = cmd.output()?
+    cmd.add_arg("-c")?
+    cmd.add_arg("printf abc")?
+    let out = cmd.capture()?
     assert(out.stdout[..] == b"abc" and out.status == 0)
     var count = 0
     let status = cmd.stream(|channel, chunk| { count += chunk.len(); return Ok(.More) })?
@@ -250,9 +250,9 @@ fn main() -> ! Cancelled {
     sleep(Duration.ns(1))?
     sleep_until(end)?
     assert(start.elapsed().as_ms() >= 1 and end.duration_since(start).as_ns() == 1000000)
-    let a = Atomic.new(2)
-    a.store(3)
-    assert(a.fetch_add(4) == 3 and a.fetch_sub(1) == 7)
+    let a = Atomic.new(value: 2)
+    a.store(value: 3)
+    assert(a.fetch_add(value: 4) == 3 and a.fetch_sub(1) == 7)
     assert(a.swap(8) == 6)
     let Ok(previous) = a.compare_exchange(8, 9) else { trap() }
     assert(previous == 8 and a.load() == 9)

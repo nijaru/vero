@@ -1357,9 +1357,9 @@ mod hosted {
 
     fn add_args(mut cmd: Command) -> ! IoError {
         let flag = text("-c") catch _ => trap()
-        cmd.arg(arg: flag)?
+        cmd.add_arg(arg: flag)?
         let script = text("if read x; then exit 90; fi; head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2; printf '\\377'; printf '\\376' >&2; exit 23") catch _ => trap()
-        cmd.arg(script)?
+        cmd.add_arg(script)?
     }
 
     fn verify_child() -> void ! IoError {
@@ -1368,7 +1368,7 @@ mod hosted {
         drop(take program)
         add_args(mut cmd)?
         for _ in 0..2 {
-            let result: ProcessOutput = cmd.output()?
+            let result: ProcessOutput = cmd.capture()?
             assert(result.status == 23 and not result.success())
             assert(result.stdout.len() == 131073 and result.stderr.len() == 131073)
             assert(result.stdout[0] == 0 and result.stdout[131072] == 255)
@@ -1376,26 +1376,26 @@ mod hosted {
         }
         drop(take cmd)
         var printf = Command.new("/usr/bin/printf", ["%s", "a b; $PWD"])?
-        let literal = printf.output()?
+        let literal = printf.capture()?
         let out = Str.try_from_bytes(literal.stdout) catch _ => ""
         assert(literal.success() and out == "a b; $PWD" and literal.stderr.is_empty())
         let signalled = Command.new("/bin/sh", ["-c", "kill -TERM $$"])?
-        let signal = signalled.output()?
+        let signal = signalled.capture()?
         assert(signal.status == 143 and not signal.success())
         # Use a controlled lookup miss. Under Rosetta an absent absolute
         # path can start the emulator, which itself exits with status 127.
         var absent = Command.new("no-such-executable-for-vero", [])?
-        absent.env("PATH", ".")?
-        let Err(.Open) = absent.output() else { assert(false); return }
+        absent.set_env("PATH", ".")?
+        let Err(.Open) = absent.capture() else { assert(false); return }
         let started = Command.new("/bin/sh", ["-c", "exit 127"])?
-        let result = started.output()?
+        let result = started.capture()?
         assert(result.status == 127 and not result.success())
         let Err(.InvalidPath) = Command.new("/bin/sh\0", []) else { trap() }
         let Err(.InvalidPath) = Command.new("", []) else { trap() }
         let Err(.Argument) = Command.new("/bin/sh", ["-c", "nul\0"]) else { trap() }
-        let Err(.Argument) = printf.arg("nul\0") else { trap() }
-        printf.arg("ok")?
-        assert(printf.output()?.stdout[..] == b"a b; $PWDok")
+        let Err(.Argument) = printf.add_arg("nul\0") else { trap() }
+        printf.add_arg("ok")?
+        assert(printf.capture()?.stdout[..] == b"a b; $PWDok")
     }
 
     fn main() -> void ! IoError { verify_env()?; verify_child()? }
@@ -1427,20 +1427,20 @@ mod hosted {
 
     fn main() -> void ! IoError {
         let cmd = Command.new("/bin/sh", ["-c", ": > spawned; printf ab; printf cd >&2"])?
-        let Err(.Argument) = cmd.output(max_bytes: -1) else { assert(false); return }
-        let Err(.Argument) = cmd.output(timeout_ms: -1) else { assert(false); return }
-        let Err(.Timeout) = cmd.output(timeout_ms: 0) else { assert(false); return }
+        let Err(.Argument) = cmd.capture(max_bytes: -1) else { assert(false); return }
+        let Err(.Argument) = cmd.capture(timeout_ms: -1) else { assert(false); return }
+        let Err(.Timeout) = cmd.capture(timeout_ms: 0) else { assert(false); return }
         assert(not exists("spawned"))
-        let Err(.TooLarge) = cmd.output(3) else { assert(false); return }
-        let both = cmd.output(max_bytes: 4, timeout_ms: 5000)?
+        let Err(.TooLarge) = cmd.capture(3) else { assert(false); return }
+        let both = cmd.capture(max_bytes: 4, timeout_ms: 5000)?
         assert(both.stdout.len() == 2 and both.stderr.len() == 2 and both.success())
 
         let out = Command.new("/usr/bin/printf", ["x"])?
-        let Err(.TooLarge) = out.output(0) else { assert(false); return }
+        let Err(.TooLarge) = out.capture(0) else { assert(false); return }
         let err = Command.new("/bin/sh", ["-c", "printf x >&2"])?
-        let Err(.TooLarge) = err.output(0) else { assert(false); return }
+        let Err(.TooLarge) = err.capture(0) else { assert(false); return }
         let empty = Command.new("/usr/bin/true", [])?
-        let result = empty.output(0)?
+        let result = empty.capture(0)?
         assert(result.stdout.is_empty() and result.stderr.is_empty() and result.success())
     }
     "#,
@@ -1462,14 +1462,14 @@ mod hosted {
 
     fn main() -> void ! IoError {
         let direct = Command.new("/bin/sh", ["-c", "echo $$ > direct.pid; exec sleep 15 >&- 2>&-"])?
-        let Err(.Timeout) = direct.output(timeout_ms: 750) else { assert(false); return }
+        let Err(.Timeout) = direct.capture(timeout_ms: 750) else { assert(false); return }
         assert(exists("direct.pid"))
         let probe = Command.new("/bin/sh", ["-c", "read pid < direct.pid && ! kill -0 \"$pid\" 2>/dev/null"])?
-        let gone = probe.output()?
+        let gone = probe.capture()?
         assert(gone.success())
 
         let parent = Command.new("/bin/sh", ["-c", "(i=0; while [ ! -f release ] && [ \"$i\" -lt 300 ]; do i=$((i+1)); sleep 0.05; done; : > descendant.done) & : > parent.started; exit 0"])?
-        let Err(.Timeout) = parent.output(timeout_ms: 750) else { assert(false); return }
+        let Err(.Timeout) = parent.capture(timeout_ms: 750) else { assert(false); return }
         assert(exists("parent.started") and not exists("descendant.done"))
     }
     "#,
@@ -1842,13 +1842,13 @@ fn main() {
     assert(not bytes.starts_with(b"abc"))
     assert(bytes.ends_with(b"\n\xff\0"))
     assert(not bytes.ends_with(b"abc"))
-    assert(bytes.find_bytes(b"ab") == Some(3))
-    assert(bytes.find_bytes(b"ab", reverse: true) == Some(6))
-    assert(bytes.find_bytes(b"\0") == Some(5))
-    assert(bytes.find_bytes(b"\0", reverse: true) == Some(11))
-    assert(bytes.find_bytes(b"") == Some(0))
-    assert(bytes.find_bytes(b"", reverse: true) == Some(12))
-    assert(bytes.find_bytes(b"xyz") == None)
+    assert(bytes.find(b"ab") == Some(3))
+    assert(bytes.find(b"ab", reverse: true) == Some(6))
+    assert(bytes.find(b"\0") == Some(5))
+    assert(bytes.find(b"\0", reverse: true) == Some(11))
+    assert(bytes.find(b"") == Some(0))
+    assert(bytes.find(b"", reverse: true) == Some(12))
+    assert(bytes.find(b"xyz") == None)
     assert(bytes.count(0) == 2 and bytes.count(255) == 2)
     let repeated: Array[u8, 66] = [255; 66]
     for n in 0..66 {

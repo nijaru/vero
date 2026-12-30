@@ -14,8 +14,8 @@ Signatures here qualify methods with their receiver type for lookup.
 For example, `fn Items.next(...)` denotes a method declared as
 `fn next(...)` inside an `impl` block, not a dotted declaration in source.
 
-The parameter names in these signatures are also argument labels, including
-on compiler intrinsics. For example, `int.parse(s: "3")`,
+Parameter names in ordinary signatures are also argument labels, including
+on compiler intrinsics. Raw pointer methods take positional arguments only. For example, `int.parse(s: "3")`,
 `1.wrapping_add(other: 2)` and `math.sqrt(x: 9.0)` use the same operations
 as their positional forms. Arguments evaluate once in written order.
 

@@ -68,7 +68,7 @@ impl Checker<'_> {
             "new",
             atomic.clone(),
             Some("T"),
-            vec![("v", Read, elem.clone())],
+            vec![("value", Read, elem.clone())],
             atomic.clone(),
             None,
             vec![],
@@ -77,8 +77,20 @@ impl Checker<'_> {
         use AtomicOp::*;
         for (name, op, extra, ret, err) in [
             ("load", Load, vec![], elem.clone(), None),
-            ("store", Store, vec![("v", elem.clone())], Type::Void, None),
-            ("swap", Swap, vec![("v", elem.clone())], elem.clone(), None),
+            (
+                "store",
+                Store,
+                vec![("value", elem.clone())],
+                Type::Void,
+                None,
+            ),
+            (
+                "swap",
+                Swap,
+                vec![("value", elem.clone())],
+                elem.clone(),
+                None,
+            ),
             (
                 "compare_exchange",
                 CompareExchange,
@@ -89,14 +101,14 @@ impl Checker<'_> {
             (
                 "fetch_add",
                 FetchAdd,
-                vec![("v", elem.clone())],
+                vec![("value", elem.clone())],
                 elem.clone(),
                 None,
             ),
             (
                 "fetch_sub",
                 FetchSub,
-                vec![("v", elem.clone())],
+                vec![("value", elem.clone())],
                 elem.clone(),
                 None,
             ),

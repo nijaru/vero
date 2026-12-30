@@ -24,7 +24,7 @@ impl CheckedFunction {
 impl Checker<'_> {
     pub(super) fn register_owner_constructor(&mut self, name: &str, owner: Type, op: BuiltinOp) {
         let elem = Type::Param(0);
-        let inputs = [("v", ParamIntent::Take, elem.clone())];
+        let inputs = [("value", ParamIntent::Take, elem.clone())];
         self.register_container_intrinsic(
             "new_recover",
             owner.clone(),
@@ -48,7 +48,7 @@ impl Checker<'_> {
         self.check_io_body(
             &mut f,
             &format!(
-                "fn body() {{ return {name}.[T].new_recover(take v) catch (err, _) => fail err }}"
+                "fn body() {{ return {name}.[T].new_recover(take value) catch (err, _) => fail err }}"
             ),
         );
         self.push_io_function(f);

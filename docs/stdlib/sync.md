@@ -10,8 +10,8 @@
 `Weak[T]` are affine and neither `Send` nor `Share`.
 
 ```vero
-fn Shared.new(take v: T) -> Shared[T] ! AllocationError
-fn Shared.new_recover(take v: T) -> Shared[T] ! (AllocationError, T)
+fn Shared.new(take value: T) -> Shared[T] ! AllocationError
+fn Shared.new_recover(take value: T) -> Shared[T] ! (AllocationError, T)
 fn share(self) -> Shared[T]
 fn downgrade(self) -> Weak[T]
 accessor always inspect(self) -> read T
@@ -28,8 +28,8 @@ fn upgrade(self) -> Shared[T]?
 affine and implement both `Send` and `Share` when `T: Send + Share`.
 
 ```vero
-fn Arc.new(take v: T) -> Arc[T] ! AllocationError
-fn Arc.new_recover(take v: T) -> Arc[T] ! (AllocationError, T)
+fn Arc.new(take value: T) -> Arc[T] ! AllocationError
+fn Arc.new_recover(take value: T) -> Arc[T] ! (AllocationError, T)
 fn share(self) -> Arc[T]
 fn downgrade(self) -> ArcWeak[T]
 accessor always inspect(self) -> read T
@@ -59,8 +59,8 @@ to it. The operation that can miss is `weak.upgrade()`.
 `T: Send`.
 
 ```vero
-fn Mutex.new(take v: T) -> Mutex[T] ! AllocationError
-fn Mutex.new_recover(take v: T) -> Mutex[T] ! (AllocationError, T)
+fn Mutex.new(take value: T) -> Mutex[T] ! AllocationError
+fn Mutex.new_recover(take value: T) -> Mutex[T] ! (AllocationError, T)
 fn lock(self) -> MutexGuard[T] from self
 fn try_lock(self) -> MutexGuard[T]? from self
 ```
@@ -105,14 +105,14 @@ and `MutPtr[U]`. The ordering type here is `std.sync.Ordering`.
 ```vero
 pub enum Ordering { Relaxed, Acquire, Release, AcqRel, SeqCst }
 
-fn Atomic.new(v: T) -> Atomic[T]
+fn Atomic.new(value: T) -> Atomic[T]
 fn load(self, order: Ordering = .SeqCst) -> T
-fn store(self, v: T, order: Ordering = .SeqCst) -> void
-fn swap(self, v: T, order: Ordering = .SeqCst) -> T
+fn store(self, value: T, order: Ordering = .SeqCst) -> void
+fn swap(self, value: T, order: Ordering = .SeqCst) -> T
 fn compare_exchange(self, expected: T, desired: T,
     success: Ordering = .SeqCst, failure: Ordering = .SeqCst) -> T ! T
-fn fetch_add(self, v: T, order: Ordering = .SeqCst) -> T
-fn fetch_sub(self, v: T, order: Ordering = .SeqCst) -> T
+fn fetch_add(self, value: T, order: Ordering = .SeqCst) -> T
+fn fetch_sub(self, value: T, order: Ordering = .SeqCst) -> T
 ```
 
 `swap` returns the previous value. `compare_exchange` stores `desired`

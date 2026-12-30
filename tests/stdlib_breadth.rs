@@ -339,49 +339,49 @@ import std.io.IoError
 import std.process.Command
 fn main() -> ! IoError {
     var cmd = Command.new("/bin/sh", [])?
-    cmd.cwd("child")?
-    cmd.env("BREADTH", "old")?
-    cmd.env("BREADTH", "a b")?
-    cmd.arg("-c")?
-    cmd.arg("test -f marker && printf '%s:' \"$BREADTH\"; cat; exit 17")?
+    cmd.set_working_dir("child")?
+    cmd.set_env("BREADTH", "old")?
+    cmd.set_env(key: "BREADTH", value: "a b")?
+    cmd.add_arg("-c")?
+    cmd.add_arg("test -f marker && printf '%s:' \"$BREADTH\"; cat; exit 17")?
     var input: Array[u8, 3] = [65, 0, 255]
-    cmd.stdin_bytes(input)?
+    cmd.set_stdin(input)?
     input[0] = 0
-    let out = cmd.output()?
+    let out = cmd.capture()?
     assert(out.status == 17 and out.stdout[..] == b"a b:A\0\xff")
-    let status: i32 = cmd.status()?
+    let status: i32 = cmd.run()?
     assert(status == out.status)
     var visited = false
     let streamed = cmd.stream(|channel, chunk| {
         if not visited {
-            let replay = cmd.output()?
+            let replay = cmd.capture()?
             assert(replay.stdout[..] == out.stdout[..])
             visited = true
         }
         return Ok(.More)
     })?
     assert(visited and streamed == Some(status))
-    cmd.stdin_bytes(b"")?
-    let empty = cmd.output()?
+    cmd.set_stdin(b"")?
+    let empty = cmd.capture()?
     assert(empty.stdout[..] == b"a b:")
     var big = Command.new("/bin/sh", ["-c", "dd if=/dev/zero bs=4096 count=64 2>/dev/null; cat"])?
     let bytes = Bytes.filled(262144, 123) catch _ => fail .Allocation
-    big.stdin_bytes(bytes[..])?
-    let captured = big.output()?
+    big.set_stdin(bytes[..])?
+    let captured = big.capture()?
     assert(captured.stdout.len() == 524288 and captured.stdout[262144..] == bytes[..])
     var count = 0
     let code = big.stream(|channel, chunk| { count += chunk.len(); return Ok(.More) })?
     assert(code == Some(0) and count == 524288)
     var closed = Command.new("/bin/sh", ["-c", "exec 0<&-; exit 0"])?
-    closed.stdin_bytes(bytes[..])?
-    let Err(.BrokenPipe) = closed.output() else { assert(false); return }
+    closed.set_stdin(bytes[..])?
+    let Err(.BrokenPipe) = closed.capture() else { assert(false); return }
     var blocked = Command.new("/bin/sleep", ["5"])?
-    blocked.stdin_bytes(bytes[..])?
-    let Err(.Timeout) = blocked.status(timeout_ms: 100) else { assert(false); return }
-    let Err(.InvalidInput) = cmd.env("A=B", "x") else { trap() }
-    let Err(.Argument) = cmd.env("BREADTH", "bad\0value") else { trap() }
-    let Err(.InvalidPath) = cmd.cwd("a\0b") else { trap() }
-    assert(cmd.output()?.stdout[..] == b"a b:")
+    blocked.set_stdin(bytes[..])?
+    let Err(.Timeout) = blocked.run(timeout_ms: 100) else { assert(false); return }
+    let Err(.InvalidInput) = cmd.set_env("A=B", "x") else { trap() }
+    let Err(.Argument) = cmd.set_env("BREADTH", "bad\0value") else { trap() }
+    let Err(.InvalidPath) = cmd.set_working_dir("a\0b") else { trap() }
+    assert(cmd.capture()?.stdout[..] == b"a b:")
 }
 "#,
     );

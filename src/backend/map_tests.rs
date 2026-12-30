@@ -340,14 +340,14 @@ fn main() {
     let Err(.Allocation) = Command.new("refuse", []) else { trap() }
     let Err(.Allocation) = Command.new("/bin/sh", ["-c", "refuse"]) else { trap() }
     var cmd = Command.new("/bin/sh", ["-c", "read line && test \"$line:$SETTING:$#\" = data:ok:0", "script"])?
-    cmd.env("SETTING", "ok")?
-    cmd.stdin_bytes(b"data\n")?
-    let Err(.Allocation) = cmd.arg("refuse") else { trap() }
-    let Err(.Allocation) = cmd.cwd("refuse") else { trap() }
-    let Err(.Allocation) = cmd.env("SETTING", "refuse") else { trap() }
-    let Err(.Allocation) = cmd.stdin_bytes(b"refuse") else { trap() }
+    cmd.set_env("SETTING", "ok")?
+    cmd.set_stdin(b"data\n")?
+    let Err(.Allocation) = cmd.add_arg("refuse") else { trap() }
+    let Err(.Allocation) = cmd.set_working_dir("refuse") else { trap() }
+    let Err(.Allocation) = cmd.set_env("SETTING", "refuse") else { trap() }
+    let Err(.Allocation) = cmd.set_stdin(b"refuse") else { trap() }
     let Err(.Allocation) = cmd.stream(|channel, chunk| { trap() }) else { trap() }
-    assert(cmd.status()? == 0)
+    assert(cmd.run()? == 0)
     assert(cmd.stream(|channel, chunk| { trap() })? == Some(0))
 }
 "#;

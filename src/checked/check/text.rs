@@ -876,12 +876,12 @@ impl Checker<'_> {
             ],
         );
         let span_bytes = Type::Span(Box::new(Type::U8));
-        for (owner, name) in [(Type::Str, "find"), (span_bytes.clone(), "find_bytes")] {
+        for owner in [Type::Str, span_bytes.clone()] {
             let find = self.primitive(
                 BuiltinOp::Text(TextOp::SplitOnce),
                 Some(owner.clone()),
                 io_function(
-                    name,
+                    "find",
                     params(&[
                         ("self", Read, owner.clone()),
                         ("needle", Read, owner),

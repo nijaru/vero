@@ -73,8 +73,8 @@ pub fn stream_to_files(cmd: Command) -> i32 ! IoError {
 }
 
 pub fn collect_to_files(cmd: Command) -> i32 ! IoError {
-    let Err(.TooLarge) = cmd.output(max_bytes: 262144) else { assert(false); return -1 }
-    let output = cmd.output(max_bytes: 524290)?
+    let Err(.TooLarge) = cmd.capture(max_bytes: 262144) else { assert(false); return -1 }
+    let output = cmd.capture(max_bytes: 524290)?
     var out = File.create("collect.out")?
     var err = File.create("collect.err")?
     out.write_all(output.stdout)?
@@ -160,7 +160,7 @@ fn unexpected_chunk(channel: OutputChannel, chunk: view [u8]) -> Result[Control,
 
 fn child_alive() -> bool ! IoError {
     let probe = Command.new("/bin/sh", ["-c", "read pid < child.pid && [ -n \"$pid\" ] || exit 2; kill -0 \"$pid\" 2>/dev/null"])?
-    let output = probe.output()?
+    let output = probe.capture()?
     assert(output.status == 0 or output.status == 1)
     return output.success()
 }
@@ -213,7 +213,7 @@ import std.process.Command
 
 fn pause() -> void ! IoError {
     let sleepy = Command.new("/bin/sleep", ["1"])?
-    assert(sleepy.output()?.success())
+    assert(sleepy.capture()?.success())
 }
 
 fn main() -> void ! IoError {
@@ -221,11 +221,11 @@ fn main() -> void ! IoError {
     let probe = Command.new("/bin/sh", ["-c", "read pid < child.pid && [ -n \"$pid\" ] && ! kill -0 \"$pid\" 2>/dev/null"])?
 
     let Err(.Timeout) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: 500) else { assert(false); return }
-    assert(probe.output()?.success())
+    assert(probe.capture()?.success())
     remove_file("child.pid")?
     write("wait", "")?
     let Err(.Timeout) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: 500) else { assert(false); return }
-    assert(probe.output()?.success())
+    assert(probe.capture()?.success())
 
     remove_file("wait")?
     remove_file("child.pid")?
@@ -236,7 +236,7 @@ fn main() -> void ! IoError {
         pause()?
         return Ok(.More)
     }, timeout_ms: 750) else { assert(false); return }
-    assert(calls == 1 and probe.output()?.success())
+    assert(calls == 1 and probe.capture()?.success())
 
     remove_file("visit")?
     write("finish", "")?
@@ -275,7 +275,7 @@ fn main() -> void ! IoError {
             "saved",
         ),
         (
-            "let _ = cmd.stream(|channel, chunk| { cmd.stdin_bytes(chunk)?; return Ok(.More) })?",
+            "let _ = cmd.stream(|channel, chunk| { cmd.set_stdin(chunk)?; return Ok(.More) })?",
             "access conflicts with a live loan",
             "cmd",
         ),
