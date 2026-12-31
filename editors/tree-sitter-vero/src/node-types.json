@@ -534,10 +534,6 @@
         "named": true
       },
       {
-        "type": "origin_type",
-        "named": true
-      },
-      {
         "type": "pack_type",
         "named": true
       },
@@ -1021,10 +1017,6 @@
         },
         {
           "type": "origin_ref",
-          "named": true
-        },
-        {
-          "type": "origin_type",
           "named": true
         },
         {
@@ -3093,10 +3085,6 @@
             "named": true
           },
           {
-            "type": "origin_type",
-            "named": true
-          },
-          {
             "type": "pack_type",
             "named": true
           },
@@ -3216,80 +3204,6 @@
     }
   },
   {
-    "type": "origin_type",
-    "named": true,
-    "fields": {
-      "origin": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "type": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "Self",
-            "named": false
-          },
-          {
-            "type": "bound_type",
-            "named": true
-          },
-          {
-            "type": "callable_type",
-            "named": true
-          },
-          {
-            "type": "field_sourced_type",
-            "named": true
-          },
-          {
-            "type": "named_type",
-            "named": true
-          },
-          {
-            "type": "origin_ref",
-            "named": true
-          },
-          {
-            "type": "origin_type",
-            "named": true
-          },
-          {
-            "type": "pack_type",
-            "named": true
-          },
-          {
-            "type": "parenthesized_type",
-            "named": true
-          },
-          {
-            "type": "primitive_type",
-            "named": true
-          },
-          {
-            "type": "projection_type",
-            "named": true
-          },
-          {
-            "type": "range_type",
-            "named": true
-          },
-          {
-            "type": "tuple_type",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "origin_type_argument",
     "named": true,
     "fields": {
@@ -3331,10 +3245,6 @@
         },
         {
           "type": "origin_ref",
-          "named": true
-        },
-        {
-          "type": "origin_type",
           "named": true
         },
         {
@@ -4143,10 +4053,6 @@
           },
           {
             "type": "origin_ref",
-            "named": true
-          },
-          {
-            "type": "origin_type",
             "named": true
           },
           {

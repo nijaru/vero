@@ -299,7 +299,7 @@ module.exports = grammar({
 
     _type: $ => choice($._type_atom, $.option_type),
     _type_atom: $ => choice($.range_type, $.field_sourced_type, $.named_type, $.primitive_type, 'Self', $.tuple_type, $.parenthesized_type,
-      $.callable_type, $.projection_type, $.pack_type, $.bound_type, $.origin_type, $.origin_ref),
+      $.callable_type, $.projection_type, $.pack_type, $.bound_type, $.origin_ref),
     range_type: $ => seq(optional(seq('view', optional('mut'))), '[', field('element', $._type), ']'),
     named_type: $ => choice(
       field('name', $._type_identifier),
@@ -309,7 +309,6 @@ module.exports = grammar({
     type_segment: $ => seq(field('name', choice($._type_identifier, $.primitive_type, 'Self')), optional($.type_arguments)),
     _type_identifier: $ => alias($.identifier, $.type_identifier),
     primitive_type: _ => choice('int', 'uint', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64', 'bool', 'void', 'never'),
-    origin_type: $ => prec(2, seq(choice('mut', 'ref'), '[', field('origin', $.identifier), ']', field('type', $._type_atom))),
     type_arguments: $ => seq('[', commaList($._type_argument), ']'),
     // Bare names are unresolved paths. Only `const` opens expression grammar;
     // a nested bracket suffix here is always a type application.

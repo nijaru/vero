@@ -918,3 +918,36 @@ fn update(mut c: Counter) {
           (comparison_expression
             (identifier)
             (integer_literal)))))))
+
+==================
+Pure shared callback with a mutable output span
+==================
+
+fn visit[T](f: (pure(int, mut [T]) -> void) + Share) {}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (marked_callable_type
+          (parenthesized_type
+            (callable_type
+              mode: (callable_mode)
+              (callable_parameters
+                (primitive_type)
+                (intent_type
+                  (intent)
+                  type: (range_type
+                    element: (named_type
+                      name: (type_identifier)))))
+              result: (primitive_type)))
+          (named_type
+            name: (type_identifier)))))
+    body: (block)))
