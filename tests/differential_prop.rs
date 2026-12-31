@@ -292,6 +292,46 @@ fn optimization_and_formatting_preserve_behavior() {
 }
 
 #[test]
+fn indirect_call_spills_mixed_arguments_and_returns_an_owner() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    // Exceed both register banks on arm64 and x86-64. A runtime choice
+    // keeps the indirect call live even in the optimized build.
+    let params = "a: int, b: f64, c: int, d: f64, e: int, f: f64, g: int, h: f64,
+                  i: int, j: f64, k: int, l: f64, m: int, n: f64, o: int, p: f64,
+                  q: int, r: f64, s: int, t: f64, take label: Text";
+    let source = format!(
+        r#"import std.env.args
+fn weighted({params}) -> (Text, int, f64) {{
+    defer {{ print("leaving") catch _ => trap() }}
+    let x = a + c*2 + e*3 + g*4 + i*5 + k*6 + m*7 + o*8 + q*9 + s*10
+    let y = b + d*2.0 + f*3.0 + h*4.0 + j*5.0 + l*6.0 + n*7.0 + p*8.0 + r*9.0 + t*10.0
+    return (take label, x, y)
+}}
+fn ends({params}) -> (Text, int, f64) {{ return (take label, a, t) }}
+fn main() {{
+    let call = if args().len() == 0 {{ weighted }} else {{ ends }}
+    let (label, x, y) = call(1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5,
+                             6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, text("returned")?)
+    print(label.str(), x, y)?
+}}
+"#
+    );
+    fs::write(root.join("main.vro"), source).unwrap();
+    for opt in ["0", "2"] {
+        vero(root, &["build", "main.vro", "--opt", opt, "-o", "app"], 0);
+        for (args, expected) in [
+            (&[][..], "leaving\nreturned 385 412.5\n"),
+            (&["ends"][..], "returned 1 10.5\n"),
+        ] {
+            let out = Command::new(root.join("app")).args(args).output().unwrap();
+            assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+            assert_eq!(out.stdout, expected.as_bytes(), "opt={opt}");
+        }
+    }
+}
+
+#[test]
 fn malformed_programs_report_source_errors_without_panicking() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     for (source, code, token) in [
