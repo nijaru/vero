@@ -299,25 +299,28 @@ impl<'a> Cache<'a> {
         let Some(record) = self.matching_check() else {
             return false;
         };
-        let dep_sources = &self.dependency_sources;
+        // The successful check already covers this exact snapshot, even if
+        // a later dependency-only recheck replaced dependencies.json.
+        if record.dependency_sources == self.dependency_sources {
+            return true;
+        }
         let deps = self
             .read::<Dependencies>("dependencies.json")
             .filter(|deps| {
-                &deps.sources == dep_sources
+                deps.sources == self.dependency_sources
                     && deps.selection == record.dependency_modules
                     && deps.gpu_helpers.keys().eq(record.gpu_helpers.keys())
                     && routes_match(&deps.rechecked_routes)
             });
         let deps = match deps {
             Some(deps) => deps,
-            None if *dep_sources != record.dependency_sources => {
+            None => {
                 let Some(deps) = self.check_dependencies(&record, checks) else {
                     return false;
                 };
                 self.write("dependencies.json", &deps);
                 deps
             }
-            None => return false,
         };
         record.gpu_helpers == deps.gpu_helpers && record.key == self.check_key(&deps)
     }

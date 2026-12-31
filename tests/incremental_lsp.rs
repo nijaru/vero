@@ -447,17 +447,13 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
         Some(&json!(module_hash))
     );
 
-    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
-    let age_check_record = || {
-        fs::File::open(&check_record)
-            .unwrap()
-            .set_modified(old)
-            .unwrap()
-    };
-    let check_mtime = || check_record.metadata().unwrap().modified().unwrap();
-    age_check_record();
+    age(&check_record);
     check();
-    assert_eq!(check_mtime(), old, "warm check rewrote the success record");
+    assert_eq!(
+        mtime(&check_record),
+        OLD,
+        "warm check rewrote the success record"
+    );
 
     let build = |out: &str| success(vero(&app, &["build", "-o", out]));
     let exit_code = |out: &str| Command::new(app.join(out)).status().unwrap().code();
@@ -470,24 +466,29 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     assert_eq!(exit_code("restored"), Some(17));
     assert_eq!(mtime(&native_record), OLD, "native cache miss");
 
-    age_check_record();
-    fs::write(&lib, lib_v1.replace("{ return 17 }", "{\n    return 29\n}")).unwrap();
+    age(&check_record);
+    let lib_v2 = lib_v1.replace("{ return 17 }", "{\n    return 29\n}");
+    fs::write(&lib, &lib_v2).unwrap();
     check();
-    assert_eq!(check_mtime(), old, "a private body edit rechecked the app");
+    assert_eq!(
+        mtime(&check_record),
+        OLD,
+        "a private body edit rechecked the app"
+    );
     assert_eq!(record(&check_record), original);
     let rechecked = record(&deps_record);
     assert_ne!(rechecked["sources"], deps["sources"]);
     assert_eq!(lib_summary(&rechecked), &summary);
-    fs::File::open(&deps_record)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
+    age(&deps_record);
     check();
-    assert_eq!(
-        deps_record.metadata().unwrap().modified().unwrap(),
-        old,
-        "warm dependency artifact missed"
-    );
+    assert_eq!(mtime(&deps_record), OLD, "warm dependency artifact missed");
+    // Undo uses the original check; redo uses the dependency-only recheck.
+    fs::write(&lib, lib_v1).unwrap();
+    check();
+    assert_eq!(mtime(&check_record), OLD, "undo rechecked the caller");
+    fs::write(&lib, &lib_v2).unwrap();
+    check();
+    assert_eq!(mtime(&deps_record), OLD, "redo rechecked the dependency");
     build("updated");
     assert_eq!(exit_code("updated"), Some(29));
     let current = artifacts(&app);
@@ -525,6 +526,10 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
         Some(29),
         "failed build replaced output"
     );
+    age(&check_record);
+    fs::write(&lib, lib_v2).unwrap();
+    check();
+    assert_eq!(mtime(&check_record), OLD, "repair rechecked the caller");
 }
 
 #[path = "support/specimen.rs"]
