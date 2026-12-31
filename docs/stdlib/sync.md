@@ -212,20 +212,24 @@ succeeds. It needs no timer or task admission.
 Put a checkpoint between bounded pieces of work in a traversal, not inside
 a pure predicate. For example, this scan can stop even when no byte matches:
 
-```vero
+```vero,run
 import std.sync.{Cancelled, checkpoint}
 
 fn contains(data: [u8], target: u8) -> bool ! Cancelled {
     var start = 0
     for start < data.len() {
         checkpoint()?
-        let end = start + (data.len() - start).min(4096)
+        let end = if data.len() - start > 4096 { start + 4096 } else { data.len() }
         for byte in data[start..end] {
             if byte == target { return true }
         }
         start = end
     }
     return false
+}
+
+fn main() -> ! Cancelled {
+    assert(contains(b"hello", b'e')?)
 }
 ```
 

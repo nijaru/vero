@@ -504,7 +504,7 @@ fn validates_opaque_pointees_repr_and_c_signatures() {
 }
 
 #[test]
-fn raw_pointers_are_neither_send_nor_share_and_foreign_calls_may_suspend() {
+fn raw_pointers_are_neither_send_nor_share_and_foreign_calls_may_block() {
     for ptr in ["Ptr", "MutPtr"] {
         for marker in ["Send", "Share"] {
             rejects(
@@ -529,7 +529,7 @@ impl Drop for Owner {
     fn drop(mut self) { helper() }
 }
 "#,
-        "may suspend",
+        "Drop.drop must be non-suspending; this operation may block",
     );
 }
 

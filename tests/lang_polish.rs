@@ -632,6 +632,8 @@ fn completions_enumerate_checked_intrinsic_modules() {
             expected.extend(vero::checked::PRELUDE_TYPES);
         } else if module == "ops" {
             expected.insert("CloneError");
+        } else if module == "compute" {
+            expected.extend(["fill", "for_each_chunk", "reduce"]);
         } else if module == "io" {
             expected.extend([
                 "read_exact",
