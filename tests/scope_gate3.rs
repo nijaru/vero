@@ -1847,6 +1847,56 @@ fn full_streaming_processor_and_readme_controls() {
 }
 
 #[test]
+fn cancellation_preserves_file_position_and_terminal_line_results() {
+    let dir = temp();
+    let root = dir.path();
+    write(root, "data", "first\nsecond");
+    write(
+        root,
+        "main.vro",
+        r#"import std.fs
+import std.fs.File
+import std.io.{IoError, Write}
+
+fn exercise() -> ! IoError {
+    var f = File.open("data")?
+    var live = f.lines()
+    let Some(Ok("first")) = live.next() else { trap() }
+    var g = File.open("data")?
+    var ended = g.lines(limit: 2)
+    let Some(Err(.TooLarge)) = ended.next() else { trap() }
+    var out = File.create("result")?
+    out.write_all(b"before")?
+    scope request {
+        request.cancel()
+        let Err(.Cancelled) = out.write_all(b"lost") else { trap() }
+        let Err(.Cancelled) = fs.write("result", "bad", atomic: true) else { trap() }
+        let Some(Err(.Cancelled)) = live.next() else { trap() }
+        assert(ended.next() == None)
+        out.close()?
+    }
+    let Some(Ok("second")) = live.next() else { trap() }
+    assert(live.next() == None)
+    scope again {
+        again.cancel()
+        assert(live.next() == None and ended.next() == None)
+    }
+    let Err(.Write) = out.write_all(b"after") else { trap() }
+}
+
+fn main() {
+    scope group {
+        let task = group.spawn(|| exercise())?
+        (take task).join()?
+    }
+}
+"#,
+    );
+    success(vero(root, &["run", "main.vro"]));
+    assert_eq!(fs::read(root.join("result")).unwrap(), b"before");
+}
+
+#[test]
 fn blocking_pool_isolates_workers_cancels_queued_and_preserves_retirement_and_stream_visits() {
     let dir = temp();
     let root = dir.path();

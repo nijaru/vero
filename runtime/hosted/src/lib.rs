@@ -244,22 +244,18 @@ mod file_io {
     struct LineCursor {
         // For files, `from self` prevents closing the borrowed descriptor.
         input: Input,
-        // A fatal framing error produces one Err item, then exhausts the cursor.
+        // None after EOF or a fatal framing error.
         limit: Option<usize>,
         crlf: bool,
         bytes: Vec<u8>,
         start: usize,
         valid_until: usize,
-        eof: bool,
     }
 
     impl LineCursor {
-        fn next_line(&mut self) -> Result<Option<&[u8]>, LineError> {
+        fn next_line(&mut self, limit: usize) -> Result<Option<&[u8]>, LineError> {
             // Framing errors stop the stream. Decode only after consuming
             // the record so malformed UTF-8 does not poison the next one.
-            let Some(limit) = self.limit else {
-                return Ok(None);
-            };
             let record = self.next_record(limit).inspect_err(|_| self.limit = None)?;
             let Some(range) = record else { return Ok(None) };
             // Validate buffered records together. LF and CR are ASCII, so
@@ -302,14 +298,6 @@ mod file_io {
                 if pending > limit {
                     return Err(LineError::TooLarge);
                 }
-                if self.eof {
-                    if self.start == self.bytes.len() {
-                        return Ok(None);
-                    }
-                    let start = self.start;
-                    self.start = self.bytes.len();
-                    return Ok(Some(start..self.start));
-                }
 
                 // Only compact when refilling, and only scan newly read bytes
                 // afterwards. A long line grows geometrically without rescanning.
@@ -330,7 +318,10 @@ mod file_io {
                     .read(&mut self.bytes[scan..])
                     .map_err(|_| LineError::Read)?;
                 self.bytes.truncate(scan + read);
-                self.eof = read == 0;
+                if read == 0 {
+                    self.limit = None;
+                    return Ok((scan != 0).then_some(0..scan));
+                }
             }
         }
     }
@@ -353,7 +344,6 @@ mod file_io {
             bytes: Vec::new(),
             start: 0,
             valid_until: 0,
-            eof: false,
         }))
     }
 
@@ -365,7 +355,12 @@ mod file_io {
         ptr: &mut *const u8,
         len: &mut i64,
     ) -> i32 {
-        match crate::run_blocking_cancellable(|| match cursor.next_line() {
+        // Exhaustion is final. Do not submit another cancellable operation.
+        let Some(limit) = cursor.limit else {
+            *len = -1;
+            return 0;
+        };
+        match crate::run_blocking_cancellable(|| match cursor.next_line(limit) {
             Ok(Some(line)) => Ok(Some((line.as_ptr(), line.len() as i64))),
             Ok(None) => Ok(None),
             Err(error) => Err(error),
