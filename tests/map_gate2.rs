@@ -651,8 +651,7 @@ pub fn update[K: Key](mut routes: Map[K, Str] <= value service, host: K.Query, s
     }
 }
 pub fn read[K: Key](routes: Map[K, Str], host: K.Query) -> Str from value routes {
-    if let slot = routes.inspect(host) { return slot }
-    return ""
+    return if let slot = routes.inspect(host) { slot } else { "" }
 }
 "#;
     let client = r#"import .routes.{read, update}

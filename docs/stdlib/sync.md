@@ -80,7 +80,27 @@ fn unlock(take self) -> void
 A successful lock always gives access to the protected value.
 Use `with mut value = guard.access() { ... }` to change it or
 `with value = guard.inspect() { ... }` to read it. Leaving the block
-ends the projection, **not** the lock.
+ends the projection, **not** the lock. To release the lock before using a
+snapshot, put the guard itself in the block that produces the snapshot:
+
+```vero,run
+import std.sync.Mutex
+
+fn main() {
+    let count = Mutex.new(41)?
+    let saved = {
+        let guard = count.lock()
+        with n = guard.inspect() {
+            n
+        }
+    }
+    let Some(next) = count.try_lock() else {
+        trap()
+    }
+    assert(saved == 41)
+    (take next).unlock()
+}
+```
 
 `unlock` consumes the guard and releases the lock. Implicit `Drop` also
 releases it. A guard cannot be released until all derived accesses end.

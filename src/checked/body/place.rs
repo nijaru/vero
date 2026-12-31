@@ -1,5 +1,8 @@
 use super::*;
-use super::{call::argument_intent, closure::is_scoped_callable};
+use super::{
+    call::{CallHint, argument_intent},
+    closure::is_scoped_callable,
+};
 
 impl CheckedExpr {
     // A copy or move still records its source place for ownership analysis,
@@ -190,6 +193,7 @@ impl Body<'_, '_> {
         projection: ProjectionUse<'_>,
     ) -> Result<(Type, C)> {
         let ProjectionUse {
+            context,
             required,
             pattern,
             body,
@@ -305,27 +309,43 @@ impl Body<'_, '_> {
                 .or_default()
                 .push((accessor, span));
         }
+        let outer = self.scopes.len();
         self.scopes.push(BTreeMap::new());
         let binding = self.bind_local(name, ty, mutable, pattern.span)?;
         self.locals[binding.0].borrowed = true;
         self.projection_roots.insert(binding, root);
-        let body = self.block(body, Some(&Type::Void), true)?;
-        self.projection_roots.remove(&binding);
-        self.scopes.pop();
-        let otherwise = otherwise
-            .map(|e| self.value(e, Some(&Type::Void)))
-            .transpose()?
-            .map(Box::new);
-        let ty = if let Some(err) = &self.program().functions[accessor.0].result_header_err {
-            Type::result(
-                Type::Void,
-                err.substitute_and_normalize(self.program(), &self.env.generics, &type_args),
-            )
-        } else if required && body.ty == Type::Never {
-            Type::Never
+        let (ty, body, otherwise) = if required {
+            let error = self.program().functions[accessor.0]
+                .result_header_err
+                .as_ref()
+                .map(|err| {
+                    err.substitute_and_normalize(self.program(), &self.env.generics, &type_args)
+                });
+            let expected = match (error.as_ref(), context) {
+                (Some(_), CallHint::Success(ty)) => Some(ty),
+                (Some(_), CallHint::Exact(Some(Type::Result { ok, .. }))) => Some(ok.as_ref()),
+                (Some(_), _) => None,
+                (None, _) => context.exact(),
+            };
+            let body = self.join_block(body, context, expected)?;
+            self.scopes.pop();
+            let ty = if let Some(err) = error {
+                // A diverging hit leaves only acquisition failure. Keep unit
+                // as the default success type for a statement-like body.
+                let ok = if body.ty == Type::Never {
+                    expected.cloned().unwrap_or(Type::Void)
+                } else {
+                    body.ty.clone()
+                };
+                Type::result(ok, err)
+            } else {
+                body.ty.clone()
+            };
+            (ty, body, None)
         } else {
-            Type::Void
+            self.if_arms(outer, body, otherwise, context, span)?
         };
+        self.projection_roots.remove(&binding);
         Ok((
             ty,
             C::WithProjection {
@@ -533,6 +553,9 @@ impl YieldShape {
             {
                 self.expr(value, prior)?
             }
+            // A value-producing caller block is an operand, not a place
+            // to forward the provider's suspended continuation.
+            C::WithProjection { body, .. } if !matches!(body.ty, Type::Void | Type::Never) => None,
             C::If(_, body, otherwise)
             | C::WithProjection {
                 body, otherwise, ..

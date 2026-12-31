@@ -426,6 +426,24 @@ impl Body<'_, '_> {
         body: &ast::Block,
         otherwise: Option<&ast::Expr>,
         hint: CallHint<'_>,
+        span: Span,
+    ) -> Result<(Type, CheckedBlock, Option<Box<CheckedExpr>>)> {
+        let (body, otherwise) = self.check_if_arms(outer, body, otherwise, hint)?;
+        let ty = self.join(
+            &body.ty,
+            otherwise.as_ref().map_or(&Type::Void, |e| &e.ty),
+            hint.exact(),
+            span,
+        )?;
+        Ok((ty, body, otherwise))
+    }
+
+    fn check_if_arms(
+        &mut self,
+        outer: usize,
+        body: &ast::Block,
+        otherwise: Option<&ast::Expr>,
+        hint: CallHint<'_>,
     ) -> Result<(CheckedBlock, Option<Box<CheckedExpr>>)> {
         if matches!(hint, CallHint::Closure(..))
             && let Some(other) = otherwise

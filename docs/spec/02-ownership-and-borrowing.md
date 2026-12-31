@@ -617,11 +617,12 @@ can yield at most once. The declaration determines how callers bind the place:
   out a trap.
 - An `accessor always` can declare `-> mut V ! E` or `-> read V ! E`.
   Acquisition can fail **before** yielding. The accessor runs its cleanup,
-  skips the caller body and returns the error. The whole `with` expression
-  has type `Result[void, E]`, so apply `?` or `catch` after the closing brace.
-  These handle acquisition only. A transfer inside the caller body still
-  targets the caller. An error cannot carry a view: the projection loan
-  ends before the handler runs.
+  skips the caller body and returns the error. If the body produces `T`,
+  the whole `with` expression has type `Result[T, E]`. Apply `?` or `catch`
+  after the closing brace to handle acquisition. A transfer inside the
+  body still targets the caller. A body that cannot fall through uses
+  the expected success type, defaulting to `void`. An acquisition error
+  cannot carry a view: the projection loan ends before the handler runs.
 - Plain `accessor` is infallible but may finish without yielding. Use
   `if let`, even if the current implementation always yields. Callers
   cannot infer a stronger guarantee from the body.
@@ -662,12 +663,16 @@ keep the replacement alive. Otherwise the granted regions and yielded
 type must be independent.
 
 Both forms bind one name. Write `mut` exactly when the projection is
-writable. A `with` block produces no value; if its body never falls
-through, neither does the block.
+writable. An infallible `with` produces the body's tail value, or `()`
+without a tail. A conditional projection uses the ordinary
+[`if` arm rules](04-control-and-errors.md#matching-patterns-and-early-exits).
+The body acquires its result before cleanup. It can return a copy or a
+new owner, but not a loan of the yielded place. A provider can forward
+a `yield` through a cleanup-only continuation, not inside a value operand.
 
 ```vero
 with mut n = counter.value() { n += 1 }
-with n = counter.inspect() { assert(n > 0) }
+let next = with n = counter.inspect() { n + 1 }
 
 if let mut value = counts.entry(key) {
     value += 1

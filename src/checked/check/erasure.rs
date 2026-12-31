@@ -430,9 +430,12 @@ impl Body<'_, '_> {
                         exclusive,
                     );
                 }
-                E::Block(_) | E::Group(_) | E::If { .. } | E::Match { .. } | E::Scope { .. } => {
-                    Some(expected)
-                }
+                E::Block(_)
+                | E::Group(_)
+                | E::If { .. }
+                | E::Match { .. }
+                | E::Scope { .. }
+                | E::With { .. } => Some(expected),
                 _ => None,
             };
             let value = self.expr_inner(expr, super::call::CallHint::Exact(hint), exclusive)?;

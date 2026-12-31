@@ -75,6 +75,7 @@ impl Body<'_, '_> {
                 Ok(value)
             }
             E::Call(callee, args) => self.call(callee, args, hint, inner.span, None, false),
+            E::With { .. } => self.expr_inner(inner, hint, false),
             _ => self.expr(inner, None),
         }
     }

@@ -3460,7 +3460,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let early_exits = crossings.exits;
 
         let can_miss = !func.guaranteed_yield();
-        let can_fallthrough = block_can_fallthrough(caller_block);
+        let can_fallthrough = caller_block.exit.is_none() && caller_block.ty != Type::Never;
 
         // Collect all GPU registrar slots allowed to be crossed by early exits.
         let mut allowed_gpu_slots = BTreeSet::new();
@@ -3472,7 +3472,6 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
 
         let mut routes: Vec<PendingRouteSpec<E::Ty>> = Vec::new();
         let mut exit_routes: BTreeMap<Exit, u32> = BTreeMap::new();
-        let mut route_payloads: BTreeMap<u32, Option<MirTy<E::Ty>>> = BTreeMap::new();
 
         // Either arm can resume the outer provider, but only a hit must carry
         // that exit through the inner provider's cleanup before the join.
@@ -3484,21 +3483,25 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         let caller_pending = enclosing_provider_pending.filter(|_| caller_yields);
 
         if can_miss {
-            let idx = routes.len() as u32;
             routes.push(PendingRouteSpec {
                 route: PendingRoute::Miss,
                 payload_ty: None,
             });
-            route_payloads.insert(idx, None);
         }
+        // Keep the caller's tail protected across resumption, just like a
+        // return payload. A forwarding yield instead carries its caller's
+        // pending exit; the provider may only run cleanup after that yield.
+        let body_ty = self.resolve_ty(&caller_block.ty);
+        let has_value = !self.env.is_void(&body_ty);
         let normal_route = if can_fallthrough || (routes.is_empty() && early_exits.is_empty()) {
             let idx = routes.len() as u32;
-            let norm_payload = caller_pending.map(MirTy::PendingExit);
+            let norm_payload = caller_pending
+                .map(MirTy::PendingExit)
+                .or_else(|| has_value.then(|| MirTy::Value(body_ty.clone())));
             routes.push(PendingRouteSpec {
                 route: PendingRoute::Normal,
-                payload_ty: norm_payload.clone(),
+                payload_ty: norm_payload,
             });
-            route_payloads.insert(idx, norm_payload);
             Some(idx)
         } else {
             None
@@ -3532,10 +3535,9 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             });
             routes.push(PendingRouteSpec {
                 route: PendingRoute::Exit(exit),
-                payload_ty: mir_payload.clone(),
+                payload_ty: mir_payload,
             });
             exit_routes.insert(exit, idx);
-            route_payloads.insert(idx, mir_payload);
         }
 
         let pending_spec = self.body.semantics.pending_specs.push(PendingExitSpec {
@@ -3649,11 +3651,13 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         });
 
         self.cleanup.push(CleanupAction::Resume(binding));
-        let caller_fell_through = self.lower_block(caller_block).is_some() && !self.terminated;
+        let tail = self.lower_block(caller_block);
         self.cleanup.pop();
         self.caller_projections.pop();
 
-        if caller_fell_through {
+        if let Some(value) = tail
+            && !self.terminated
+        {
             let normal_pending = if represented {
                 let r_idx = normal_route.expect("normal route present when caller falls through");
                 let origin = self.origin(span);
@@ -3671,7 +3675,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                         site,
                         spec: pending_spec,
                         route_index: r_idx,
-                        payload: carried_outer,
+                        payload: carried_outer.or_else(|| has_value.then_some(value)),
                     },
                     MirTy::PendingExit(pending_spec),
                     span,
@@ -3791,7 +3795,33 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             // and resume with a caller exit, so select its pending value last.
             self.active_resumed_pending = saved_resumed_pending;
             let result = if func.result_header_err.is_some() {
-                after_param.map(|_| finish_result_param.unwrap_or_else(|| self.emit_unit(span)))
+                // Only acquisition can fail. The provider returns Result[void, E],
+                // while the caller may need Result[T, E].
+                let result = finish_result_param.expect("fallible provider result");
+                if mir_expr_ty == provider_result_ty {
+                    Some(result)
+                } else {
+                    let Type::Result { err, .. } = expr_ty else {
+                        unreachable!()
+                    };
+                    let error = self.emit_val(
+                        InstKind::VariantField {
+                            value: result,
+                            variant: VariantId::Err,
+                            field: 0,
+                        },
+                        MirTy::Value(self.resolve_ty(err)),
+                        span,
+                    );
+                    Some(self.emit_val(
+                        InstKind::Aggregate(
+                            AggregateKind::Variant(VariantId::Err),
+                            Box::new([error]),
+                        ),
+                        MirTy::Value(mir_expr_ty.clone()),
+                        span,
+                    ))
+                }
             } else if acc_info.always {
                 self.emit_trap("required accessor did not yield", span);
                 None
@@ -3815,29 +3845,36 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         if let Some(n_bb) = normal_arm_bb {
             self.switch_to(n_bb);
             self.active_resumed_pending = saved_resumed_pending;
-            let outer_norm_arg = enclosing_provider_pending.map(|outer_spec| {
-                if !caller_yields {
-                    return self.provider_pending(outer_spec, span);
-                }
-                let r_idx = normal_route.unwrap();
-                let p_inner =
-                    finish_pending_param.expect("carried outer pending requires pending param");
-                self.emit_val(
-                    InstKind::ExtractPendingPayload {
-                        pending: p_inner,
-                        spec: pending_spec,
-                        route_index: r_idx,
-                    },
-                    MirTy::PendingExit(outer_spec),
-                    span,
-                )
-            });
+            let payload = self.pending_payload(
+                pending_spec,
+                normal_route.unwrap(),
+                finish_pending_param,
+                span,
+            );
             let mut args = Vec::new();
-            if func.result_header_err.is_some() && after_param.is_some() {
-                args.push(finish_result_param.unwrap_or_else(|| self.emit_unit(span)));
+            if has_value {
+                let value = payload.expect("caller result");
+                args.push(if func.result_header_err.is_some() {
+                    self.emit_val(
+                        InstKind::Aggregate(
+                            AggregateKind::Variant(VariantId::Ok),
+                            Box::new([value]),
+                        ),
+                        MirTy::Value(mir_expr_ty),
+                        span,
+                    )
+                } else {
+                    value
+                });
+            } else if let Some(result) = finish_result_param {
+                args.push(result);
             }
-            if let Some(oa) = outer_norm_arg {
-                args.push(oa);
+            if let Some(outer) = enclosing_provider_pending {
+                args.push(if caller_yields {
+                    payload.expect("forwarded provider continuation")
+                } else {
+                    self.provider_pending(outer, span)
+                });
             }
             self.terminate(Terminator::Goto(Edge::with_args(after_bb, args)));
             any_reaches_after = true;
@@ -3910,20 +3947,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             if !self.terminated {
                 if group.len() == 1 {
                     let (exit, r_idx, _) = group[0];
-                    let payload = route_payloads
-                        .get(&r_idx)
-                        .and_then(|p| p.as_ref())
-                        .map(|ty| {
-                            self.emit_val(
-                                InstKind::ExtractPendingPayload {
-                                    pending: current_pending.expect("represented payload"),
-                                    spec: pending_spec,
-                                    route_index: r_idx,
-                                },
-                                ty.clone(),
-                                span,
-                            )
-                        });
+                    let payload = self.pending_payload(pending_spec, r_idx, current_pending, span);
                     self.emit_final_transfer(exit, payload, span);
                 } else {
                     // Only routes refined into this cleanup group are live.
@@ -3946,20 +3970,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     for (r_idx, bb, exit) in targets_to_emit {
                         self.switch_to(bb);
                         let payload =
-                            route_payloads
-                                .get(&r_idx)
-                                .and_then(|p| p.as_ref())
-                                .map(|ty| {
-                                    self.emit_val(
-                                        InstKind::ExtractPendingPayload {
-                                            pending: current_pending.expect("represented payload"),
-                                            spec: pending_spec,
-                                            route_index: r_idx,
-                                        },
-                                        ty.clone(),
-                                        span,
-                                    )
-                                });
+                            self.pending_payload(pending_spec, r_idx, current_pending, span);
                         self.emit_final_transfer(exit, payload, span);
                     }
                 }
@@ -3978,6 +3989,27 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
             self.terminated = true;
             None
         }
+    }
+
+    fn pending_payload(
+        &mut self,
+        spec: PendingExitId,
+        route_index: u32,
+        pending: Option<ValueId>,
+        span: Span,
+    ) -> Option<ValueId> {
+        let ty = self.body.semantics.pending_specs[spec].routes[route_index as usize]
+            .payload_ty
+            .clone()?;
+        Some(self.emit_val(
+            InstKind::ExtractPendingPayload {
+                pending: pending.expect("represented payload"),
+                spec,
+                route_index,
+            },
+            ty,
+            span,
+        ))
     }
 
     fn run_defer(&mut self, id: DeferId, pending: Option<ValueId>) {
@@ -4661,21 +4693,4 @@ impl Crossings {
             | Expr::FunctionAddress(..) => {}
         }
     }
-}
-
-fn block_can_fallthrough(block: &CheckedBlock) -> bool {
-    if block.exit.is_some() {
-        return false;
-    }
-    for stmt in &block.statements {
-        if let CheckedStmt::Expression(e) = stmt
-            && matches!(e.kind, Expr::Transfer { .. })
-        {
-            return false;
-        }
-    }
-    if let Some(tail) = &block.tail {
-        return !matches!(tail.kind, Expr::Transfer { .. }) && !matches!(tail.ty, Type::Never);
-    }
-    true
 }

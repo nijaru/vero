@@ -293,6 +293,7 @@ struct PendingExit {
 }
 
 struct ProjectionUse<'a> {
+    context: call::CallHint<'a>,
     required: bool,
     pattern: &'a ast::Pattern,
     body: &'a ast::Block,

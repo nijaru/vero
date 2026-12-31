@@ -626,6 +626,7 @@ impl Body<'_, '_> {
                 }
                 if let E::Call(callee, args) = &source.kind {
                     let projection = ProjectionUse {
+                        context,
                         required: true,
                         pattern,
                         body,
@@ -660,6 +661,7 @@ impl Body<'_, '_> {
                     }
                     if let E::Call(callee, args) = &source.kind {
                         let projection = ProjectionUse {
+                            context,
                             required: false,
                             pattern,
                             body,
@@ -675,7 +677,7 @@ impl Body<'_, '_> {
                         )?;
                         if matches!(value.kind, C::WithProjection { .. }) {
                             self.scopes.pop();
-                            self.expect(span, &Type::Void, expected)?;
+                            self.expect(span, &value.ty, expected)?;
                             return Ok(value);
                         }
                         let value = self.acquire_pattern_value(value, true)?;
@@ -689,13 +691,8 @@ impl Body<'_, '_> {
                 } else {
                     self.condition(condition)?
                 };
-                let (body, otherwise) = self.if_arms(outer, body, otherwise.as_deref(), context)?;
-                let ty = self.join(
-                    &body.ty,
-                    otherwise.as_ref().map_or(&Type::Void, |e| &e.ty),
-                    expected,
-                    span,
-                )?;
+                let (ty, body, otherwise) =
+                    self.if_arms(outer, body, otherwise.as_deref(), context, span)?;
                 (ty, C::If(Box::new(condition), body, otherwise))
             }
             E::Match { scrutinee, arms } => {

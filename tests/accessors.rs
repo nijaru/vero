@@ -781,6 +781,12 @@ fn main() {
 
     for body in [
         r#"fn escape[T: Copy](field: Field[T]) -> T from value field {
+    return with item = field.inspect() { item }
+}"#,
+        r#"fn escape(page: Page) -> Str from page {
+    return if let name = page.name() { name } else { "" }
+}"#,
+        r#"fn escape[T: Copy](field: Field[T]) -> T from value field {
     with item = field.inspect() { return item }
 }"#,
         r#"fn escape(field: Field[Page]) -> view [u8] from field {
@@ -832,6 +838,86 @@ fn main() {}
         "V0501",
         "mutable accessors with view-bearing",
         line(&mutable, "pub accessor always"),
+    );
+}
+
+#[test]
+fn projection_results_cross_cleanup_without_extending_the_loan() {
+    let storage = format!(
+        r#"{COUNTER}
+impl Counter {{
+    pub accessor peek(self, enabled: bool) -> read int {{
+        if enabled {{ yield self.n }}
+    }}
+    pub accessor always checked(mut self, deny: bool) -> mut int ! Text {{
+        if deny {{ fail text("closed") catch _ => trap() }}
+        with mut n = self.value() {{ yield mut n }}
+    }}
+}}
+pub fn pass[T](c: Counter, take x: T) -> T from value x {{
+    return with n = c.read_value() {{ take x }}
+}}
+"#
+    );
+    let caller = r#"import .storage.{Counter, pass}
+fn change(mut c: Counter, early: bool) -> int ! Text {
+    let old = with mut n = c.checked(false) {
+        defer { n = n * 10 + 3 }
+        if early { return n }
+        n += 1
+        n
+    }?
+    return old + 10
+}
+fn main() {
+    var c = Counter.new()
+    assert(change(mut c, false) == Ok(12))
+    let saved = with v = c.read_value() { text(f"saved={v}")? }
+    assert(change(mut c, true) == Ok(2345))
+    assert(saved.str() == "saved=2345")
+    assert(pass(c, take saved).str() == "saved=2345")
+    pass(c, ())
+    let x = if let n = c.peek(true) { Some(n) } else { None }
+    assert(x == Some(2345345))
+    let y = if let n = c.peek(false) { None } else { Some(7u8) }
+    assert(y == Some(7u8))
+    let z = if let n = c.peek(false) { trap(); } else { 9 }
+    assert(z == 9)
+    let denied: u8 = with mut n = c.checked(true) { 1 } catch e => {
+        assert(e.str() == "closed")
+        2u8
+    }
+    assert(denied == 2u8)
+    let skipped: int = with mut n = c.checked(true) { trap(); } catch _ => 4
+    assert(skipped == 4)
+    var d = Counter.new()
+    let nested = with mut m = d.value() { with n = c.read_value() { m + n } }
+    assert(nested == 2345346)
+}
+"#;
+    let dir = package(&storage, caller);
+    for opt in ["0", "2"] {
+        success(vero(dir.path(), &["run", "--opt", opt]));
+    }
+    let forwarded = format!(
+        r#"{storage}
+impl Counter {{
+    pub accessor always bad(mut self, flag: bool) -> mut int {{
+        with mut n = self.value() {{
+            if flag {{ yield mut n; return }}
+            1
+        }};
+        yield mut self.n
+    }}
+}}
+"#
+    );
+    write(dir.path(), "src/storage/slot.vro", &forwarded);
+    reject(
+        &dir,
+        "V0501",
+        "yield outside a structured accessor block",
+        line(&forwarded, "if flag"),
     );
 }
 

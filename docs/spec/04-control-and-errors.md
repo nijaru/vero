@@ -62,7 +62,9 @@ successful arm. An optional `else` runs on mismatch. For a
 [yielding accessor](02-ownership-and-borrowing.md#yielding-accessors),
 `if let mut v = receiver.project(...) { ... }` binds the yielded place
 exclusively. The read form uses `if let v = receiver.inspect(...) { ... }`.
-If the accessor yields no place, the body is skipped.
+If the accessor yields no place, the body is skipped and any `else` runs.
+The selected arm supplies the value, as in
+`let size = if let row = rows.inspect(key) { row.len() } else { 0 }`.
 
 `let Pat = expr else { ... }` puts successful bindings in the enclosing
 scope. The `else` block must leave that scope or diverge. On mismatch,
