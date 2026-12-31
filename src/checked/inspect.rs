@@ -955,6 +955,8 @@ fn declaration(
                 "kernel[gpu] fn"
             } else if is_const {
                 "const fn"
+            } else if pure && portable {
+                "pure portable fn"
             } else if pure {
                 "pure fn"
             } else if portable {

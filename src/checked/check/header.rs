@@ -54,7 +54,9 @@ impl Checker<'_> {
             unreachable!()
         };
         let is_accessor = matches!(f.flavor, ast::FunctionFlavor::Accessor { .. });
-        if let ast::FunctionFlavor::Portable(signature) = f.flavor {
+        if let ast::FunctionFlavor::Portable(signature)
+        | ast::FunctionFlavor::PurePortable(signature) = f.flavor
+        {
             self.checked.portable_functions.insert(pending.id);
             self.checked
                 .gpu
@@ -69,6 +71,7 @@ impl Checker<'_> {
                 f.flavor,
                 ast::FunctionFlavor::Normal
                     | ast::FunctionFlavor::Pure
+                    | ast::FunctionFlavor::PurePortable(_)
                     | ast::FunctionFlavor::Via(_)
                     | ast::FunctionFlavor::Portable(_)
                     | ast::FunctionFlavor::Const
@@ -576,7 +579,9 @@ impl Checker<'_> {
         checked.generics = env.generics;
         checked.params = params;
         let bound = match &f.flavor {
-            ast::FunctionFlavor::Pure => Some(ActionBound::Pure),
+            ast::FunctionFlavor::Pure | ast::FunctionFlavor::PurePortable(_) => {
+                Some(ActionBound::Pure)
+            }
             ast::FunctionFlavor::Via(name) => {
                 let Some(index) = checked.params.iter().position(|p| p.name == *name) else {
                     return Err(invalid(

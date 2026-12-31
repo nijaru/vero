@@ -167,6 +167,7 @@ pub enum FunctionFlavor {
     Const,
     Accessor { always: bool },
     Portable(Span),
+    PurePortable(Span),
     Kernel((String, Span)),
     Unsafe,
     ExternC,

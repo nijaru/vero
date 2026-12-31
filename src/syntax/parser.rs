@@ -374,7 +374,11 @@ impl<'a> Parser<'a> {
             if p.c_abi().is_err() {
                 return false;
             }
-        } else if p.at("pure") || p.at("portable") || p.at("unsafe") {
+        } else if p.eat("pure") {
+            p.newline();
+            p.eat("portable");
+            p.newline();
+        } else if p.at("portable") || p.at("unsafe") {
             p.bump();
             p.newline();
         }
@@ -807,8 +811,13 @@ impl<'a> Parser<'a> {
                             && self.eat("always"),
                     },
                     "pure" => {
+                        let portable = self.eat_after_lines("portable");
                         self.expect("fn")?;
-                        FunctionFlavor::Pure
+                        if portable {
+                            FunctionFlavor::PurePortable(start)
+                        } else {
+                            FunctionFlavor::Pure
+                        }
                     }
                     "portable" => {
                         self.expect("fn")?;
@@ -1257,6 +1266,7 @@ impl<'a> Parser<'a> {
         let signature = self.span(self.tokens[self.signature].span);
         let flavor = match flavor {
             FunctionFlavor::Portable(_) => FunctionFlavor::Portable(signature),
+            FunctionFlavor::PurePortable(_) => FunctionFlavor::PurePortable(signature),
             other => other,
         };
         self.tree.headers.push(Header {

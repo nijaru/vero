@@ -858,7 +858,7 @@ impl Printer<'_> {
                 "@" | ":" | "=" | "=>" | "fn" | "pub" | "extern" | "const" | "struct" | "view"
                 | "enum" | "trait" | "portable" => true,
                 // `pure` can also end an import item or a statement.
-                "pure" => matches!(s, "fn" | "own" | "("),
+                "pure" => matches!(s, "fn" | "portable" | "own" | "("),
                 _ => false,
             });
             self.gap(

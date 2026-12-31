@@ -319,6 +319,10 @@ blocking, and operations that may trap on the selected target.
 `kernel[gpu] fn` adds explicit launch geometry, lane indices,
 workgroup scratch, and supported collectives.
 
+A free function or inherent method can declare both guarantees with
+`pure portable fn`. Check each independently: `pure` does not rule out
+traps, and `portable` alone does not publish a pure call contract.
+
 Check the ceiling transitively across calls, captures, preparation, and
 cleanup. An indirect call must expose an admissible interface and a
 bounded target set. Reject a statically impossible placement. Runtime

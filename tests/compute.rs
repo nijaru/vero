@@ -361,6 +361,80 @@ fn main() { assert(total(2.0) == 16.0) }
 }
 
 #[test]
+fn pure_portable_callbacks_cross_module_boundaries() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/ops")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'app'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import std.compute
+import .ops.{square, add}
+fn main() -> ! compute.Error {
+    let xs = [16u8, 3u8, 4u8]
+    let input = compute.Tensor.from_span(xs[..])?
+    assert(compute.reduce(xs[..], square, add, 240u8, chunk_size: 1) == 9)
+    assert(compute.map_reduce(.Cpu, input, square, add, 240u8, .FixedTree)? == 9)
+}
+"#,
+    )
+    .unwrap();
+    let ops = root.join("src/ops/lib.vro");
+    let callbacks = r#"
+pub pure portable fn square(x: u8) -> u8 { return x.wrapping_mul(x) }
+pub pure portable fn add(a: u8, b: u8) -> u8 { return a.wrapping_add(b) }
+"#;
+    fs::write(&ops, callbacks).unwrap();
+    success(cli(root, &["run", "--manifest", "vero.toml"]));
+
+    let check = [
+        "check",
+        "--manifest",
+        "vero.toml",
+        "--message-format",
+        "json",
+    ];
+    for (modifier, reason) in [
+        ("pure", "expected a portable fn value"),
+        (
+            "portable",
+            "a pure callback requires a function declared pure",
+        ),
+    ] {
+        fs::write(&ops, callbacks.replacen("pure portable", modifier, 1)).unwrap();
+        rejection(cli(root, &check), reason);
+    }
+}
+
+#[test]
+fn pure_portable_checks_both_contracts_and_modifier_order() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    for (helper, reason) in [
+        (
+            "pure",
+            "call is not a checked nontrapping portable operation",
+        ),
+        (
+            "portable",
+            "does not satisfy the declared action restriction",
+        ),
+    ] {
+        let program =
+            format!("pub {helper} fn helper() {{}}\npure portable fn caller() {{ helper() }}");
+        rejection(source(&check, &program), reason);
+    }
+    rejection(
+        source(&check, "portable pure fn reversed() {}"),
+        "expected `fn`",
+    );
+}
+
+#[test]
 fn inspect_exports_portable_functions_and_trait_requirements() {
     let stdout = success(source(
         &["inspect", "main.vro", "--api"],
@@ -368,7 +442,7 @@ fn inspect_exports_portable_functions_and_trait_requirements() {
 pub trait Transform { portable fn apply(self, x: f32) -> f32 }
 @derive(Copy)
 pub struct Gain { factor: f32 }
-impl Gain { pub portable fn scale(self, x: f32) -> f32 { return x * self.factor } }
+impl Gain { pub pure portable fn scale(self, x: f32) -> f32 { return x * self.factor } }
 impl Transform for Gain { portable fn apply(self, x: f32) -> f32 { return self.scale(x) } }
 pub portable fn use_transform[T: Transform + Transfer](t: T, x: f32) -> f32 { return t.apply(x) }
 pub fn factory(factor: f32) -> opaque Transform + Copy + Transfer { return Gain { factor } }
@@ -379,7 +453,15 @@ pub fn factory(factor: f32) -> opaque Transform + Copy + Transfer { return Gain 
     let find = |name| declarations.iter().find(|d| d["name"] == name).unwrap();
     assert_eq!(find("use_transform")["portable"], true);
     assert_eq!(find("use_transform")["may_suspend"], false);
+    assert_eq!(find("use_transform")["pure"], false);
     assert_eq!(find("Gain.scale")["portable"], true);
+    assert_eq!(find("Gain.scale")["pure"], true);
+    assert!(
+        find("Gain.scale")["signature"]
+            .as_str()
+            .unwrap()
+            .starts_with("pub pure portable fn Gain.scale(")
+    );
     assert_eq!(find("Transform")["methods"][0]["portable"], true);
     assert_eq!(json["impls"][0]["method_effects"][0]["portable"], true);
     assert_eq!(find("factory")["return_markers"]["transfer"], true);

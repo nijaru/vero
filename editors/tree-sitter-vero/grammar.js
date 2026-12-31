@@ -107,7 +107,7 @@ function functionDeclaration($, bodyRequired) {
   const optionalBody = optional(body);
   const methodBody = bodyRequired ? body : optionalBody;
   return seq(repeat($.attribute), optional($._visibility), choice(
-    seq(optional(choice('const', 'unsafe', 'portable', 'pure')), 'fn', $._signature,
+    seq(optional(choice('const', 'unsafe', 'portable', seq('pure', optional('portable')))), 'fn', $._signature,
       optional(seq(optional($._signature_line), 'via', field('action', $.identifier))), methodBody),
     seq('accessor', optional('always'), $._accessor_signature, methodBody),
     seq('kernel', '[', field('profile', $.identifier), ']', 'fn', $._kernel_signature, methodBody),

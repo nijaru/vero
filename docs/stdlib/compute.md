@@ -257,6 +257,14 @@ ceiling and the selected placement's capture and transfer rules. A portable
 function or an eligible owned closure can supply a mapper. GPU captures
 transfer as individual values.
 
+Use `pure portable fn` for a named mapper or combiner shared by
+`reduce` and `map_reduce`. The former requires purity and `Share`;
+the latter requires portability even on `.Cpu`. For example:
+
+```vero
+pub pure portable fn add(a: u8, b: u8) -> u8 { return a.wrapping_add(b) }
+```
+
 `map_reduce` does not materialize the full mapped tensor. GPU reduction
 uses scratch buffers for partial results and waits between passes.
 `.FixedTree` preserves logical order within a fixed tree whose grouping
