@@ -120,6 +120,50 @@ fn ranges_lend_elements_and_exchange_stored_views() {
 }
 
 #[test]
+fn borrowed_range_writeback_updates_cells_without_rebinding_the_descriptor() {
+    let source = r#"fn edit(mut rows: [Str] <= value next, i: int, next: Str) -> ! int {
+    rows[i] = next
+    fail 1
+}
+fn main() {
+    let base = text("first")?
+    let delta = text("second")?
+    var storage = [""; 2]
+    var rows = mut storage[..]
+    let cb: fn(mut rows: [Str] <= value next, i: int, next: Str) -> ! int = edit
+    let Err(1) = edit(mut rows, 0, base.str()) else { trap() }
+    let Err(1) = cb(mut rows, 1, delta.str()) else { trap() }
+    let a = rows[0]
+    let b = rows[1]
+    storage = [""; 2]
+    assert(a == "first" and b == "second")
+}
+"#;
+    for opt in ["0", "2"] {
+        success(invoke(source, &["run", "--opt", opt]));
+    }
+    for owner in ["base", "delta"] {
+        reject(
+            &source.replace(
+                "    assert(a",
+                &format!("    drop(take {owner})\n    assert(a"),
+            ),
+            "V1004",
+        );
+    }
+    reject(
+        &format!(
+            "{source}\nfn bad(mut rows: [Str], x: Str) {{ edit(mut rows, 0, x) catch _ => {{}} }}"
+        ),
+        "V1005",
+    );
+    reject(
+        &source.replace("    let a", "    storage = [\"\"; 2]\n    let a"),
+        "V1004",
+    );
+}
+
+#[test]
 fn independent_slots_need_no_cross_writeback() {
     let source = r#"view struct Slot[B] { bytes: B }
 view struct Frame[B] { slot: Slot[B] }

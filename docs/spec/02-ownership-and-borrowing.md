@@ -138,9 +138,9 @@ descriptor or resize the owner.
 a local, field, result, generic argument or `take` parameter. To keep a
 range as a value use `view [T]` (shared, `Copy`) or `view mut [T]`
 (exclusive, noncopyable). Moving the latter transfers the loan, not the
-elements. Both remain dependent on their backing. `mut dst: [T]`
+elements. Both remain dependent on their backing. `mut dst: view [T]`
 permits replacing a shared descriptor, not writing through it. Replacing
-an exclusive descriptor requires `mut dst: [T]` and appropriate
+an exclusive descriptor requires `mut dst: view mut [T]` and appropriate
 writeback bounds. A `var` binding alone never upgrades shared access.
 
 ```vero

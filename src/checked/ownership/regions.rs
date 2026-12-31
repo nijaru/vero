@@ -28,7 +28,7 @@ pub(super) fn call_writebacks<'a>(
     program: &'a CheckedProgram,
     target: &'a CallTarget,
     parameter: usize,
-) -> (&'a [DependencySource], &'a [RegionGrant]) {
+) -> (&'a [DependencySource], &'a [RegionGrant], bool) {
     match target {
         CallTarget::Callable { signature, .. } => (
             signature
@@ -38,9 +38,19 @@ pub(super) fn call_writebacks<'a>(
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
             &[],
+            matches!(
+                signature.params.get(parameter),
+                Some((ParamIntent::RangeMut, _))
+            ),
         ),
         _ => call_parameter(program, target, parameter)
-            .map(|p| (p.writeback_from.as_slice(), p.regions.as_slice()))
+            .map(|p| {
+                (
+                    p.writeback_from.as_slice(),
+                    p.regions.as_slice(),
+                    p.intent == ParamIntent::RangeMut,
+                )
+            })
             .unwrap_or_default(),
     }
 }

@@ -527,7 +527,8 @@ impl Contracts<'_> {
         let mut changes = Changes::default();
         let opaque = !matches!(target, CallTarget::Builtin(_));
         let reorder = matches!(target, CallTarget::Builtin(BuiltinOp::SequenceReorder(_)));
-        let (sources, grants) = regions::call_writebacks(self.program, target, arg.parameter);
+        let (sources, grants, borrowed_range) =
+            regions::call_writebacks(self.program, target, arg.parameter);
         let accesses = || regions::receiver_accesses(grants, arg.value.span);
         let receiver = Self::receiver_value(&arg.value);
         let incoming = || {
@@ -555,6 +556,7 @@ impl Contracts<'_> {
                 opaque || reorder,
             );
         } else if arg.acquisition == Acquisition::Mut
+            && !borrowed_range
             && let Some(place) = self.place(receiver)
             && !matches!(arg.value.ty, Type::Callable(_) | Type::Closure(_))
             && !matches!(place.path.last(), Some(Part::Column(_)))
@@ -594,14 +596,14 @@ impl Contracts<'_> {
         } else if matches!(
             arg.acquisition,
             Acquisition::Move | Acquisition::Copy | Acquisition::Mut
-        ) && arg.value.place().is_none()
-            && !sources.is_empty()
+        ) && (borrowed_range || arg.value.place().is_none())
         {
-            // Temporary descriptor: publication is resolved from the
-            // acquired argument snapshot into its referent cells.
+            // A range parameter borrows the elements, not the descriptor
+            // slot. Resolve publication through the acquired view just as
+            // for an explicit slice, without rebinding the caller's view.
             let incoming = incoming();
             let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
-            if !carriers.is_empty() {
+            if !incoming.is_empty() && !carriers.is_empty() {
                 changes.writes.push(Write {
                     captured_assignment: None,
                     place: None,
@@ -854,7 +856,7 @@ impl Contracts<'_> {
         (self.arg_backs(target, arg)
             && !loans::result_carriers(self.program, self.generics, result).is_empty())
             || args.iter().any(|other| {
-                let (common, grants) =
+                let (common, grants, _) =
                     regions::call_writebacks(self.program, target, other.parameter);
                 common
                     .iter()
