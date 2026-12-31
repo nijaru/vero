@@ -332,6 +332,51 @@ fn main() {{
 }
 
 #[test]
+fn fallible_call_drops_the_packet_at_the_owning_scope() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    // Event digits: callee defer (1), caller defer (2), drop (3), use (4).
+    // Failure in argument two drops the staged packet before the caller's
+    // defer; failure inside deliver drops it after the callee's defer.
+    let source = r#"import std.sync.{Arc, Atomic}
+struct Packet { body: Text, log: Arc[Atomic[int]] }
+fn record(log: Arc[Atomic[int]], digit: int) {
+    with events = log.inspect() { events.store(events.load() * 10 + digit) }
+}
+impl Drop for Packet {
+    fn drop(mut self) { record(self.log, 3) }
+}
+fn second(n: int) -> int ! int { if n == 1 { fail 11 }; return n }
+fn deliver(take packet: Packet, n: int) -> Packet ! int {
+    let log = packet.log.share()
+    defer record(log, 1)
+    if n == 2 { fail 22 }
+    return take packet
+}
+fn send(log: Arc[Atomic[int]], n: int) -> Packet ! int {
+    defer record(log, 2)
+    return deliver(Packet { body: text("payload") catch _ => trap(), log: log.share() }, second(n)?)?
+}
+fn main() {
+    for n in 0..3 {
+        let log = Arc.new(Atomic.new(0))?
+        match send(log, n) {
+            Ok(packet) => { print(packet.body.str())?; record(log, 4) }
+            Err(code) => print(code)?
+        }
+        with events = log.inspect() { print(events.load())? }
+    }
+}
+"#;
+    fs::write(root.join("main.vro"), source).unwrap();
+    for opt in ["0", "2"] {
+        let out = vero(root, &["run", "main.vro", "--opt", opt], 0);
+        assert!(out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, b"payload\n1243\n11\n32\n22\n132\n", "opt={opt}");
+    }
+}
+
+#[test]
 fn malformed_programs_report_source_errors_without_panicking() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     for (source, code, token) in [
