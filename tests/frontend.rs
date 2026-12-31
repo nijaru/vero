@@ -553,6 +553,41 @@ fn precedence_newlines_and_type_operators() {
 }
 
 #[test]
+fn missing_operand_preserves_the_next_statement() {
+    for next in [
+        "\n    let b = true",
+        "\n\n    var b = true",
+        "; let b = true",
+        "",
+    ] {
+        let source = format!("fn main() {{\n    let a = 1 +{next}\n}}");
+        let insertion = source.find('+').unwrap() as u32 + 1;
+        let (_, errors) = ast::File::parse_recovering(&source, FileId(0)).unwrap();
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+        let error = &errors[0];
+        assert_eq!(error.code, "V0301");
+        assert_eq!(error.message, "expected expression");
+        let span = error.primary.unwrap();
+        assert_eq!((span.start, span.end), (insertion, insertion));
+        frontend::check(&source);
+        syntax::parse(&source.replace('+', "+\n        2"), FileId(0)).unwrap();
+    }
+
+    // The diagnostic is a point, but the damaged operand includes the newline.
+    let (file, _) = ast::File::parse_recovering("fn f() { return 1 +\n}", FileId(0)).unwrap();
+    assert!(file.recovery.transfers[0].incomplete);
+
+    // A second incomplete binding must still receive its own diagnostic.
+    let source = "fn main() {\n    let a = 1 +\n    let b = true and\n    let c = false\n}";
+    let (_, errors) = ast::File::parse_recovering(source, FileId(0)).unwrap();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(
+        errors[1].primary.unwrap().start,
+        source.find("and").unwrap() as u32 + 3
+    );
+}
+
+#[test]
 fn removed_forms_and_callable_boundaries() {
     let dir = fixture();
     let check = |source: &str| {

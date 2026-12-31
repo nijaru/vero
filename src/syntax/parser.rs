@@ -2101,21 +2101,38 @@ impl<'a> Parser<'a> {
     }
 
     fn expression_inner(&mut self, layout: Layout, minimum: u8) -> Result<Expr> {
-        self.newline();
+        let before_lines = self.pos;
+        let crossed_line = self.newline();
+        let sibling = crossed_line
+            && matches!(
+                self.token().kind,
+                Kind::Keyword("let" | "var" | "defer" | "import")
+            );
         let start = self.token().span;
-        if self.at(")")
+        if sibling
+            || self.at(")")
             || self.at("]")
             || self.at("}")
             || self.at(",")
+            || self.at(";")
             || self.eof()
             || self.declaration_fence()
         {
-            self.report(self.error("expected expression"));
-            self.broken_boundaries.push(start);
+            // Leave the separator for the enclosing block, not the missing operand.
+            if sibling {
+                self.pos = before_lines;
+            }
+            let mut site = start;
+            if (sibling || (minimum > 0 && (crossed_line || self.at(";")))) && before_lines > 0 {
+                site = self.tokens[before_lines - 1].span;
+                site.start = site.end;
+            }
+            self.report(Diagnostic::invalid("V0301", "expected expression").at(site));
+            self.broken_boundaries.push(site.join(start));
             return Ok(Expr {
                 span: Span {
-                    end: start.start,
-                    ..start
+                    end: site.start,
+                    ..site
                 },
                 kind: ExprKind::Missing,
             });
