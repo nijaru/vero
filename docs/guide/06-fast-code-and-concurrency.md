@@ -252,8 +252,7 @@ See [channels](../stdlib/sync.md#bounded-channels) for endpoint cleanup.
 ## Keep a batch if admission fails
 
 Pass the batch directly to `spawn` if you need it back on refusal.
-The task takes the batch only on admission. A batch moved into the
-closure's captures instead would be dropped on refusal.
+The task takes the batch only on admission.
 
 ```vero
 fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
