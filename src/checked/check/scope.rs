@@ -21,6 +21,22 @@ pub(in crate::checked::check) fn scope_type(
     }
 }
 
+/// A block tail is still a value. Diagnose the expression producing the
+/// handle, not the outer scope or the enclosing function's return type.
+pub(super) fn check_unit_tail(mut value: &CheckedExpr) -> Result<()> {
+    while let C::Scope { body, .. } | C::Block(body) = &value.kind
+        && let Some(tail) = &body.tail
+    {
+        value = tail;
+    }
+    check_discard(value)?;
+    if matches!(&value.ty, Type::TaskHandle(result) if **result == Type::Void) {
+        return Err(invalid(value.span, "the block ends with a TaskHandle[void], not void")
+            .hint("End the expression with `;` inside the block to leave the task to its scope, or bind the handle and join it."));
+    }
+    Ok(())
+}
+
 pub(super) fn check_discard(value: &CheckedExpr) -> Result<()> {
     match &value.ty {
         Type::Result { ok, .. } if matches!(ok.as_ref(), Type::TaskHandle(_)) => {

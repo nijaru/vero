@@ -597,8 +597,7 @@ impl Body<'_, '_> {
             if self.ret == Type::Void
                 && let Some(tail) = &block.tail
             {
-                scope::check_discard(tail)?;
-
+                scope::check_unit_tail(tail)?;
                 self.check_must_use(tail)?;
             }
             if self.ret != Type::Void || block.ty != Type::Void {

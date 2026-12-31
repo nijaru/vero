@@ -155,7 +155,8 @@ impl Analyzer<'_> {
                     "V1005",
                     "TaskHandle cannot escape its Scope registrar's drain",
                 )
-                .at(Span { file, start, end });
+                .at(Span { file, start, end })
+                .hint("Join the task inside its scope. For a void task, you can instead end the handled spawn with `;` inside the scope.");
                 error.related.push((
                     self.locals[registrar.0].span,
                     "Scope registrar is declared here".into(),

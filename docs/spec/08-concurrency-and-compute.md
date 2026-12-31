@@ -92,11 +92,17 @@ running crossed lexical cleanup. Normal body completion drains without
 requesting cancellation. In both cases, run scope-local cleanup with
 task loans still protected and drain all admitted tasks and their
 outstanding I/O. Anything a task borrows must survive that drain.
-Outer cleanup and reuse follow it.
+Outer cleanup and reuse follow it. In `return scope s { 42 }`, the scope
+finishes normally before the return. In `scope s { return 42 }`, the
+return crosses the scope and requests cancellation before its defers run.
 
 `TaskHandle[R] from s` is affine and confined to its registrar's lifetime.
 The spawn result is `@must_use`. After handling admission, a caller may
 discard a `TaskHandle[void]` directly and let the scope drain the task.
+At the end of a block write `s.spawn(|| work())?;` or
+`let _ = s.spawn(|| work())?`. Without the semicolon or binding, the
+handle is the block's value. A semicolon **after** the scope is too late:
+the handle would already have crossed its drain.
 Handles with non-`void` result types are `@must_use`.
 Inside `s`, `join(take self) -> R` consumes the handle, waits through task
 cleanup, and delivers the result exactly once. Delivery to a different

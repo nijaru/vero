@@ -111,6 +111,7 @@ impl Body<'_, '_> {
         // In a void block a final call without a semicolon is a tail. Give
         // the same actionable diagnostic as the discarded statement form.
         if expected == Some(&Type::Void) && !matches!(value.ty, Type::Void | Type::Never) {
+            scope::check_unit_tail(&value)?;
             self.check_must_use(&value)?;
         }
         if let Some(expected) = expected

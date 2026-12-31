@@ -258,9 +258,50 @@ fn bad() -> void ! SpawnError {{
 }
 
 #[test]
+fn scope_tail_and_transfer_differ_before_cleanup() {
+    let dir = temp();
+    let source = r#"fn normal() -> int {
+    return scope s {
+        defer { assert(not s.is_cancelled()) }
+        42
+    }
+}
+fn early() -> int {
+    scope s {
+        defer { assert(s.is_cancelled()) }
+        return 42
+    }
+}
+fn main() -> ! SpawnError {
+    assert(normal() == early())
+    var done = false
+    scope work {
+        work.spawn(|| { done = true })?;
+    }
+    assert(done)
+}
+"#;
+    check_run(dir.path(), source);
+    let bad = source
+        .replace(")?;", ")?")
+        .replace("    assert(done)\n", "");
+    reject_source(
+        dir.path(),
+        &bad,
+        "work.spawn",
+        &["TaskHandle[void], not void"],
+    );
+    let diagnostic = vero(dir.path(), &["check", "bad.vro"]);
+    assert!(String::from_utf8_lossy(&diagnostic.stderr).contains("with `;` inside the block"));
+    check_run(dir.path(), &bad.replace("work.spawn", "let _ = work.spawn"));
+}
+
+#[test]
 fn admission_and_nonvoid_handles_must_be_used() {
     let dir = temp();
     for expression in [
+        "s.spawn(|| { assert(true) })",
+        "s.spawn(|| 42)?",
         "s.spawn(|| { assert(true) });",
         "let _ = s.spawn(|| { assert(true) })",
         "s.spawn(|| 42)?;",
