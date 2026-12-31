@@ -7,6 +7,21 @@ pub(super) struct Solution {
     pub capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoadKind {
+    Value,
+    BorrowStorage,
+    Selector,
+}
+
+#[derive(Default)]
+struct Load {
+    values: Dependencies,
+    targets: ResolvedTargets,
+    // For a nested access, the value immediately before the last dereference.
+    inner: Option<Dependencies>,
+}
+
 impl Analyzer<'_> {
     // Indirect stores through writable views can survive a later rebind.
     // Use the final descriptor only for captures with shared backing.
@@ -1125,8 +1140,8 @@ impl Analyzer<'_> {
             .collect();
         if let Some((place, derefs)) = collection {
             let prior = state.values.get(&Slot::Local(place.root));
-            let resolved = self.load_through(state, prior, &place.path, derefs);
-            values.extend(self.loaded_values(prior, place, &resolved));
+            let read = self.load_through(state, prior, &place.path, derefs, LoadKind::Value);
+            values.extend(self.loaded_values(prior, place, read.values));
         } else {
             // A projection can expose a descriptor without revealing
             // its backing. Even a copy must end with the activation.
@@ -1283,9 +1298,19 @@ impl Analyzer<'_> {
         // An indirect load materializes the current stored facts of
         // the landed cell; the descriptor snapshot is only the
         // fallback for unresolved or externally symbolic targets.
-        let resolved_load = self.load_through(state, prior, &place.path, deref_projections);
+        let read = if *carry || !deref_projections.is_empty() {
+            self.load_through(
+                state,
+                prior,
+                &place.path,
+                deref_projections,
+                LoadKind::Value,
+            )
+        } else {
+            Load::default()
+        };
         let mut values = if *carry {
-            self.loaded_values(prior, place, &resolved_load)
+            self.loaded_values(prior, place, read.values)
         } else {
             Dependencies::new()
         };
@@ -1295,12 +1320,41 @@ impl Analyzer<'_> {
             .filter(|dep| dep.role == DependencyRole::Alias)
             .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
             .collect();
+        // Every intermediate target is accessed, but only the last
+        // descriptor lends storage to a borrow of the selected element.
+        let mut storage =
+            *loan && !moving && !*descriptor && *acquisition != Acquisition::MatchRead;
+        if storage
+            && let Some(&last) = deref_projections.last()
+            && matches!(place.path[last], Part::Index(_))
+        {
+            let descriptors = read.inner.unwrap_or_else(|| {
+                let base = Footprint {
+                    root: place.root,
+                    path: place.path[..last].to_vec(),
+                };
+                let mut deps = projected(prior, &base.path);
+                self.annotate_loaded(prior, &base, &mut deps);
+                deps
+            });
+            if !descriptors.is_empty()
+                && descriptors.iter().all(|dep| {
+                    dep.role == DependencyRole::Provenance
+                        && dep.component.is_empty()
+                        && self.incoming_carrier(dep).is_some()
+                })
+            {
+                values.extend(descriptors.into_iter().map(|mut dep| {
+                    dep.role = DependencyRole::IndirectStorage;
+                    dep
+                }));
+                storage = false;
+            }
+        }
         let mut dereference = dereferenced(prior, &place.path, deref_projections.iter().copied());
-        if let Some((_, targets, _)) = &resolved_load {
-            for target in targets {
-                if !dereference.contains(target) {
-                    dereference.push(target.clone());
-                }
+        for target in read.targets {
+            if !dereference.contains(&target) {
+                dereference.push(target);
             }
         }
         let invalidated = exclusive.then(|| {
@@ -1545,7 +1599,6 @@ impl Analyzer<'_> {
                 // Reading a descriptor forwards its referent. Borrowing
                 // an owner through it (e.g. words[i].str()) also needs
                 // the storage of the element, not just value words[*].
-                let storage = !*descriptor && *acquisition != Acquisition::MatchRead;
                 let via = if storage && actual.root == place.root {
                     deref_projections
                         .first()
@@ -1705,8 +1758,14 @@ impl Analyzer<'_> {
             // Load the stored value, not the temporary reborrow of
             // the destination or a cross product of result carriers.
             let prior = state.values.get(&slot);
-            let loaded = self.load_through(state, prior, &place.path, deref_projections);
-            let old = self.loaded_values(prior, place, &loaded);
+            let read = self.load_through(
+                state,
+                prior,
+                &place.path,
+                deref_projections,
+                LoadKind::Value,
+            );
+            let old = self.loaded_values(prior, place, read.values);
             state.values.insert(*out, old);
         }
         let incoming = state.values.get(value).cloned().unwrap_or_default();
@@ -2022,18 +2081,21 @@ impl Analyzer<'_> {
             Via::Direct
         };
         let prior = state.values.get(source);
-        let loaded = self.load_through(state, prior, &[*part], &[0]);
+        let kind = if read.borrow_storage {
+            LoadKind::BorrowStorage
+        } else {
+            LoadKind::Value
+        };
+        let loaded = self.load_through(state, prior, &[*part], &[0], kind);
         if validate {
             for (place, authority) in dereferenced(prior, &[Part::Index(None)], [0]) {
                 self.conflict(node, state, &place, *span, false, &authority, via)?;
             }
-            if let Some((_, targets, _)) = &loaded {
-                for (place, authority) in targets {
-                    self.conflict(node, state, place, *span, false, authority, via)?;
-                }
+            for (place, authority) in &loaded.targets {
+                self.conflict(node, state, place, *span, false, authority, via)?;
             }
         }
-        Ok(self.project_load(prior, &[*part], &loaded, read.borrow_storage))
+        Ok(loaded.values)
     }
 
     pub(super) fn visit_result(
@@ -3180,22 +3242,117 @@ impl Analyzer<'_> {
         Some((finals, all, complete))
     }
 
-    /// Prefer landed cell facts. Keep descriptor facts for unresolved targets
-    /// and preserve ownership tokens even when the target is known.
+    // A symbolic span has no local element cell. Advance its incoming
+    // selector instead, but never past the span layers in the source type.
+    fn element_selector(&self, dep: &Dependency) -> Option<(Path, Type)> {
+        let carrier = normalize_selector(self.incoming_carrier(dep)?);
+        let loan = dep.loan.as_ref()?;
+        let mut via = dep.via.clone().unwrap_or_else(|| carrier.clone());
+        // A field can lead to another span (rows[*].cells[*]). Stop
+        // refining when a recursive record repeats on that path: following
+        // node.children around a loop must reach a fixed point.
+        via.strip_prefix(carrier.as_slice())?;
+        let mut records = BTreeSet::new();
+        let mut ty = self.locals[loan.backing.root.0].ty.clone();
+        for (i, part) in via.iter().enumerate() {
+            if i >= carrier.len() {
+                match part {
+                    Part::Index(_) => {}
+                    Part::Field(_) => {
+                        if let Type::Struct(id, _) = ty.normalize(self.program, self.generics)
+                            && !records.insert(id)
+                        {
+                            return None;
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            ty = self.step_type(&ty, part);
+        }
+        let (Type::Span(elem) | Type::MutSpan(elem)) = ty.normalize(self.program, self.generics)
+        else {
+            return None;
+        };
+        via.push(Part::Index(None));
+        Some((via, *elem))
+    }
+
+    // An incoming span stands for all its cells. Materialize the element's
+    // carriers on read, just as for an incoming aggregate parameter. A
+    // subsequent field selector must not discard the only backing fact.
+    fn project_element(
+        &self,
+        descriptor: &Dependency,
+        value: &Dependency,
+        suffix: &[Part],
+        out: &mut Dependencies,
+    ) {
+        let Some((mut via, mut ty)) = self.element_selector(descriptor) else {
+            // A recursive or opaque continuation still depends on the
+            // descriptor that supplied it, not on a fresh root value.
+            let mut retained = value.clone();
+            if descriptor.via.is_some() {
+                retained.via = descriptor.via.clone();
+            }
+            out.insert(retained);
+            return;
+        };
+        for part in suffix {
+            ty = self.step_type(&ty, part);
+        }
+        via.extend(normalize_selector(suffix));
+        let mut carriers = carrier_paths(self.program, self.generics, &ty);
+        if carriers.is_empty() {
+            carriers.push(Vec::new());
+        }
+        for component in carriers {
+            let mut dep = value.clone();
+            let mut selected = via.clone();
+            selected.extend(normalize_selector(&component));
+            dep.via = Some(selected);
+            dep.component = component;
+            out.insert(dep);
+        }
+    }
+
     fn project_load(
         &self,
         prior: Option<&Dependencies>,
         path: &[Part],
-        resolved: &Option<(Dependencies, ResolvedTargets, bool)>,
-        borrow_storage: bool,
-    ) -> Dependencies {
-        let mut values = regions::projected_access(self.program, prior, path);
-        if let Some((loaded, _, complete)) = resolved {
-            // A projection can lend storage without loading a descriptor
-            // (e.g. a table column). Its address still needs the source loan.
-            if *complete && !loaded.is_empty() {
+        resolved: Option<(Dependencies, ResolvedTargets, bool)>,
+        step: usize,
+        kind: LoadKind,
+    ) -> (Dependencies, ResolvedTargets) {
+        if resolved.is_none() && kind != LoadKind::Selector {
+            return (
+                regions::projected_access(self.program, prior, path),
+                Vec::new(),
+            );
+        }
+        let (loaded, targets, complete) = resolved.unwrap_or_default();
+        let mut values = if kind == LoadKind::Selector {
+            // A selector sees stored values, not the descriptor granting
+            // access to them. Only a symbolic span needs a fallback.
+            let selected = prior
+                .into_iter()
+                .flatten()
+                .filter(|dep| {
+                    dep.role.is_token() || starts_with(&dep.component, path)
+                        // An unresolved incoming aggregate can hide a view
+                        // in any field. A field access isn't a dereference.
+                        || (starts_with(path, &dep.component)
+                            && matches!(path.get(dep.component.len()), Some(Part::Field(_)))
+                            && self.incoming_carrier(dep).is_some())
+                })
+                .cloned()
+                .collect();
+            projected(Some(&selected), path)
+        } else {
+            let mut values = regions::projected_access(self.program, prior, path);
+            if complete && !loaded.is_empty() {
                 values.retain(|dep| dep.role.is_token());
-                if borrow_storage {
+                if kind == LoadKind::BorrowStorage {
                     values.extend(
                         prior
                             .into_iter()
@@ -3206,34 +3363,28 @@ impl Analyzer<'_> {
                             .cloned(),
                     );
                 }
-            } else if !complete && !borrow_storage && matches!(path, [Part::Index(_)]) {
-                // An incoming span's referent is outside the local store.
-                // Its reborrow still selects an element of that input.
-                values = values
-                    .into_iter()
-                    .map(|mut dep| {
-                        if let Some(carrier) = self.incoming_carrier(&dep)
-                            && dep.via.as_deref() == Some(carrier)
-                            && let Some(via) = &mut dep.via
-                        {
-                            via.push(Part::Index(None));
-                        }
-                        dep
-                    })
-                    .collect();
+            } else if !complete
+                && kind == LoadKind::Value
+                && let [Part::Index(_), suffix @ ..] = &path[step..]
+            {
+                let mut selected = Dependencies::new();
+                for dep in values {
+                    self.project_element(&dep, &dep, suffix, &mut selected);
+                }
+                values = selected;
             }
-            values.extend(loaded.iter().cloned());
-        }
-        values
+            values
+        };
+        values.extend(loaded);
+        (values, targets)
     }
 
     fn loaded_values(
         &self,
         prior: Option<&Dependencies>,
         place: &Footprint,
-        resolved: &Option<(Dependencies, ResolvedTargets, bool)>,
+        mut values: Dependencies,
     ) -> Dependencies {
-        let mut values = self.project_load(prior, &place.path, resolved, false);
         // An element with no retained origins (e.g. a zero-argument
         // constructor) can still lend its inline storage. Represent the
         // missing alternatives once, without enumerating large arrays.
@@ -3268,40 +3419,36 @@ impl Analyzer<'_> {
         values
     }
 
-    /// Load the value at `path` by walking descriptor targets to their
-    /// current stored cells and projecting the landed components. Returns
-    /// the loaded facts (possibly empty for a known empty cell), every
-    /// resolved footprint for conflict checks, and completeness.
+    /// Each descriptor supplies the fallback for its own symbolic targets.
+    /// Keep every intermediate footprint for conflicts, not for the result.
     fn load_through(
         &self,
         state: &State,
         root_deps: Option<&Dependencies>,
         path: &[Part],
         derefs: &[usize],
-    ) -> Option<(Dependencies, ResolvedTargets, bool)> {
-        // A named intermediate descriptor and an inline chain must load
-        // the same cells. Once the outer cell is known, an unresolved
-        // inner target falls back to *that cell*, not the original span.
-        if derefs.len() < 2 {
-            return self.load_cells(state, root_deps, path, derefs);
+        kind: LoadKind,
+    ) -> Load {
+        let mut read = Load::default();
+        if derefs.is_empty() {
+            read.values = self.project_load(root_deps, path, None, 0, kind).0;
+            return read;
         }
-        let mut inner = None;
-        let mut targets = Vec::new();
         let mut start = 0;
         for (level, &step) in derefs.iter().enumerate() {
             let end = derefs.get(level + 1).copied().unwrap_or(path.len());
             let segment = &path[start..end];
-            let prior = inner.as_ref().or(root_deps);
-            let cells = self.load_cells(state, prior, segment, &[step - start]);
-            inner = Some(self.project_load(prior, segment, &cells, false));
-            if let Some((_, reached, _)) = cells {
-                targets.extend(reached);
+            if level != 0 {
+                read.inner = Some(std::mem::take(&mut read.values));
             }
+            let prior = read.inner.as_ref().or(root_deps);
+            let cells = self.load_cells(state, prior, segment, step - start);
+            let (values, targets) = self.project_load(prior, segment, cells, step - start, kind);
+            read.values = values;
+            read.targets.extend(targets);
             start = end;
         }
-        // Each step has already incorporated any unresolved alternatives.
-        // This is a value read, never evidence for a strong update.
-        Some((inner?, targets, true))
+        read
     }
 
     fn load_cells(
@@ -3309,13 +3456,41 @@ impl Analyzer<'_> {
         state: &State,
         root_deps: Option<&Dependencies>,
         path: &[Part],
-        derefs: &[usize],
+        step: usize,
     ) -> Option<(Dependencies, ResolvedTargets, bool)> {
-        let (finals, all, complete) = self.resolve_deref(state, root_deps, path, derefs)?;
+        let (finals, all, complete) = self.resolve_deref(state, root_deps, path, &[step])?;
         let mut loaded = Dependencies::new();
         for (footprint, _, _) in &finals {
             let prior = state.values.get(&Slot::Local(footprint.root));
             let mut values = projected(prior, &footprint.path);
+            // Multiple symbolic span layers share one physical referent.
+            // Keep the original loan (not the reborrow at the call site),
+            // but compose its selector from the descriptor we indexed.
+            // Already annotated facts, including writebacks, keep their origin.
+            if matches!(path[step], Part::Index(_)) && footprint.path.contains(&Part::Referent) {
+                let descriptors = projected(root_deps, &path[..step]);
+                let mut selected = Dependencies::new();
+                for dep in values {
+                    let Some(loan) = &dep.loan else {
+                        selected.insert(dep);
+                        continue;
+                    };
+                    let mut matched = false;
+                    for descriptor in descriptors.iter().filter(|d| {
+                        dep.via.is_none()
+                            && d.component.is_empty()
+                            && d.origin == dep.origin
+                            && d.loan.as_ref().is_some_and(|l| l.backing == loan.backing)
+                    }) {
+                        self.project_element(descriptor, &dep, &path[step + 1..], &mut selected);
+                        matched = true;
+                    }
+                    if !matched {
+                        selected.insert(dep);
+                    }
+                }
+                values = selected;
+            }
             // A range may land on a different local than the descriptor.
             // Recover the input selector before merging distinct targets.
             self.annotate_loaded(prior, footprint, &mut values);
@@ -3588,29 +3763,14 @@ impl Analyzer<'_> {
                 })
                 .collect(),
             TransferMode::Selector(selector) => {
-                // Facts stored at or below the selector are selected values;
-                // a fact at a strict prefix is the container/descriptor
-                // itself. A selector inherits only the selected cells, never
-                // the intermediate descriptor used to reach those cells.
-                let selected: Dependencies = slot_deps
-                    .into_iter()
-                    .flatten()
-                    .filter(|dep| dep.role.is_token() || starts_with(&dep.component, selector))
-                    .cloned()
-                    .collect();
-                let mut values = projected(Some(&selected), selector);
+                // A selector can cross several span and inline array layers.
                 let derefs: Vec<usize> = selector
                     .iter()
                     .enumerate()
                     .filter_map(|(i, part)| matches!(part, Part::Index(_)).then_some(i))
                     .collect();
-                if !derefs.is_empty()
-                    && let Some((loaded, _, _)) =
-                        self.load_cells(state, slot_deps, selector, &derefs)
-                {
-                    values.extend(loaded);
-                }
-                values
+                self.load_through(state, slot_deps, selector, &derefs, LoadKind::Selector)
+                    .values
             }
         };
         if matches!(

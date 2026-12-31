@@ -1080,12 +1080,63 @@ fn main() {{}}"#
 fn nested_index_distinguishes_a_copy_from_a_borrow_of_element_storage() {
     for ty in ["List[view [Str]]", "Array[view [Str], 2]", "[view [Str]]"] {
         check(&format!(
-            "fn read(xs: {ty}) -> Str from value xs[*] {{ let r = xs[1..]; return r[0][0] }}\nfn main() {{}}"
+            r#"fn broad(xs: {ty}) -> Str from value xs[*] {{ let r = xs[1..]; return r[0][0] }}
+fn copy(xs: {ty}) -> Str from value xs[*][*] {{ let r = xs[1..]; return r[0][0] }}
+fn first(row: [Str]) -> Str from value row[*] {{ return row[0] }}
+fn via_call(xs: {ty}) -> Str from value xs[*][*] {{ return first(xs[1]) }}
+fn main() {{}}"#
         ));
+        // The span itself still borrows the row, even when its elements are Copy.
+        reject(
+            &format!(
+                "fn bad(xs: {ty}) -> view [Str] from value xs[*][*] {{ return xs[0] }}\nfn main() {{}}"
+            ),
+            "V1005",
+        );
+        let owned = ty.replace("Str", "Text");
+        for body in [
+            "return xs[..][0][0].str()",
+            "let r = xs[1..]; return r[0][0].str()",
+            "let row = xs[0]; return row[0].str()",
+        ] {
+            let source = format!(
+                "fn read(xs: {owned}) -> Str from value xs[*] {{ {body} }}\nfn main() {{}}"
+            );
+            check(&source);
+            reject(&source.replace("xs[*]", "xs[*][*]"), "V1005");
+        }
     }
-    let owned = "fn read(xs: List[view [Text]]) -> Str from value xs[*] { return xs[..][0][0].str() }\nfn main() {}";
-    check(owned);
-    reject(&owned.replace("xs[*]", "xs[*][*]"), "V1005");
+}
+
+#[test]
+fn field_selection_between_span_indices_preserves_element_precision() {
+    check(
+        r#"view struct Row { cells: view [Str] }
+fn first(s: [Str]) -> Str from value s[*] { return s[0] }
+fn direct(xs: [Row]) -> Str from value xs[*].cells[*] {
+    return xs[0].cells[0]
+}
+fn named(xs: [Row]) -> Str from value xs[*].cells[*] {
+    let cells = xs[0].cells
+    return cells[0]
+}
+fn forwarded(xs: [Row]) -> Str from value xs[*].cells[*] {
+    return first(xs[0].cells)
+}
+fn main() {}"#,
+    );
+}
+
+#[test]
+fn walking_recursive_span_fields_reaches_a_fixed_point() {
+    check(
+        r#"view struct Node { children: view [Node] }
+fn walk(xs: [Node]) {
+    var next = xs[..]
+    for next.len() > 0 { next = next[0].children }
+}
+fn main() {}"#,
+    );
 }
 
 #[test]

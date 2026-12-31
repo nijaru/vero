@@ -114,6 +114,90 @@ fn main() {
 }
 
 #[test]
+fn nested_span_selectors_survive_forwarding_and_provider_edits() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    write(root, "vero.toml", "[package]\nname='rows'\nentry='src'\n");
+    let helper = r#"pub fn read(xs: [view [Str]]) -> Str from value xs[*][*] {
+    let tail = xs[1..]
+    return tail[0][0]
+}
+"#;
+    let provider = write(root, "src/lib/lib.vro", helper);
+    let source = r#"import .lib.read
+fn forward(rows: [view [Str]]) -> Str from value rows[*][*] { return read(rows) }
+fn main() {
+    let owner = text("kept")?
+    var words = [owner.str()]
+    let rows = [words[..], words[..]]
+    let copy = forward(rows[..])
+    words = ["new"]
+    print(copy)?
+}
+"#;
+    let caller = write(root, "src/main.vro", source);
+    success(root, &["check"]);
+    assert_eq!(success(root, &["run", "--opt", "0"]), b"kept\n");
+    fs::write(&provider, helper.replace("[*][*]", "[*]")).unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1005");
+    fs::write(&provider, helper).unwrap();
+    success(root, &["check"]);
+    assert_eq!(success(root, &["run", "--opt", "2"]), b"kept\n");
+    fs::write(
+        &caller,
+        source.replace("    print", "    drop(take owner)\n    print"),
+    )
+    .unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1004");
+}
+
+#[test]
+fn selecting_a_field_of_a_span_element_preserves_its_backing() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    write(root, "vero.toml", "[package]\nname='rows'\nentry='src'\n");
+    let library = r#"pub view struct Row { pub words: view [Text] }
+fn first(row: Row) -> Str from value row.words { return row.words[0].str() }
+pub fn read(groups: [view [Row]]) -> Str from value groups[*][*].words {
+    return first(groups[0][0])
+}
+"#;
+    let provider = write(root, "src/lib/lib.vro", library);
+    let source = r#"import .lib.{Row, read}
+fn main() {
+    let words = [text("held")?]
+    let rows = [Row { words: words[..] }]
+    let groups = [rows[..]]
+    let s = read(groups[..])
+    print(s)?
+}
+"#;
+    let caller = write(root, "src/main.vro", source);
+    success(root, &["check"]);
+    assert_eq!(success(root, &["run", "--opt", "2"]), b"held\n");
+    fs::write(
+        &caller,
+        source.replace("    print", "    drop(take words)\n    print"),
+    )
+    .unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1004");
+
+    // Neither hiding the borrow behind a helper nor spelling it inline
+    // permits the provider to omit the storage loan on the inner texts.
+    for body in ["first(groups[0][0])", "groups[0][0].words[0].str()"] {
+        let valid = library.replace("first(groups[0][0])", body);
+        for wrong in ["()", "value groups[*][*].words[*]"] {
+            fs::write(&provider, valid.replace("value groups[*][*].words", wrong)).unwrap();
+            same_diagnostic(root, &["check"], &provider, "V1005");
+        }
+        fs::write(&provider, valid).unwrap();
+        same_diagnostic(root, &["check"], &caller, "V1004");
+    }
+    fs::write(caller, source).unwrap();
+    success(root, &["check"]);
+}
+
+#[test]
 fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
