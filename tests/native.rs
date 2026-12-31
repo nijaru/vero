@@ -257,6 +257,55 @@ test "explicit trap" { let absent: Result[int, int] = Err(1); let _ = absent cat
 }
 
 #[test]
+fn signed_minimum_remainder_is_zero_but_division_traps() {
+    let directory = temp();
+    let root = directory.path();
+    for (ty, min) in [("i8", i8::MIN as i64), ("i64", i64::MIN)] {
+        write(
+            root,
+            "main.vro",
+            &format!(
+                r#"
+import std.env.args
+fn main() {{
+    let x = {ty}.parse((args().get(0)?).or_trap())?
+    let y = {ty}.parse((args().get(1)?).or_trap())?
+    if (args().get(2)?).or_trap() == "%" {{ print(x % y)? }} else {{ print(x / y)? }}
+}}
+"#
+            ),
+        );
+        for opt in ["0", "3"] {
+            silent_success(output(&mut vero(
+                root,
+                &["build", "main.vro", "--opt", opt, "-o", "app"],
+            )));
+            let run = |x: i64, y: &str, op: &str| {
+                output(
+                    Command::new(root.join("app"))
+                        .arg(x.to_string())
+                        .args([y, op]),
+                )
+            };
+            for (x, y, op, expected) in [
+                (min, "-1", "%", 0),
+                (min + 1, "-2", "%", -1),
+                (min + 1, "-1", "/", -(min + 1)),
+                (min, "-2", "/", min / -2),
+            ] {
+                let result = run(x, y, op);
+                expect_code(&result, 0);
+                assert_eq!(result.stdout, format!("{expected}\n").as_bytes());
+            }
+            let trap = run(min, "-1", "/");
+            assert!(!trap.status.success());
+            let error = String::from_utf8(trap.stderr).unwrap();
+            assert!(error.contains("trap: integer division overflow"), "{error}");
+        }
+    }
+}
+
+#[test]
 fn defer_order_and_outgoing_payload_survive_every_exit() {
     let directory = temp();
     let root = directory.path();

@@ -540,6 +540,32 @@ fn mul_add_fuses_exactly() {
 }
 
 #[test]
+fn only_explicit_mul_add_fuses_at_runtime() {
+    // (n + 1)(n - 1) = n² - 1 rounds to n² for n = 2^13 (f32) and
+    // 2^27 (f64, ties to even). Only a fused operation retains the -1.
+    run_program(
+        r#"
+import std.env.args
+fn main() {
+    let offset = args().len() + 1
+    let a = offset.round_to.[f32]()
+    let x = 8192.0f32 + a
+    let y = 8192.0f32 - a
+    assert((x * y + -67108864.0f32).to_bits() == 0)
+    assert(x.mul_add(y, -67108864.0f32).to_bits() == 0xbf800000)
+
+    let b = offset.round_to.[f64]()
+    let u = 134217728.0f64 + b
+    let v = 134217728.0f64 - b
+    assert((u * v + -18014398509481984.0f64).to_bits() == 0)
+    assert(u.mul_add(v, -18014398509481984.0f64).to_bits() == 0xbff0000000000000)
+}
+"#,
+        &["0", "3"],
+    );
+}
+
+#[test]
 fn unsupported_conversions_are_rejected_by_the_checker() {
     let directory = temp();
     let root = directory.path();
