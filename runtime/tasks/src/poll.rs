@@ -1,11 +1,11 @@
 //! Kernel polling for the scheduler's combined deadline/readiness reactor.
-//! Token zero is reserved for waking the poller when a timer is added.
+//! Token zero signals a timer change. Linux also reserves u64::MAX for writes.
 
 use std::io::{self, ErrorKind};
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub enum Interest {
     Read,
     Write,
@@ -220,8 +220,15 @@ mod platform {
         fn write(fd: RawFd, data: *const c_void, len: usize) -> isize;
     }
 
+    // EPOLLONESHOT disables an entire fd, not just the direction that fired.
+    // Watch writes in a second epoll set, itself level-triggered in the first.
+    // This costs one fd per reactor, keeps each operation's token independent,
+    // and requires no rearm of the opposite direction on delivery or cancellation.
+    const WRITES: u64 = u64::MAX;
+
     pub(crate) struct Poller {
         epoll: OwnedFd,
+        writes: OwnedFd,
         wake: OwnedFd,
     }
 
@@ -230,8 +237,14 @@ mod platform {
             // SAFETY: each successful call returns a fresh descriptor.
             let epoll = unsafe { OwnedFd::from_raw_fd(check(epoll_create1(CLOEXEC))?) };
             let wake = unsafe { OwnedFd::from_raw_fd(check(eventfd(0, CLOEXEC | NONBLOCK))?) };
-            let poll = Self { epoll, wake };
-            poll.add_event(poll.wake.as_raw_fd(), EPOLLIN, 0)?;
+            let writes = unsafe { OwnedFd::from_raw_fd(check(epoll_create1(CLOEXEC))?) };
+            let poll = Self {
+                epoll,
+                writes,
+                wake,
+            };
+            Self::add_event(&poll.epoll, poll.wake.as_raw_fd(), EPOLLIN, 0)?;
+            Self::add_event(&poll.epoll, poll.writes.as_raw_fd(), EPOLLIN, WRITES)?;
             Ok(poll)
         }
 
@@ -257,31 +270,31 @@ mod platform {
             self.eventfd_io(true)
         }
 
-        fn add_event(&self, fd: RawFd, events: u32, token: u64) -> io::Result<()> {
+        fn add_event(set: &OwnedFd, fd: RawFd, events: u32, token: u64) -> io::Result<()> {
             retry(|| {
                 check(unsafe {
-                    epoll_ctl(
-                        self.epoll.as_raw_fd(),
-                        EPOLL_CTL_ADD,
-                        fd,
-                        &Event { events, token },
-                    )
+                    epoll_ctl(set.as_raw_fd(), EPOLL_CTL_ADD, fd, &Event { events, token })
                 })
             })?;
             Ok(())
         }
 
-        pub(crate) fn add(&self, fd: RawFd, interest: Interest, token: u64) -> io::Result<()> {
-            let events = match interest {
-                Interest::Read => EPOLLIN,
-                Interest::Write => EPOLLOUT,
-            };
-            self.add_event(fd, events | EPOLLONESHOT, token)
+        fn direction(&self, interest: Interest) -> (&OwnedFd, u32) {
+            match interest {
+                Interest::Read => (&self.epoll, EPOLLIN),
+                Interest::Write => (&self.writes, EPOLLOUT),
+            }
         }
 
-        pub(crate) fn remove(&self, fd: RawFd, _interest: Interest) -> io::Result<()> {
+        pub(crate) fn add(&self, fd: RawFd, interest: Interest, token: u64) -> io::Result<()> {
+            let (set, events) = self.direction(interest);
+            Self::add_event(set, fd, events | EPOLLONESHOT, token)
+        }
+
+        pub(crate) fn remove(&self, fd: RawFd, interest: Interest) -> io::Result<()> {
+            let (set, _) = self.direction(interest);
             match retry(|| {
-                check(unsafe { epoll_ctl(self.epoll.as_raw_fd(), EPOLL_CTL_DEL, fd, ptr::null()) })
+                check(unsafe { epoll_ctl(set.as_raw_fd(), EPOLL_CTL_DEL, fd, ptr::null()) })
             }) {
                 // Like kqueue EV_DELETE above, a missing entry already
                 // satisfies deregistration; token gating ensures a reused
@@ -309,10 +322,26 @@ mod platform {
                     timeout,
                 )
             })?;
+            let mut writes = false;
             for event in &events[..count as usize] {
-                if event.token == 0 {
-                    self.eventfd_io(false)?;
-                } else {
+                match event.token {
+                    0 => self.eventfd_io(false)?,
+                    WRITES => writes = true,
+                    token => ready(token),
+                }
+            }
+            if writes {
+                // A concurrent cancellation may already have drained the set.
+                // Take at most one batch before servicing timers and reads again.
+                let count = check(unsafe {
+                    epoll_wait(
+                        self.writes.as_raw_fd(),
+                        events.as_mut_ptr(),
+                        events.len() as i32,
+                        0,
+                    )
+                })?;
+                for event in &events[..count as usize] {
                     ready(event.token);
                 }
             }

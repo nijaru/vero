@@ -24,7 +24,7 @@ struct Registration {
 struct Registrations {
     last_token: u64,
     by_token: HashMap<u64, Registration>,
-    by_fd: HashMap<RawFd, u64>,
+    by_direction: HashMap<(RawFd, Interest), u64>,
 }
 
 pub(super) struct Readiness {
@@ -54,19 +54,23 @@ impl Readiness {
         let token = pending
             .last_token
             .checked_add(1)
+            .filter(|&next| next != u64::MAX)
             .ok_or_else(|| io::Error::other("fd token overflow"))?;
         pending.by_token.try_reserve(1).map_err(io::Error::other)?;
-        pending.by_fd.try_reserve(1).map_err(io::Error::other)?;
+        pending
+            .by_direction
+            .try_reserve(1)
+            .map_err(io::Error::other)?;
         pending.last_token = token;
-        // A single operation can wait on an affine socket at a time. Holding
-        // the lock across ADD makes even immediately-ready events observable.
+        // Each direction admits one operation. Holding the lock across ADD
+        // makes even immediately-ready events observable.
         self.poll.add(fd, interest, token)?;
         pending
             .by_token
             .insert(token, Registration { fd, interest, wait });
         // A successful ADD after descriptor reuse supersedes the closed socket.
         // Retire its token now so a late callback cannot remove the new filter.
-        if let Some(old) = pending.by_fd.insert(fd, token) {
+        if let Some(old) = pending.by_direction.insert((fd, interest), token) {
             let previous = pending.by_token.remove(&old).unwrap();
             drop(pending);
             previous.wait.complete(Wake::Failed);
@@ -76,7 +80,7 @@ impl Readiness {
 
     pub(super) fn fail_pending(&self) {
         let mut pending = self.pending.lock().unwrap();
-        pending.by_fd.clear();
+        pending.by_direction.clear();
         for (_, registration) in pending.by_token.drain() {
             let _ = self.poll.remove(registration.fd, registration.interest);
             registration.wait.complete(Wake::Failed);
@@ -88,7 +92,9 @@ impl Readiness {
         // and callbacks identify the old registration, never a reused fd.
         let mut pending = self.pending.lock().unwrap();
         if let Some(registration) = pending.by_token.remove(&token) {
-            pending.by_fd.remove(&registration.fd);
+            pending
+                .by_direction
+                .remove(&(registration.fd, registration.interest));
             // A delivered one-shot (ENOENT) or a closed socket (EBADF)
             // already has no kernel registration on either supported host.
             let wake = match self.poll.remove(registration.fd, registration.interest) {
@@ -101,6 +107,50 @@ impl Readiness {
             registration.wait.complete(wake);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn duplex_delivery_and_cancellation_are_directional() {
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    let reactor = Readiness::new().unwrap();
+    let (mut socket, mut peer) = UnixStream::pair().unwrap();
+    let fd = socket.as_raw_fd();
+    // Bound each wait even when a regression loses the event.
+    let deliver = |token, wait: Arc<Wait<Wake>>| {
+        reactor.dispatch(Some(Duration::from_millis(200))).unwrap();
+        reactor.finish(token, Wake::Failed);
+        assert!(matches!(wait.wait(), Wake::Ready));
+    };
+    let read = Wait::new();
+    let r = reactor.arm(fd, Interest::Read, read.clone()).unwrap();
+    let write = Wait::new();
+    let w = reactor.arm(fd, Interest::Write, write.clone()).unwrap();
+    deliver(w, write);
+    assert!(reactor.pending.lock().unwrap().by_token.contains_key(&r));
+
+    let write = Wait::new();
+    let w2 = reactor.arm(fd, Interest::Write, write.clone()).unwrap();
+    reactor.finish(w, Wake::Ready); // late callback after rearm
+    reactor.finish(w2, Wake::Cancelled);
+    assert!(matches!(write.wait(), Wake::Cancelled));
+    peer.write_all(b"x").unwrap();
+    deliver(r, read);
+    socket.read_exact(&mut [0]).unwrap();
+
+    let write = Wait::new();
+    let w = reactor.arm(fd, Interest::Write, write.clone()).unwrap();
+    let read = Wait::new();
+    let r = reactor.arm(fd, Interest::Read, read.clone()).unwrap();
+    reactor.finish(r, Wake::Cancelled);
+    assert!(matches!(read.wait(), Wake::Cancelled));
+    deliver(w, write);
+    let pending = reactor.pending.lock().unwrap();
+    assert!(pending.by_token.is_empty());
+    assert!(pending.by_direction.is_empty());
 }
 
 #[cfg(test)]
@@ -136,6 +186,10 @@ fn closed_and_failed_registrations_wake_once() {
     let old_token = reactor
         .arm(old_fd, Interest::Read, old_wait.clone())
         .unwrap();
+    let old_write = Wait::new();
+    let old_write_token = reactor
+        .arm(old_fd, Interest::Write, old_write.clone())
+        .unwrap();
     let (new_a, mut new_b) = UnixStream::pair().unwrap();
     unsafe extern "C" {
         fn dup2(old: RawFd, new: RawFd) -> RawFd;
@@ -147,13 +201,25 @@ fn closed_and_failed_registrations_wake_once() {
     let new_token = reactor
         .arm(old_fd, Interest::Read, new_wait.clone())
         .unwrap();
+    let new_write = Wait::new();
+    let new_write_token = reactor
+        .arm(old_fd, Interest::Write, new_write.clone())
+        .unwrap();
     reactor.finish(old_token, Wake::Cancelled);
+    reactor.finish(old_write_token, Wake::Ready);
     assert!(matches!(old_wait.wait(), Wake::Failed));
+    assert!(matches!(old_write.wait(), Wake::Failed));
     use std::io::Write;
     new_b.write_all(b"x").unwrap();
     reactor.dispatch(Some(Duration::from_millis(200))).unwrap();
+    // The two filters need not fire in the same batch.
+    if !reactor.pending.lock().unwrap().by_token.is_empty() {
+        reactor.dispatch(Some(Duration::from_millis(200))).unwrap();
+    }
     reactor.finish(new_token, Wake::Cancelled);
+    reactor.finish(new_write_token, Wake::Cancelled);
     assert!(matches!(new_wait.wait(), Wake::Ready));
+    assert!(matches!(new_write.wait(), Wake::Ready));
     assert!(reactor.pending.lock().unwrap().by_token.is_empty());
 }
 
