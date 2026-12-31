@@ -291,16 +291,16 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
                 program.impls[id.0].trait_ref.trait_id == program.builtins.drop_trait
             });
         if is_user_drop {
-            if let Some(span) = park {
-                return Err(invalid(
-                    span,
-                    "Drop.drop must be non-suspending; this call may suspend",
-                ));
-            }
             if let Some(span) = block {
                 return Err(invalid(
                     span,
                     "Drop.drop must be non-suspending; this operation may block",
+                ));
+            }
+            if let Some(span) = park {
+                return Err(invalid(
+                    span,
+                    "Drop.drop must be non-suspending; this call may suspend",
                 ));
             }
         }
@@ -679,9 +679,11 @@ impl<'a> Calls<'a> {
                         }
                         Builtin::Checked(BuiltinOp::Io(op)) if op.may_block() => {
                             self.blocks.get_or_insert(site);
+                            self.parks.get_or_insert(site);
                         }
                         Builtin::Checked(BuiltinOp::Hosted(op)) if op.may_block() => {
                             self.blocks.get_or_insert(site);
+                            self.parks.get_or_insert(site);
                         }
                         Builtin::Checked(
                             BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)

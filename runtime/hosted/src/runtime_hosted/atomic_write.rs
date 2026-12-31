@@ -1,6 +1,6 @@
 //! Publish a fully written file by renaming within one opened directory.
 
-use super::{Error, path, retry, status, write_payload};
+use super::{Error, path, retry, write_payload};
 use crate::runtime_text::bytes;
 use std::ffi::{CStr, CString, OsStr, c_char, c_int};
 use std::fs::{File, OpenOptions};
@@ -163,5 +163,7 @@ unsafe extern "C" fn __vero_fs_write_atomic(
     data: *const u8,
     len: usize,
 ) -> i32 {
-    status(path(unsafe { bytes(p, n) }).and_then(|p| publish(p, unsafe { bytes(data, len) })))
+    super::status_blocking(|| {
+        path(unsafe { bytes(p, n) }).and_then(|p| publish(p, unsafe { bytes(data, len) }))
+    })
 }

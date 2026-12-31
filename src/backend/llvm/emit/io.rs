@@ -154,9 +154,11 @@ impl Host<'_, '_> {
                         let tag = |e: IoErrorTag| VariantId::Enum(id, e as usize);
                         let read = this.sum(err, tag(IoErrorTag::Read), &[]);
                         let mut cause = read;
-                        for (code, kind) in
-                            [(2, IoErrorTag::TooLarge), (3, IoErrorTag::InvalidUtf8)]
-                        {
+                        for (code, kind) in [
+                            (2, IoErrorTag::TooLarge),
+                            (3, IoErrorTag::InvalidUtf8),
+                            (4, IoErrorTag::Cancelled),
+                        ] {
                             let code = this.int(&LlvmType::I32, code);
                             let is_kind = this.icmp("eq", &status, &code);
                             let value = this.sum(err, tag(kind), &[]);
@@ -187,7 +189,15 @@ impl Host<'_, '_> {
         success: impl FnOnce(&mut Self) -> Option<Value>,
     ) -> Option<Value> {
         self.io_outcome(ty, status, success, |this, err, id| {
-            this.sum(err, VariantId::Enum(id, error as usize), &[])
+            let default = this.sum(err, VariantId::Enum(id, error as usize), &[]);
+            let cancelled_code = this.int(&LlvmType::I32, IoErrorTag::Cancelled as i32 + 1);
+            let is_cancelled = this.icmp("eq", status, &cancelled_code);
+            let cancelled = this.sum(
+                err,
+                VariantId::Enum(id, IoErrorTag::Cancelled as usize),
+                &[],
+            );
+            this.select(&is_cancelled, &cancelled, &default)
         })
     }
 

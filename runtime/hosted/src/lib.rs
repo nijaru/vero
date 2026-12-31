@@ -5,6 +5,45 @@ pub use runtime_hosted::os_status;
 mod args;
 pub mod qualification;
 pub static SLEEP: OnceLock<fn(u64) -> bool> = OnceLock::new();
+pub type BlockingRun = fn(run: unsafe fn(*mut u8), data: *mut u8, flags: u8) -> bool;
+pub static BLOCKING: OnceLock<BlockingRun> = OnceLock::new();
+
+const BLOCKING_CANCELLABLE: u8 = 1;
+const BLOCKING_RETIREMENT: u8 = 2;
+
+pub(crate) fn run_blocking<R, F: FnOnce() -> R>(retirement: bool, f: F) -> R {
+    let Some(runner) = BLOCKING.get() else {
+        return f();
+    };
+    let flags = if retirement { BLOCKING_RETIREMENT } else { 0 };
+    run_with_hook(*runner, flags, f).expect("non-cancellable blocking op must complete")
+}
+
+pub(crate) fn run_blocking_cancellable<R, F: FnOnce() -> R>(f: F) -> Option<R> {
+    let Some(runner) = BLOCKING.get() else {
+        return Some(f());
+    };
+    run_with_hook(*runner, BLOCKING_CANCELLABLE, f)
+}
+
+fn run_with_hook<R, F: FnOnce() -> R>(runner: BlockingRun, flags: u8, f: F) -> Option<R> {
+    struct Slot<R, F> {
+        f: Option<F>,
+        out: Option<R>,
+    }
+    unsafe fn trampoline<R, F: FnOnce() -> R>(ptr: *mut u8) {
+        let slot = unsafe { &mut *ptr.cast::<Slot<R, F>>() };
+        if let Some(f) = slot.f.take() {
+            slot.out = Some(f());
+        }
+    }
+    let mut slot = Slot {
+        f: Some(f),
+        out: None,
+    };
+    let ran = runner(trampoline::<R, F>, (&raw mut slot).cast(), flags);
+    if ran { slot.out } else { None }
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_instant_now_ns() -> u64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -103,19 +142,23 @@ mod file_io {
         unsafe { read_into(Input::Stdin, buf, len, out) }
     }
 
-    // Reads return 0 with a byte count on success, 1 with `out` untouched on error.
+    const CANCELLED_STATUS: i32 = 6;
+
+    // Reads return 0 with a byte count on success, 1 with `out` untouched on error,
+    // or 6 if cancelled while queued on a saturated blocking pool.
     unsafe fn read_into(input: Input, buf: *mut u8, len: usize, out: &mut i64) -> i32 {
         if len == 0 {
             *out = 0;
             return 0;
         }
         let buf = unsafe { slice::from_raw_parts_mut(buf, len) };
-        match input.read(buf) {
-            Ok(n) => {
+        match crate::run_blocking_cancellable(|| input.read(buf)) {
+            Some(Ok(n)) => {
                 *out = n as i64;
                 0
             }
-            Err(_) => 1,
+            Some(Err(_)) => 1,
+            None => CANCELLED_STATUS,
         }
     }
 
@@ -127,10 +170,16 @@ mod file_io {
         if len == 0 {
             return 0;
         }
-        let mut file = unsafe { borrow_file(handle) };
         let buf = unsafe { slice::from_raw_parts(buf, len) };
-        // Write::write_all retries EINTR and advances past each accepted prefix.
-        i32::from(file.write_all(buf).is_err())
+        match crate::run_blocking_cancellable(|| {
+            let mut file = unsafe { borrow_file(handle) };
+            // Write::write_all retries EINTR and advances past each accepted prefix.
+            file.write_all(buf)
+        }) {
+            Some(Ok(())) => 0,
+            Some(Err(_)) => 1,
+            None => CANCELLED_STATUS,
+        }
     }
 
     #[unsafe(no_mangle)]
@@ -144,21 +193,30 @@ mod file_io {
         if handle >= 0 {
             return 1;
         }
-        let result = retry(|| {
-            // SAFETY: the checked receiver keeps this writable descriptor live.
-            if unsafe { fsync(fd(handle)) } == 0 {
-                Ok(())
-            } else {
-                Err(io::Error::last_os_error())
-            }
-        });
-        i32::from(result.is_err())
+        match crate::run_blocking_cancellable(|| {
+            retry(|| {
+                // SAFETY: the checked receiver keeps this writable descriptor live.
+                if unsafe { fsync(fd(handle)) } == 0 {
+                    Ok(())
+                } else {
+                    Err(io::Error::last_os_error())
+                }
+            })
+        }) {
+            Some(Ok(())) => 0,
+            Some(Err(_)) => 1,
+            None => CANCELLED_STATUS,
+        }
     }
 
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __vero_file_close(handle: &mut i64) -> i32 {
         let handle = std::mem::take(handle);
-        i32::from(handle != 0 && !unsafe { close_fd(fd(handle)) })
+        if handle == 0 {
+            return 0;
+        }
+        let closed = crate::run_blocking(true, || unsafe { close_fd(fd(handle)) });
+        i32::from(!closed)
     }
 
     // Takes ownership. Never retry close: the kernel may already have released
@@ -178,6 +236,7 @@ mod file_io {
         Read = 1,
         TooLarge = 2,
         InvalidUtf8 = 3,
+        Cancelled = 4,
     }
 
     const REFILL: usize = 4096;
@@ -306,17 +365,22 @@ mod file_io {
         ptr: &mut *const u8,
         len: &mut i64,
     ) -> i32 {
-        match cursor.next_line() {
-            Ok(Some(line)) => {
-                *ptr = line.as_ptr();
-                *len = line.len() as i64;
+        match crate::run_blocking_cancellable(|| match cursor.next_line() {
+            Ok(Some(line)) => Ok(Some((line.as_ptr(), line.len() as i64))),
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        }) {
+            Some(Ok(Some((p, n)))) => {
+                *ptr = p;
+                *len = n;
                 0
             }
-            Ok(None) => {
+            Some(Ok(None)) => {
                 *len = -1;
                 0
             }
-            Err(error) => error as i32,
+            Some(Err(error)) => error as i32,
+            None => LineError::Cancelled as i32,
         }
     }
 

@@ -1,6 +1,6 @@
 //! Incremental directory traversal. A successful step lends one name.
 
-use super::{Error, open_dir, status};
+use super::{Error, open_dir, status_blocking};
 use crate::runtime_text::{View, bytes};
 use std::ffi::OsString;
 use std::fs::ReadDir;
@@ -24,7 +24,7 @@ unsafe extern "C" fn __vero_dir_entries_open(
 }
 
 unsafe fn open_cursor(p: *const u8, n: usize, out: *mut *mut DirEntries, raw: bool) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let entries = open_dir(unsafe { bytes(p, n) })?.fuse();
         let cursor = Box::write(
             super::host_storage()?,
@@ -36,7 +36,7 @@ unsafe fn open_cursor(p: *const u8, n: usize, out: *mut *mut DirEntries, raw: bo
         );
         unsafe { out.write(Box::into_raw(cursor)) };
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -45,7 +45,7 @@ unsafe extern "C" fn __vero_dir_entries_next(
     out: *mut View,
     kind: *mut i32,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let Some(entry) = cursor.entries.next() else {
             // Directory entry names cannot be empty, so this view signals EOF.
             unsafe { out.write(View::of(&[])) };
@@ -72,7 +72,7 @@ unsafe extern "C" fn __vero_dir_entries_next(
         // The checked visit must end before advancing or dropping this owner.
         unsafe { out.write(View::of(name)) };
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -86,5 +86,5 @@ unsafe extern "C" fn __vero_dir_entries_bytes_open(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_dir_entries_drop(cursor: *mut DirEntries) {
-    drop(unsafe { Box::from_raw(cursor) });
+    crate::run_blocking(true, || drop(unsafe { Box::from_raw(cursor) }));
 }

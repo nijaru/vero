@@ -26,6 +26,7 @@ enum Error {
     Read = 3,
     TooLarge = 4,
     Write = 5,
+    Cancelled = 6,
     InvalidPath = 7,
     Close = 8,
     InvalidUtf8 = 9,
@@ -74,6 +75,10 @@ fn status(result: Result<(), Error>) -> i32 {
     result.err().map_or(0, |error| error as i32)
 }
 
+fn status_blocking(f: impl FnOnce() -> Result<(), Error>) -> i32 {
+    status(crate::run_blocking_cancellable(f).unwrap_or(Err(Error::Cancelled)))
+}
+
 fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
     if bytes.is_empty() || bytes.contains(&0) {
         return Err(Error::InvalidPath);
@@ -83,7 +88,7 @@ fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_open(p: *const u8, n: usize, mode: i32, out: &mut i64) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let path = path(unsafe { bytes(p, n) })?;
         let mut options = fs::File::options();
         // FileOpenMode ABI. Append must be a descriptor flag, not a seek.
@@ -99,12 +104,12 @@ unsafe extern "C" fn __vero_fs_open(p: *const u8, n: usize, mode: i32, out: &mut
         let handle = i64::from(file.into_raw_fd()) + 1;
         *out = if mode == 0 { handle } else { -handle };
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_file_seek(handle: i64, origin: i32, offset: i64, out: &mut i64) -> i32 {
-    status((|| {
+    status_blocking(|| {
         if handle == 0 {
             return Err(Error::InvalidInput);
         }
@@ -120,7 +125,7 @@ unsafe extern "C" fn __vero_file_seek(handle: i64, origin: i32, offset: i64, out
         let next = retry(|| file.seek(pos)).map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
         *out = i64::try_from(next).map_err(|_| Error::TooLarge)?;
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -131,7 +136,7 @@ unsafe extern "C" fn __vero_fs_read(
     text: bool,
     out: *mut u8,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let path = path(unsafe { bytes(p, n) })?;
         let max = u64::try_from(max).map_err(|_| Error::Argument)?;
         let file =
@@ -161,17 +166,17 @@ unsafe extern "C" fn __vero_fs_read(
             unsafe { out.cast::<NativeList<u8>>().write(data.into()) };
         }
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_write(p: *const u8, n: usize, data: *const u8, len: usize) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let p = path(unsafe { bytes(p, n) })?;
         let file =
             retry(|| fs::File::create(p)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         write_payload(file, unsafe { bytes(data, len) })
-    })())
+    })
 }
 
 fn write_payload(mut file: fs::File, data: &[u8]) -> Result<(), Error> {
@@ -190,27 +195,31 @@ fn metadata(bytes: &[u8]) -> Result<fs::Metadata, Error> {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_exists(p: *const u8, n: usize) -> bool {
-    metadata(unsafe { bytes(p, n) }).is_ok()
+    crate::run_blocking(false, || metadata(unsafe { bytes(p, n) }).is_ok())
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_is_file(p: *const u8, n: usize) -> bool {
-    metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_file())
+    crate::run_blocking(false, || {
+        metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_file())
+    })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_is_dir(p: *const u8, n: usize) -> bool {
-    metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_dir())
+    crate::run_blocking(false, || {
+        metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_dir())
+    })
 }
 
 macro_rules! fs_change {
     ($symbol:ident, $call:ident) => {
         #[unsafe(no_mangle)]
         unsafe extern "C" fn $symbol(p: *const u8, n: usize) -> i32 {
-            status((|| {
+            status_blocking(|| {
                 let p = path(unsafe { bytes(p, n) })?;
                 retry(|| fs::$call(p)).map_err(|e| os_error(&e).unwrap_or(Error::Write))
-            })())
+            })
         }
     };
 }
@@ -221,11 +230,11 @@ fs_change!(__vero_fs_remove_dir, remove_dir);
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_rename(p: *const u8, n: usize, q: *const u8, m: usize) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let old = path(unsafe { bytes(p, n) })?;
         let new = path(unsafe { bytes(q, m) })?;
         retry(|| fs::rename(old, new)).map_err(|e| os_error(&e).unwrap_or(Error::Write))
-    })())
+    })
 }
 
 // A Text owner in a native List[Text], including cleanup of partially built
@@ -261,7 +270,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
     max_entries: i64,
     out: *mut NativeList<OwnedText>,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let max_entries = u64::try_from(max_entries).map_err(|_| Error::Argument)?;
         let entries = open_dir(unsafe { bytes(p, n) })?;
         let mut names = Vec::new();
@@ -276,7 +285,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
         }
         unsafe { out.write(names.into()) };
         Ok(())
-    })())
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -288,7 +297,7 @@ const DIR_OPEN_FLAGS: i32 = 0x0000_4000 | 0x0800; // O_DIRECTORY | O_NONBLOCK
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let path = path(unsafe { bytes(p, n) })?;
         #[cfg(any(
             target_os = "macos",
@@ -329,7 +338,7 @@ unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
             return Err(Error::Read);
         }
         retry(|| directory.sync_all()).map_err(|_| Error::Sync)
-    })())
+    })
 }
 
 #[repr(C)]
@@ -341,7 +350,7 @@ struct Metadata {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_metadata(p: *const u8, n: usize, out: *mut Metadata) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let meta = metadata(unsafe { bytes(p, n) })?;
         let size = i64::try_from(meta.len()).map_err(|_| Error::TooLarge)?;
         unsafe {
@@ -352,12 +361,12 @@ unsafe extern "C" fn __vero_fs_metadata(p: *const u8, n: usize, out: *mut Metada
             })
         };
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_file_size(p: *const u8, n: usize, out: *mut i64) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let meta = metadata(unsafe { bytes(p, n) })?;
         if !meta.is_file() {
             return Err(Error::Read);
@@ -365,7 +374,7 @@ unsafe extern "C" fn __vero_fs_file_size(p: *const u8, n: usize, out: *mut i64) 
         let size = i64::try_from(meta.len()).map_err(|_| Error::TooLarge)?;
         unsafe { out.write(size) };
         Ok(())
-    })())
+    })
 }
 
 fn check_env_name(name: &[u8]) -> Result<(), Error> {
@@ -1011,7 +1020,7 @@ fn exit_code(exit: ExitStatus) -> i32 {
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: &mut i32) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let (mut child, mut pipes, deadline) = spawn(cmd, timeout_ms, true)?;
         // Output is inherited, so this only pumps a configured stdin.
         let result = pipes.next(&mut [], &deadline);
@@ -1026,7 +1035,7 @@ extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: 
                 Err(e)
             }
         }
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -1036,7 +1045,7 @@ unsafe extern "C" fn __vero_command_output(
     timeout_ms: i64,
     out: *mut ProcessOutput,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let max_bytes = u64::try_from(max_bytes).map_err(|_| Error::Argument)?;
         let (mut child, pipes, deadline) = spawn(cmd, timeout_ms, false)?;
         let result = capture(pipes, max_bytes, &deadline)
@@ -1057,7 +1066,7 @@ unsafe extern "C" fn __vero_command_output(
             });
         }
         Ok(())
-    })())
+    })
 }
 
 // Only the private checked stream wrapper can use this owner. `next` lends
@@ -1094,7 +1103,7 @@ unsafe extern "C" fn __vero_command_stream_start<'a>(
     timeout_ms: i64,
     out: *mut *mut ProcessStream<'a>,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         // Set aside the fixed chunk buffer before starting an external child.
         let storage = host_storage()?;
         let (child, pipes, deadline) = spawn(cmd, timeout_ms, false)?;
@@ -1109,7 +1118,7 @@ unsafe extern "C" fn __vero_command_stream_start<'a>(
         );
         unsafe { out.write(Box::into_raw(stream)) };
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -1118,7 +1127,7 @@ unsafe extern "C" fn __vero_command_stream_next(
     channel: *mut i32,
     view: *mut View,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         let pipes = stream.pipes.as_mut().expect("active stream");
         let next = pipes
             .next(&mut stream.chunk, &stream.deadline)
@@ -1138,7 +1147,7 @@ unsafe extern "C" fn __vero_command_stream_next(
             }
         }
         Ok(())
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -1146,7 +1155,7 @@ unsafe extern "C" fn __vero_command_stream_finish(
     stream: &mut ProcessStream<'_>,
     out: *mut i32,
 ) -> i32 {
-    status((|| {
+    status_blocking(|| {
         drop(stream.pipes.take());
         let child = stream.child.as_mut().expect("active stream");
         match wait_until(child, &stream.deadline) {
@@ -1160,17 +1169,17 @@ unsafe extern "C" fn __vero_command_stream_finish(
                 Err(error)
             }
         }
-    })())
+    })
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_command_stream_stop(stream: &mut ProcessStream<'_>) -> i32 {
-    status(stream.stop())
+    status(crate::run_blocking(true, || stream.stop()))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_stream_drop(stream: *mut ProcessStream<'_>) {
-    drop(unsafe { Box::from_raw(stream) });
+    crate::run_blocking(true, || drop(unsafe { Box::from_raw(stream) }));
 }
 
 #[unsafe(no_mangle)]

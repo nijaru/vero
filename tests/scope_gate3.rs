@@ -1711,3 +1711,104 @@ fn full_streaming_processor_and_readme_controls() {
         &["conflicts with a live loan"],
     );
 }
+
+#[test]
+fn blocking_pool_isolates_workers_cancels_queued_and_preserves_retirement_and_stream_visits() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'blocking_pool'\nentry = 'src'\n",
+    );
+    write(root, "probe.txt", "ok-payload");
+    write(
+        root,
+        "src/main.vro",
+        r#"import std.fs
+import std.fs.File
+import std.io.IoError
+import std.process.Command
+import std.sync.{Channel, SpawnError}
+import std.time.{Duration, Instant, sleep}
+
+fn main() -> void ! SpawnError {
+    var open_file = File.open("probe.txt") catch _ => trap()
+
+    scope outer {
+        # Occupy the single normal blocking worker (VERO_BLOCKING_THREADS=1) for 300ms.
+        let blocker = outer.spawn(|| {
+            let cmd = Command.new("/bin/sh", ["-c", "sleep 0.30"]) catch _ => trap()
+            let status = cmd.run() catch _ => trap()
+            assert(status == 0)
+        })?
+
+        # Wait briefly so `blocker` claims the single blocking worker slot.
+        sleep(Duration.ms(30)) catch _ => trap()
+
+        let start = Instant.now()
+
+        # 1. Fiber worker stays responsive on VERO_WORKERS=1 while blocking worker is busy.
+        let (tx, rx) = Channel.[int].bounded(1) catch _ => trap()
+        let ping = outer.spawn(take(tx) || {
+            tx.send(42) catch _ => trap()
+        })?
+        let Ok(Some(v)) = rx.recv() else { assert(false); return }
+        assert(v == 42)
+        (take ping).join()
+
+        # 2. Mandatory retirement (File.close) uses the reserved retirement lane and
+        #    completes immediately even while the 1 normal blocking worker is wedged.
+        let retire = outer.spawn(take(open_file) || {
+            open_file.close() catch _ => trap()
+        })?
+        (take retire).join()
+        assert(start.elapsed() < Duration.ms(200))
+
+        # 3. A cancellable blocking read queued on the saturated 1-slot pool observes
+        #    its 40ms scope deadline with IoError.Cancelled without waiting 300ms.
+        let queued_start = Instant.now()
+        var cancelled_err = false
+        scope req(deadline: Instant.now().after(Duration.ms(40))) {
+            let queued = req.spawn(|| fs.read("probe.txt"))?
+            let res = (take queued).join()
+            match res {
+                Err(.Cancelled) => { cancelled_err = true },
+                _ => { assert(false) },
+            }
+        }
+        assert(cancelled_err)
+        assert(queued_start.elapsed() < Duration.ms(200))
+
+        (take blocker).join()
+
+        # 4. Command.stream releases its blocking slot before invoking the scoped visitor,
+        #    so a visitor calling fs.read_text does not deadlock on VERO_BLOCKING_THREADS=1.
+        let stream_task = outer.spawn(|| {
+            let cmd = Command.new("/bin/sh", ["-c", "printf 'hi'"]) catch _ => trap()
+            var seen = 0
+            let status = cmd.stream(|_, chunk| {
+                let text = fs.read("probe.txt")?
+                assert(text.str() == "ok-payload")
+                seen += chunk.len()
+                return Ok(.More)
+            }) catch _ => trap()
+            assert(status == Some(0))
+            assert(seen == 2)
+        })?
+        (take stream_task).join()
+    }
+}
+"#,
+    );
+
+    success(vero(root, &["build", "-o", "blocking-app"]));
+    let out = Command::new(root.join("blocking-app"))
+        .current_dir(root)
+        .env("VERO_WORKERS", "1")
+        .env("VERO_BLOCKING_THREADS", "1")
+        .env_remove("VERO_FAIL_SPAWN_AT")
+        .output()
+        .unwrap();
+    success(out);
+}

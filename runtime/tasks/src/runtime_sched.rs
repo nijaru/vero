@@ -306,6 +306,10 @@ fn worker_id() -> Option<usize> {
     unsafe { worker_slot().as_ref().map(|slot| slot.id) }
 }
 
+pub(super) fn in_fiber() -> bool {
+    current_fiber().is_some()
+}
+
 fn current_fiber() -> Option<Strong<Fiber>> {
     let fiber = unsafe { worker_slot().as_ref()? }.running.get();
     if fiber.is_null() {
@@ -1186,6 +1190,7 @@ struct CleanupFrame {
 #[unsafe(no_mangle)]
 extern "C" fn __vero_scope_enter(deadline: u64) -> *mut ScopeFrame {
     let _ = vero_hosted::SLEEP.set(sleep_until);
+    let _ = vero_hosted::BLOCKING.set(crate::blocking::run_on_pool);
     let context = CancelContext::new(current_cancel_context(), deadline);
     let previous = replace_context(Some(context.clone()));
     Box::into_raw(Box::new(ScopeFrame {
@@ -1265,6 +1270,7 @@ unsafe extern "C" fn __vero_scope_is_cancelled(frame: *const ScopeFrame) -> bool
 #[unsafe(no_mangle)]
 extern "C" fn __vero_cleanup_enter(deadline: u64) -> *mut CleanupFrame {
     let _ = vero_hosted::SLEEP.set(sleep_until);
+    let _ = vero_hosted::BLOCKING.set(crate::blocking::run_on_pool);
     let previous = replace_context(Some(CancelContext::new(None, deadline)));
     Box::into_raw(Box::new(CleanupFrame { previous }))
 }
