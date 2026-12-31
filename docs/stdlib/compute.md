@@ -266,6 +266,63 @@ that sum. The seed combines once with the reduced value, and empty
 input returns the seed. `map_to_host` includes output allocation and
 required transfers, returning a completed host owner in logical order.
 
+### Parallel CPU operations
+
+```vero
+fn compute.fill[T: Send](
+    mut out: [T],
+    compute: (pure (int) -> T) + Share,
+    chunk_size: int = 256,
+) -> void
+fn compute.for_each_chunk[T: Send](
+    mut out: [T],
+    chunk_size: int,
+    visit: (pure (int, mut [T]) -> void) + Share,
+) -> void
+fn compute.reduce[T: Share, U: Send + Storable](
+    input: [T],
+    map: (pure (T) -> U) + Share,
+    combine: (pure (U, U) -> U) + Share,
+    take seed: U,
+    chunk_size: int = 256,
+) -> U
+```
+
+These operations run independent, deterministic work directly on borrowed host
+spans using scoped worker tasks, falling back to serial execution if a task
+spawn is refused. Every callback must be `pure` and `+ Share`, so it cannot
+mutate captured state, park, block, or perform I/O. Each operation requires
+`chunk_size > 0` and completes every element before returning normally.
+
+- `fill` assigns `out[i] = compute(i)` for every `0 <= i < out.len()`.
+- `for_each_chunk` partitions `out` into fixed logical chunks of length
+  `chunk_size` (with a shorter final tail when `out.len()` is not a multiple)
+  and invokes `visit(base, mut chunk)` for each chunk. Chunk boundaries depend
+  only on `out.len()` and `chunk_size`, never on the active worker count.
+  Because `pure` permits mutating explicit `mut` parameters and using
+  [SIMD](#stdsimd), `visit` can vectorize directly over `mut chunk`.
+- `reduce` maps each element and combines values using the same binary tree
+  grouping as `ReducePolicy.FixedTree`, combining `seed` once on the left
+  (or returning `seed` without calling `map` or `combine` when `input` is
+  empty). Results match `map_reduce(..., .FixedTree)` across serial and
+  parallel execution.
+
+```vero,run
+import std.compute
+
+fn main() {
+    var xs: Array[f32, 8] = [0.0f32; 8]
+    compute.fill(mut xs[..], |i| (i + 1).round_to.[f32](), chunk_size: 4)
+    compute.for_each_chunk(mut xs[..], 4, |_base, mut chunk| {
+        for i in 0..chunk.len() {
+            chunk[i] = chunk[i] * 2.0f32
+        }
+    })
+    let total = compute.reduce(xs[..], |x| x, |a, b| a + b, 0.0f32, chunk_size: 4)
+    assert(total == 72.0f32)
+}
+```
+
 ### Byte histogram
 
 ```vero

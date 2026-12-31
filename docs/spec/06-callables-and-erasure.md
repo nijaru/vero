@@ -56,11 +56,14 @@ fn main() { let _ = invoke(|| { return 3 }) }
 ### Action restrictions
 
 An ordinary function makes no promise about observable actions. A
-`pure fn` must produce equal normal results for equal inputs without
-observable external actions. It may use private mutable locals. Neither
-termination nor freedom from traps follows: checked integer overflow
-still traps. A `portable fn` has different requirements; neither modifier
-implies the other.
+`pure fn` or `pure` callable may mutate private locals and storage
+reached through its explicit exclusive (`mut`) invocation parameters:
+equal initial inputs—including the initial contents of explicit
+exclusive arguments—produce equal normal results and equal final
+contents of those arguments, with no other observable external actions
+and no mutation of captured state. Neither termination nor freedom from
+traps follows: checked integer overflow still traps. A `portable fn`
+has different requirements; neither modifier implies the other.
 
 A trailing `via action` after the result, dependencies and predicates
 permits the function to invoke that scoped serial parameter in addition
@@ -83,9 +86,10 @@ checked against the required promise, including its private callees.
 A pure callback can supply an unrestricted slot, but not the reverse.
 The promise says nothing about constructing or releasing the environment.
 
-**Current checked subset.** The checker accepts integer and boolean
-computation, string views, indices, arrays, shared spans, ranges, tuples,
-options and results with supported components. Non-view structs and enums
+**Current checked subset.** The checker accepts integer, floating-point,
+SIMD, and boolean computation, string views, indices, arrays, shared
+and (for `pure`) explicit mutable spans, ranges, tuples, options, and
+results with supported components. Non-view structs and enums
 also qualify when every field and variant payload qualifies and the type
 has no custom `Drop`. This does not authorize a user-defined comparison.
 The checker admits scoped callbacks
@@ -94,13 +98,15 @@ owned closure can lend a captured table to a private lookup helper even
 if the table's destructor records its release. The helper cannot take
 and discard that table: cleanup would then run during invocation.
 
-Supported built-in calls are limited
-to length, emptiness, element lookup, shared span formation and drop of
-supported values. The checker rejects mutable parameters, unverified
-storage or cleanup, unsafe blocks, indirect dispatch other than the named
-callback or a checked pure callback, and forming closures inside
-restricted code. A local closure formed without a pure context does not
-acquire a purity guarantee from a later use.
+Supported built-in calls include
+length, emptiness, element lookup, span formation, numeric/SIMD/math
+operations, and drop of supported values. The checker rejects captured
+mutation or captured mutable views in `pure` closures, mutable
+parameters in `via` functions, unverified storage or cleanup, unsafe
+blocks, indirect dispatch other than the named callback or a checked
+pure callback, and forming closures inside restricted code. A local
+closure formed without a pure context does not acquire a purity
+guarantee from a later use.
 
 ### Escape and call permissions
 

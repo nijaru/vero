@@ -1,0 +1,140 @@
+fn fill_range[T: Send](
+    mut out: [T],
+    base: int,
+    compute: (pure(int) -> T) + Share,
+    chunk_size: int,
+) {
+    let n = out.len()
+    if n <= chunk_size {
+        var i = 0
+        for i < n {
+            out[i] = compute(base + i)
+            i += 1
+        }
+        return
+    }
+    let mid = n / 2
+    var (left, right) = mut out.split_at(mid)
+    scope jobs {
+        if let Err(_) = jobs.spawn(|| fill_range(mut right, base + mid, compute, chunk_size)) {
+            fill_range(mut right, base + mid, compute, chunk_size)
+        }
+        fill_range(mut left, base, compute, chunk_size)
+    }
+}
+
+pub fn fill[T: Send](
+    mut out: [T],
+    compute: (pure(int) -> T) + Share,
+    chunk_size: int = 256,
+) {
+    assert(chunk_size > 0)
+    fill_range(mut out, 0, compute, chunk_size)
+}
+
+fn for_each_chunk_range[T: Send](
+    mut out: [T],
+    base: int,
+    chunk_size: int,
+    visit: (pure(int, mut [T]) -> void) + Share,
+) {
+    let n = out.len()
+    if n <= chunk_size {
+        visit(base, mut out)
+        return
+    }
+    let chunks = (n - 1) / chunk_size + 1
+    let split = (chunks / 2) * chunk_size
+    var (left, right) = mut out.split_at(split)
+    scope jobs {
+        if let Err(_) = jobs.spawn(|| for_each_chunk_range(mut right, base + split, chunk_size, visit)) {
+            for_each_chunk_range(mut right, base + split, chunk_size, visit)
+        }
+        for_each_chunk_range(mut left, base, chunk_size, visit)
+    }
+}
+
+pub fn for_each_chunk[T: Send](
+    mut out: [T],
+    chunk_size: int,
+    visit: (pure(int, mut [T]) -> void) + Share,
+) {
+    assert(chunk_size > 0)
+    if out.len() == 0 {
+        return
+    }
+    for_each_chunk_range(mut out, 0, chunk_size, visit)
+}
+
+fn prev_power_of_two(n: int) -> int {
+    var p = 1
+    for p < n - p {
+        p += p
+    }
+    return p
+}
+
+fn reduce_tree_serial[T: Share, U: Send + Storable](
+    input: [T],
+    map: (pure(T) -> U) + Share,
+    combine: (pure(U, U) -> U) + Share,
+) -> U {
+    let n = input.len()
+    assert(n > 0)
+    if n == 1 {
+        return map(input[0])
+    }
+    let split = prev_power_of_two(n)
+    let left = reduce_tree_serial(input[..split], map, combine)
+    let right = reduce_tree_serial(input[split..], map, combine)
+    return combine(left, right)
+}
+
+fn reduce_tree[T: Share, U: Send + Storable](
+    input: [T],
+    map: (pure(T) -> U) + Share,
+    combine: (pure(U, U) -> U) + Share,
+    chunk_size: int,
+) -> U {
+    let n = input.len()
+    if n <= chunk_size {
+        return reduce_tree_serial(input, map, combine)
+    }
+    let split = prev_power_of_two(n)
+    let left_slice = input[..split]
+    let right_slice = input[split..]
+    if right_slice.len() <= chunk_size / 4 {
+        let left = reduce_tree(left_slice, map, combine, chunk_size)
+        let right = reduce_tree_serial(right_slice, map, combine)
+        return combine(left, right)
+    }
+    return scope jobs {
+        match jobs.spawn(|| reduce_tree(right_slice, map, combine, chunk_size)) {
+            Ok(task) => {
+                let left = reduce_tree(left_slice, map, combine, chunk_size)
+                let right = (take task).join()
+                combine(left, right)
+            },
+            Err(_) => {
+                let left = reduce_tree(left_slice, map, combine, chunk_size)
+                let right = reduce_tree(right_slice, map, combine, chunk_size)
+                combine(left, right)
+            },
+        }
+    }
+}
+
+pub fn reduce[T: Share, U: Send + Storable](
+    input: [T],
+    map: (pure(T) -> U) + Share,
+    combine: (pure(U, U) -> U) + Share,
+    take seed: U,
+    chunk_size: int = 256,
+) -> U {
+    assert(chunk_size > 0)
+    if input.len() == 0 {
+        return take seed
+    }
+    let body = reduce_tree(input, map, combine, chunk_size)
+    return combine(seed, body)
+}

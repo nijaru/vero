@@ -602,7 +602,7 @@ fn private_layout_edits_recheck_transfer_and_purity() {
         ),
         (
             "int",
-            "f32",
+            "List[u8]",
             "pure fn consume(take c: Cell) {}\nfn main() {}",
             "pure",
         ),

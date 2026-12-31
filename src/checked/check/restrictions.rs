@@ -192,12 +192,47 @@ impl Ceiling<'_> {
         }
     }
 
+    fn contains_mut_view(&self, ty: &Type) -> bool {
+        let ty = ty.normalize(self.program, self.env);
+        match &ty {
+            Type::MutSpan(_) | Type::Mut(_) => true,
+            Type::Array { elem, .. }
+            | Type::Span(elem)
+            | Type::Range(elem)
+            | Type::Option(elem)
+            | Type::Box(elem) => self.contains_mut_view(elem),
+            Type::Tuple(items) => items.iter().any(|t| self.contains_mut_view(t)),
+            Type::Result { ok, err } => self.contains_mut_view(ok) || self.contains_mut_view(err),
+            Type::Struct(id, args) => self.program.structs[id.0]
+                .fields
+                .iter()
+                .any(|f| self.contains_mut_view(&f.ty.substitute(args))),
+            Type::Enum(id, args) => enum_payload_types(&self.program.enums[id.0], args)
+                .iter()
+                .any(|t| self.contains_mut_view(t)),
+            _ => false,
+        }
+    }
+
     fn action_body(&mut self, id: FnId, function: &CheckedFunction) -> Result<()> {
-        for param in &function.params {
-            if param.intent.access() == ParamIntent::Mut {
+        let capture_count = function.closure.as_ref().map_or(0, |ctx| ctx.capture_count);
+        let allow_explicit_mut = self.limit == Limit::Pure;
+        for (index, param) in function.params.iter().enumerate() {
+            let is_capture = index < capture_count;
+            if param.intent.access() == ParamIntent::Mut && (!allow_explicit_mut || is_capture) {
                 return Err(invalid(
                     param.span,
-                    "an action restriction cannot grant mutable caller access",
+                    if is_capture {
+                        "a pure closure cannot mutate a captured place"
+                    } else {
+                        "an action restriction cannot grant mutable caller access"
+                    },
+                ));
+            }
+            if is_capture && self.contains_mut_view(&param.ty) {
+                return Err(invalid(
+                    param.span,
+                    "a pure closure cannot capture mutable caller storage",
                 ));
             }
             if param.intent.access() != ParamIntent::Read || !self.lendable(&param.ty) {
@@ -219,7 +254,7 @@ impl Ceiling<'_> {
         let ty = ty.normalize(self.program, self.env);
         match &ty {
             Type::Never | Type::Mask(_) => Ok(()),
-            Type::MutSpan(_) if self.limit != Limit::Portable => Err(invalid(
+            Type::MutSpan(_) if matches!(self.limit, Limit::Via(_)) => Err(invalid(
                 span,
                 "mutable range access has no checked action contract",
             )),
@@ -228,6 +263,7 @@ impl Ceiling<'_> {
             | Type::MutSpan(elem)
             | Type::Range(elem)
             | Type::Option(elem) => self.storage(elem, span),
+            Type::Simd(lane, _) if self.limit != Limit::Portable => self.storage(lane, span),
             Type::Tuple(items) => items.iter().try_for_each(|ty| self.storage(ty, span)),
             Type::Result { ok, err } => {
                 self.storage(ok, span)?;
@@ -236,12 +272,23 @@ impl Ceiling<'_> {
             // Only value types whose construction, comparison and release
             // have no implicit user actions are admitted here.
             Type::Callable(sig) if self.limit != Limit::Portable && !sig.owned => Ok(()),
-            Type::Void | Type::Bool | Type::Str | Type::Index(_)
+            Type::Void | Type::Bool | Type::F32 | Type::F64 | Type::Str | Type::Index(_)
                 if self.limit != Limit::Portable =>
             {
                 Ok(())
             }
-            _ if self.limit != Limit::Portable && ty.integer_bounds().is_some() => Ok(()),
+            _ if self.limit != Limit::Portable
+                && (ty.integer_bounds().is_some()
+                    || (self.limit == Limit::Pure
+                        && matches!(ty, Type::Param(_))
+                        && ty.implements_trait(
+                            self.program,
+                            self.env,
+                            &io::trait_ref(self.program.builtins.copy_trait),
+                        ))) =>
+            {
+                Ok(())
+            }
             Type::Closure(shape) if self.limit == Limit::Portable => {
                 captures(self.program, self.env, shape)
             }
@@ -567,7 +614,20 @@ impl Ceiling<'_> {
                 | BuiltinOp::IsEmpty
                 | BuiltinOp::Get
                 | BuiltinOp::Span
-                | BuiltinOp::Drop,
+                | BuiltinOp::SpanMut
+                | BuiltinOp::SpanInspect
+                | BuiltinOp::MutView
+                | BuiltinOp::MutTarget
+                | BuiltinOp::Drop
+                | BuiltinOp::Min
+                | BuiltinOp::Max
+                | BuiltinOp::Integer(_)
+                | BuiltinOp::ToBits
+                | BuiltinOp::FromBits
+                | BuiltinOp::MulAdd
+                | BuiltinOp::SimdPreferredWidth(_)
+                | BuiltinOp::Simd(_)
+                | BuiltinOp::Math(_),
             )) => (),
             _ => return Err(self.action_error(span)),
         }

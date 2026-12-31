@@ -34,6 +34,25 @@ fn callback(params: Vec<Type>, result: Type) -> Type {
     }))
 }
 
+pub(super) const MEMBERS: &[super::Intrinsic] = {
+    use Declaration::*;
+    &[
+        ("Index", |_| Index),
+        ("Tensor", |b| Struct(b.compute.tensor)),
+        ("Target", |b| Enum(b.compute.target)),
+        ("GpuTarget", |b| Struct(b.compute.gpu_target)),
+        ("TensorTarget", |b| Struct(b.compute.tensor_target)),
+        ("ReducePolicy", |b| Enum(b.compute.policy)),
+        ("Error", |b| Enum(b.compute.error)),
+        ("accelerator", |b| Function(b.compute.accelerator)),
+        ("map_reduce", |b| Function(b.compute.map_reduce)),
+        ("map_to_host", |b| Function(b.compute.map_to_host)),
+        ("histogram_u8", |b| Function(b.compute.histogram)),
+    ]
+};
+
+pub(super) const SHARED_NAMES: &[&str] = &["DeviceSpan", "DeviceMutSpan", "Tile"];
+
 impl Checker<'_> {
     pub(super) fn register_compute(&mut self) {
         use ComputeOp::*;
@@ -201,25 +220,6 @@ impl Checker<'_> {
             span,
         });
         id
-    }
-
-    pub(super) fn compute_declarations(
-        b: ComputeBuiltins,
-    ) -> impl IntoIterator<Item = (&'static str, Declaration)> {
-        use Declaration::*;
-        [
-            ("Index", Index),
-            ("Tensor", Struct(b.tensor)),
-            ("Target", Enum(b.target)),
-            ("GpuTarget", Struct(b.gpu_target)),
-            ("TensorTarget", Struct(b.tensor_target)),
-            ("ReducePolicy", Enum(b.policy)),
-            ("Error", Enum(b.error)),
-            ("accelerator", Function(b.accelerator)),
-            ("map_reduce", Function(b.map_reduce)),
-            ("map_to_host", Function(b.map_to_host)),
-            ("histogram_u8", Function(b.histogram)),
-        ]
     }
 
     pub(super) fn check_compute_call(

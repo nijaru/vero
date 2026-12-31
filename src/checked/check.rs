@@ -28,7 +28,11 @@ pub(super) mod lending;
 
 // Mixed modules expose native names to the loader without allocating checker IDs.
 type Intrinsic = (&'static str, fn(Builtins) -> Declaration);
-const MIXED_MODULES: &[(&str, &[Intrinsic])] = &[("io", io::MEMBERS), ("ops", lookup::OPS)];
+const MIXED_MODULES: &[(&str, &[Intrinsic])] = &[
+    ("compute", compute::MEMBERS),
+    ("io", io::MEMBERS),
+    ("ops", lookup::OPS),
+];
 
 pub(crate) fn intrinsic_names(module: &str) -> impl Iterator<Item = &'static str> {
     MIXED_MODULES
@@ -40,6 +44,12 @@ pub(crate) fn intrinsic_names(module: &str) -> impl Iterator<Item = &'static str
                 .into_iter()
                 .filter(move |_| module == "ops")
                 .map(|(name, _, _)| name),
+        )
+        .chain(
+            compute::SHARED_NAMES
+                .iter()
+                .copied()
+                .filter(move |_| module == "compute"),
         )
 }
 mod list;

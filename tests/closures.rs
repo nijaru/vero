@@ -820,8 +820,12 @@ fn action_restrictions_follow_the_declared_operation() {
             "action restriction",
         ),
         (
-            "pure fn bad(mut x: int) { x += 1 }",
+            "fn bad(mut x: int, f: () -> void) via f { x += 1; f() }",
             "mutable caller access",
+        ),
+        (
+            "fn apply(f: pure (int) -> int) -> int { return f(1) }\nfn bad() -> int { var xs = [1, 2]; let s = mut xs[..]; return apply(|_| s.len()) }",
+            "cannot capture mutable caller storage",
         ),
         ("pure fn bad(f: () -> void) { f() }", "pure contract"),
         ("fn bad(n: int) via n {}", "scoped serial callback"),
@@ -915,8 +919,60 @@ fn main() {
             .replace("|x| x + n", "|x| { n += 1; return x + n }")
             .replace("let n = 4", "var n = 4"),
         "V1010",
-        "mutable caller access",
+        "cannot mutate a captured place",
     );
+}
+
+#[test]
+fn pure_explicit_output_allows_mut_params_and_simd_but_forbids_captured_mutation() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'pure_out'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import std.simd.Simd
+
+pure fn bump(mut x: int, delta: int) {
+    x += delta
+}
+
+pure fn scale_chunk(factor: f32, mut chunk: [f32]) {
+    var i = 0
+    for i + 4 <= chunk.len() {
+        let v = Simd.[f32, 4].load(chunk, i)
+        let s = Simd.[f32, 4].splat(factor)
+        (v * s).store(mut chunk, i)
+        i += 4
+    }
+    for i < chunk.len() {
+        chunk[i] = chunk[i] * factor
+        i += 1
+    }
+}
+
+fn apply_chunk(mut xs: [f32], op: (pure (int, mut [f32]) -> void) + Share) {
+    op(0, mut xs)
+}
+
+fn main() {
+    var v = 10
+    bump(mut v, 5)
+    assert(v == 15)
+
+    var data: Array[f32, 6] = [1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32]
+    let factor = 2.0f32
+    apply_chunk(mut data[..], |_, mut chunk| scale_chunk(factor, mut chunk))
+    assert(data[0] == 2.0f32 and data[3] == 8.0f32 and data[5] == 12.0f32)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["run", "--no-cache", "src"]));
 }
 
 #[test]

@@ -152,14 +152,11 @@ impl Checker<'_> {
             ],
         );
         self.register_gpu_namespace();
-        let shared =
-            ["DeviceSpan", "DeviceMutSpan", "Tile"].map(|name| (name, self.standard["gpu"][name]));
-        self.namespace(
-            "compute",
-            Self::compute_declarations(b.compute)
-                .into_iter()
-                .chain(shared),
-        );
+        let shared: Vec<_> = compute::SHARED_NAMES
+            .iter()
+            .map(|&name| (name, self.standard["gpu"][name]))
+            .collect();
+        self.namespace("compute", shared);
         self.namespace(
             "simd",
             [

@@ -384,3 +384,207 @@ pub fn factory(factor: f32) -> opaque Transform + Copy + Transfer { return Gain 
     assert_eq!(json["impls"][0]["method_effects"][0]["portable"], true);
     assert_eq!(find("factory")["return_markers"]["transfer"], true);
 }
+
+#[test]
+fn parallel_cpu_fill_for_each_chunk_and_fixed_tree_reduce() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.compute
+import std.simd.Simd
+import std.time.{Duration, Instant}
+
+struct Acc {
+    sum: f32,
+    count: int,
+}
+
+portable fn id_f32(x: f32) -> f32 { return x }
+portable fn add_f32(a: f32, b: f32) -> f32 { return a + b }
+
+fn make_non_assoc(n: int) -> List[f32] {
+    var xs = List.[f32].new()
+    var i = 0
+    for i < n {
+        let m = i % 4
+        var v: f32 = 1.0f32
+        if m == 0 {
+            v = 1.0e20f32
+        } else if m == 1 {
+            v = -1.0e20f32
+        } else if m == 2 {
+            v = 1.5f32
+        } else {
+            v = 0.25f32 * ((i % 7) + 1).round_to.[f32]()
+        }
+        xs.push(v) catch _ => trap()
+        i += 1
+    }
+    return take xs
+}
+
+fn check_reduce_len(n: int) -> ! compute.Error {
+    let xs = make_non_assoc(n)
+    let tensor = compute.Tensor.from_span(xs[..])?
+    let seed = 0.125f32
+    let expected = compute.map_reduce(.Cpu, tensor, id_f32, add_f32, seed, .FixedTree)?
+    let r1 = compute.reduce(xs[..], |x| x, |a, b| a + b, seed, chunk_size: 1)
+    let r4 = compute.reduce(xs[..], |x| x, |a, b| a + b, seed, chunk_size: 4)
+    let r64 = compute.reduce(xs[..], |x| x, |a, b| a + b, seed, chunk_size: 64)
+    assert(r1.to_bits() == expected.to_bits())
+    assert(r4.to_bits() == expected.to_bits())
+    assert(r64.to_bits() == expected.to_bits())
+}
+
+fn main() -> ! compute.Error {
+    # 1. Parallel fill (including inside an already-cancelled outer scope).
+    var filled: Array[int, 129] = [0; 129]
+    let bias = 17
+    compute.fill(mut filled[..], |i| i * 3 + bias, chunk_size: 8)
+    for i in 0..129 {
+        assert(filled[i] == i * 3 + bias)
+    }
+
+    var under_cancel: Array[int, 65] = [0; 65]
+    scope req(deadline: Instant.now().after(Duration.ms(1))) {
+        req.cancel()
+        compute.fill(mut under_cancel[..], |i| i * 5 + 1, chunk_size: 4)
+    }
+    for i in 0..65 {
+        assert(under_cancel[i] == i * 5 + 1)
+    }
+
+    # 2. Fixed logical chunk boundaries in for_each_chunk.
+    var markers: Array[(int, int), 100] = [(0, 0); 100]
+    compute.for_each_chunk(mut markers[..], 30, |base, mut chunk| {
+        let len = chunk.len()
+        for j in 0..len {
+            chunk[j] = (base, len)
+        }
+    })
+    for i in 0..100 {
+        let expected_base = (i / 30) * 30
+        var expected_len = 30
+        if expected_base == 90 {
+            expected_len = 10
+        }
+        assert(markers[i].0 == expected_base)
+        assert(markers[i].1 == expected_len)
+    }
+
+    # 3. Explicit-output pure SIMD inside for_each_chunk with odd tail.
+    var vec: Array[f32, 37] = [0.0f32; 37]
+    for i in 0..37 {
+        vec[i] = (i + 1).round_to.[f32]()
+    }
+    let scale = 2.5f32
+    compute.for_each_chunk(mut vec[..], 12, |_base, mut chunk| {
+        var i = 0
+        let vscale = Simd.[f32, 4].splat(scale)
+        for i + 4 <= chunk.len() {
+            let v = Simd.[f32, 4].load(chunk, i)
+            (v * vscale).store(mut chunk, i)
+            i += 4
+        }
+        for i < chunk.len() {
+            chunk[i] = chunk[i] * scale
+            i += 1
+        }
+    })
+    for i in 0..37 {
+        assert(vec[i] == (i + 1).round_to.[f32]() * 2.5f32)
+    }
+
+    # Empty slice never invokes visitor.
+    var empty: Array[int, 0] = []
+    compute.for_each_chunk(mut empty[..], 4, |_base, mut chunk| {
+        chunk[0] = 1
+    })
+
+    # 4. FixedTree bit-for-bit equivalence with map_reduce(.FixedTree) across tricky lengths.
+    let lengths: Array[int, 19] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 15, 16, 17, 31, 33, 64, 100, 300]
+    for idx in 0..lengths.len() {
+        check_reduce_len(lengths[idx])?
+    }
+
+    # 5. Non-Copy Send + Storable accumulator in compute.reduce.
+    let nums: Array[f32, 11] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]
+    let acc = compute.reduce(
+        nums[..],
+        |x| Acc { sum: x, count: 1 },
+        |a, b| Acc { sum: a.sum + b.sum, count: a.count + b.count },
+        Acc { sum: 0.0, count: 0 },
+        chunk_size: 2,
+    )
+    assert(acc.sum == 66.0f32)
+    assert(acc.count == 11)
+}
+"#,
+    )
+    .unwrap();
+    success(cli(root, &["build", "main.vro", "-o", "par_cpu"]));
+    let bin = root.join("par_cpu");
+    // Run under default workers, 1 worker, and forced spawn failure (serial fallback).
+    for envs in [
+        vec![],
+        vec![("VERO_WORKERS", "1")],
+        vec![("VERO_WORKERS", "4")],
+        vec![("VERO_FAIL_SPAWN_AT", "0")],
+        vec![("VERO_FAIL_SPAWN_AT", "2")],
+    ] {
+        let mut cmd = Command::new(&bin);
+        for (k, v) in envs {
+            cmd.env(k, v);
+        }
+        success(cmd.output().unwrap());
+    }
+}
+
+#[test]
+fn parallel_cpu_compute_rejects_impure_and_aliasing_callbacks() {
+    const CHECK: &[&str] = &["check", "main.vro", "--message-format", "json"];
+    for (text, needle) in [
+        (
+            r#"import std.compute
+fn main() {
+    var xs: Array[int, 4] = [0; 4]
+    var hits = 0
+    compute.fill(mut xs[..], |i| { hits += 1; return i })
+}"#,
+            "pure",
+        ),
+        (
+            r#"import std.compute
+fn main() {
+    var xs: Array[int, 4] = [0; 4]
+    compute.for_each_chunk(mut xs[..], 2, |base, mut chunk| {
+        print(base) catch _ => {}
+        chunk[0] = base
+    })
+}"#,
+            "pure contract",
+        ),
+        (
+            r#"import std.compute
+fn main() {
+    var xs: Array[int, 4] = [1, 2, 3, 4]
+    compute.fill(mut xs[..], |i| xs[i])
+}"#,
+            "conflicts with a live loan",
+        ),
+        (
+            r#"import std.compute
+import std.time.{Duration, sleep}
+fn main() {
+    let xs: Array[int, 4] = [1, 2, 3, 4]
+    let d = Duration.ms(1)
+    let _ = compute.reduce(xs[..], |x| { sleep(d) catch _ => {}; return x }, |a, b| a + b, 0)
+}"#,
+            "action restriction",
+        ),
+    ] {
+        rejection(source(CHECK, text), needle);
+    }
+}

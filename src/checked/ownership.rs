@@ -651,6 +651,7 @@ pub(crate) struct ClosureContext {
     pub owner: Option<super::DefinitionOwner>,
     pub task: Option<TaskInputs>,
     pub is_visitor: bool,
+    pub capture_count: usize,
     pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
 }
 impl walk::Visitor for CaptureBindings {
@@ -687,6 +688,7 @@ impl CaptureBindings {
             owner,
             task,
             is_visitor: self.is_visitor,
+            capture_count: self.params.len(),
             exit_moves: self.exit_moves.clone(),
         }
     }
