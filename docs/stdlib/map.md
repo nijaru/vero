@@ -31,8 +31,10 @@ fn main() {
 A hit changes the value without allocating or changing the key's
 position. A text hit keeps the original key. A text miss copies the
 query into independent text before insertion. Neither key allocation
-nor table growth changes the map on refusal. The caller can reuse
-the input buffer after the call.
+nor table growth changes the map on refusal. The map doesn't borrow
+the query. It can still borrow the same buffer through the value:
+`rows.set(key, line)?` on a `Map[Text, Str]` retains the backing of
+`line`, even when `key` came from that line.
 
 A generic helper can read and update with the same query. The map
 determines `K` before the query is checked, so an integer literal in
