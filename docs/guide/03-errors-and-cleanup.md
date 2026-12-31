@@ -72,10 +72,21 @@ invalid number
 Try `-1` in place of `broken`:
 the cleanup trace stays the same, but the last line changes.
 
-When reading and writing can both fail with `IoError`, name the stage at the
-call: `out.flush().map_err(CliError.Output)?`. The [constructor](../spec/06-callables-and-erasure.md#callables-and-function-values)
-wraps only the error. Use `catch` when the diagnostic also needs the file
-name, line number or other local context.
+To change an error **without leaving the function**, transform the
+`Err` branch of a `Result` with `map_err`. Its counterpart `map` changes
+the `Ok` branch. Even when both payloads are integers, the choice is explicit:
+
+```vero,run
+fn main() {
+    let result: Result[int, int] = Err(3)
+    assert(result.map(|n| n + 1) == Err(3))
+    assert(result.map_err(|n| n + 1) == Err(4))
+}
+```
+
+For example, `let pending = out.flush().map_err(CliError.Output)` keeps
+a result to inspect after cleanup. The [constructor](../spec/06-callables-and-erasure.md#callables-and-function-values)
+wraps only an error. Adding `?` propagates it; `map_err` alone never does.
 
 ## Read the trace backward from the exit
 
