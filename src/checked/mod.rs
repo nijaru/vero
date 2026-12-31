@@ -151,16 +151,23 @@ pub(crate) struct NetBuiltins {
     pub address: StructId,
     pub listener: StructId,
     pub stream: StructId,
+    pub reader: StructId,
+    pub writer: StructId,
+    pub split: FnId,
     pub udp: StructId,
 }
 
 impl NetBuiltins {
-    fn owns_socket(self, id: StructId) -> bool {
-        [self.listener, self.stream, self.udp].contains(&id)
+    fn direction(self, id: StructId) -> bool {
+        id == self.reader || id == self.writer
+    }
+
+    fn socket(self, id: StructId) -> bool {
+        [self.listener, self.stream, self.udp].contains(&id) || self.direction(id)
     }
 
     fn contains(self, id: StructId) -> bool {
-        id == self.address || self.owns_socket(id)
+        id == self.address || self.socket(id)
     }
 }
 
@@ -957,7 +964,7 @@ pub(crate) enum DefinitionOwner {
 }
 
 impl CheckedFunction {
-    /// Only paired lending operations select a receiver by access. An
+    /// Lending projections select a receiver by access. An
     /// ordinary method with `mut self` still has a single, fixed contract.
     pub(crate) fn builtin_projection_intent(&self) -> Option<ProjectionIntent> {
         if !self.is_builtin {
@@ -968,6 +975,7 @@ impl CheckedFunction {
             return None;
         };
         match op {
+            BuiltinOp::Net(NetOp::Split) => Some(ProjectionIntent::Mut),
             BuiltinOp::MapView | BuiltinOp::Gpu(gpu::GpuOp::Span | gpu::GpuOp::SpanMut) => Some(
                 if self.params.first()?.intent.access() == ParamIntent::Mut {
                     ProjectionIntent::Mut
@@ -1522,6 +1530,7 @@ pub enum NetOp {
     Connect,
     Addr { peer: bool },
     Accept,
+    Split,
     ReadInto,
     WriteAll,
     WriteSome,

@@ -148,6 +148,8 @@ impl Checker<'_> {
                 ("SocketAddr", Struct(net.address)),
                 ("TcpListener", Struct(net.listener)),
                 ("TcpStream", Struct(net.stream)),
+                ("TcpReader", Struct(net.reader)),
+                ("TcpWriter", Struct(net.writer)),
                 ("UdpSocket", Struct(net.udp)),
             ],
         );

@@ -37,8 +37,8 @@ pub trait ProgressWrite {
 
 `Read` fills an initialized byte buffer and reports a count in
 `0..=buf.len()`. A short read is not an error. Zero on a nonempty offer
-means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`
-and `TcpStream` implement `Read` with `Error = IoError`. Use the same
+means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`,
+`TcpStream` and `TcpReader` implement `Read` with `Error = IoError`. Use the same
 `reader.read(mut buf)` call on a concrete reader or a generic `R: Read`.
 Implement `Read` on other sources to use `read_exact` and
 [`buffer.Reader`](#stdbuffer).

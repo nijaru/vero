@@ -304,6 +304,14 @@ pub(super) fn dereferenced(
     results
 }
 
+// Device views and TCP directions are primitive loans. Their backing is
+// not described by the private fields of the descriptor (e.g. an integer fd).
+fn structural_view(program: &CheckedProgram, ty: &Type, id: StructId) -> bool {
+    program.structs[id.0].is_view
+        && program.gpu.kind(ty).is_none()
+        && !program.builtins.net.is_some_and(|net| net.direction(id))
+}
+
 // Mutating a descriptor may replace it but cannot grant write access to
 // bytes it only lends for reading. This also holds for aggregate descriptors
 // whose view-bearing components all lend shared access.
@@ -317,14 +325,10 @@ pub(crate) fn only_shared_backing(
         Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _) => true,
         Type::Map { value, .. } => shared(value),
         Type::Array { elem, .. } | Type::Option(elem) => shared(elem),
-        Type::Struct(id, args)
-            if program.structs[id.0].is_view && program.gpu.kind(ty).is_none() =>
-        {
-            program.structs[id.0]
-                .fields
-                .iter()
-                .all(|field| shared(&field.ty.substitute_and_normalize(program, generics, args)))
-        }
+        Type::Struct(id, args) if structural_view(program, ty, *id) => program.structs[id.0]
+            .fields
+            .iter()
+            .all(|field| shared(&field.ty.substitute_and_normalize(program, generics, args))),
         Type::Enum(id, args) if program.enums[id.0].is_view => {
             types::enum_payload_types(&program.enums[id.0], args)
                 .iter()
@@ -454,19 +458,15 @@ fn map_carriers_with<T>(
     // possible carrier, including fields reached by later selectors.
     // This uses type structure only, never the callee's field assignments.
     match ty {
-        Type::Struct(id, args)
-            if program.structs[id.0].is_view && program.gpu.kind(ty).is_none() =>
-        {
-            program.structs[id.0]
-                .fields
-                .iter()
-                .enumerate()
-                .flat_map(|(i, field)| {
-                    let ty = field.ty.substitute_and_normalize(program, generics, args);
-                    nested(&ty, vec![Part::Field(i)])
-                })
-                .collect()
-        }
+        Type::Struct(id, args) if structural_view(program, ty, *id) => program.structs[id.0]
+            .fields
+            .iter()
+            .enumerate()
+            .flat_map(|(i, field)| {
+                let ty = field.ty.substitute_and_normalize(program, generics, args);
+                nested(&ty, vec![Part::Field(i)])
+            })
+            .collect(),
         Type::Enum(id, args) if program.enums[id.0].is_view => {
             let mut paths = Vec::new();
             for (index, case) in program.enums[id.0].variants.iter().enumerate() {

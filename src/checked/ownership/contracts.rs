@@ -905,6 +905,12 @@ impl Contracts<'_> {
                 }
             }
         }
+        if matches!(target, CallTarget::Function(id, _) if self.program.builtins.net.is_some_and(|net| net.split == *id))
+        {
+            // Model the two directional rights as disjoint logical slots.
+            // Both retain the same exclusive loan on the owning stream.
+            return CallResult::Split(Operand::Expr(args[0].value.id), Some(1));
+        }
         if matches!(
             target,
             CallTarget::Builtin(BuiltinOp::SplitAt | BuiltinOp::Table(TableOp::SplitAt))

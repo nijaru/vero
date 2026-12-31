@@ -47,12 +47,34 @@ impl Checker<'_> {
         let fd = [("fd", Type::I32)];
         let listener = self.net_struct("TcpListener", false, &fd);
         let stream = self.net_struct("TcpStream", false, &fd);
+        let reader = self.net_struct("TcpReader", false, &fd);
+        let writer = self.net_struct("TcpWriter", false, &fd);
+        for id in [reader, writer] {
+            self.checked.structs[id.0].is_view = true;
+        }
         let udp = self.net_struct("UdpSocket", false, &fd);
+        let split = self.primitive(
+            BuiltinOp::Net(Split),
+            Some(Type::Struct(stream, vec![])),
+            io_function(
+                "split",
+                params(&[("self", Mut, Type::Struct(stream, vec![]))]),
+                Type::Tuple(vec![
+                    Type::Struct(reader, vec![]),
+                    Type::Struct(writer, vec![]),
+                ]),
+                None,
+            ),
+            Some(0),
+        );
         self.checked.builtins.net = Some(NetBuiltins {
             address,
             listener,
             stream,
+            reader,
+            writer,
             udp,
+            split,
         });
         let [address, listener, stream, udp] =
             [address, listener, stream, udp].map(|id| Type::Struct(id, vec![]));
@@ -64,7 +86,7 @@ impl Checker<'_> {
         let endpoint = ("addr", Read, address.clone());
         let listener_ref = ("self", Read, listener.clone());
         let stream_ref = ("self", Read, stream.clone());
-        let stream_mut = ("self", Mut, stream.clone());
+        let [reader, writer] = [reader, writer].map(|id| Type::Struct(id, vec![]));
         let udp_ref = ("self", Read, udp.clone());
         let udp_mut = ("self", Mut, udp.clone());
         let buffer = ("buf", ParamIntent::RangeMut, mut_bytes.clone());
@@ -188,31 +210,34 @@ impl Checker<'_> {
             fallible.clone(),
         );
         self.checked.functions[format.0].is_pub = false;
-        self.register_reader(stream.clone(), BuiltinOp::Net(ReadInto));
 
-        self.register_output(
-            stream.clone(),
-            BuiltinOp::Net(WriteAll),
-            BuiltinOp::Net(Flush),
-        );
-        let error_binding = vec![("Error".into(), error.clone())];
-        let write_some = self.primitive(
-            BuiltinOp::Net(WriteSome),
-            None,
-            io_function(
-                "write_some",
-                params(&[stream_mut, input]),
-                Type::Tuple(vec![Type::Int, Type::result(Type::Void, error)]),
+        self.register_reader(reader, BuiltinOp::Net(ReadInto));
+        self.register_reader(stream.clone(), BuiltinOp::Net(ReadInto));
+        for output in [stream.clone(), writer] {
+            self.register_output(
+                output.clone(),
+                BuiltinOp::Net(WriteAll),
+                BuiltinOp::Net(Flush),
+            );
+            let error_binding = vec![("Error".into(), error.clone())];
+            let write_some = self.primitive(
+                BuiltinOp::Net(WriteSome),
                 None,
-            ),
-            None,
-        );
-        self.io_impl(
-            stream.clone(),
-            trait_ref(b.progress_write_trait),
-            error_binding,
-            write_some,
-        );
+                io_function(
+                    "write_some",
+                    params(&[("self", Mut, output.clone()), input.clone()]),
+                    Type::Tuple(vec![Type::Int, Type::result(Type::Void, error.clone())]),
+                    None,
+                ),
+                None,
+            );
+            self.io_impl(
+                output,
+                trait_ref(b.progress_write_trait),
+                error_binding,
+                write_some,
+            );
+        }
         // ProgressWrite.write_progress uses its ordinary checked default.
         for resource in [listener, stream, udp] {
             let drop = self.primitive(

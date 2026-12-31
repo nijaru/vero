@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use vero::util::TempDir;
 
 const IMPORTS: &str = r#"
-import std.net.{SocketAddr, TcpListener, TcpStream, UdpSocket}
+import std.net.{SocketAddr, TcpListener, TcpStream, TcpReader, TcpWriter, UdpSocket}
 import std.io.{IoError, Output, ProgressWrite, Write, write_all_progress}
 import std.time.{Duration, Instant, sleep}
 import std.sync.Atomic
@@ -76,6 +76,49 @@ fn execute(root: &Path, single: bool) -> Output {
 fn concurrent_echo_and_socket_cleanup() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     build(dir.path(), TCP);
+    for single in [false, true] {
+        execute(dir.path(), single);
+    }
+}
+
+#[test]
+fn split_stream_lends_one_direction_to_a_scoped_child() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(
+        dir.path(),
+        r#"
+fn receive(mut input: TcpReader) -> ! IoError {
+    var buf: Array[u8, 1] = [0]
+    assert(input.read(mut buf)? == 1 and buf[0] == 42)
+}
+
+fn send(mut output: TcpWriter) -> ! IoError {
+    let msg: Array[u8, 1] = [42]
+    assert(output.write_progress(msg[..])? == 1)
+    output.flush()?
+}
+
+fn exchange(mut socket: TcpStream) -> ! RunError {
+    var (input, output) = mut socket.split()
+    scope s {
+        s.spawn(|| { receive(mut input) catch _ => assert(false) }) catch cause => fail .Admission(take cause);
+        send(mut output) catch cause => fail .Io(take cause)
+    }
+    socket.close() catch cause => fail .Io(take cause)
+}
+
+fn main() -> ! RunError {
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    let addr = listener.local_addr() catch cause => fail .Io(take cause)
+    var client = TcpStream.connect(addr) catch cause => fail .Io(take cause)
+    var (server, _) = listener.accept() catch cause => fail .Io(take cause)
+    scope s {
+        s.spawn(|| { exchange(mut server) catch _ => assert(false) }) catch cause => fail .Admission(take cause);
+        exchange(mut client)?
+    }
+}
+"#,
+    );
     for single in [false, true] {
         execute(dir.path(), single);
     }
@@ -311,7 +354,7 @@ fn socket_api_effects_and_affinity_rejections() {
     let root = dir.path();
     fs::write(
         root.join("api.vro"),
-        "pub import std.net.{SocketAddr, TcpListener, TcpStream, UdpSocket}\n",
+        "pub import std.net.{SocketAddr, TcpListener, TcpStream, TcpReader, TcpWriter, UdpSocket}\n",
     )
     .unwrap();
     let out = success(
@@ -335,6 +378,8 @@ fn socket_api_effects_and_affinity_rejections() {
         ("TcpStream.local_addr", false),
         ("TcpStream.peer_addr", false),
         ("TcpStream.read", true),
+        ("TcpStream.split", false),
+        ("TcpReader.read", true),
         ("TcpStream.close", false),
         ("UdpSocket.bind", false),
         ("UdpSocket.local_addr", false),
@@ -367,6 +412,8 @@ fn socket_api_effects_and_affinity_rejections() {
         assert_eq!(info(resource)["fields"], serde_json::json!([]));
         assert!(!effect(resource, "Drop", "drop"));
     }
+    assert!(effect("TcpReader", "Read", "read"));
+    assert!(effect("TcpWriter", "ProgressWrite", "write_some"));
     assert!(effect("TcpStream", "Read", "read"));
     assert!(effect("TcpStream", "Write", "write_all"));
     assert!(effect("TcpStream", "TextSink", "write_str"));
@@ -412,6 +459,55 @@ fn bad(sock: TcpStream) { dup(sock) }
 "#,
             "dup(sock)",
             "Copy",
+        ),
+        (
+            r#"
+fn bad(take sock: TcpStream) -> TcpReader {
+    var socket = take sock
+    var (input, _) = mut socket.split()
+    return take input
+}
+"#,
+            "return take input",
+            "escape",
+        ),
+        (
+            r#"
+fn store[T: Storable](t: T) {}
+fn bad(mut sock: TcpStream) {
+    var (_, output) = mut sock.split()
+    store(output)
+}
+"#,
+            "store(output)",
+            "Storable",
+        ),
+        (
+            r#"
+fn bad(mut sock: TcpStream, mut buf: [u8]) -> ! RunError {
+    var (input, _) = mut sock.split()
+    scope s {
+        s.spawn(|| { let _ = input.read(mut buf) }) catch cause => fail .Admission(cause);
+        let _ = sock.close()
+    }
+}
+"#,
+            "sock.close()",
+            "loan",
+        ),
+        (
+            r#"
+fn bad(mut sock: TcpStream, mut buf: [u8]) -> ! RunError {
+    var (input, _) = mut sock.split()
+    scope s {
+        s.spawn(|| { let _ = input.read(mut buf) }) catch cause => fail .Admission(cause);
+        var second: Array[u8, 1] = [0]
+        let _ = input.read(mut second)
+    }
+}
+"#,
+            "input.read(mut second)",
+            "loan",
         ),
         (
             r#"

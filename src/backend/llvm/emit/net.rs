@@ -77,6 +77,16 @@ impl Host<'_, '_> {
                     Some(this.load(&out, &ir))
                 })
             }
+            Split => {
+                let stream = self.expr(receiver)?;
+                let fd = self.extract(&stream, 0, &LlvmType::I32);
+                let Type::Tuple(fields) = ty else {
+                    unreachable!()
+                };
+                let reader = self.net_product(&fields[0], std::slice::from_ref(&fd));
+                let writer = self.net_product(&fields[1], &[fd]);
+                Some(self.net_product(ty, &[reader, writer]))
+            }
             Accept => {
                 let listener = self.expr(receiver)?;
                 let fd = self.extract(&listener, 0, &LlvmType::I32);

@@ -26,6 +26,7 @@ fn close(mut self) -> void ! IoError
 fn connect(addr: SocketAddr) -> TcpStream ! IoError
 fn local_addr(self) -> SocketAddr ! IoError
 fn peer_addr(self) -> SocketAddr ! IoError
+fn split(mut self) -> (TcpReader, TcpWriter) from self
 fn read(mut self, mut buf: [u8]) -> int ! IoError
 fn close(mut self) -> void ! IoError
 
@@ -48,7 +49,15 @@ one datagram per call. `recv_from` returns the number of bytes copied and
 the sender's address; bytes beyond the buffer are discarded by the OS.
 A zero count is not an EOF marker for UDP.
 
-`TcpStream` implements `TextSink`, `Write`, `Output`, and `ProgressWrite`
+Use `var (input, output) = mut stream.split()` to read and write
+concurrently. `TcpReader` implements `Read` with the same contract as
+`TcpStream.read`. Lend one direction to a scoped task and use the other
+on the caller. Each view is affine and `Send`, not `Share` or `Storable`.
+Neither view can close the stream. Splitting borrows the socket without
+allocating or duplicating its descriptor. Use the original stream again
+after both loans end, including the drain of any tasks borrowing them.
+
+`TcpStream` and `TcpWriter` implement `TextSink`, `Write`, `Output`, and `ProgressWrite`
 with `IoError` as its writer error:
 
 ```vero
