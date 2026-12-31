@@ -665,13 +665,14 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                             "accessors cannot be declared as trait methods",
                         ));
                     }
-                    let portable = matches!(f.flavor, ast::FunctionFlavor::Portable(_));
-                    if !matches!(
-                        f.flavor,
-                        ast::FunctionFlavor::Normal | ast::FunctionFlavor::Portable(_)
-                    ) {
+                    let ast::FunctionFlavor::Native {
+                        pure: false,
+                        portable,
+                    } = f.flavor
+                    else {
                         return Err(unsupported(member.span, "trait method flavor"));
-                    }
+                    };
+                    let portable = portable.is_some();
                     if !method_names.insert(f.name.as_str()) {
                         return Err(invalid(
                             member.span,
@@ -1055,8 +1056,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                 DeclKind::Function(f) => {
                     if !matches!(
                         f.flavor,
-                        ast::FunctionFlavor::Normal
-                            | ast::FunctionFlavor::Portable(_)
+                        ast::FunctionFlavor::Native { pure: false, .. }
                             | ast::FunctionFlavor::Accessor { .. }
                     ) {
                         return Err(unsupported(member.span, "impl method flavor"));

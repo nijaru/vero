@@ -117,6 +117,9 @@ expect(tokenize('fn test(read: int) { let value = x.from(read); let with = value
   from: 'entity.name.function.call', with: 'variable.other',
 });
 
+expect(tokenize('pub pure portable fn square(x: u8) -> u8 { return x.wrapping_mul(x) }'), {
+  pure: 'storage.modifier', portable: 'storage.modifier', fn: 'storage.type',
+});
 expect(tokenize('fn ranges(a: view [u8], take b: view mut [u8], mut c: [u8]) {}'), {
   view: 'storage.modifier', mut: 'storage.modifier', u8: 'storage.type.primitive',
 });

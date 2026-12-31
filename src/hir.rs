@@ -114,7 +114,7 @@ impl Program {
             .get("main")
             .is_some_and(|id| {
                 matches!(&self.declaration(*id).kind, DeclKind::Function(function)
-                if function.flavor == FunctionFlavor::Normal)
+                if function.flavor == FunctionFlavor::PLAIN)
             })
     }
 

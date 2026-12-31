@@ -63,7 +63,8 @@ exclusive arguments—produce equal normal results and equal final
 contents of those arguments, with no other observable external actions
 and no mutation of captured state. Neither termination nor freedom from
 traps follows: checked integer overflow still traps. A `portable fn`
-has different requirements; neither modifier implies the other.
+has different requirements; neither modifier implies the other. Write
+`pure portable fn` to publish both [guarantees](08-concurrency-and-compute.md#operational-ceilings).
 
 A trailing `via action` after the result, dependencies and predicates
 permits the function to invoke that scoped serial parameter in addition

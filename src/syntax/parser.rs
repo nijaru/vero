@@ -801,7 +801,7 @@ impl<'a> Parser<'a> {
             }
             Some("fn" | "accessor" | "pure" | "portable" | "kernel" | "unsafe" | "extern") => {
                 let flavor = match Self::word(self.bump()).unwrap() {
-                    "fn" => FunctionFlavor::Normal,
+                    "fn" => FunctionFlavor::PLAIN,
                     "accessor" => FunctionFlavor::Accessor {
                         // Keep `accessor always(...)` an ordinary method name.
                         always: self
@@ -810,18 +810,14 @@ impl<'a> Parser<'a> {
                             .is_some_and(|t| matches!(t.kind, Kind::Ident(_)))
                             && self.eat("always"),
                     },
-                    "pure" => {
-                        let portable = self.eat_after_lines("portable");
+                    modifier @ ("pure" | "portable") => {
+                        let pure = modifier == "pure";
+                        let portable = !pure || self.eat_after_lines("portable");
                         self.expect("fn")?;
-                        if portable {
-                            FunctionFlavor::PurePortable(start)
-                        } else {
-                            FunctionFlavor::Pure
+                        FunctionFlavor::Native {
+                            pure,
+                            portable: portable.then_some(start),
                         }
-                    }
-                    "portable" => {
-                        self.expect("fn")?;
-                        FunctionFlavor::Portable(start)
                     }
                     "unsafe" => {
                         self.expect("fn")?;
@@ -1252,7 +1248,7 @@ impl<'a> Parser<'a> {
         let from = self.dependencies(true)?;
         let lends = self.lending_clauses()?;
         let predicates = self.predicates()?;
-        let flavor = if flavor == FunctionFlavor::Normal && self.eat_after_lines("via") {
+        let flavor = if flavor == FunctionFlavor::PLAIN && self.eat_after_lines("via") {
             FunctionFlavor::Via(self.name()?)
         } else {
             flavor
@@ -1265,8 +1261,10 @@ impl<'a> Parser<'a> {
             };
         let signature = self.span(self.tokens[self.signature].span);
         let flavor = match flavor {
-            FunctionFlavor::Portable(_) => FunctionFlavor::Portable(signature),
-            FunctionFlavor::PurePortable(_) => FunctionFlavor::PurePortable(signature),
+            FunctionFlavor::Native { pure, portable } => FunctionFlavor::Native {
+                pure,
+                portable: portable.map(|_| signature),
+            },
             other => other,
         };
         self.tree.headers.push(Header {

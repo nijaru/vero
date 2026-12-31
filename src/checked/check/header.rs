@@ -54,8 +54,10 @@ impl Checker<'_> {
             unreachable!()
         };
         let is_accessor = matches!(f.flavor, ast::FunctionFlavor::Accessor { .. });
-        if let ast::FunctionFlavor::Portable(signature)
-        | ast::FunctionFlavor::PurePortable(signature) = f.flavor
+        if let ast::FunctionFlavor::Native {
+            portable: Some(signature),
+            ..
+        } = f.flavor
         {
             self.checked.portable_functions.insert(pending.id);
             self.checked
@@ -65,22 +67,6 @@ impl Checker<'_> {
         }
         if f.flavor == ast::FunctionFlavor::Const && pending.self_ty.is_some() {
             return Err(unsupported(pending.decl.span, "const method"));
-        }
-        if !is_accessor
-            && !matches!(
-                f.flavor,
-                ast::FunctionFlavor::Normal
-                    | ast::FunctionFlavor::Pure
-                    | ast::FunctionFlavor::PurePortable(_)
-                    | ast::FunctionFlavor::Via(_)
-                    | ast::FunctionFlavor::Portable(_)
-                    | ast::FunctionFlavor::Const
-                    | ast::FunctionFlavor::Unsafe
-                    | ast::FunctionFlavor::ExternC
-                    | ast::FunctionFlavor::Kernel(_)
-            )
-        {
-            return Err(unsupported(pending.decl.span, "function flavor"));
         }
         if is_accessor {
             if pending.self_ty.is_none() || pending.impl_trait.is_some() {
@@ -187,7 +173,7 @@ impl Checker<'_> {
         if pending.impl_trait.is_some()
             || !matches!(
                 f.flavor,
-                ast::FunctionFlavor::Normal | ast::FunctionFlavor::Unsafe
+                ast::FunctionFlavor::PLAIN | ast::FunctionFlavor::Unsafe
             )
         {
             return Err(unsupported(
@@ -278,7 +264,15 @@ impl Checker<'_> {
             let imp = &self.checked.impls[impl_id.0];
             let tr = &self.checked.traits[trait_id.0];
             let tm = &tr.methods[method_idx];
-            if tm.portable && !matches!(f.flavor, ast::FunctionFlavor::Portable(_)) {
+            if tm.portable
+                && !matches!(
+                    f.flavor,
+                    ast::FunctionFlavor::Native {
+                        portable: Some(_),
+                        ..
+                    }
+                )
+            {
                 return Err(invalid(
                     pending.decl.span,
                     "trait requirement needs a portable fn implementation",
@@ -579,9 +573,7 @@ impl Checker<'_> {
         checked.generics = env.generics;
         checked.params = params;
         let bound = match &f.flavor {
-            ast::FunctionFlavor::Pure | ast::FunctionFlavor::PurePortable(_) => {
-                Some(ActionBound::Pure)
-            }
+            ast::FunctionFlavor::Native { pure: true, .. } => Some(ActionBound::Pure),
             ast::FunctionFlavor::Via(name) => {
                 let Some(index) = checked.params.iter().position(|p| p.name == *name) else {
                     return Err(invalid(

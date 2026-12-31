@@ -161,16 +161,20 @@ pub struct Function {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FunctionFlavor {
-    Normal,
-    Pure,
+    Native { pure: bool, portable: Option<Span> },
     Via(String),
     Const,
     Accessor { always: bool },
-    Portable(Span),
-    PurePortable(Span),
     Kernel((String, Span)),
     Unsafe,
     ExternC,
+}
+
+impl FunctionFlavor {
+    pub const PLAIN: Self = Self::Native {
+        pure: false,
+        portable: None,
+    };
 }
 
 #[derive(Clone, Debug)]
