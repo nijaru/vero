@@ -152,7 +152,7 @@ pub(crate) enum TransferMode {
     Step(lending::Key),
     EraseBorrow,
     Empty,
-    ArrayStorage,
+    SequenceStorage,
     Region(RegionId),
     Guarded(VisitGuard<LocalId>, Box<TransferMode>),
     VisitBacking,

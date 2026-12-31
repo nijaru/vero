@@ -3618,7 +3618,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
         });
         self.emit_void(InstKind::Store(bind_store), span);
         if !P::IS_SPECIALIZED {
-            let map = (matches!(args[0].value.ty, Type::Map { .. })
+            let collection = (matches!(args[0].value.ty, Type::Map { .. } | Type::Deque(_))
                 && args[0]
                     .value
                     .ty
@@ -3636,7 +3636,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                     activation: open_id,
                     binding: binding_local,
                     receiver: recv_addr,
-                    map,
+                    collection,
                 }),
                 span,
             );

@@ -182,11 +182,51 @@ test "deque ring and owners" -> ! AllocationError { exercise()? }
 }
 
 #[test]
+fn copied_deque_ends_survive_growth_and_receiver_drop() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+import std.collections.Deque
+fn main() {
+    let a = text("front")?
+    let b = text("back")?
+    var q = Deque.[Str].with_capacity(2)?
+    q.push_back(b.str())?
+    q.push_front(a.str())?
+    let Some(first) = q.front() else { trap() }
+    let Some(last) = q.back() else { trap() }
+    var seen = ""
+    if let item = q.inspect_front() { seen = item }
+    let capacity = q.capacity()
+    q.reserve(capacity)?
+    assert(q.capacity() > capacity)
+    let Some(left) = q.pop_front() else { trap() }
+    let Some(right) = q.pop_back() else { trap() }
+    drop(take q)
+    assert(first == "front" and last == "back" and seen == first)
+    assert(left == "front" and right == "back")
+}
+"#,
+    )
+    .unwrap();
+    ok(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
 fn deque_rejects_invalid_storage_and_element_access() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     for (body, diagnostic) in [
-        ("let _ = Deque.[Str].new()", "V1006"),
+        ("let _ = Deque.[view mut [int]].new()", "V1006"),
+        (
+            "let s = text(\"held\")?; var q = Deque.[Str].new(); q.push_front(s.str())?; drop(take s); assert(q.front() == Some(\"held\"))",
+            "V1004",
+        ),
+        (
+            "let s = text(\"held\")?; var q = Deque.[Str].new(); q.push_back(s.str())?; let Some(item) = q.pop_back() else { trap() }; drop(take q); drop(take s); assert(item == \"held\")",
+            "V1004",
+        ),
         (
             "let q = Deque.[Text].new(); let _ = q.front()",
             "method front requires Text to implement Copy",

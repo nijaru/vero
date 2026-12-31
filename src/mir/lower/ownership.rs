@@ -71,6 +71,7 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
                     v,
                     IndexRead {
                         base: *base,
+                        borrow_storage: false,
                         source: None,
                         single_descriptor: ownership::single_exclusive_descriptor(
                             self.program,
@@ -357,6 +358,11 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
                 v,
                 IndexRead {
                     base,
+                    borrow_storage: ownership::may_own_backing(
+                        self.program,
+                        &self.generics,
+                        &expr.ty,
+                    ),
                     source: Some(self.operands[&parent.id]),
                     single_descriptor: ownership::single_exclusive_descriptor(
                         self.program,
@@ -437,17 +443,15 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
                 && !facts.snapshots.contains(&value)
                 && !facts.expressions.contains_key(&value)
             {
-                // A materialized projection may be a plain array or field.
-                // Borrowing its address still depends on the original owner.
-                if borrow && let Some(flow) = facts.flows.get_mut(&source) {
-                    flow.structural_only = false;
-                }
                 facts
                     .flows
                     .entry(value)
                     .or_default()
                     .inputs
                     .push((vec![], source, vec![]));
+                if borrow {
+                    self.borrow_projection(source, &expr.ty);
+                }
             }
             if borrow || column.is_some() {
                 self.borrow_temporary(expr, expr.id, mode);
@@ -502,19 +506,22 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
         );
     }
 
+    fn borrow_projection(&mut self, value: ValueId, ty: &Type) {
+        let facts = self.body.semantics.ownership.as_mut().unwrap();
+        if let Some(flow) = facts.flows.get_mut(&value) {
+            flow.structural_only = false;
+        }
+        // Borrowing an owned element can retain its address. Reborrowing
+        // a descriptor such as Str only needs the referent it already carries.
+        if let Some(read) = facts.indices.get_mut(&value) {
+            read.borrow_storage = ownership::may_own_backing(self.program, &self.generics, ty);
+        }
+    }
+
     fn borrow_temporary(&mut self, expr: &CheckedExpr, borrower: ExprId, mode: Acquisition) {
         if let Expr::Project(parent, projection) = &expr.kind {
-            if let Some(&v) = self.operands.get(&expr.id)
-                && let Some(flow) = self
-                    .body
-                    .semantics
-                    .ownership
-                    .as_mut()
-                    .unwrap()
-                    .flows
-                    .get_mut(&v)
-            {
-                flow.structural_only = false;
+            if let Some(&v) = self.operands.get(&expr.id) {
+                self.borrow_projection(v, &expr.ty);
             }
             let column = matches!(projection, Projection::Column(..));
             let mode = if column && mode == Acquisition::MutSpan {

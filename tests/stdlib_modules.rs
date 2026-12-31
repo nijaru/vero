@@ -799,6 +799,71 @@ test "all byte orders and widths" -> ! SliceError { exercise()? }
 }
 
 #[test]
+fn copied_list_values_keep_both_inputs_after_partial_failure() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/port")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = \"rows\"\nentry = \"src\"\n",
+    )
+    .unwrap();
+    let lib = root.join("src/port/lib.vro");
+    let main = root.join("src/main.vro");
+    let helper = r#"pub fn append(mut rows: List[Str] <= data, data: [u8]) -> ! int {
+    var lines = Str.try_from_bytes(data) catch _ => fail 1
+    for let Some(line) = lines.next_line() {
+        let (_, value) = line.split_once("\t") ?? fail 2
+        rows.push(value) catch _ => fail 3
+    }
+}
+pub fn at(rows: List[Str], index: int) -> Str from value rows[*] { return rows[index] }
+"#;
+    let caller = r#"import port
+fn main() {
+    let base = text("k\tone\nk\ttwo\n")?
+    let delta = text("k\tthree\nmalformed\n")?
+    var rows = List.[Str].new()
+    let Ok(_) = port.append(mut rows, base.str().bytes()) else { trap() }
+    let Err(2) = port.append(mut rows, delta.str().bytes()) else { trap() }
+    let a = port.at(rows, 0)
+    let b = port.at(rows, 1)
+    let c = port.at(rows, 2)
+    drop(take rows)
+    assert(a == "one" and b == "two" and c == "three")
+}
+"#;
+    fs::write(&lib, helper).unwrap();
+    fs::write(&main, caller).unwrap();
+    success(cli(root).args(["run", "--opt", "2"]).output().unwrap());
+
+    let reject = |code: &str, site: &str| {
+        for args in [&["check"][..], &["check", "--no-cache"]] {
+            let out = cli(root).args(args).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && err.contains(code) && err.contains(site),
+                "{err}"
+            );
+        }
+    };
+    for owner in ["base", "delta"] {
+        let drop = format!("drop(take {owner})");
+        fs::write(
+            &main,
+            caller.replace("    assert", &format!("    {drop}\n    assert")),
+        )
+        .unwrap();
+        reject("V1004", &drop);
+    }
+    fs::write(&main, caller).unwrap();
+    fs::write(&lib, helper.replace(" <= data", "")).unwrap();
+    reject("V1005", "rows.push(value)");
+    fs::write(&lib, helper).unwrap();
+    success(cli(root).arg("check").output().unwrap());
+}
+
+#[test]
 fn sized_lists_initialize_once_preserve_owners_and_recover_on_refusal() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -811,8 +876,8 @@ fn sized_lists_initialize_once_preserve_owners_and_recover_on_refusal() {
     fs::write(
         root.join("src/buffers/lib.vro"),
         r#"
-pub fn repeated[T: Copy](n: int, value: T) -> List[T] ! AllocationError { return List.[T].filled(n, value)? }
-pub fn add[T: Copy](mut xs: List[T], items: [T]) -> ! AllocationError {
+pub fn repeated[T: Copy](n: int, value: T) -> List[T] ! AllocationError from value value { return List.[T].filled(n, value)? }
+pub fn add[T: Copy](mut xs: List[T] <= value items[*], items: [T]) -> ! AllocationError {
     xs.extend(items)?
 }
 pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.reserve(n)? }

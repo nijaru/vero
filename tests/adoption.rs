@@ -164,6 +164,58 @@ fn main() {
 }
 
 #[test]
+fn list_spans_lend_slots_but_element_copies_keep_only_their_backing() {
+    let source = r#"fn put(mut rows: [Str] <= value next, next: Str) { rows[0] = next }
+fn main() {
+    let owner = text("kept")?
+    var xs = List.of("", "")?
+    var (left, right) = mut xs.split_at(1)
+    put(mut left, owner.str())
+    right.fill("literal")
+    let saved = xs[0]
+    xs = List.of("new")?
+    assert(saved == "kept" and xs[0] == "new")
+    drop(take owner)
+    assert(xs[0] == "new")
+}
+"#;
+    success(invoke(source, &["run"]));
+    reject(
+        &source.replace("    put(mut left", "    xs.reserve(4)?\n    put(mut left"),
+        "V1004",
+    );
+    reject(
+        &source
+            .replace("    drop(take owner)", "")
+            .replace("    assert(saved", "    drop(take owner)\n    assert(saved"),
+        "V1004",
+    );
+    reject(
+        "fn bad(xs: List[Str]) -> view [Str] from value xs[*] { return xs[..] }\nfn main() {}",
+        "V1005",
+    );
+}
+
+#[test]
+fn dependent_lists_cannot_hide_self_borrows_or_escape_in_owned_closures() {
+    let source = r#"view struct Store { data: Text, rows: List[Str] }
+fn add(mut s: Store <= value item, item: Str) -> ! AllocationError { s.rows.push(item)? }
+fn main() {
+    let owner = text("hi")?
+    let xs = List.of("hi")?
+    let f = own || xs[0].len()
+    assert(f() == 2)
+}
+"#;
+    check(source);
+    reject(&source.replace("push(item)", "push(s.data.str())"), "V1005");
+    reject(
+        &source.replace("List.of(\"hi\")", "List.of(owner.str())"),
+        "V1005",
+    );
+}
+
+#[test]
 fn independent_slots_need_no_cross_writeback() {
     let source = r#"view struct Slot[B] { bytes: B }
 view struct Frame[B] { slot: Slot[B] }
@@ -205,7 +257,7 @@ fn borrowed_ranges_are_not_stored_values() {
 #[test]
 fn descriptor_mutability_is_independent_of_element_access() {
     for (decl, message) in [
-        ("fn bad(xs: List[view [u8]]) {}", "cannot store"),
+        ("fn bad(xs: List[view mut [u8]]) {}", "cannot store"),
         ("fn bad(dst: [u8]) { dst[0] = 0 }", "immutable"),
         (
             "fn rebind(mut v: view mut [u8]) { v = mut v[1..] }\nfn bad(mut dst: [u8]) { rebind(mut dst) }",
@@ -1022,4 +1074,36 @@ fn main() {{}}"#
             assert!(text.contains(clause), "{text}");
         }
     }
+}
+
+#[test]
+fn indexing_a_range_inherits_the_element_not_the_container() {
+    for ty in ["List[Str]", "Array[Str, 2]", "[Str]"] {
+        check(&format!(
+            r#"fn read(xs: {ty}) -> Str from value xs[*] {{ return xs[..][0] }}
+fn offset(xs: {ty}, i: int) -> Str from value xs[*] {{ return xs[i..][0] }}
+fn named(xs: {ty}) -> Str from value xs[*] {{ let r = xs[..]; return r[0] }}
+fn trimmed(xs: {ty}) -> Str from value xs[*] {{ return xs[..][0].trim() }}
+fn main() {{}}"#
+        ));
+        let owned = ty.replace("Str", "Text");
+        reject(
+            &format!(
+                "fn bad(xs: {owned}) -> Str from value xs[*] {{ return xs[..][0].str() }}\nfn main() {{}}"
+            ),
+            "V1005",
+        );
+    }
+    let source = r#"fn main() {
+    let owner = text("hi")?
+    let xs = List.of("", owner.str())?
+    let v = xs[1..][0]
+    drop(take xs)
+    assert(v == "hi")
+}"#;
+    success(invoke(source, &["run", "--opt", "0"]));
+    reject(
+        &source.replace("assert(v", "drop(take owner); assert(v"),
+        "conflicting loan",
+    );
 }

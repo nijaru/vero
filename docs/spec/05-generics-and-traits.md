@@ -26,14 +26,18 @@ Built-in raw pointers and their pointee casts also accept the opaque
 
 A type parameter without an independence guarantee may carry scoped
 dependencies. Normalize aliases and apply the public well-formedness
-requirements of signature types. For example, `mut xs: List[T]` entails
-`T: Storable`, as does returning `List[T]`. A generic nominal declaration
+requirements of signature types. For an otherwise unconstrained `T`,
+accepting or returning `List[T]` entails `T: Storable`. With `T: Copy`,
+the element already meets the [collection rule](03-data-and-containers.md#independent-storage).
+The function can then accept `List[Str]`, but cannot assume that `T` is
+independent. The same rule applies to deque elements and map values.
+A generic nominal declaration
 exports the requirements imposed by independent fields without exposing
 their names. For example, `Reader[R]` can wrap a borrowed input, but an
 ordinary struct with a `Reader[R]` field requires `R: Storable`. The same
 requirement follows from `List[Reader[R]]`. A local `List.[T].new()`
 cannot impose a requirement on callers:
-write `T: Storable` if the signature does not already entail it. Check
+declare `T: Storable` or `T: Copy` if neither follows from the signature. Check
 these obligations at calls. An implementation cannot strengthen the
 requirements of a trait method. Associated types may declare bounds,
 for example `type Error: Storable`.

@@ -537,12 +537,12 @@ pub(super) fn validate<T: Clone, P: Phase>(
                         activation,
                         binding,
                         receiver,
-                        ref map,
+                        ref collection,
                     } => {
                         open(activation)?;
                         local(binding)?;
                         value(receiver)?;
-                        if let Some((place, _)) = map {
+                        if let Some((place, _)) = collection {
                             check(&b.places, *place)?;
                         }
                     }

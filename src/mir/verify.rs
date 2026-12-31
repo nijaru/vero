@@ -1769,9 +1769,13 @@ pub(crate) fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Ve
             | ObligationOp::EndStep {
                 receiver: source, ..
             } => out.push(*source),
-            ObligationOp::BindProjection { receiver, map, .. } => {
+            ObligationOp::BindProjection {
+                receiver,
+                collection,
+                ..
+            } => {
                 out.push(*receiver);
-                if let Some((p, _)) = map {
+                if let Some((p, _)) = collection {
                     place_uses(body, *p, &mut out);
                 }
             }

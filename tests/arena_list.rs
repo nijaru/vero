@@ -135,6 +135,52 @@ test "list operations" -> ! AllocationError { exercise()? }
 }
 
 #[test]
+fn copied_list_elements_outlive_source_and_destination_buffers() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+fn main() {
+    let a = text("a")?
+    let b = text("bb")?
+    let c = text("ccc")?
+    let d = text("dddd")?
+    let e = text("eeeee")?
+    let f = text("ffffff")?
+    var xs = List.of(c.str())?
+    var tail = List.filled(1, b.str())?
+    xs.append(mut tail)?
+    assert(tail.is_empty())
+    drop(take tail)
+    var source = List.[Str].with_capacity(2)?
+    source.push(d.str())?
+    source.extend_reserved([a.str()])
+    let copy = List.from(source[..])?
+    drop(take source)
+    xs.extend(copy[..])?
+    drop(take copy)
+    xs.resize(5, f.str())?
+    xs.insert(1, e.str())?
+    xs.reverse()
+    assert(xs[0] == "ffffff" and xs[5] == "ccc")
+    xs.sort(by: |x, y| Order.cmp(x.len(), y.len()))?
+    let Some(first) = xs.first() else { trap() }
+    let Some(last) = xs.last() else { trap() }
+    let Some(middle) = xs.get(2) else { trap() }
+    let removed = xs.remove(1)
+    let swapped = xs.swap_remove(2)
+    let Some(popped) = xs.pop() else { trap() }
+    drop(take xs)
+    assert(first == "a" and last == "ffffff" and middle == "ccc")
+    assert(removed == "bb" and swapped == "dddd" and popped == "eeeee")
+}
+"#,
+    )
+    .unwrap();
+    ok(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
 fn container_interfaces_across_modules() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -281,6 +327,22 @@ fn main() {}
         ),
         (
             "fn bad(mut xs: List[int]) { let (a, b) = xs.split_at(1); xs.push(7) catch _ => assert(false); assert(a[0] == b[0]) }",
+            "V1004",
+        ),
+        (
+            "fn bad() -> ! AllocationError { let s = text(\"held\")?; var xs = List.[Str].new(); var tail = List.filled(1, s.str())?; xs.append(mut tail)?; drop(take tail); drop(take s); assert(xs[0] == \"held\") }",
+            "V1004",
+        ),
+        (
+            "fn bad() -> ! AllocationError { let s = text(\"held\")?; var xs = List.[Str].new(); xs.resize(1, s.str())?; let item = xs.remove(0); drop(take xs); drop(take s); assert(item == \"held\") }",
+            "V1004",
+        ),
+        (
+            "fn bad() -> ! AllocationError { let s = text(\"held\")?; let src = List.from([s.str()])?; var xs = List.[Str].new(); xs.extend(src[..])?; drop(take src); drop(take s); assert(xs[0] == \"held\") }",
+            "V1004",
+        ),
+        (
+            "fn bad() -> ! AllocationError { let s = text(\"held\")?; var xs = List.[Str].new(); xs.insert(0, s.str())?; xs.reverse(); let item = xs.swap_remove(0); drop(take xs); drop(take s); assert(item == \"held\") }",
             "V1004",
         ),
         ("fn bad(mut xs: List[int]) { xs.push(1) }", "V1010"),

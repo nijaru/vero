@@ -206,7 +206,9 @@ have `Error = never`, so `42.try_clone()` returns `int` directly.
 A generic `T: Clone` can still have an explicit `TryClone` implementation:
 use `clone()` for the infallible operation.
 
-`List[T]` and `Box[T]` require `T: TryClone`. Their error is
+`List[T]` and `Box[T]` implement `TryClone` for `T: TryClone + Storable`.
+To copy a list of borrowed views, use `List.from(rows[..])?` instead.
+The `try_clone()` error is
 `std.ops.CloneError[T.Error]`. `Storage` means the new container could
 not allocate. `Item` carries the payload error unchanged, even when it
 is itself an allocation error. Nested owners preserve each layer. A

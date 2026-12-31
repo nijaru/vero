@@ -744,13 +744,14 @@ impl Checker<'_> {
                 ast::DependencySelector::Element(span) => {
                     let norm = ty.normalize(&self.checked, &env.generics);
                     let elem = match norm {
-                        Type::Array { elem, .. } | Type::Span(elem) | Type::MutSpan(elem) => {
-                            (*elem).clone()
-                        }
+                        Type::Array { elem, .. }
+                        | Type::List(elem)
+                        | Type::Span(elem)
+                        | Type::MutSpan(elem) => (*elem).clone(),
                         _ => {
                             return Err(invalid(
                                 *span,
-                                "`[*]` dependency selector requires a checked array or range",
+                                "`[*]` dependency selector requires a checked array, list or range",
                             ));
                         }
                     };

@@ -409,7 +409,7 @@ fn main() {
     );
     f.reject("fn f() { let x = Map.of(1) }", "requires key-value pairs");
     f.reject(
-        "fn f() { let t = text(\"owner\") catch _ => trap(); let x = List.of(t.str()) }",
+        "fn f() { var a = [1]; let r = mut a[..]; let x = List.of(take r) }",
         "dependent view",
     );
 }

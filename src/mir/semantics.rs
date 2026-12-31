@@ -44,6 +44,7 @@ pub struct Ownership {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexRead {
     pub base: PlaceId,
+    pub borrow_storage: bool,
     pub source: Option<ValueId>,
     pub single_descriptor: bool,
     pub part: Part,

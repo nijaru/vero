@@ -315,7 +315,7 @@ pub(crate) fn only_shared_backing(
     let shared = |ty: &Type| only_shared_backing(program, generics, ty);
     match ty {
         Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _) => true,
-        Type::Map { value, .. } => shared(value),
+        Type::Map { value, .. } | Type::Deque(value) | Type::List(value) => shared(value),
         Type::Array { elem, .. } | Type::Option(elem) => shared(elem),
         Type::Struct(id, args) if ty.is_structural_view(program) => program.structs[id.0]
             .fields
@@ -483,6 +483,9 @@ fn map_carriers_with<T>(
             .enumerate()
             .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
             .collect(),
+        Type::List(elem) if ty.may_carry_view(program, generics) => {
+            nested(elem, vec![Part::Index(None)]).collect()
+        }
         Type::Array { elem, len } => {
             // Match the stored component of a singleton array exactly. It
             // cannot provide a sibling descriptor to its own writeback.

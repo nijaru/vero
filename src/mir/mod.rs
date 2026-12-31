@@ -601,7 +601,8 @@ pub enum ObligationOp {
         activation: OpenId,
         binding: LocalId,
         receiver: ValueId,
-        map: Option<(PlaceId, Box<[usize]>)>,
+        /// Built-in collection accessors expose the stored value's backing.
+        collection: Option<(PlaceId, Box<[usize]>)>,
     },
     BindAlias {
         local: LocalId,

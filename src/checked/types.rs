@@ -1306,6 +1306,8 @@ impl Type {
                         );
                     }
                     Self::Map { value, .. }
+                    | Self::List(value)
+                    | Self::Deque(value)
                     | Self::Array { elem: value, .. }
                     | Self::Option(value) => pending.push((*value, depth)),
                     Self::Tuple(types) => pending.extend(types.into_iter().map(|t| (t, depth))),

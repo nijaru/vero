@@ -74,13 +74,20 @@ impl Equal for Token {
 pub fn has[T: Equal](items: [T], needle: T) -> bool {
     return items.contains(target: needle)
 }
+pub fn has_copy[T: Copy + Equal](items: List[T], needle: T) -> bool {
+    let empty = List.[T].new()
+    return items.contains(needle) and not empty.contains(needle)
+}
 "#;
     write(root, "src/storage/lib.vro", storage);
     write(
         root,
         "src/main.vro",
-        r#"import .storage.{Token, has}
+        r#"import .storage.{Token, has, has_copy}
 fn main() {
+    assert(List.of("hi")?.contains("hi"))
+    assert(has_copy(List.of("hi")?, "hi"))
+    assert(List.of(text("hi")?)?.contains(text("hi")?))
     let target = Token { name: text("hit")? }
     var xs = [Token { name: text("miss")? }, Token { name: text("hit")? }, Token { name: text("stop")? }]
     assert(xs.contains(target))
@@ -1375,9 +1382,9 @@ fn storage_bounds_are_structural_and_never_inferred_from_a_body() {
             "marker cannot be the primary trait",
         ),
         (
-            "fn bad[T: Copy]() { let _ = List.[T].new() }",
-            "V1006",
-            "List cannot store",
+            "fn bad[T: Copy](xs: List[T], x: T) { let _ = Box.[T].new(x) }",
+            "V1010",
+            "T does not implement Storable",
         ),
         (
             "fn bad[T: Send]() { let _ = List.[T].new() }",
@@ -1389,9 +1396,8 @@ fn storage_bounds_are_structural_and_never_inferred_from_a_body() {
             "V1006",
             "owning struct cannot store",
         ),
-        ("fn bad(x: List[Str]) {}", "V1006", "List cannot store"),
         (
-            "fn bad(x: List[Result[int, Str]]) {}",
+            "fn bad(x: List[Result[Text, Str]]) {}",
             "V1006",
             "List cannot store",
         ),

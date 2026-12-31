@@ -75,6 +75,25 @@ impl Checker<'_> {
         self.check_region_item(name, elem, env, span)
     }
 
+    // A copied view can share its backing with the collection. For an
+    // abstract element without Copy, a signature must promise independence.
+    pub(super) fn require_element(
+        &self,
+        name: &str,
+        elem: &Type,
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        // A method can reuse its receiver's element without proving which
+        // alternative holds. This evidence never implies Storable.
+        if matches!(&env.self_ty, Some(Type::List(t) | Type::Deque(t)) if **t == *elem)
+            || elem.is_copy_in(&self.checked, &env.generics)
+        {
+            return Ok(());
+        }
+        self.require_storage(name, elem, env, span)
+    }
+
     pub(super) fn infer_storage(&self, elem: &Type, env: &mut TypeEnv) {
         if !env.infer_signature_constraints {
             return;

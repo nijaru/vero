@@ -176,9 +176,9 @@ a dependency from the checker.
 
 A value with a scoped dependency can live in a local scope or in a
 view aggregate within that scope. It cannot be stored in an ordinary
-struct, a `List` or `Box`, or an escaping closure. A map can retain a
-`Copy` view as a value, not as a key. The map then depends on the view's
-backing. See [independent storage](03-data-and-containers.md#independent-storage).
+struct, a `Box` or an escaping closure. A list or deque can retain a
+`Copy` view, as can a map for its values but not its keys. The collection
+then depends on the view's backing. See [independent storage](03-data-and-containers.md#independent-storage).
 
 A borrow-backed result can return to the caller when its source remains
 valid there. During a view’s lifetime, the checker rejects any mutation,
@@ -209,8 +209,8 @@ Literal-backed views such as `"hello"` of type `Str` and `b"..."` of type
 storage retain this validity. A view proved to have program-long validity
 can be captured by an [`own` closure](06-callables-and-erasure.md#closures-and-captures)
 when the environment cannot later acquire a scoped dependency. This is
-a proof about a capture, not a guarantee about its type. Even a literal
-does not make `List[Str]` [well formed](03-data-and-containers.md#independent-storage).
+a proof about a capture, not a guarantee about its type. Even a list of literals has type
+`List[Str]`, which does not promise [independent storage](03-data-and-containers.md#independent-storage).
 
 <a id="output-origin-elision"></a>
 <a id="loan-retention-across-interfaces"></a>
@@ -291,7 +291,7 @@ to it, but neither form permits a loan into callee-owned storage that
 will be destroyed or moved on exit.
 
 The optional selectors on a `value` source are checked field names,
-tuple field numbers, and `[*]` for all elements of a checked array or
+tuple field numbers, and `[*]` for all elements of an array, list or
 span. Selectors compose, such as `value p[*].payload`; they are not
 runtime expressions or a new access permission. A selector must be
 well-typed under the declaration's visibility and generic bounds; a

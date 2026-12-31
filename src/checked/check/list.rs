@@ -1,6 +1,10 @@
 use super::io::{io_function, params, trait_ref};
 use super::*;
 
+fn elements(param: usize) -> DependencySource {
+    DependencySource::inherited(param, vec![LoanProjection::Index(None)])
+}
+
 impl Checker<'_> {
     pub(super) fn register_list(&mut self) {
         use ListOp::*;
@@ -33,7 +37,7 @@ impl Checker<'_> {
             if matches!(op, Filled | Resize) {
                 inputs.push(("value", Read, elem.clone()));
             }
-            self.register_container_intrinsic(
+            let id = self.register_container_intrinsic(
                 name,
                 list.clone(),
                 Some("T"),
@@ -43,6 +47,14 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::List(op),
             );
+            let f = &mut self.checked.functions[id.0];
+            match op {
+                Filled => f.from_sources.push(DependencySource::inherited(1, vec![])),
+                Resize => f.params[0]
+                    .writeback_from
+                    .push(DependencySource::inherited(2, vec![])),
+                _ => f.params[0].writeback_from.push(elements(1)),
+            }
             if op != Append {
                 self.require_copy_element();
             }
@@ -95,7 +107,10 @@ impl Checker<'_> {
                 inputs,
                 ret,
                 error,
-                vec![],
+                match op {
+                    From | Pop | SwapRemove => vec![elements(0)],
+                    _ => vec![],
+                },
                 BuiltinOp::List(op),
             );
             if op == From {
@@ -163,8 +178,16 @@ impl Checker<'_> {
             ("self", ParamIntent::Mut, owner.clone()),
             (param, ParamIntent::Take, item.clone()),
         ];
-        let bounds = io::binder("T", vec![trait_ref(self.checked.builtins.storable_trait)]);
-        self.register_intrinsic(
+        let sequence = matches!(owner, Type::List(_) | Type::Deque(_));
+        let bounds = io::binder(
+            "T",
+            if sequence {
+                vec![]
+            } else {
+                vec![trait_ref(self.checked.builtins.storable_trait)]
+            },
+        );
+        let id = self.register_intrinsic(
             &recover,
             Some(owner),
             1,
@@ -175,8 +198,16 @@ impl Checker<'_> {
             vec![],
             op,
         );
+        let mut push = io_function(name, params(&inputs), result, Some(error));
+        if sequence {
+            let recover = &mut self.checked.functions[id.0];
+            let item = DependencySource::inherited(1, vec![]);
+            recover.params[0].writeback_from.push(item.clone());
+            recover.from_sources.push(item.clone());
+            push.params[0].writeback_from.push(item);
+        }
         self.collection_body(
-            io_function(name, params(&inputs), result, Some(error)),
+            push,
             bounds,
             &format!(
                 "fn body() {{ return self.{recover}(take {param}) catch (err, _) => fail err }}"
@@ -206,11 +237,7 @@ impl Checker<'_> {
             params: vec![GenericParam {
                 callable: None,
                 name: "T".into(),
-                bounds: if list {
-                    vec![trait_ref(b.storable_trait)]
-                } else {
-                    vec![]
-                },
+                bounds: vec![],
                 implicit: false,
                 const_ty: None,
                 default: None,
@@ -234,14 +261,7 @@ impl Checker<'_> {
                 Type::Option(Box::new(elem.clone())),
                 None,
             );
-            if !list {
-                // As for get, a copied view inherits the element's backing,
-                // not a new loan of the span descriptor.
-                f.from_sources.push(DependencySource::inherited(
-                    0,
-                    vec![LoanProjection::Index(None)],
-                ));
-            }
+            f.from_sources.push(elements(0));
             self.collection_body(f, copy(), source);
         }
         self.collection_body(
@@ -267,17 +287,21 @@ impl Checker<'_> {
         let predicate = io::callback(vec![(Read, elem.clone())], Type::Bool);
         if list {
             let allocation = Type::Enum(b.allocation_error_enum, vec![]);
+            let mut insert = io_function(
+                "insert",
+                params(&[
+                    write.clone(),
+                    ("index", Read, Type::Int),
+                    ("value", Take, elem.clone()),
+                ]),
+                Type::Void,
+                Some(allocation),
+            );
+            insert.params[0]
+                .writeback_from
+                .push(DependencySource::inherited(2, vec![]));
             self.collection_body(
-                io_function(
-                    "insert",
-                    params(&[
-                        write.clone(),
-                        ("index", Read, Type::Int),
-                        ("value", Take, elem.clone()),
-                    ]),
-                    Type::Void,
-                    Some(allocation),
-                ),
+                insert,
                 bounds(None),
                 r#"fn body() {
                     var i = self.len()
@@ -289,13 +313,15 @@ impl Checker<'_> {
                     }
                 }"#,
             );
+            let mut remove = io_function(
+                "remove",
+                params(&[write.clone(), ("index", Read, Type::Int)]),
+                elem.clone(),
+                None,
+            );
+            remove.from_sources.push(elements(0));
             self.collection_body(
-                io_function(
-                    "remove",
-                    params(&[write.clone(), ("index", Read, Type::Int)]),
-                    elem.clone(),
-                    None,
-                ),
+                remove,
                 bounds(None),
                 r#"fn body() {
                     let last = self.len() - 1
@@ -413,9 +439,6 @@ impl Checker<'_> {
                 }];
                 if matches!(owner, Type::Array { .. }) {
                     params.push(count.clone());
-                }
-                if owner == list {
-                    params[0].bounds.push(io::trait_ref(b.storable_trait));
                 }
                 GenericParams {
                     params,

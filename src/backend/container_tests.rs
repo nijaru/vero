@@ -1,11 +1,8 @@
 use super::*;
 
-#[test]
-fn native_arena_and_list_cleanup_ledger() {
-    let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
-    let root = dir.path();
+fn lower_fixture(root: &Path, source: &str, runtime: &Sysroot) -> (String, Option<usize>) {
     let input = root.join("main.vro");
-    fs::write(&input, SOURCE).unwrap();
+    fs::write(&input, source).unwrap();
     let graph = crate::pkg::load(
         root,
         Some(&input),
@@ -22,9 +19,7 @@ fn native_arena_and_list_cleanup_ledger() {
         .checked
         .functions
         .iter()
-        .position(|f| f.name == "record_drop")
-        .unwrap();
-    let runtime = qualification();
+        .position(|f| f.name == "record_drop");
     let ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
@@ -33,6 +28,47 @@ fn native_arena_and_list_cleanup_ledger() {
         runtime.data_layout(),
     )
     .unwrap();
+    (ir, hook)
+}
+
+#[test]
+fn refused_pushes_return_views_independent_of_the_receiver() {
+    let source = r#"
+import std.collections.Deque
+fn main() {
+    let backing = text("pending")?
+    var xs = List.[Str].new()
+    let Err((.Refused, item)) = xs.push_recover(backing.str()) else { trap() }
+    assert(xs.is_empty())
+    drop(take xs)
+    var q = Deque.[Str].new()
+    let Err((.Refused, first)) = q.push_front_recover(item) else { trap() }
+    let Err((.Refused, last)) = q.push_back_recover(backing.str()) else { trap() }
+    assert(q.is_empty())
+    drop(take q)
+    assert(first == "pending" and last == "pending")
+    print("recovered")?
+}
+"#;
+    let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let runtime = qualification();
+    let (ir, _) = lower_fixture(dir.path(), source, &runtime);
+    let exe = compile_llvm_ir(&runtime, &ir, dir.path(), Some("map")).unwrap();
+    let output = Command::new(exe)
+        .env("VERO_REFUSE_ALLOC", "1,2,3")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"recovered\n");
+}
+
+#[test]
+fn native_arena_and_list_cleanup_ledger() {
+    let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let runtime = qualification();
+    let (ir, hook) = lower_fixture(root, SOURCE, &runtime);
+    let hook = hook.unwrap();
     // Interpose only the test's observer and the runtime ABI. Vero's checked
     // code, flags, and payload/element drop glue run unchanged.
     let ir = ir

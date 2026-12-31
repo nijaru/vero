@@ -771,7 +771,15 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         let mut env = TypeEnv::from_generics(impl_generics.clone(), None);
         env.infer_signature_constraints = true;
         let ty = checker.ty_in(target, &mut env)?;
-        let impl_generics = env.generics;
+        // A sequence receiver already proves T is admissible (Copy or
+        // Storable). Keep explicit bounds, but don't require independence
+        // just to call a method. Constructors still need the target bounds.
+        let receiver_generics = match &ty {
+            Type::List(elem) | Type::Deque(elem) if matches!(**elem, Type::Param(_)) => {
+                &impl_generics
+            }
+            _ => &env.generics,
+        };
         checker.require_method_owner(&ty, span)?;
         // Check all impl generic params are determined by target_ty.
         for (i, gp) in impl_generics.params.iter().enumerate() {
@@ -788,9 +796,14 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             .inherent_impls
             .push((span, ty.display_in(&checker.checked, &impl_generics)));
         for member in members {
-            if !matches!(member.kind, DeclKind::Function(_)) {
+            let DeclKind::Function(method) = &member.kind else {
                 return Err(unsupported(member.span, "inherent impl member"));
-            }
+            };
+            let bounds = if method.parameters.first().is_some_and(|p| p.name == "self") {
+                receiver_generics
+            } else {
+                &env.generics
+            };
             checker.check_method_name(
                 member.name().unwrap(),
                 &ty,
@@ -806,7 +819,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             functions.push(PendingFn {
                 id: index,
                 decl: member,
-                impl_generics: impl_generics.clone(),
+                impl_generics: bounds.clone(),
                 self_ty: Some(ty.clone()),
                 impl_trait: None,
             });

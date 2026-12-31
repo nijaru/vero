@@ -97,7 +97,7 @@ import std.ops.CloneError
 import std.text
 fn copy[T: Fallible](source: T) -> T ! T.Error from source { return source.try_clone()? }
 fn infallible(n: int) -> int { return copy(n)? }
-fn copy_items[T: Copy](source: List[T]) -> List[T] ! CloneError[T.Error] { return source.try_clone()? }
+fn copy_items[T: Copy + Storable](source: List[T]) -> List[T] ! CloneError[T.Error] { return source.try_clone()? }
 @derive(Copy)
 struct Token { value: int }
 @derive(Clone)

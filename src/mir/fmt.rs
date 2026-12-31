@@ -679,10 +679,10 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
                 activation,
                 binding,
                 receiver,
-                map,
+                collection,
             } => writeln!(
                 out,
-                "effect bind_projection open{} l{} %{} {map:?}",
+                "effect bind_projection open{} l{} %{} {collection:?}",
                 activation.0, binding.0, receiver.0
             )
             .unwrap(),

@@ -576,11 +576,12 @@ impl Checker<'_> {
         let DeclKind::Function(decl) = &parsed.declarations[0].kind else {
             unreachable!()
         };
-        let (name, generics, params, from_sources, return_ty, result_header_err) = {
+        let (name, generics, self_ty, params, from_sources, return_ty, result_header_err) = {
             let f = &self.checked.functions[id.0];
             (
                 f.name.clone(),
                 f.generics.clone(),
+                f.inherent_on.clone(),
                 f.params.clone(),
                 f.from_sources.clone(),
                 f.return_ty.clone(),
@@ -591,7 +592,7 @@ impl Checker<'_> {
         let (locals, body) = body::check(
             self,
             generics,
-            None,
+            self_ty,
             None,
             &params,
             &from_sources,

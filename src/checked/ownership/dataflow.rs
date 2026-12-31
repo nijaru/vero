@@ -153,7 +153,7 @@ impl Body {
                 InstKind::Effect(
                     Op::ProtectPlace { place, .. }
                     | Op::BindProjection {
-                        map: Some((place, _)),
+                        collection: Some((place, _)),
                         ..
                     },
                 ) => {
@@ -678,10 +678,10 @@ impl Analyzer<'_> {
             Op::BindProjection {
                 binding,
                 receiver,
-                ref map,
+                ref collection,
                 ..
             } => {
-                let map = map.as_ref().map(|(_, ds)| {
+                let collection = collection.as_ref().map(|(_, ds)| {
                     let g = &self.facts().accesses[&receiver];
                     (
                         Footprint {
@@ -691,7 +691,12 @@ impl Analyzer<'_> {
                         ds.to_vec(),
                     )
                 });
-                self.bind_projection(state, &body.local(binding), &Slot::Value(receiver), &map);
+                self.bind_projection(
+                    state,
+                    &body.local(binding),
+                    &Slot::Value(receiver),
+                    &collection,
+                );
             }
             Op::EndProjection {
                 activation,
@@ -904,16 +909,20 @@ impl Analyzer<'_> {
             }
             _ => (),
         }
-        if let Some(read) = f.indices.get(&v)
+        let indexed = if let Some(read) = f.indices.get(&v)
             && let Some(src) = read.source
         {
-            self.read_index(state, node, read, &Slot::Value(src), validate)?;
-        }
+            Some(self.read_index(state, node, read, &Slot::Value(src), validate)?)
+        } else {
+            None
+        };
         if let Some(flow) = f.flows.get(&v) {
             if let Some(r) = &flow.refinement {
                 self.refine(state, r);
             }
-            if !flow.structural_only && !flow.inputs.is_empty() {
+            if let Some(values) = indexed.filter(|_| !flow.structural_only) {
+                state.values.insert(out, values);
+            } else if !flow.structural_only && !flow.inputs.is_empty() {
                 let inputs: Vec<_> = flow
                     .inputs
                     .iter()

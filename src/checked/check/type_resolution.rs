@@ -713,32 +713,26 @@ impl Checker<'_> {
                             Type::Arena
                         }
                         Declaration::Box => self.box_type(args, env, span)?,
-                        Declaration::Deque => {
-                            let [elem] = self
-                                .resolve_type_args(args, env, span)?
-                                .try_into()
-                                .map_err(|_| invalid(span, "Deque expects one type argument"))?;
-                            self.require_storage("Deque", &elem, env, span)?;
-                            Type::Deque(Box::new(elem))
-                        }
-                        Declaration::List | Declaration::ArenaVal => {
+                        Declaration::List | Declaration::Deque | Declaration::ArenaVal => {
                             let [elem] = self
                                 .resolve_type_args(args, env, span)?
                                 .try_into()
                                 .map_err(|_| {
                                     invalid(span, format!("{} expects one type argument", end.name))
                                 })?;
-                            let list = matches!(decl, Declaration::List);
-                            self.require_storage(
-                                if list { "List" } else { "Arena" },
-                                &elem,
-                                env,
-                                span,
-                            )?;
-                            if list {
-                                Type::List(Box::new(elem))
-                            } else {
-                                Type::ArenaVal(Box::new(elem))
+                            match decl {
+                                Declaration::List => {
+                                    self.require_element("List", &elem, env, span)?;
+                                    Type::List(Box::new(elem))
+                                }
+                                Declaration::Deque => {
+                                    self.require_element("Deque", &elem, env, span)?;
+                                    Type::Deque(Box::new(elem))
+                                }
+                                _ => {
+                                    self.require_storage("Arena", &elem, env, span)?;
+                                    Type::ArenaVal(Box::new(elem))
+                                }
                             }
                         }
                         Declaration::Text(kind) => {
@@ -1079,21 +1073,16 @@ impl Checker<'_> {
                     }
                     (vec![*elem], None)
                 }
-                Type::ArenaVal(ref elem) | Type::List(ref elem) => {
-                    self.require_storage(
-                        if matches!(ty, Type::List(_)) {
-                            "List"
-                        } else {
-                            "Arena"
-                        },
-                        elem,
-                        env,
-                        span,
-                    )?;
-                    (vec![(**elem).clone()], None)
+                Type::ArenaVal(elem) => {
+                    self.require_storage("Arena", &elem, env, span)?;
+                    (vec![*elem], None)
+                }
+                Type::List(elem) => {
+                    self.require_element("List", &elem, env, span)?;
+                    (vec![*elem], None)
                 }
                 Type::Deque(elem) => {
-                    self.require_storage("Deque", &elem, env, span)?;
+                    self.require_element("Deque", &elem, env, span)?;
                     (vec![*elem], None)
                 }
                 Type::Pool(PoolKind::Pool, elem) => {

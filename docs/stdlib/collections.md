@@ -147,6 +147,15 @@ entry, element, or column, not during the borrow.
 
 ### List
 
+List and deque elements must be [`Storable` or `Copy`](../spec/03-data-and-containers.md#independent-storage).
+For example, a `Str` copied out of a list still needs the original text,
+but no longer needs the list. A helper can express that difference directly:
+
+```vero
+fn at(rows: List[Str], i: int) -> Str from value rows[*] { return rows[i] }
+fn prefix(rows: List[Str], n: int) -> view [Str] from rows { return rows[..n] }
+```
+
 Use `rows.push(take row)?` to append an owner. If the list cannot grow,
 `push` and `insert` leave the list unchanged, drop the incoming item and
 report `AllocationError.Refused`. Use `push_recover` when the caller needs
@@ -226,6 +235,8 @@ sets have direct traversal over storage. Read with `for x in xs`, update
 with `for x in mut xs` where permitted, or consume with `for x in take xs`.
 
 ### Deque
+
+As with a [list](#list), copying or popping a view preserves its original backing.
 
 ```vero
 fn new() -> Deque[T]

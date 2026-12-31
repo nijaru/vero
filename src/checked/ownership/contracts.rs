@@ -411,10 +411,11 @@ impl Contracts<'_> {
                     .map(declared)
                     .collect()
             }
-            CallTarget::Builtin(BuiltinOp::Span | BuiltinOp::SpanMut)
-                if arg.parameter == 0 && matches!(arg.value.ty, Type::Array { .. }) =>
+            CallTarget::Builtin(BuiltinOp::Span | BuiltinOp::SpanMut | BuiltinOp::Slice { .. })
+                if arg.parameter == 0
+                    && matches!(arg.value.ty, Type::Array { .. } | Type::List(_)) =>
             {
-                vec![make(TransferMode::ArrayStorage)]
+                vec![make(TransferMode::SequenceStorage)]
             }
             CallTarget::Builtin(BuiltinOp::Get) if arg.parameter == 0 => {
                 vec![make(TransferMode::Selector(vec![Part::Index(None)]))]
@@ -540,11 +541,11 @@ impl Contracts<'_> {
             ));
             incoming
         };
-        // A writable view can move an array's dependencies between
+        // A writable view can move a sequence's dependencies between
         // indices. Widen at acquisition, before the span can cross an
         // interface or be stored in a view aggregate.
         if arg.acquisition == Acquisition::MutSpan
-            && matches!(arg.value.ty, Type::Array { .. })
+            && matches!(arg.value.ty, Type::Array { .. } | Type::List(_))
             && let Some(place) = self.place(&arg.value)
         {
             self.writeback(

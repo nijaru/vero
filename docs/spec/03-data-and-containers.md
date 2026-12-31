@@ -99,23 +99,24 @@ dependent field or case breaks the declaration. A `view struct` or
 case, not just the active one. Unused type arguments don't count.
 
 For example, `view struct Slot[T] { item: T }` lets one adapter hold
-either `Text` or `Str`. A list can retain `Slot[Text]`, but not
-`Slot[Str]`. An ordinary `struct Slot[T]` would instead require
+either `Text` or `Str`. `Slot[Text]` is independent;
+`Slot[Str]` still needs the original bytes. An ordinary `struct Slot[T]` would instead require
 `T: Storable` at every use.
 
 Spans, `Str`, scoped guards, arena loans, task handles, TCP directions
 and device views have dependencies of their own. Wrapping them doesn't
-remove those dependencies. Even an empty `List[Str]` is invalid. Use
-`Text` for independently retained text, or keep checked ranges with the
-owning document.
+remove those dependencies. Use `Text` for independently retained text.
 
-Retaining heap collections, boxes, shared owners and channel payloads
-require `Storable`, with one exception: a map may retain a `Copy` value
-that borrows its backing. Keys still require `Storable`. A map with
-dependent values is itself dependent, even when empty. Insertion and
-replacement add the incoming value’s backing to the map’s dependencies.
-Removal and lookup can return values with that backing, not a loan of the
-table itself. The checker does not track dependencies by key.
+List and deque elements and map values must be `Storable` or `Copy`.
+Copying a view copies its dependency, not its backing. For example,
+`List[Str]` owns its element storage but borrows the text. Its type is
+not `Storable`, even when the list is empty. Map keys, set elements,
+boxes, shared owners and channel payloads still require `Storable`.
+
+Inserting or replacing an element adds its backing to the collection's
+dependencies. A copied or removed value can keep that backing after the
+collection is dropped. A span into a list also needs the list's storage.
+The checker does not distinguish dependencies by key or dynamic index.
 
 An escaping closure must have an independent
 environment under the [capture rules](06-callables-and-erasure.md#closures-and-captures).
@@ -149,7 +150,7 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   boundaries unless those checks are already proved.
 
 Wrapping a view in an option, result, or tuple does not make it
-`Storable`. The [map value exception](#independent-storage) preserves
+`Storable`. The [collection rule](#independent-storage) preserves
 the dependency rather than turning a borrow into independent storage.
 
 `List.of`, `Bytes.of`, `Map.of` and `Set.of` evaluate and insert each
