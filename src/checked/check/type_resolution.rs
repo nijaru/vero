@@ -785,10 +785,11 @@ impl Checker<'_> {
                             if self.validate_bounds {
                                 self.check_map_key_traits(&key, &env.generics, span)?;
                             } else {
-                                // Key implementations may be declared later in this package.
-                                self.pending_maps.push((
+                                // Storage is checked again on the complete signature
+                                // after layouts. Only key implementations need to wait
+                                // until all trait implementations have been registered.
+                                self.pending_map_keys.push((
                                     key.clone(),
-                                    value.clone(),
                                     env.generics.clone(),
                                     span,
                                 ));
@@ -1039,13 +1040,21 @@ impl Checker<'_> {
             if !seen.insert(ty.clone()) {
                 continue;
             }
-            if depth > 128 {
+            if depth > types::MAX_STORAGE_DEPTH {
                 return Err(Diagnostic::new(
                     "V1011",
                     DiagClass::ImplementationLimit,
-                    "nominal storage type depth exceeds 128",
+                    format!(
+                        "nominal storage type depth exceeds {}",
+                        types::MAX_STORAGE_DEPTH
+                    ),
                 )
                 .at(span));
+            }
+            // A phantom argument need not be Storable, but any retaining
+            // types written inside it must still be well formed.
+            if let Type::Struct(_, args) | Type::Enum(_, args) = &ty {
+                pending.extend(args.iter().cloned().map(|ty| (ty, depth + 1)));
             }
             let (children, restriction): (Vec<Type>, _) = match ty {
                 Type::Simd(..) | Type::Mask(_) => {
@@ -1065,10 +1074,9 @@ impl Checker<'_> {
                     (vec![*row], None)
                 }
                 Type::Box(elem) => {
-                    if matches!(*elem, Type::Dyn(_) | Type::Callable(_)) {
-                        continue;
+                    if !matches!(*elem, Type::Dyn(_) | Type::Callable(_)) {
+                        self.require_storage("Box", &elem, env, span)?;
                     }
-                    self.require_storage("Box", &elem, env, span)?;
                     (vec![*elem], None)
                 }
                 Type::ArenaVal(ref elem) | Type::List(ref elem) => {
@@ -1099,15 +1107,12 @@ impl Checker<'_> {
                     }
                     (vec![*key, *value], None)
                 }
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    (
-                        s.fields.iter().map(|f| f.ty.substitute(&args)).collect(),
-                        (!s.is_view).then_some("an owning struct"),
-                    )
-                }
-                Type::Enum(id, args) => (
-                    types::enum_payload_types(&program.enums[id.0], &args),
+                Type::Struct(id, _) => (
+                    ty.nominal_components(program),
+                    (!program.structs[id.0].is_view).then_some("an owning struct"),
+                ),
+                Type::Enum(id, _) => (
+                    ty.nominal_components(program),
                     (!program.enums[id.0].is_view).then_some("an enum"),
                 ),
                 Type::Array { elem, .. }
@@ -1117,6 +1122,23 @@ impl Checker<'_> {
                 | Type::Mut(elem) => (vec![*elem], None),
                 Type::Result { ok, err } => (vec![*ok, *err], None),
                 Type::Tuple(items) => (items, None),
+                Type::Callable(sig) | Type::FnPointer(sig) => (
+                    sig.params
+                        .into_iter()
+                        .map(|(_, t)| t)
+                        .chain([sig.result])
+                        .collect(),
+                    None,
+                ),
+                Type::TaskHandle(elem)
+                | Type::RawPtr(_, elem)
+                | Type::Range(elem)
+                | Type::Pool(_, elem) => (vec![*elem], None),
+                Type::Opaque(_, args) => (args, None),
+                Type::Dyn(interface) => (interface.types().cloned().collect(), None),
+                Type::AssocProj {
+                    base, trait_ref, ..
+                } => (std::iter::once(*base).chain(trait_ref.args).collect(), None),
                 _ => continue,
             };
             if let Some(owner) = restriction {

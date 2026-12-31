@@ -443,6 +443,14 @@ pub fn message(problem: Fault) -> Str from problem { return problem.excerpt.str(
             fault["loan_carriers"].take(),
             serde_json::json!({"direct":direct, "parameters":[]})
         );
+        assert_eq!(fault["storable"].take(), !direct);
+        let validate = api["declarations"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["name"] == "validate")
+            .unwrap();
+        assert_eq!(validate["return_markers"]["storable"].take(), !direct);
         api
     };
     success(root, &["check"]);
@@ -469,7 +477,7 @@ pub fn message(problem: Fault) -> Str from problem { return problem.excerpt.str(
     let published = inspect(true);
     assert_ne!(baseline, published);
     // With the same declared source, changing the private field still
-    // changes only the loan carrier summary, not its name or selector.
+    // changes the loan and storage facts, not its name or selector.
     fs::write(&dep, lend(owned)).unwrap();
     success(root, &["check"]);
     assert_eq!(published, inspect(false));

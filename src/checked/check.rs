@@ -272,7 +272,7 @@ impl BuiltinContext {
             accessor_calls: BTreeMap::new(),
             validate_bounds: false,
             pending_type_bounds: Vec::new(),
-            pending_maps: Vec::new(),
+            pending_map_keys: Vec::new(),
             pending_callbacks: BTreeMap::new(),
             pending_dyn: Vec::new(),
             pending_tables: Vec::new(),
@@ -1132,8 +1132,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     for (interface, generics, span) in std::mem::take(&mut checker.pending_dyn) {
         checker.validate_dyn(&interface, &generics, span)?;
     }
-    for (key, value, generics, span) in std::mem::take(&mut checker.pending_maps) {
-        checker.check_map_arguments(&key, &value, &generics, span)?;
+    for (key, generics, span) in std::mem::take(&mut checker.pending_map_keys) {
+        checker.check_map_key_traits(&key, &generics, span)?;
     }
 
     for (row, generics, span) in std::mem::take(&mut checker.pending_tables) {
@@ -1731,7 +1731,7 @@ pub(super) struct Checker<'a> {
     validate_bounds: bool,
     pending_c_signatures: Option<Vec<(CallableSignature, Span)>>,
     pending_type_bounds: Vec<(GenericParams, Vec<Type>, TypeEnv, Span)>,
-    pending_maps: Vec<(Type, Type, GenericParams, Span)>,
+    pending_map_keys: Vec<(Type, GenericParams, Span)>,
     pending_callbacks: BTreeMap<(FnId, usize), (ast::Expr, TypeEnv)>,
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,

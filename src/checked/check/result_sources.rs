@@ -160,7 +160,7 @@ pub(super) fn elide_component(
     source: DependencySource,
     out: &mut Vec<DependencySource>,
 ) -> bool {
-    if !ty.may_carry_view(program, env) {
+    if !ty.admits_dependencies(program, env) {
         return true;
     }
     let start = out.len();

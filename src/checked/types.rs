@@ -123,6 +123,7 @@ pub struct CallableSignature {
 }
 
 pub(crate) const MAX_SUBSTITUTION_NODES: usize = 4096;
+pub(super) const MAX_STORAGE_DEPTH: usize = 128;
 
 // Depth alone does not contain substitutions such as T -> (T, T).
 // Count the concrete argument tree, not the layout of nominal types.
@@ -1187,81 +1188,144 @@ impl Type {
         )
     }
 
+    /// A device view or TCP direction is an intrinsic loan, regardless of
+    /// its private representation (e.g. an integer file descriptor).
+    pub(super) fn is_structural_view(&self, program: &CheckedProgram) -> bool {
+        match self {
+            Self::Struct(id, _) => {
+                program.structs[id.0].is_view
+                    && program.gpu.kind(self).is_none()
+                    && !program.builtins.net.is_some_and(|net| net.direction(*id))
+            }
+            Self::Enum(id, _) => program.enums[id.0].is_view,
+            _ => false,
+        }
+    }
+
+    pub(super) fn nominal_components(&self, program: &CheckedProgram) -> Vec<Type> {
+        match self {
+            Self::Struct(id, args) => program.structs[id.0]
+                .fields
+                .iter()
+                .map(|f| f.ty.substitute(args))
+                .collect(),
+            Self::Enum(id, args) => enum_payload_types(&program.enums[id.0], args),
+            _ => unreachable!("nominal type"),
+        }
+    }
+
     pub fn is_view(&self, program: &CheckedProgram) -> bool {
         self.is_view_in(program, &GenericParams::default())
     }
 
     pub fn is_view_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
-        self.view_carrier(program, env, false)
+        self.storage_obligations(program, env)
+            .any(|ty| !matches!(ty, Self::Param(_) | Self::AssocProj { .. }))
     }
 
-    /// An abstract value can forward a dependency even when its representation
-    /// is not known to be a view. Use this for interface and ownership facts,
-    /// not for representation or concrete nominal storage restrictions.
     pub(crate) fn may_carry_view(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
-        self.view_carrier(program, env, true)
-    }
-
-    fn view_carrier(
-        &self,
-        program: &CheckedProgram,
-        env: &GenericParams,
-        abstract_leaf: bool,
-    ) -> bool {
-        let carries = |ty: &Self| ty.view_carrier(program, env, abstract_leaf);
-        match self.normalize(program, env) {
-            Self::Str
-            | Self::Dyn(_)
-            | Self::Span(_)
-            | Self::MutSpan(_)
-            | Self::Mut(_)
-            | Self::ArenaVal(_)
-            | Self::FileLines
-            | Self::Scope
-            | Self::TaskHandle(_)
-            | Self::Sync(SyncKind::MutexGuard, _)
-            | Self::Pool(PoolKind::PoolView, _) => true,
-            Self::Table(kind, _) => kind != TableKind::Owned,
-            ty @ (Self::Param(_) | Self::AssocProj { .. }) => {
-                abstract_leaf
-                    && !collect_bound_traits(program, env, &ty).iter().any(|bound| {
-                        bound.trait_id == program.builtins.storable_trait
-                            || bound.trait_id == program.builtins.real_trait
-                            || bound.trait_id == program.builtins.simd_lane_trait
-                    })
-            }
-            Self::Opaque(id, _) => program.opaques[id.0].dependent,
-            // Independent nominal declarations impose storage requirements on
-            // actual fields, not on phantom type arguments.
-            Self::Struct(id, _) => program.structs[id.0].is_view,
-            Self::Enum(id, _) => program.enums[id.0].is_view,
-            Self::Map { value, .. } => carries(&value),
-            Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
-            Self::Tuple(types) => types.iter().any(carries),
-            Self::Result { ok, err } => carries(&ok) || carries(&err),
-            // A scoped callable borrows its caller's environment until the accepting call returns.
-            Self::Callable(sig) => !sig.owned,
-            // The environment borrows the captured place even when its
-            // contents (for example an integer counter) carry no views.
-            Self::Closure(shape) => shape.fields.iter().any(|(mode, ty)| {
-                matches!(mode, Acquisition::Read | Acquisition::Mut) || carries(ty)
-            }),
-            _ => false,
-        }
+        !self.is_storable(program, env)
     }
 
     pub(super) fn is_storable(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
-        let independent = |ty: &Self| ty.is_storable(program, env);
-        match self.normalize(program, env) {
-            Self::Callable(sig) => sig.owned,
-            Self::Closure(shape) => shape.fields.iter().all(|(mode, ty)| {
-                matches!(mode, Acquisition::Copy | Acquisition::Move) && independent(ty)
-            }),
-            Self::Array { elem, .. } | Self::Option(elem) => independent(&elem),
-            Self::Tuple(items) => items.iter().all(independent),
-            Self::Result { ok, err } => independent(&ok) && independent(&err),
-            ty => !ty.may_carry_view(program, env),
-        }
+        self.storage_obligations(program, env).next().is_none()
+    }
+
+    /// Dependency clauses describe what a declaration admits, even in a
+    /// forward callable signature where its private fields aren't known yet.
+    pub(super) fn admits_dependencies(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+    ) -> bool {
+        self.dependency_leaves(program, env, false).next().is_some()
+    }
+
+    /// Leaves that prevent independent storage. Only a signature may require
+    /// abstract leaves to be Storable. Ordinary nominal declarations already
+    /// impose those requirements; view aggregates forward their actual fields.
+    pub(super) fn storage_obligations<'a>(
+        &self,
+        program: &'a CheckedProgram,
+        env: &'a GenericParams,
+    ) -> impl Iterator<Item = Type> + 'a {
+        self.dependency_leaves(program, env, true)
+    }
+
+    fn dependency_leaves<'a>(
+        &self,
+        program: &'a CheckedProgram,
+        env: &'a GenericParams,
+        expand_views: bool,
+    ) -> impl Iterator<Item = Type> + 'a {
+        let mut pending = vec![(self.normalize(program, env), 0)];
+        let mut seen = BTreeSet::new();
+        std::iter::from_fn(move || {
+            while let Some((ty, depth)) = pending.pop() {
+                match ty {
+                    Self::Str
+                    | Self::Dyn(_)
+                    | Self::Span(_)
+                    | Self::MutSpan(_)
+                    | Self::Mut(_)
+                    | Self::ArenaVal(_)
+                    | Self::FileLines
+                    | Self::Scope
+                    | Self::TaskHandle(_)
+                    | Self::Sync(SyncKind::MutexGuard, _)
+                    | Self::Pool(PoolKind::PoolView, _) => return Some(ty),
+                    Self::Table(kind, _) if kind != TableKind::Owned => return Some(ty),
+                    Self::Param(_) | Self::AssocProj { .. } => {
+                        if !collect_bound_traits(program, env, &ty).iter().any(|bound| {
+                            bound.trait_id == program.builtins.storable_trait
+                                || bound.trait_id == program.builtins.real_trait
+                                || bound.trait_id == program.builtins.simd_lane_trait
+                        }) {
+                            return Some(ty);
+                        }
+                    }
+                    Self::Opaque(id, _) if program.opaques[id.0].dependent => return Some(ty),
+                    Self::Struct(id, _) if !program.structs[id.0].is_view => {}
+                    Self::Enum(id, _) if !program.enums[id.0].is_view => {}
+                    Self::Struct(..) | Self::Enum(..) => {
+                        if !expand_views || !ty.is_structural_view(program) {
+                            return Some(ty);
+                        }
+                        // Storage queries can precede layout validation. Bound
+                        // both recursive depth and growing type substitutions.
+                        if depth > MAX_STORAGE_DEPTH || !substitution_fits([&ty], &[]) {
+                            return Some(ty);
+                        }
+                        if !seen.insert(ty.clone()) {
+                            continue;
+                        }
+                        pending.extend(
+                            ty.nominal_components(program)
+                                .into_iter()
+                                .map(|field| (field.normalize(program, env), depth + 1)),
+                        );
+                    }
+                    Self::Map { value, .. }
+                    | Self::Array { elem: value, .. }
+                    | Self::Option(value) => pending.push((*value, depth)),
+                    Self::Tuple(types) => pending.extend(types.into_iter().map(|t| (t, depth))),
+                    Self::Result { ok, err } => pending.extend([(*ok, depth), (*err, depth)]),
+                    Self::Callable(ref sig) if !sig.owned => return Some(ty),
+                    Self::Closure(ref shape) => {
+                        if shape
+                            .fields
+                            .iter()
+                            .any(|(mode, _)| !matches!(mode, Acquisition::Copy | Acquisition::Move))
+                        {
+                            return Some(ty);
+                        }
+                        pending.extend(shape.fields.iter().map(|(_, ty)| (ty.clone(), depth)));
+                    }
+                    _ => {}
+                }
+            }
+            None
+        })
     }
 
     pub fn is_debug(&self, program: &CheckedProgram) -> bool {
@@ -1353,7 +1417,7 @@ impl Type {
                 };
                 let effects = &sig.effects;
                 let needs_bound =
-                    |ty: &Type| !sig.params.is_empty() && ty.may_carry_view(program, generics);
+                    |ty: &Type| !sig.params.is_empty() && ty.admits_dependencies(program, generics);
                 let named = !effects.lending.0.is_empty()
                     || !effects.from.is_empty()
                     || !effects.writes.is_empty()

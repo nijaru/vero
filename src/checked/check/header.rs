@@ -1252,7 +1252,7 @@ impl Checker<'_> {
             }
             if !origins.is_empty()
                 && (!matches!(param.intent.access(), ParamIntent::Mut | ParamIntent::Take)
-                    || !param.ty.may_carry_view(&self.checked, &env.generics))
+                    || !param.ty.admits_dependencies(&self.checked, &env.generics))
             {
                 return Err(invalid(
                     raw.span,
@@ -1295,7 +1295,7 @@ impl Checker<'_> {
         }
         for (component, terms) in resolved {
             let ty = result_sources::component(&self.checked, &env.generics, call_ty, &component);
-            let carries = ty.may_carry_view(&self.checked, &env.generics);
+            let carries = ty.admits_dependencies(&self.checked, &env.generics);
             let Some(clause) = terms else {
                 if carries && (expected_trait.is_none() || explicit) {
                     elide_sources(
@@ -1439,7 +1439,7 @@ impl Checker<'_> {
                 .any(|candidate| candidate.len() > path.len() && candidate.starts_with(&path))
             {
                 self.expand_view_fields(&field_ty, &path, span, explicit, env, out)?;
-            } else if field_ty.may_carry_view(&self.checked, &env.generics) {
+            } else if field_ty.admits_dependencies(&self.checked, &env.generics) {
                 out.push((path, None));
             }
         }
@@ -1494,7 +1494,7 @@ fn eligible_source_param(
     generics: &GenericParams,
     p: &CheckedParam,
 ) -> bool {
-    p.intent != ParamIntent::Take || p.ty.may_carry_view(program, generics)
+    p.intent != ParamIntent::Take || p.ty.admits_dependencies(program, generics)
 }
 
 pub(in crate::checked) fn param_intent(intent: Option<ast::Intent>) -> ParamIntent {

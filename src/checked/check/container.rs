@@ -76,27 +76,21 @@ impl Checker<'_> {
     }
 
     pub(super) fn infer_storage(&self, elem: &Type, env: &mut TypeEnv) {
-        if env.infer_signature_constraints {
-            let mut pending = vec![elem.clone()];
-            while let Some(ty) = pending.pop() {
-                match ty.normalize(&self.checked, &env.generics) {
-                    ty @ (Type::Param(_) | Type::AssocProj { .. }) if ty.has_generic() => {
-                        if !ty.is_storable(&self.checked, &env.generics) {
-                            env.generics.predicates.push((
-                                ty,
-                                vec![TraitRef {
-                                    trait_id: self.checked.builtins.storable_trait,
-                                    args: vec![],
-                                }],
-                            ));
-                        }
-                    }
-                    Type::Array { elem, .. } | Type::Option(elem) => pending.push(*elem),
-                    Type::Tuple(items) => pending.extend(items),
-                    Type::Result { ok, err } => pending.extend([*ok, *err]),
-                    _ => {}
-                }
-            }
+        if !env.infer_signature_constraints {
+            return;
+        }
+        let obligations = elem
+            .storage_obligations(&self.checked, &env.generics)
+            .filter(|ty| matches!(ty, Type::Param(_) | Type::AssocProj { .. }) && ty.has_generic())
+            .collect::<BTreeSet<_>>();
+        for ty in obligations {
+            env.generics.predicates.push((
+                ty,
+                vec![TraitRef {
+                    trait_id: self.checked.builtins.storable_trait,
+                    args: vec![],
+                }],
+            ));
         }
     }
 

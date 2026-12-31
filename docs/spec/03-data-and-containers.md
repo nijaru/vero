@@ -91,12 +91,23 @@ it cannot be implemented, derived or erased as `dyn Storable`. It implies
 neither copying nor thread safety. `Transfer` implies `Storable`; `Copy`,
 `Send` and `Share` alone do not.
 
-Ordinary nominal types require all fields and cases to satisfy this rule.
-Declared view types, spans, `Str`, scoped guards, arena loans and task
-handles do not qualify. Arrays, tuples, `Option` and `Result` qualify
-exactly when every component type qualifies, regardless of the current
-case. Even an empty `List[Str]` is invalid. Use `Text` for independently
-retained text, or keep checked ranges with the owning document.
+An ordinary struct or enum guarantees independent storage. Adding a
+dependent field or case breaks the declaration. A `view struct` or
+`view enum` permits dependencies. Like arrays, tuples, `Option` and
+`Result`, it is `Storable` exactly when all its fields or payloads are
+`Storable` after substitution. This includes private fields and every
+case, not just the active one. Unused type arguments don't count.
+
+For example, `view struct Slot[T] { item: T }` lets one adapter hold
+either `Text` or `Str`. A list can retain `Slot[Text]`, but not
+`Slot[Str]`. An ordinary `struct Slot[T]` would instead require
+`T: Storable` at every use.
+
+Spans, `Str`, scoped guards, arena loans, task handles, TCP directions
+and device views have dependencies of their own. Wrapping them doesn't
+remove those dependencies. Even an empty `List[Str]` is invalid. Use
+`Text` for independently retained text, or keep checked ranges with the
+owning document.
 
 Retaining heap collections, boxes, shared owners and channel payloads
 require `Storable`, with one exception: a map may retain a `Copy` value

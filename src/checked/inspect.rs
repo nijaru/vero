@@ -345,6 +345,14 @@ fn format_generics(names: &Names<'_>, generics: &GenericParams, skip: usize) -> 
     }
 }
 
+fn where_clause(predicates: &[String]) -> String {
+    if predicates.is_empty() {
+        String::new()
+    } else {
+        format!(" where {}", predicates.join(", "))
+    }
+}
+
 fn format_predicates(names: &Names<'_>, generics: &GenericParams) -> Vec<String> {
     generics
         .predicates
@@ -642,7 +650,7 @@ fn result_signature(
         generics: g,
         public: names.api.is_some(),
         sources,
-        needs_bound: &|ty| !params.is_empty() && ty.may_carry_view(names.program, g),
+        needs_bound: &|ty| !params.is_empty() && ty.admits_dependencies(names.program, g),
         name: &|ty| names.ty(g, ty),
         label: &|s| s.display(params),
     }
@@ -918,11 +926,7 @@ fn declaration(
                 params.extend(extra.iter().map(format_param));
                 let params = params.join(", ");
                 let predicates = format_predicates(&names, g);
-                let where_clause = if predicates.is_empty() {
-                    String::new()
-                } else {
-                    format!(" where {}", predicates.join(", "))
-                };
+                let where_clause = where_clause(&predicates);
                 return json!({
                     "kind": "accessor", "name": name, "public": function.is_pub || api,
                     "signature": format!("{}accessor {}{name}{gen_str}({params}) -> {intent} {yielded}{failure}{where_clause}", prefix(function.is_pub), if accessor.always { "always " } else { "" }),
@@ -965,11 +969,7 @@ fn declaration(
                 function.boundary.abi().prefix()
             };
             let predicates = format_predicates(&names, g);
-            let where_clause = if predicates.is_empty() {
-                String::new()
-            } else {
-                format!(" where {}", predicates.join(", "))
-            };
+            let where_clause = where_clause(&predicates);
             let mut interface = json!({
                 "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable, "pure": pure, "via": via,
                 "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}{where_clause}{action_clause}", prefix(function.is_pub)),
@@ -1025,10 +1025,11 @@ fn declaration(
                     .collect(),
             );
             let facts = transfer::facts(program, &item.generics, &ty);
+            let predicates = format_predicates(&names, &item.generics);
             json!({"kind": "struct", "name": name, "public": item.is_pub || api,
-                "signature": format!("{}{}{view}struct {name}{gen_str}", if item.repr_c { "@repr(C) " } else { "" }, prefix(item.is_pub)),
+                "signature": format!("{}{}{view}struct {name}{gen_str}{}", if item.repr_c { "@repr(C) " } else { "" }, prefix(item.is_pub), where_clause(&predicates)),
                 "repr_c": item.repr_c,
-                "predicates": format_predicates(&names, &item.generics),
+                "predicates": predicates,
                 "storable": ty.is_storable(program, &item.generics),
                 "loan_carriers": loan_carriers(&item.generics, &ty),
                 "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
@@ -1070,11 +1071,12 @@ fn declaration(
                 })
                 .collect();
             let view = if item.is_view { "view " } else { "" };
+            let predicates = format_predicates(&names, g);
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,
                 "view": item.is_view,
                 "loan_carriers": loan_carriers(g, &ty),
-                "signature": format!("{}{view}enum {name}{gen_str}", prefix(item.is_pub)),
-                "predicates": format_predicates(&names, g),
+                "signature": format!("{}{view}enum {name}{gen_str}{}", prefix(item.is_pub), where_clause(&predicates)),
+                "predicates": predicates,
                 "storable": ty.is_storable(program, g),
                 "copy": item.is_copy, "debug": item.is_debug, "variants": cases,
                 "clone": item.is_clone, "equal": item.is_equal, "hash": item.is_hash, "order": item.is_order,

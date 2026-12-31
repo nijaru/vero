@@ -420,8 +420,12 @@ backing at a call.
 
 For view types, human output shows the same facts as
 `[loans: direct, via T]`. A view declaration with only independent
-storage shows `[loans: none]`. That doesn't make it `Storable` or
-prevent a reader from borrowing its own storage.
+storage shows `[loans: none]`. Check `storable` for the
+[independent storage](03-data-and-containers.md#independent-storage)
+guarantee under the declaration's bounds. A generic view can qualify at
+a particular instantiation even if the declaration doesn't guarantee it
+for every argument. A private field edit can change both facts. A method
+can still lend the receiver's own storage in either case.
 
 For accessors, `yield` records the intent, type and `always` guarantee.
 Inferred capture and access details appear there only where they

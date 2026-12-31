@@ -29,7 +29,10 @@ dependencies. Normalize aliases and apply the public well-formedness
 requirements of signature types. For example, `mut xs: List[T]` entails
 `T: Storable`, as does returning `List[T]`. A generic nominal declaration
 exports the requirements imposed by independent fields without exposing
-their names. A local `List.[T].new()` cannot impose a requirement on callers:
+their names. For example, `Reader[R]` can wrap a borrowed input, but an
+ordinary struct with a `Reader[R]` field requires `R: Storable`. The same
+requirement follows from `List[Reader[R]]`. A local `List.[T].new()`
+cannot impose a requirement on callers:
 write `T: Storable` if the signature does not already entail it. Check
 these obligations at calls. An implementation cannot strengthen the
 requirements of a trait method. Associated types may declare bounds,

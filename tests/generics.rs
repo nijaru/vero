@@ -1256,6 +1256,112 @@ fn main() {
 }
 
 #[test]
+fn view_storage_follows_retained_components_across_modules() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'conditional'\nentry = 'src'\n",
+    );
+    let port = r#"pub view struct Index[T] { rows: Map[Text, Feed[T, Str]] }
+pub view struct Count { n: int }
+pub struct Parser[T] { input: Feed[T, Str] }
+pub view enum Feed[T, P] { End, Data(Frame[T, P]) }
+pub view struct Frame[T, P] { data: T }
+pub fn hold[T](take x: T) -> Parser[T] {
+    return Parser { input: .Data(Frame { data: take x }) }
+}
+pub fn accept[T](take xs: List[Feed[T, Str]]) { let _ = List.[T].new() }
+"#;
+    let main = r#"import .port.{hold, Feed, accept}
+fn main() {
+    let _ = hold(7)
+    accept(List.[Feed[int, Str]].new())
+}
+"#;
+    write(root, "src/port/lib.vro", port);
+    write(root, "src/main.vro", main);
+    expect_ok(vero(root, &["run"]));
+    let api = expect_ok(vero(root, &["inspect", "--api", "src/port/lib.vro"]));
+    let api: Value = serde_json::from_str(&api).unwrap();
+    let decl = |name: &str| {
+        api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == name)
+            .unwrap()
+    };
+    for name in ["Index", "Parser", "hold", "accept"] {
+        assert_eq!(
+            decl(name)["predicates"],
+            serde_json::json!(["T: Storable"]),
+            "{name}"
+        );
+    }
+    assert_eq!(decl("Count")["storable"], true);
+    assert_eq!(decl("Feed")["storable"], false);
+    assert_eq!(
+        decl("Feed")["loan_carriers"]["parameters"],
+        serde_json::json!(["T"])
+    );
+    let public = expect_ok(vero(root, &["inspect", "--public", "src/port/lib.vro"]));
+    assert!(
+        public.contains("struct Parser[T] where T: Storable"),
+        "{public}"
+    );
+
+    write(
+        root,
+        "src/main.vro",
+        &main.replace("hold(7)", "hold(\"x\")"),
+    );
+    expect_dependency_error(
+        root,
+        &["check", "--message-format", "json"],
+        ("src/main.vro", 3),
+        None,
+        "V1010",
+        "Str does not implement Storable",
+    );
+    // Editing a private field turns a phantom into a real dependency.
+    write(root, "src/main.vro", main);
+    write(
+        root,
+        "src/port/lib.vro",
+        &port.replace("data: T", "data: T, other: P"),
+    );
+    for cache in [true, false] {
+        let mut args = vec!["check"];
+        if !cache {
+            args.push("--no-cache");
+        }
+        let out = vero(root, &args);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("V1006"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn forward_storage_checks_include_callable_and_phantom_arguments() {
+    for head in [
+        "type Cb = fn(take xs: List[Slot[Str]]) -> void",
+        "struct Tag[T] {}\ntype Bad = Tag[List[Slot[Str]]]",
+        "fn local[T]() { let _ = List.[Slot[T]].new() }",
+    ] {
+        expect_reject(
+            head,
+            &format!("{head}\nview struct Slot[T] {{ value: T }}\nfn main() {{}}"),
+            "V1006",
+            "List cannot store",
+        );
+    }
+}
+
+#[test]
 fn storage_bounds_are_structural_and_never_inferred_from_a_body() {
     for (source, code, reason) in [
         (
@@ -1290,7 +1396,7 @@ fn storage_bounds_are_structural_and_never_inferred_from_a_body() {
             "List cannot store",
         ),
         (
-            "view struct View { n: int }\nfn bad(x: List[View]) {}",
+            "view struct View { text: Str }\nfn bad(x: List[View]) {}",
             "V1006",
             "List cannot store",
         ),
