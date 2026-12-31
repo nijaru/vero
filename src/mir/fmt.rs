@@ -528,7 +528,10 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
             let caps: Vec<_> = plan
                 .captures
                 .iter()
-                .map(|c| format!("v{}:{:?}", c.value.0, c.intent))
+                .map(|c| {
+                    let flags = if c.share_readiness { "+readiness" } else { "" };
+                    format!("v{}:{:?}{flags}", c.value.0, c.intent)
+                })
                 .collect();
             writeln!(out, "make_env [{}]", caps.join(", ")).unwrap();
         }
@@ -702,13 +705,6 @@ fn write_inst<E: MirTypeEnv, P: Phase>(
                 out,
                 "effect end_projection open#{} l{}",
                 activation.0, binding.0
-            )
-            .unwrap(),
-            ObligationOp::ProtectPlace { place, site } => writeln!(
-                out,
-                "effect protect_place {} site#{}",
-                format_place(body, *place),
-                site.0
             )
             .unwrap(),
             ObligationOp::ReportError { value } => {

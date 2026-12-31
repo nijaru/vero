@@ -1433,7 +1433,13 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 }
                 let mut agg = LlvmVal::undef(env_llvm_ty);
                 for (i, cap) in plan.captures.iter().enumerate() {
-                    let v = if matches!(cap.acquisition, Acquisition::Read | Acquisition::Mut) {
+                    let v = if cap.share_readiness {
+                        self.owner_address(
+                            *cur,
+                            self.address_places[&cap.value],
+                            self.val(cap.value),
+                        )?
+                    } else if matches!(cap.acquisition, Acquisition::Read | Acquisition::Mut) {
                         if matches!(self.body.values[cap.value].ty, MirTy::PlaceRef(_)) {
                             self.val(cap.value)
                         } else {

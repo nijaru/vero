@@ -1779,7 +1779,6 @@ pub(crate) fn inst_uses<Ty, P: Phase>(body: &Body<Ty, P>, kind: &InstKind) -> Ve
                     place_uses(body, *p, &mut out);
                 }
             }
-            ObligationOp::ProtectPlace { place, .. } => place_uses(body, *place, &mut out),
             _ => {}
         },
     }

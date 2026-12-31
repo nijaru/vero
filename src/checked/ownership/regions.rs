@@ -512,10 +512,9 @@ fn uses(
         })
 }
 
-pub(super) fn capture_profile<'a>(
+pub(super) fn capture_profile(
     body: &crate::mir::Body<Type, crate::mir::Generic>,
     is_outer: impl Fn(LocalId) -> bool,
-    protected: impl Iterator<Item = &'a CheckedPlace>,
     named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, CaptureProfile>> {
     let mut groups: BTreeMap<CapturePlace, CaptureProfile> = BTreeMap::new();
@@ -578,39 +577,19 @@ pub(super) fn capture_profile<'a>(
             span,
         );
     }
-    // Pin stable exit places until dispatch. Compare against ordinary uses
-    // (including defers), not against mutually exclusive exit paths.
-    let mut exits = Vec::new();
-    for place in protected {
-        let capture = CapturePlace {
-            root: place.root,
-            fields: place
-                .projections
-                .iter()
-                .map(|part| match part {
-                    Projection::Field(i) => *i,
-                    _ => unreachable!("only stable fields can be protected"),
-                })
-                .collect(),
-        };
-        // The visitor can update the owner until ProtectPlace, but cannot
-        // consume it before dispatch moves it out of the enclosing frame.
-        let intent = ParamIntent::Mut;
-        if groups.iter().any(|(other, profile)| {
-            (other.prefix_of(&capture) || capture.prefix_of(other))
-                && profile.uses.values().any(|(access, _)| *access > intent)
-        }) {
-            return Err(Diagnostic::invalid(
-                "V1002",
-                "a protected traversal exit place is also used by the visitor",
-            )
-            .at(place.span));
+    // An inner visitor borrows the storage but can transfer its owner.
+    // Forward that requirement across each intervening environment.
+    for env in body.facts().environments.values() {
+        for m in &env.captures.visit_moves {
+            record(
+                Footprint {
+                    root: body.local(m.root),
+                    path: m.path.clone(),
+                },
+                ParamIntent::Take,
+                m.span,
+            );
         }
-        exits.push((capture, intent, place.span));
-    }
-    for (capture, intent, span) in exits {
-        let path = capture.fields.iter().copied().map(Part::Field).collect();
-        record_capture(&mut groups, capture, path, intent, span);
     }
     Ok(groups)
 }
@@ -656,6 +635,14 @@ impl CaptureProfile {
         if prior.0 < intent {
             *prior = (intent, span);
         }
+    }
+
+    pub(in super::super) fn moves(&self, capture: &CapturePlace) -> Vec<(Path, Span)> {
+        self.uses
+            .iter()
+            .filter(|(_, (intent, _))| *intent == ParamIntent::Take)
+            .map(|(path, (_, span))| (path[capture.fields.len()..].to_vec(), *span))
+            .collect()
     }
 
     pub(in super::super) fn finish(

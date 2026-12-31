@@ -5,6 +5,7 @@ pub(super) struct Solution {
     pub states: States,
     pub prior_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>>,
     pub capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>>,
+    pub exit_holes: BTreeMap<LocalId, Vec<VisitHole>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,11 +59,42 @@ impl Analyzer<'_> {
     pub(super) fn visit_source_mode(
         &self,
         states: &States,
+        state: &State,
         source: usize,
         dep: &Dependency,
     ) -> Option<TransferMode> {
         let accesses = self.captures.exit_inputs.get(&source)?;
         let param = &self.params[source];
+        // Moving a descriptor transfers its incoming loan, including an
+        // exclusive one. Never export the address of the captured slot.
+        if self.captures.owner_captures.contains(&param.local)
+            && let Some(path) = self.incoming_carrier(dep)
+            && state
+                .moved
+                .keys()
+                .any(|p| p.root == param.local && path.starts_with(&p.path))
+        {
+            // A prior visit may have copied a sibling into this field.
+            // Keep a field selector only while its incoming backing stays
+            // independent. Writes from other captures are added separately.
+            if let [Part::Field(field)] = path
+                && states.values().all(|s| {
+                    s.values
+                        .get(&Slot::Local(param.local))
+                        .into_iter()
+                        .flatten()
+                        .all(|d| {
+                            d.role != DependencyRole::Provenance
+                                || d.origin != dep.origin
+                                || !paths_overlap(self.program, path, &d.component)
+                                || self.incoming_carrier(d) == Some(path)
+                        })
+                })
+            {
+                return Some(TransferMode::VisitFields(vec![*field]));
+            }
+            return Some(TransferMode::WholeValue);
+        }
         match param.intent {
             ParamIntent::Read | ParamIntent::RangeRead => Some(match &dep.via {
                 Some(_) if self.selected_array_backing(source, dep) => TransferMode::VisitBacking,
@@ -110,9 +142,8 @@ impl Analyzer<'_> {
                         .map(TransferMode::VisitFields);
                 }
                 // Earlier visits may change owned storage before it is borrowed.
-                // Ordinary liveness protects the loan up to publication, then
-                // protect_exit keeps the slot live through cleanup. Stop ends
-                // traversal. Stored views still need the incoming backing proof.
+                // The pending payload keeps outgoing dependencies live
+                // until Stop. Stored views still need the incoming backing proof.
                 let region = borrowed_region(dep, param)?;
                 let mode = TransferMode::Region(region);
                 let path = [Part::Region(region)];
@@ -336,6 +367,7 @@ impl Analyzer<'_> {
     fn check_visit_result(
         &self,
         states: &States,
+        state: &State,
         incoming: &Dependencies,
         span: Span,
     ) -> Result<()> {
@@ -343,7 +375,7 @@ impl Analyzer<'_> {
             let message = match dep.origin {
                 BackingOrigin::Known(Origin::Static) => continue,
                 BackingOrigin::Known(Origin::Param(source))
-                    if self.visit_source_mode(states, source, dep).is_some() =>
+                    if self.visit_source_mode(states, state, source, dep).is_some() =>
                 {
                     continue;
                 }
@@ -817,8 +849,26 @@ impl Analyzer<'_> {
         }
         let mut prior_writes = BTreeMap::<LocalId, BTreeSet<CaptureWriteback>>::new();
         let mut capture_writes = BTreeMap::<LocalId, BTreeSet<CaptureWriteback>>::new();
+        let mut exit_holes = BTreeMap::<LocalId, Vec<VisitHole>>::new();
         for (&(bb, context), &outcome) in &self.live.visit_returns {
             let state = &partitions[context][&self.body.end(bb)];
+            for (place, &span) in &state.moved {
+                if !self.captures.owner_captures.contains(&place.root) {
+                    continue;
+                }
+                let dataflow::VisitOutcome::Exit(slot) = outcome else {
+                    return Err(Diagnostic::invalid(
+                        "V1002",
+                        "restore the moved owner before continuing or ending traversal",
+                    )
+                    .at(span));
+                };
+                exit_holes.entry(slot).or_default().push(VisitHole {
+                    param: self.parameter(place.root).unwrap().0,
+                    path: place.path.clone(),
+                    span,
+                });
+            }
             for target in self.captures.params.clone() {
                 let local = self.params[target].local;
                 if self.captures.exit_slots.contains(&local) {
@@ -843,6 +893,7 @@ impl Analyzer<'_> {
         }
         Ok(Solution {
             states: Self::summarize(partitions),
+            exit_holes,
             prior_writes,
             capture_writes,
         })
@@ -906,30 +957,44 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    pub(super) fn protect_exit(
-        &self,
-        state: &mut State,
-        node: Node,
-        place: &Footprint,
-        span: &Span,
-        validate: bool,
-    ) -> Result<()> {
-        // The producer still owns the call frame, but cleanup must
-        // observe the place as moved from this point onward.
-        if validate {
-            self.ready(state, place, *span)?;
-            self.conflict(
-                node,
-                state,
-                place,
-                *span,
-                true,
-                &BTreeSet::new(),
-                Via::Direct,
-            )?;
+    pub(super) fn check_move(&self, place: &Footprint, span: Span) -> Result<()> {
+        let mut ty = self.locals[place.root.0].ty.clone();
+        for part in &place.path {
+            if matches!(ty.normalize(self.program, self.generics), Type::ArenaVal(_))
+                || may_have_custom_drop(self.program, self.generics, &ty)
+            {
+                return Err(partial_drop_move(span));
+            }
+            ty = match (part, ty.normalize(self.program, self.generics)) {
+                (Part::Field(i), Type::Struct(id, args)) => self.program.structs[id.0].fields[*i]
+                    .ty
+                    .substitute_and_normalize(self.program, self.generics, &args),
+                (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
+                (Part::Index(_) | Part::Column(_) | Part::BoxPayload, _) => break, // Not movable.
+                _ => unreachable!("checked place projection"),
+            };
         }
-        state.protected.insert(place.clone(), *span);
-
+        if let Some((index, param)) = self.parameter(place.root)
+            && param.intent != ParamIntent::Take
+            && !self.captures.owner_captures.contains(&place.root)
+        {
+            let mut error =
+                Diagnostic::invalid("V1002", "cannot move out of a borrowed parameter").at(span);
+            if let Some(site) = self.origin_related(BackingOrigin::Known(Origin::Param(index))) {
+                error.related.push(site);
+            }
+            if param.intent.access() == ParamIntent::Mut && !self.captures.params.contains(&index) {
+                error = error.hint("A `mut` parameter must stay initialized even on failure. Use `take` if the caller should give up ownership.");
+            }
+            return Err(error);
+        }
+        if self.locals[place.root.0].borrowed {
+            return Err(Diagnostic::invalid(
+                "V1002",
+                "cannot move out of a borrowed pattern binding",
+            )
+            .at(span));
+        }
         Ok(())
     }
 
@@ -1071,6 +1136,21 @@ impl Analyzer<'_> {
             && let slot = self.body.local(group.root)
             && let Some(dispatch) = self.live.dispatches.get(&slot)
         {
+            if *matches {
+                // Only the selected arm inherits holes left by cleanup.
+                // Runtime destruction uses the shared flags, not this union.
+                for (pending, m) in &self.facts().environments[dispatch].captures.visit_holes {
+                    if self.body.local(*pending) == slot {
+                        state.moved.insert(
+                            Footprint {
+                                root: self.body.local(m.root),
+                                path: m.path.clone(),
+                            },
+                            m.span,
+                        );
+                    }
+                }
+            }
             for deps in state.values.values_mut() {
                 if !deps.iter().any(|d| d.visit_guard.is_some()) {
                     continue;
@@ -1370,48 +1450,7 @@ impl Analyzer<'_> {
         if validate {
             self.ready(state, place, *span)?;
             if moving {
-                let mut ty = self.locals[place.root.0].ty.clone();
-                for part in &place.path {
-                    if matches!(ty.normalize(self.program, self.generics), Type::ArenaVal(_))
-                        || may_have_custom_drop(self.program, self.generics, &ty)
-                    {
-                        return Err(partial_drop_move(*span));
-                    }
-                    ty = match (part, ty.normalize(self.program, self.generics)) {
-                        (Part::Field(i), Type::Struct(id, args)) => self.program.structs[id.0]
-                            .fields[*i]
-                            .ty
-                            .substitute_and_normalize(self.program, self.generics, &args),
-                        (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
-                        (Part::Index(_) | Part::Column(_) | Part::BoxPayload, _) => break, // Not movable.
-                        _ => unreachable!("checked place projection"),
-                    };
-                }
-            }
-            if moving
-                && let Some((index, param)) = self.parameter(place.root)
-                && param.intent != ParamIntent::Take
-            {
-                let mut error =
-                    Diagnostic::invalid("V1002", "cannot move out of a borrowed parameter")
-                        .at(*span);
-                if let Some(site) = self.origin_related(BackingOrigin::Known(Origin::Param(index)))
-                {
-                    error.related.push(site);
-                }
-                if param.intent.access() == ParamIntent::Mut
-                    && !self.captures.params.contains(&index)
-                {
-                    error = error.hint("A `mut` parameter must stay initialized even on failure. Use `take` if the caller should give up ownership.");
-                }
-                return Err(error);
-            }
-            if moving && self.locals[place.root.0].borrowed {
-                return Err(Diagnostic::invalid(
-                    "V1002",
-                    "cannot move out of a borrowed pattern binding",
-                )
-                .at(*span));
+                self.check_move(place, *span)?;
             }
             for (origin, loan) in &aliases {
                 if !regions::alias_allows(*origin, loan, exclusive) {
@@ -1854,7 +1893,7 @@ impl Analyzer<'_> {
                 }
                 if let Some((index, param)) = self.parameter(canonical.root) {
                     if direct && self.captures.exit_slots.contains(&param.local) {
-                        self.check_visit_result(all_states, &incoming, *span)?;
+                        self.check_visit_result(all_states, state, &incoming, *span)?;
                         continue;
                     }
                     self.preserve(index, &canonical.path, &incoming, *span, false)?;
@@ -2046,7 +2085,12 @@ impl Analyzer<'_> {
         for p in self
             .params
             .iter()
-            .filter(|p| p.intent.access() == ParamIntent::Mut)
+            // A visitor's shared owner is checked on each actual return,
+            // after cleanup, not at the exit requesting that cleanup.
+            .filter(|p| {
+                p.intent.access() == ParamIntent::Mut
+                    && !self.captures.owner_captures.contains(&p.local)
+            })
         {
             self.ready(
                 state,
@@ -3979,6 +4023,17 @@ impl Analyzer<'_> {
             .iter()
             .find(|(moved, _)| overlaps(self.program, moved, place))
         {
+            if self.captures.owner_captures.contains(&place.root) {
+                let mut error = Diagnostic::invalid(
+                    "V1002",
+                    "cannot access a value already moved into a traversal exit",
+                )
+                .at(site);
+                error
+                    .related
+                    .push((*moved, "value transferred here".into()));
+                return Err(error);
+            }
             let mut error = Diagnostic::invalid(
                 "V1001",
                 format!(
@@ -4100,19 +4155,6 @@ impl Analyzer<'_> {
         authority: &BTreeSet<LoanId>,
         via: Via<'_>,
     ) -> Result<()> {
-        if let Some((_, exit)) = state
-            .protected
-            .iter()
-            .find(|(place, _)| overlaps(self.program, actual, place))
-        {
-            let mut error = Diagnostic::invalid(
-                "V1002",
-                "cannot access a value already moved into a traversal exit",
-            )
-            .at(site);
-            error.related.push((*exit, "value transferred here".into()));
-            return Err(error);
-        }
         // Provenance dependencies reach their backing cells: a descriptor
         // live at this node makes the backing slot's stored dependencies
         // visible here too. Copied scalars carry only CallAccess loans, so
@@ -4474,12 +4516,6 @@ impl State {
         let len = self.gpu.len();
         self.gpu.extend(other.gpu);
         changed |= self.gpu.len() != len;
-        for (place, site) in other.protected {
-            if let std::collections::btree_map::Entry::Vacant(entry) = self.protected.entry(place) {
-                entry.insert(site);
-                changed = true;
-            }
-        }
         for (place, site) in other.moved {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.moved.entry(place) {
                 entry.insert(site);

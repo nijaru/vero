@@ -582,6 +582,124 @@ fn main() {{
 }
 
 #[test]
+fn traversal_cleanup_can_restore_a_transferred_owner() {
+    let source = r#"fn pick(take src: Text, n: int) -> Text? {
+    var item = take src
+    defer { assert(item.len() > 0) }
+    for i in [1, 2] {
+        defer { item = text("changed") catch _ => trap() }
+        if i == n { return Some(take item) }
+    }
+    return None
+}
+fn main() {
+    for n in 0..3 {
+        if let Some(v) = pick(text("kept")?, n) { print(v.str())? }
+    }
+}
+"#;
+    assert_eq!(run(source), "kept\nchanged\n");
+    reject(
+        &source.replace("defer { item =", "defer { assert(item.len() > 0); item ="),
+        "already moved into a traversal exit",
+    );
+    // The enclosing defer reads the replacement, so every returning path needs one.
+    reject(
+        &source.replace(
+            "item = text(\"changed\") catch _ => trap()",
+            "if n == 1 { item = text(\"changed\") catch _ => trap() }",
+        ),
+        "use of moved",
+    );
+    reject(
+        &source
+            .replace("if i == n { return Some(take item) }", "drop(take item)")
+            .replace("defer { item = text(\"changed\") catch _ => trap() }", ""),
+        "restore the moved owner",
+    );
+}
+
+#[test]
+fn traversal_cleanup_reports_only_the_fields_still_missing() {
+    let source = r#"struct Pair { left: Text, right: Text }
+fn pick(take src: Pair) -> Pair {
+    var pair = take src
+    defer { assert(pair.left.str() == "new") }
+    for _ in [1] {
+        defer { pair.left = text("new") catch _ => trap() }
+        return take pair
+    }
+    trap()
+}
+fn main() {
+    let pair = pick(Pair { left: text("old")?, right: text("right")? })
+    print(pair.left.str(), pair.right.str())?
+}
+"#;
+    assert_eq!(run(source), "old right\n");
+    reject(
+        &source.replace("assert(pair.left", "assert(pair.right"),
+        "use of moved",
+    );
+    reject(
+        &source.replace(
+            "fn pick",
+            "impl Drop for Pair { fn drop(mut self) {} }\nfn pick",
+        ),
+        "restore the whole",
+    );
+}
+
+#[test]
+fn traversal_transfers_the_exclusive_loan_with_its_descriptor() {
+    let source = r#"fn choose(take s: view mut [int]) -> view mut [int] from value s {
+    for i in [1, 2] {
+        if i == 1 { return take s }
+    }
+    return take s
+}
+fn main() {
+    var a = [3, 2]
+    let m: view mut [int] = mut a[..]
+    var b = choose(take m)
+    b[0] = 4
+    print(a[0])?
+}
+"#;
+    assert_eq!(run(source), "4\n");
+    reject(&source.replace("b[0] = 4", "a[0] = 8; b[0] = 4"), "V1004");
+}
+
+#[test]
+fn labeled_owner_exit_keeps_independent_field_backing_until_rebound() {
+    let source = r#"view struct W { slot: Text, key: Str, other: Str }
+fn f(take x: W) -> Str from value x.key {
+    let out = 'outer: for {
+        for _ in [1] { break 'outer take x }
+        trap()
+    }
+    return out.key
+}
+fn main() {
+    let a = text("a")?
+    let b = text("b")?
+    let z = f(W { slot: text("l")?, key: a.str(), other: b.str() })
+    drop(take b)
+    print(z)?
+}
+"#;
+    assert_eq!(run(source), "a\n");
+    reject(&source.replace("out.key", "out.other"), "V1005");
+    reject(
+        &source.replace(
+            "for _ in [1] {",
+            "for i in [1, 2] { if i == 1 { x.key = x.other; continue };",
+        ),
+        "V1005",
+    );
+}
+
+#[test]
 fn traversal_snapshots_a_view_and_a_local_owner_beside_an_enclosing_move() {
     let source = r#"fn find(take item: Text, a: Str, b: Str, n: int) -> (Text, Text, Str)? from (value a, value b) {
     var v = a

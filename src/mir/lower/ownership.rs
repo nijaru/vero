@@ -610,7 +610,22 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
     pub(super) fn environment(&self, captures: &[Capture]) -> Operation {
         let c = self.contracts();
         let mut op = Operation::default();
+        let moved = |cap: &Capture, path: &[Part], span| {
+            let p = cap.value.place().expect("captured storage");
+            VisitMove {
+                root: self.local_map[&p.root],
+                path: p
+                    .projections
+                    .iter()
+                    .map(|p| part(self.program, p))
+                    .chain(path.iter().copied())
+                    .collect(),
+                span,
+            }
+        };
         for cap in captures {
+            op.visit_moves
+                .extend(cap.moves.iter().map(|(path, span)| moved(cap, path, *span)));
             op.requirements.extend(
                 c.capture_requirements(cap)
                     .into_iter()
@@ -619,6 +634,12 @@ impl<E: MirTypeEnv, P: Phase> Builder<'_, '_, E, P> {
             self.changes(&mut op, c.capture_changes(cap, captures));
             if cap.exit_sources.is_some() {
                 let (local, sources) = c.visit(cap, captures);
+                for hole in &cap.exit_holes {
+                    op.visit_holes.push((
+                        self.local_map[&local],
+                        moved(&captures[hole.param], &hole.path, hole.span),
+                    ));
+                }
                 op.visit_result.push((
                     self.local_map[&local],
                     self.operands[&cap.value.id],

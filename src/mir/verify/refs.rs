@@ -364,7 +364,17 @@ pub(super) fn validate<T: Clone, P: Phase>(
     }
     for p in s.environments.iter() {
         for c in &p.captures {
-            value(c.value)?
+            value(c.value)?;
+            if c.share_readiness
+                && (c.acquisition != crate::checked::Acquisition::Mut
+                    || c.intent != crate::checked::ParamIntent::Mut
+                    || !matches!(b.values[c.value].ty, MirTy::PlaceRef(_)))
+            {
+                return Err((
+                    VerifyErrorKind::TypeMismatch,
+                    "visitor owner requires an exclusive address".into(),
+                ));
+            }
         }
     }
     for p in s.exit_sites.iter() {
@@ -564,10 +574,6 @@ pub(super) fn validate<T: Clone, P: Phase>(
                     } => {
                         open(activation)?;
                         local(binding)?
-                    }
-                    ObligationOp::ProtectPlace { place, site } => {
-                        check(&b.places, place)?;
-                        check(&s.exit_sites, site)?
                     }
                     ObligationOp::DropValue { .. } | ObligationOp::ReportError { .. } => {}
                 },
@@ -784,6 +790,13 @@ pub(super) fn validate<T: Clone, P: Phase>(
             }
             for (v, _) in &op.element_writes {
                 value(*v)?;
+            }
+            for m in &op.visit_moves {
+                local(m.root)?;
+            }
+            for (slot, m) in &op.visit_holes {
+                local(*slot)?;
+                local(m.root)?;
             }
             for (l, v, ts) in &op.visit_result {
                 local(*l)?;

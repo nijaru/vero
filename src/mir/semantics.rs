@@ -137,8 +137,17 @@ pub struct ElementWrite {
     pub span: Span,
     pub recurse: bool,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VisitMove {
+    pub root: LocalId,
+    pub path: Vec<Part>,
+    pub span: Span,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Operation {
+    pub visit_moves: Vec<VisitMove>,
+    pub visit_holes: Vec<(LocalId, VisitMove)>,
     pub requirements: Vec<Requirement>,
     pub writebacks: Vec<Writeback>,
     /// Accessor publication observes the final binding on release, not at open.

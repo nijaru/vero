@@ -655,11 +655,6 @@ pub enum ObligationOp {
         activation: OpenId,
         binding: LocalId,
     },
-    /// Mark a place protected before cleanup.
-    ProtectPlace {
-        place: PlaceId,
-        site: ExitSiteId,
-    },
     /// Entry-point diagnostic reporting for a `Result` error.
     ReportError {
         value: ValueId,
@@ -671,7 +666,6 @@ impl ObligationOp {
         matches!(
             self,
             Self::StorageDead { .. }
-                | Self::ProtectPlace { .. }
                 | Self::IterationInvariant { .. }
                 | Self::EndStep { .. }
                 | Self::BindProjection { .. }
@@ -1123,6 +1117,7 @@ pub struct EnvironmentPlan<Ty> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaptureOperand {
     pub value: ValueId,
+    pub share_readiness: bool,
     pub intent: ParamIntent,
     pub acquisition: Acquisition,
 }
@@ -1546,7 +1541,7 @@ impl<P: Phase> Body<Type, P> {
     }
 }
 
-impl Body<Type, Generic> {
+impl<P: Phase> Body<Type, P> {
     pub(crate) fn operand_ty(&self, value: ValueId) -> &Type {
         match &self.values[value].ty {
             MirTy::Value(t) | MirTy::PlaceRef(t) => t,

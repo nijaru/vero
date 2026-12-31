@@ -1336,24 +1336,6 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 ))
             }
             Expr::Tuple(elems) => {
-                if elems.is_empty()
-                    && let Some((exit, owner)) = self
-                        .closure
-                        .and_then(|c| c.exit_moves.get(&expr.id))
-                        .cloned()
-                {
-                    let place = self.lower_place(&owner)?;
-                    let origin = self.origin(owner.span);
-                    let site = self
-                        .body
-                        .semantics
-                        .exit_sites
-                        .push(ExitSite { exit, origin });
-                    self.emit_void(
-                        InstKind::Effect(ObligationOp::ProtectPlace { place, site }),
-                        owner.span,
-                    );
-                }
                 let mut vals = Vec::with_capacity(elems.len());
                 for e in elems {
                     vals.push(self.lower_expr(e)?);
@@ -1545,6 +1527,7 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                         value: val,
                         intent: cap.intent,
                         acquisition: cap.formation,
+                        share_readiness: !cap.moves.is_empty(),
                     });
                 }
                 let env_id = self.body.semantics.environments.push(EnvironmentPlan {

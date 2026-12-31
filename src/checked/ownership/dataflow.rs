@@ -150,13 +150,10 @@ impl Body {
                 live.insert(self.storage(l), Demand::Whole);
             }
             match inst.kind {
-                InstKind::Effect(
-                    Op::ProtectPlace { place, .. }
-                    | Op::BindProjection {
-                        collection: Some((place, _)),
-                        ..
-                    },
-                ) => {
+                InstKind::Effect(Op::BindProjection {
+                    collection: Some((place, _)),
+                    ..
+                }) => {
                     live.insert(
                         Slot::Local(self.local(self.places[place].root)),
                         Demand::Whole,
@@ -604,6 +601,15 @@ impl Analyzer<'_> {
     fn changes(&self, state: &mut State, op: &sem::Operation, pass: Pass<'_>) -> Result<()> {
         let validate = matches!(pass, Pass::Validate(_));
         if validate {
+            for m in &op.visit_moves {
+                self.check_move(
+                    &Footprint {
+                        root: self.body.local(m.root),
+                        path: m.path.clone(),
+                    },
+                    m.span,
+                )?;
+            }
             for r in &op.requirements {
                 self.require(state, r)?;
             }
@@ -752,16 +758,6 @@ impl Analyzer<'_> {
                     self.end_local(state, node, &l, validate)?;
                 }
             }
-            Op::ProtectPlace { place, .. } => self.protect_exit(
-                state,
-                node,
-                &Footprint {
-                    root: body.local(body.places[place].root),
-                    path: vec![],
-                },
-                &span,
-                validate,
-            )?,
             Op::EnterScope { registrar, .. } => {
                 self.value(state, &Slot::Local(body.local(registrar)), &[], validate)?
             }

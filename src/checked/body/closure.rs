@@ -362,6 +362,8 @@ impl Body<'_, '_> {
                 formation: arg.acquisition,
                 value: arg.value,
                 accesses: Vec::new(),
+                moves: vec![],
+                exit_holes: vec![],
                 exit_sources: None,
                 writebacks: Vec::new(),
             }
@@ -413,25 +415,12 @@ impl Body<'_, '_> {
             is_visitor: child.visit.is_some(),
             ..Default::default()
         };
-        if let Some(visit) = &child.visit {
-            for pending in &visit.pending {
-                if let Some(protected) = &pending.protected {
-                    for (marker, owner) in &protected.owners {
-                        bindings
-                            .exit_moves
-                            .insert(*marker, (pending.exit, owner.clone()));
-                    }
-                }
-            }
-        }
-        let protected = bindings.exit_moves.values().map(|(_, owner)| owner);
         let profiles = ownership::captures(
             child.program(),
             &child.env.generics,
             &child.locals,
             &mut body,
             |local| local.0 < outer_count || pending.contains(&local),
-            protected,
             selected.into_iter().flatten().map(|&root| (root, span)),
         )?;
         bindings.params = params.len()..params.len() + profiles.len();
@@ -445,7 +434,14 @@ impl Body<'_, '_> {
                 .fold(original.ty.clone(), |ty, index| {
                     ty.project_field(child.program(), &child.env.generics, *index)
                 });
-            let (intent, site, accesses) = profile.finish(
+            // Traversals borrow the storage, not the owner. A visit may
+            // transfer it only if the next visit cannot observe a hole.
+            let moves = if child.visit.is_some() {
+                profile.moves(&capture)
+            } else {
+                Vec::new()
+            };
+            let (mut intent, site, accesses) = profile.finish(
                 &capture,
                 !owned
                     && child.visit.is_some()
@@ -453,6 +449,9 @@ impl Body<'_, '_> {
                     && ty.may_carry_view(child.program(), &child.env.generics)
                     && ownership::shared_access(child.program(), &child.env.generics, &ty, &[]),
             );
+            if !moves.is_empty() {
+                intent = ParamIntent::Mut;
+            }
             if !owned && selected.is_some() {
                 signature.owned = false;
                 if intent == ParamIntent::Take {
@@ -569,6 +568,9 @@ impl Body<'_, '_> {
                 ty: ty.clone(),
                 span: site,
             });
+            if !moves.is_empty() {
+                bindings.owner_captures.insert(local);
+            }
             if pending.contains(&root) {
                 bindings.exit_slots.insert(local);
             } else {
@@ -589,6 +591,7 @@ impl Body<'_, '_> {
                 intent,
                 formation,
                 if owned { Vec::new() } else { accesses },
+                moves,
                 CheckedPlace {
                     root,
                     projections: capture
@@ -805,7 +808,7 @@ impl Body<'_, '_> {
         }
         let mut captures = Vec::with_capacity(env_len);
         captures.extend(input);
-        for (local, name, intent, formation, accesses, place) in sources {
+        for (local, name, intent, formation, accesses, moves, place) in sources {
             let value = child.node(place.span, place.ty.clone(), C::Place(place));
             captures.push(Capture {
                 requirements: effects
@@ -817,6 +820,8 @@ impl Body<'_, '_> {
                 formation,
                 value,
                 accesses,
+                moves,
+                exit_holes: effects.exit_holes.remove(&local).unwrap_or_default(),
                 exit_sources: effects.exits.remove(&local),
                 writebacks: effects.writebacks.remove(&local).unwrap_or_default(),
             });

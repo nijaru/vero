@@ -273,14 +273,21 @@ struct State {
     // a field or assembling a new aggregate never creates such an alias.
     receivers: BTreeMap<Slot, LocalId>,
     moved: BTreeMap<Footprint, Span>,
-    protected: BTreeMap<Footprint, Span>,
     tasks: BTreeSet<scope::DrainLoan>,
     gpu: BTreeSet<gpu::JobLoan>,
 }
 pub(crate) use scope::TaskInputs;
 
+#[derive(Clone, Debug)]
+pub(crate) struct VisitHole {
+    pub param: usize,
+    pub path: Path,
+    pub span: Span,
+}
+
 #[derive(Default)]
 pub(super) struct Effects {
+    pub exit_holes: BTreeMap<LocalId, Vec<VisitHole>>,
     pub capture_requirements: BTreeMap<LocalId, Vec<LendingBound>>,
     pub returned: BTreeSet<usize>,
     pub borrowed_storage: BTreeSet<usize>,
@@ -404,7 +411,9 @@ pub(super) fn check(
         states,
         prior_writes,
         mut capture_writes,
+        exit_holes,
     } = analyzer.solve(initial)?;
+    effects.exit_holes = exit_holes;
 
     let mut_captures: Vec<_> = capture_bindings
         .params
@@ -487,7 +496,7 @@ pub(super) fn check(
             let sources = effects.exits.entry(root).or_default();
             for (source, dep) in param_sources(Slot::Value(a.value)) {
                 let mode = analyzer
-                    .visit_source_mode(&states, source, dep)
+                    .visit_source_mode(&states, state, source, dep)
                     .expect("validated traversal exit source");
                 sources.push(VisitSource {
                     param: source,
@@ -642,8 +651,8 @@ pub(super) struct CaptureBindings {
     pub exit_slots: BTreeSet<LocalId>,
     /// Actual capture footprints, excluding the item and exit slots.
     pub exit_inputs: BTreeMap<usize, Vec<CaptureAccess>>,
-    /// Unit marker at the point an enclosing owner is transferred.
-    pub exit_moves: BTreeMap<ExprId, (Exit, CheckedPlace)>,
+    /// Visitor parameters sharing readiness with an enclosing owner.
+    pub owner_captures: BTreeSet<LocalId>,
 }
 
 #[derive(Clone, Debug)]
@@ -652,7 +661,7 @@ pub(crate) struct ClosureContext {
     pub task: Option<TaskInputs>,
     pub is_visitor: bool,
     pub capture_count: usize,
-    pub exit_moves: BTreeMap<ExprId, (Exit, CheckedPlace)>,
+    pub owner_captures: BTreeSet<LocalId>,
 }
 impl walk::Visitor for CaptureBindings {
     fn place(&mut self, place: &mut CheckedPlace) {
@@ -674,33 +683,28 @@ impl CaptureBindings {
         owner: Option<super::DefinitionOwner>,
     ) -> ClosureContext {
         walk::walk_block(block, self);
-        let mut exit_moves = std::mem::take(&mut self.exit_moves);
-        for (_, place) in exit_moves.values_mut() {
-            walk::Visitor::place(self, place);
-        }
         ClosureContext {
             owner,
             task,
             is_visitor: self.is_visitor,
             capture_count: self.params.len(),
-            exit_moves,
+            owner_captures: self.owner_captures.clone(),
         }
     }
 }
 // Profile resolved operations, including implicit argument accesses and defer bodies.
 // The closure's ordinary ownership check then treats these as distinct input places.
-pub(super) fn captures<'a>(
+pub(super) fn captures(
     program: &CheckedProgram,
     generics: &GenericParams,
     locals: &[CheckedLocal],
     block: &mut CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
-    protected: impl Iterator<Item = &'a CheckedPlace>,
     named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
     let mut body = crate::mir::lower::capture_body(program, generics, locals, block);
     regions::record_omitted(program, block, &mut body.0, &is_outer);
-    regions::capture_profile(&body.0, is_outer, protected, named)
+    regions::capture_profile(&body.0, is_outer, named)
 }
 
 pub(crate) fn validate_body(

@@ -984,7 +984,11 @@ impl Specializer<'_> {
             may_block: f.may_block,
             // A descendant may borrow through a task parameter after this task returns.
             // Keep the original storage identity, even for normally by-value reads.
-            closure: f.closure.as_ref().filter(|c| c.task.is_some()).cloned(),
+            closure: f
+                .closure
+                .as_ref()
+                .filter(|c| c.task.is_some() || !c.owner_captures.is_empty())
+                .cloned(),
             once_captures: f.once_captures.clone(),
             span: f.span,
         });

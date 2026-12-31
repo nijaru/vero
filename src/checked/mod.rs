@@ -1211,6 +1211,10 @@ pub struct Capture {
     /// Logical borrows relative to the address stored in a scoped environment.
     /// Empty means the ordinary whole-place formation acquisition.
     pub accesses: Vec<CaptureAccess>,
+    /// Owner paths this visitor may move, relative to the captured address.
+    pub(crate) moves: Vec<(Vec<LoanProjection>, Span)>,
+    /// On this pending exit, paths still moved after visitor cleanup.
+    pub(crate) exit_holes: Vec<ownership::VisitHole>,
     /// Sources by result component for a visitor's synthetic exit slot.
     /// Parameter indices refer to the visitor's captures, never the item.
     pub(crate) exit_sources: Option<Vec<ownership::VisitSource>>,

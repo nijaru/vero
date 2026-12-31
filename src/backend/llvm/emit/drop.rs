@@ -3,6 +3,14 @@ use crate::checked::{ParamIntent, PoolKind, SyncKind, TableKind};
 use crate::mir::BodyOwner;
 use std::collections::BTreeSet;
 
+#[derive(Default)]
+struct Readiness {
+    splits: BTreeSet<Vec<usize>>,
+    shared: BTreeSet<Vec<usize>>,
+    incoming: Option<LlvmVal>,
+    live: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct Leaf {
     path: Vec<usize>,
@@ -255,6 +263,28 @@ impl FnEmitter<'_, '_> {
     pub(super) fn init_readiness(&mut self) -> Result<()> {
         let body = self.body;
         let mut paths = BTreeMap::<LocalId, BTreeSet<Vec<usize>>>::new();
+        let mut shared = BTreeMap::<LocalId, BTreeSet<Vec<usize>>>::new();
+        for cap in body
+            .semantics
+            .environments
+            .iter()
+            .flat_map(|e| &e.captures)
+            .filter(|c| c.share_readiness)
+        {
+            let p = body
+                .operand_place(cap.value)
+                .expect("owner capture address");
+            let path: Vec<_> = p
+                .projections
+                .iter()
+                .map(|p| match p {
+                    PlaceProjection::Field(i) => *i,
+                    _ => unreachable!("owner capture must have a stable address"),
+                })
+                .collect();
+            paths.entry(p.root).or_default().insert(path.clone());
+            shared.entry(p.root).or_default().insert(path);
+        }
         let moves = body
             .semantics
             .accesses
@@ -281,9 +311,33 @@ impl FnEmitter<'_, '_> {
         }
         for (id, local) in body.locals.iter_enumerated() {
             let param = matches!(local.kind, LocalKind::Param { .. });
+            let mut plan = Readiness {
+                live: param,
+                shared: shared.remove(&id).unwrap_or_default(),
+                ..Default::default()
+            };
             if let LocalKind::Param { intent, .. } = local.kind {
-                let once = matches!(body.owner, BodyOwner::Function { id: f, .. } if local.checked_local.is_some_and(|l| self.module.program.functions[f.0].once_captures.contains(&l)));
-                if intent != ParamIntent::Take && !once {
+                let function = match body.owner {
+                    BodyOwner::Function { id, .. } => &self.module.program.functions[id.0],
+                    _ => unreachable!("parameter outside function"),
+                };
+                let owner = function.closure.as_ref().is_some_and(|ctx| {
+                    local
+                        .checked_local
+                        .is_some_and(|l| ctx.owner_captures.contains(&l))
+                });
+                if owner {
+                    let LocalStorage::DirectPtr(packet) = &mut self.local_slots[id.index()] else {
+                        unreachable!("visitor borrows owner storage")
+                    };
+                    plan.incoming = Some(packet.clone());
+                    *packet = self.func.load(0, packet, LlvmType::Ptr);
+                    plan.shared.insert(Vec::new());
+                } else if intent != ParamIntent::Take
+                    && !local
+                        .checked_local
+                        .is_some_and(|l| function.once_captures.contains(&l))
+                {
                     continue;
                 }
             }
@@ -295,7 +349,6 @@ impl FnEmitter<'_, '_> {
             if self.module.glue(&local.ty)?.is_none() {
                 continue;
             }
-            let mut splits = BTreeSet::new();
             for path in paths.get(&id).into_iter().flatten() {
                 let mut ty = local.ty.clone();
                 if path.iter().all(|&i| {
@@ -306,10 +359,11 @@ impl FnEmitter<'_, '_> {
                     true
                 }) && self.module.glue(&ty)?.is_some()
                 {
-                    splits.extend((0..path.len()).map(|n| path[..n].to_vec()));
+                    plan.splits
+                        .extend((0..path.len()).map(|n| path[..n].to_vec()));
                 }
             }
-            self.allocate_leaves(id, &local.ty, ptr, &splits, Vec::new(), param)?;
+            self.allocate_leaves(id, &local.ty, ptr, &plan, Vec::new())?;
         }
         Ok(())
     }
@@ -330,14 +384,17 @@ impl FnEmitter<'_, '_> {
         id: LocalId,
         ty: &Type,
         ptr: LlvmVal,
-        splits: &BTreeSet<Vec<usize>>,
+        plan: &Readiness,
         path: Vec<usize>,
-        live: bool,
     ) -> Result<()> {
         let Some(glue) = self.module.glue(ty)? else {
             return Ok(());
         };
-        if splits.contains(&path) {
+        // Both sides enumerate the same destructible leaves in drop order,
+        // regardless of which fields the other body happens to move.
+        if plan.splits.contains(&path)
+            || (self.splittable(ty) && plan.shared.iter().any(|p| path.starts_with(p)))
+        {
             let layout = layout_of(self.module.program, ty).ty;
             let LlvmType::Struct(fields) = &layout else {
                 return Err(unsupported(ty));
@@ -350,14 +407,22 @@ impl FnEmitter<'_, '_> {
                     id,
                     &field_type(self.module.program, ty, i),
                     addr,
-                    splits,
+                    plan,
                     child,
-                    live,
                 )?;
             }
         } else {
-            let flag = self.func.alloca(&LlvmType::I1);
-            self.func.store(0, &LlvmVal::bool(live), &flag);
+            let flag = if let Some(packet) = &plan.incoming {
+                let i = self.leaves.get(&id).map_or(0, Vec::len) + 1;
+                let slot =
+                    self.func
+                        .gep_elem(0, &LlvmType::Ptr, packet, &LlvmVal::int(64, i as i128));
+                self.func.load(0, &slot, LlvmType::Ptr)
+            } else {
+                let flag = self.func.alloca(&LlvmType::I1);
+                self.func.store(0, &LlvmVal::bool(plan.live), &flag);
+                flag
+            };
             self.leaves.entry(id).or_default().push(Leaf {
                 path,
                 addr: ptr,
@@ -366,6 +431,32 @@ impl FnEmitter<'_, '_> {
             });
         }
         Ok(())
+    }
+
+    // A synchronous visitor gets the address followed by pointers to the
+    // enclosing frame's flags. Nested visitors forward those same flags.
+    pub(super) fn owner_address(
+        &mut self,
+        bb: usize,
+        id: PlaceId,
+        addr: LlvmVal,
+    ) -> Result<LlvmVal> {
+        let leaves = self.tracked(id)?;
+        let packet = self.func.alloca(&LlvmType::Array(
+            leaves.len() as u64 + 1,
+            Box::new(LlvmType::Ptr),
+        ));
+        self.func.store(bb, &addr, &packet);
+        for (i, leaf) in leaves.iter().enumerate() {
+            let slot = self.func.gep_elem(
+                bb,
+                &LlvmType::Ptr,
+                &packet,
+                &LlvmVal::int(64, (i + 1) as i128),
+            );
+            self.func.store(bb, &leaf.flag, &slot);
+        }
+        Ok(packet)
     }
 
     fn tracked(&mut self, id: PlaceId) -> Result<Vec<Leaf>> {

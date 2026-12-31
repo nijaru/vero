@@ -248,7 +248,6 @@ impl Instance<'_, '_> {
                 *binding = self.local(*binding)
             }
             StorageDead { .. }
-            | ProtectPlace { .. }
             | IterationInvariant { .. }
             | EndStep { .. }
             | BindProjection { .. }

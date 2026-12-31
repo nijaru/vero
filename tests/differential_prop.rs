@@ -473,6 +473,69 @@ fn main() {
 }
 
 #[test]
+fn nested_visitors_share_drop_readiness_for_conditional_replacements() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let source = r#"import std.sync.{Arc, Atomic}
+
+struct Token { id: int, label: Text, log: Arc[Atomic[int]] }
+struct Pair { left: Token, right: Token }
+fn mark(log: Arc[Atomic[int]], digit: int) {
+    with events = log.inspect() { events.store(events.load() * 10 + digit) }
+}
+impl Drop for Token {
+    fn drop(mut self) { mark(self.log, self.id) }
+}
+fn make(log: Arc[Atomic[int]], id: int) -> Token {
+    return Token { id, label: text(f"n{id}") catch _ => trap(), log: log.share() }
+}
+fn pick(log: Arc[Atomic[int]], n: int, restore: bool) -> Token? {
+    var pair = Pair { left: make(log, 1), right: make(log, 2) }
+    defer mark(log, 8)
+    for i in [1, 2] {
+        defer mark(log, 7)
+        for _ in [1] {
+            defer {
+                if restore {
+                    pair.left = make(log, 3 + i)
+                    mark(log, pair.left.id)
+                }
+            }
+            if i == n { return Some(take pair.left) }
+        }
+    }
+    return None
+}
+fn main() {
+    for n in 0..3 {
+        for r in 0..2 {
+            let log = Arc.new(Atomic.new(0))?
+            if let Some(token) = pick(log, n, r == 1) {
+                print(token.label.str())?
+                mark(log, 9)
+            }
+            with events = log.inspect() { print(events.load())? }
+        }
+    }
+}
+"#;
+    fs::write(root.join("main.vro"), source).unwrap();
+    // Replacement of a live field drops its previous owner immediately.
+    // A hole has nothing to drop. Outer defers (7,8) precede right/left
+    // destruction, then the caller uses (9) and drops the selected token.
+    let expected = concat!(
+        "77821\n147457825\n",
+        "n1\n78291\nn1\n4782491\n",
+        "n1\n778291\nn4\n1475782594\n",
+    );
+    for opt in ["0", "1", "2", "3"] {
+        let out = vero(root, &["run", "main.vro", "--opt", opt], 0);
+        assert!(out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "opt={opt}");
+    }
+}
+
+#[test]
 fn malformed_programs_report_source_errors_without_panicking() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     for (source, code, token) in [
