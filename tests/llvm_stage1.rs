@@ -618,7 +618,7 @@ fn main() {
             var item = Token { n: 41, drops: drops.share() }
             let Err(_) = s.spawn(take(item) || { item.n += 1 }) else { trap() }
             let pending = Token { n: 42, drops: drops.share() }
-            let Err((.Refused, recovered)) = s.spawn_with(take pending, |x| take x) else { trap() }
+            let Err((.Refused, recovered)) = s.spawn(take pending, |x| take x) else { trap() }
             assert(recovered.n == 42)
             drop(take recovered)
         }

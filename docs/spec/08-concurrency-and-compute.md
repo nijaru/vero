@@ -69,7 +69,7 @@ the prepared environment's initialized owned captures are dropped, and
 prepared capture loans are released. Moves already completed during
 preparation remain completed.
 
-`s.spawn_with(take input, |item| body)` acquires the input before the
+`s.spawn(take input, |item| body)` acquires the input before the
 closure's captures. Its result is `Result[TaskHandle[R], (SpawnError, T)]`
 with the same handle dependency on `s`. The input must be
 `T: Send + Storable`: it can cross workers and survive independently of
@@ -158,8 +158,7 @@ it: the latter crosses the scope boundary and requests cancellation.
 
 ### Cooperative cancellation and deadlines
 
-Hosted `Scope` is `Share` and provides `spawn(self, task)`,
-`spawn_with(self, take input, task)`,
+Hosted `Scope` is `Share` and provides `spawn` with or without an input,
 `cancel(self) -> void` (an idempotent request), and
 `is_cancelled(self) -> bool` (a query). A task spawned in `s` can borrow
 `s` to query or trigger cancellation, or to spawn descendant tasks onto `s`

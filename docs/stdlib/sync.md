@@ -149,10 +149,17 @@ suspending. On Linux it counts CPUs in the calling thread's affinity mask
 and returns `1` if the query fails. It does not account for cgroup CPU
 quotas or report the scheduler's worker count.
 
-`s.spawn(self, task) -> TaskHandle[R] ! SpawnError from s` is intrinsic to
-`Scope`. It takes a shared registrar receiver and a single-use zero-argument
-callable returning `R`, bound to registrar `s`. Preparation acquires its
-captures. Admission holds the prepared capture loans through the scope drain,
+`s.spawn` takes a task and, optionally, an input to return on refusal.
+Both forms take positional arguments. The last argument is a single-use
+closure returning `R`, bound to the shared registrar `s`.
+
+| Call | On admission | On refusal |
+| --- | --- | --- |
+| `s.spawn(\|\| work())` | `Ok(handle)` | `Err(reason)` |
+| `s.spawn(take input, \|item\| work(take item))` | `Ok(handle)` | `Err((reason, input))` |
+
+The handle has type `TaskHandle[R] from s` and `reason` is a `SpawnError`.
+Preparation acquires the task's captures. Admission holds the prepared capture loans through the scope drain,
 and tasks borrowing `s` may spawn descendant tasks onto `s` as long as admission
 remains open, including during a normal drain. Cancellation closes
 admission. The same drain waits for every admitted descendant.
@@ -160,15 +167,14 @@ admission. The same drain waits for every admitted descendant.
 admission. On refusal the callable never runs, its prepared owned captures
 are destroyed, and prepared loans are released.
 
-Use `s.spawn_with(take input, |item| body)` to recover one input of
-type `T: Send + Storable`. The result is `Result[TaskHandle[R], (SpawnError, T)]`.
+An explicit input must have type `T: Send + Storable`. The result is `Result[TaskHandle[R], (SpawnError, T)]`.
 Successful admission guarantees one entry into the task body even if
 cancellation arrives before scheduling. The task owns the input. On refusal the error owns that same
 input; other captures follow the ordinary `spawn` rules. Pass a tuple if
-several owners must come back together. Neither operation retries.
+several owners must come back together. `spawn` never retries.
 See [task preparation and cleanup](../spec/08-concurrency-and-compute.md#structured-concurrency).
 
-Both operations can return a worker-local result. Dropping the handle
+A task can return a worker-local result. Dropping the handle
 leaves destruction to the producing worker before drain completes.
 `join` requires `R: Send` because delivery can cross workers.
 
@@ -185,7 +191,7 @@ scheduler. Join publishes that task's writes through cleanup, even on
 typed failure. Only drain covers all descendants and abandoned results.
 See [host visibility](../spec/08-concurrency-and-compute.md#host-visibility).
 
-Hosted `Scope` is `Share` for `spawn`, `spawn_with`, `cancel(self) -> void`, and
+Hosted `Scope` is `Share` for `spawn`, `cancel(self) -> void`, and
 `is_cancelled(self) -> bool`, including when borrowed by tasks spawned in it.
 `scope s(deadline: instant)`
 accepts a monotonic `std.time.Instant`, obtained from `Instant.now()`

@@ -502,7 +502,7 @@ fn main() {
     var (tx2, rx2) = Channel.[Job].bounded(2) catch _ => trap()
     let accepted = Arc.new(Atomic.new(0)) catch _ => trap()
     scope s {
-        let worker = s.spawn_with(take rx2, |rx| {
+        let worker = s.spawn(take rx2, |rx| {
             var receiver = take rx
             let Ok(Some(j1)) = receiver.recv() else { trap() }
             assert(j1.batch.id == 10)
@@ -528,7 +528,7 @@ fn main() {
     # 4. Post-handoff cancellation returns Unconfirmed, never Stopped or Full.
     var (tx3, rx3) = Channel.[Job].bounded(1) catch _ => trap()
     scope s {
-        let worker = s.spawn_with(take rx3, |rx| {
+        let worker = s.spawn(take rx3, |rx| {
             var receiver = take rx
             let Ok(Some(j)) = receiver.recv() else { trap() }
             assert(j.batch.id == 20)

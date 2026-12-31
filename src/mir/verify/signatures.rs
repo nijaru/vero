@@ -396,7 +396,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                     )
                     && matches!(out, Some(Type::Result { ok, err }) if matches!(&**ok, Type::TaskHandle(_)) && match &**err {
                         Type::Enum(..) => true,
-                        // spawn_with returns the first prepared capture on refusal.
+                        // An explicit spawn input is the first capture; refusal returns it.
                         Type::Tuple(pair) => {
                             let first = match val(*task_env) {
                                 Some(Type::Tuple(fields)) => fields.first(),

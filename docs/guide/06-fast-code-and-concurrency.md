@@ -251,14 +251,14 @@ See [channels](../stdlib/sync.md#bounded-channels) for endpoint cleanup.
 
 ## Keep a batch if admission fails
 
-Use `spawn_with` when the task needs to own something you already have.
-Here a refused batch returns to the caller. The caller can move it into
-a new scope or keep it for later.
+Pass the batch directly to `spawn` if you need it back on refusal.
+The task takes the batch only on admission. A batch moved into the
+closure's captures instead would be dropped on refusal.
 
 ```vero
 fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
     return scope jobs {
-        let worker = jobs.spawn_with(take batch, |values| {
+        let worker = jobs.spawn(take batch, |values| {
             var sum = 0
             for n in values {
                 sum += n

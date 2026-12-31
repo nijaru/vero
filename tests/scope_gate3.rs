@@ -265,6 +265,8 @@ fn admission_and_nonvoid_handles_must_be_used() {
         "let _ = s.spawn(|| { assert(true) })",
         "s.spawn(|| 42)?;",
         "let _ = s.spawn(|| 42)?",
+        "let _ = s.spawn(1, |n| n)",
+        "let _ = s.spawn(1, |n| n) catch _ => return",
         "let _ = s.spawn(|| 42) catch _ => return",
     ] {
         reject_source(
@@ -626,7 +628,7 @@ test "refused preparation" -> ! SpawnError {
 }
 
 #[test]
-fn refused_spawn_with_recovers_only_the_input_and_allows_retry() {
+fn refused_spawn_recovers_only_the_input_and_allows_retry() {
     refuse_first_spawn(
         r#"
 test "recover the designated input, not the closure" -> ! SpawnError {
@@ -636,7 +638,7 @@ test "recover the designated input, not the closure" -> ! SpawnError {
     scope s {
         let item = Token { drops: input.share() }
         let other = Token { drops: extra.share() }
-        let Err((.Refused, pending)) = s.spawn_with(take item, |x| {
+        let Err((.Refused, pending)) = s.spawn(take item, |x| {
             attempts += 100
             drop(take other)
             drop(take x)
@@ -644,7 +646,7 @@ test "recover the designated input, not the closure" -> ! SpawnError {
         assert_drops(input, 0)
         assert_drops(extra, 1)
         assert(attempts == 0)
-        let h = s.spawn_with(take pending, |x| {
+        let h = s.spawn(take pending, |x| {
             attempts += 1
             return take x
         }) catch (e, _) => fail e
@@ -658,7 +660,7 @@ test "recover the designated input, not the closure" -> ! SpawnError {
 
     # Admission transfers even an unused parameter to task cleanup.
     scope s {
-        s.spawn_with(Token { drops: input.share() }, |unused| {}) catch (e, _) => fail e;
+        s.spawn(Token { drops: input.share() }, |unused| {}) catch (e, _) => fail e;
     }
     assert_drops(input, 2)
 }
@@ -720,9 +722,9 @@ test "retry a refused scorer and abandon another" -> ! SpawnError {
     assert(pos.index == 3)
     let Ok(12) = total(rule) else { trap() }
     scope s {
-        let Err((.Refused, pending)) = s.spawn_with(take rule, |r| total(r)) else { assert(false); return }
+        let Err((.Refused, pending)) = s.spawn(take rule, |r| total(r)) else { assert(false); return }
         expect(drops, 1)
-        let h = s.spawn_with(take pending, |r| total(r)) catch (e, _) => fail e
+        let h = s.spawn(take pending, |r| total(r)) catch (e, _) => fail e
         let Ok(12) = (take h).join() else { trap() }
         expect(drops, 2)
     }
@@ -730,7 +732,7 @@ test "retry a refused scorer and abandon another" -> ! SpawnError {
     scope s {
         let Ok(unused) = scale(drops, 7) else { trap() }
         s.cancel()
-        let Err((.Refused, abandoned)) = s.spawn_with(take unused, |r| total(r)) else { assert(false); return }
+        let Err((.Refused, abandoned)) = s.spawn(take unused, |r| total(r)) else { assert(false); return }
         expect(drops, 2)
     }
     expect(drops, 3)
@@ -803,7 +805,7 @@ fn refuse_first_spawn(test: &str) {
 }
 
 #[test]
-fn spawn_with_transfers_generic_owners_across_modules_and_cancellation() {
+fn spawn_input_transfers_generic_owners_across_modules_and_cancellation() {
     let dir = temp();
     write(
         dir.path(),
@@ -812,7 +814,7 @@ fn spawn_with_transfers_generic_owners_across_modules_and_cancellation() {
 pub fn transfer[T: Send + Storable](take item: T, cancel: bool) -> T ! (SpawnError, T) {
     return scope s {
         if cancel { s.cancel() }
-        let h = s.spawn_with(take item, |x| take x)?
+        let h = s.spawn(take item, |x| take x)?
         (take h).join()
     }
 }
@@ -844,14 +846,14 @@ fn main() {
 }
 
 #[test]
-fn spawn_with_keeps_writebacks_from_every_ordinary_capture() {
+fn spawn_input_keeps_writebacks_from_every_ordinary_capture() {
     let dir = temp();
     let source = r#"fn main() -> ! SpawnError {
     let empty: Array[int, 0] = []
     var v = empty[..]
     var backing = [1, 2]
     scope s {
-        let h = s.spawn_with(0, |x| { v = backing[..] }) catch (e, _) => fail e
+        let h = s.spawn(0, |x| { v = backing[..] }) catch (e, _) => fail e
         drop(take h)
     }
     backing[0] = 9
@@ -906,18 +908,21 @@ fn named_task_captures_keep_unlisted_places_borrowed() {
 }
 
 #[test]
-fn spawn_with_checks_input_and_preserves_other_admissions() {
+fn spawn_checks_input_and_preserves_other_admissions() {
     let dir = temp();
     for (body, message) in [
-        ("s.spawn_with(item, |x| {})", "requires take"),
-        ("s.spawn_with(take item, || {})", "one task parameter"),
-        ("s.spawn_with(take item, |mut x| {})", "one task parameter"),
-        ("s.spawn_with(item[..], |x| {})", "Storable"),
+        ("s.spawn()", "spawn(input, task)"),
+        ("s.spawn(1, 2, |x| {})", "spawn(input, task)"),
+        ("s.spawn(|x| {})", "no parameters"),
+        ("s.spawn(item, |x| {})", "requires take"),
+        ("s.spawn(take item, || {})", "one task parameter"),
+        ("s.spawn(take item, |mut x| {})", "one task parameter"),
+        ("s.spawn(item[..], |x| {})", "Storable"),
         (
-            "s.spawn_with(take item, |x| { assert(item.len() == 1) })",
+            "s.spawn(take item, |x| { assert(item.len() == 1) })",
             "moved",
         ),
-        ("s.spawn_with(take item, |x| x[..])", "backing"),
+        ("s.spawn(take item, |x| x[..])", "backing"),
     ] {
         reject_source(
             dir.path(),
@@ -932,9 +937,9 @@ fn spawn_with_checks_input_and_preserves_other_admissions() {
         reject_source(
             dir.path(),
             &format!(
-                "fn bad[T: {bound}](take item: T) {{\n scope s {{\n  s.spawn_with(take item, |x| {{}}) catch _ => return;\n }}\n}}"
+                "fn bad[T: {bound}](take item: T) {{\n scope s {{\n  s.spawn(take item, |x| {{}}) catch _ => return;\n }}\n}}"
             ),
-            "spawn_with",
+            "spawn",
             &[required],
         );
     }
@@ -945,7 +950,7 @@ fn bad() -> ! SpawnError {
     var n = 0
     scope s {
         s.spawn(|| { n += 1 })?
-        s.spawn_with(2, |x| {}) catch (_, pending) => {
+        s.spawn(2, |x| {}) catch (_, pending) => {
             n += pending
             return
         };
@@ -1452,7 +1457,7 @@ fn main() -> ! SpawnError {
     let owned = text("ok") catch _ => trap()
     scope s {
         s.spawn(|| {
-            let _ = s.spawn_with(1, |x| {
+            let _ = s.spawn(1, |x| {
                 assert(value + x == 42)
                 assert(owned.str() == "ok")
                 drop(take owned)

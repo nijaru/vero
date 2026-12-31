@@ -103,12 +103,12 @@ fn visit[...T](args: ...T) { match args { _ => true } }`), {
   "'outer": 'entity.name.label', '..=': 'keyword.operator', '...': 'keyword.operator', '=>': 'keyword.operator',
 });
 expect(tokenize(`@repr(C) pub view struct Msg { text: Str }
-test "send" { scope jobs { jobs.spawn(take(msg) || send.[Msg](msg)); jobs.spawn_with(1, |x| x) } }
+test "send" { scope jobs { jobs.spawn(take(msg) || send.[Msg](msg)); jobs.spawn(1, |x| x) } }
 fn scan[C: Cursor[Real]](mut q: C lends(next.Some from value q)) { for let Some(x) = q.next() { project.[const xs[0]](x) } }
 kernel[gpu] fn reduce(mut x: [f32]) requires x.len() <= 64 {}`), {
   project: 'entity.name.function.call', take: 'storage.modifier', const: 'storage.modifier',
   lends: 'keyword.other', Cursor: 'support.type', Real: 'support.type', '@repr': 'entity.other.attribute-name', view: 'storage.modifier', Str: 'support.type',
-  test: 'storage.type.test', scope: 'keyword.control', spawn: 'keyword.control', spawn_with: 'keyword.control',
+  test: 'storage.type.test', scope: 'keyword.control', spawn: 'keyword.control',
   send: 'entity.name.function.call', f32: 'storage.type.primitive',
   requires: 'keyword.control', '<=': 'keyword.operator',
 });

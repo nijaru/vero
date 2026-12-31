@@ -102,7 +102,7 @@ impl Body<'_, '_> {
             (Type::Scope, "spawn", [arg]) if arg.name.is_none() => {
                 return self.spawn(receiver, None, &arg.value);
             }
-            (Type::Scope, "spawn_with", [input, task])
+            (Type::Scope, "spawn", [input, task])
                 if input.name.is_none() && task.name.is_none() =>
             {
                 let input = self.argument(&input.value, 0, ParamIntent::Take, None)?;
@@ -111,11 +111,17 @@ impl Body<'_, '_> {
                     self.require_task_marker(
                         &input.value.ty,
                         marker,
-                        "spawn_with input",
+                        "spawn input",
                         input.value.span,
                     )?;
                 }
                 return self.spawn(receiver, Some(input), &task.value);
+            }
+            (Type::Scope, "spawn", _) => {
+                return Err(invalid(
+                    span,
+                    "expected spawn(task) or spawn(input, task) with positional arguments",
+                ));
             }
             (Type::Scope, "cancel", []) => (
                 Type::Void,
@@ -198,7 +204,7 @@ impl Body<'_, '_> {
             {
                 return Err(invalid(
                     source.span,
-                    "spawn_with requires one task parameter taken by ownership",
+                    "spawn with an input requires one task parameter taken by ownership",
                 ));
             }
             error = Type::Tuple(vec![error, arg.value.ty.clone()]);

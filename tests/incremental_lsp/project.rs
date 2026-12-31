@@ -206,7 +206,7 @@ fn main() {
     assert((winner(rising[..], rule) ?? -1) == 1)
     assert((winner(rising[..], capped(config[..])) ?? -1) == 2)
     scope s {
-        let Ok(h) = s.spawn_with(take rule, |r| winner(rising[..], r)) else { assert(false); return }
+        let Ok(h) = s.spawn(take rule, |r| winner(rising[..], r)) else { assert(false); return }
         assert(((take h).join() ?? -1) == 1)
     }
 }

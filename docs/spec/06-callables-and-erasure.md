@@ -191,10 +191,12 @@ fn main() {
 
 ### Registrar-bound task callables
 
-Both `s.spawn` and `s.spawn_with` accept a single-use task closure bound
-to that particular `Scope` registrar. `spawn` takes a zero-argument
-closure. `spawn_with` binds one owned parameter: `|item|` infers the
-type and `take` intent from the input. An explicit annotation must agree.
+`s.spawn` takes a single-use task closure bound to that particular
+`Scope` registrar. Pass the closure alone, `s.spawn(|| work())`, or
+supply one input before it, `s.spawn(take input, |item| work(take item))`.
+The closure takes exactly the supplied input, if any. Its parameter
+infers the type and `take` intent from the input. An explicit annotation
+must agree.
 
 The closure may own captures or borrow places whose storage survives through that
 registrar's drain. Preparing the environment acquires its owned captures.

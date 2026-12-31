@@ -694,7 +694,7 @@ pub pure fn total(rule: Scorer) -> int ! Lookup {
 
 pub fn run_on_worker(f: (pure own (int) -> int) + Send, x: int) -> int ! SpawnError {
     return scope s {
-        let h = s.spawn_with(take f, |cb| cb(x)) catch (e, _) => fail e
+        let h = s.spawn(take f, |cb| cb(x)) catch (e, _) => fail e
         (take h).join()
     }
 }
@@ -710,7 +710,7 @@ fn main() {
     let Ok(9) = total(rule) else { trap() }
     let Err(.Negative) = rule(-1) else { trap() }
     scope s {
-        let h = s.spawn_with(take rule, |r| total(r)) catch _ => trap()
+        let h = s.spawn(take rule, |r| total(r)) catch _ => trap()
         let Ok(9) = (take h).join() else { trap() }
     }
 
