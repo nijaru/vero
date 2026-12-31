@@ -54,6 +54,15 @@ fn main() {
             assert(dst[..] == b"ab!!")
             assert(interrupted.read_line(mut dst)? == 2 and dst[..] == b"c\n!!")
         }
+        var line = Reader.new(Source { at: 0, stop: 2 }, cap)?
+        var saved: Array[u8, 5] = [33; 5]
+        let used = line.read_line(mut saved)?
+        assert(used == 2 and saved[..] == b"ab!!!")
+        assert(read_exact(mut line, mut empty).is_ok())
+        let Err(.Read(.Stop)) = read_exact(mut line, mut saved) else { assert(false); return }
+        assert(saved[..] == b"ab!!!")
+        assert(line.read_line(mut saved[used..])? == 2 and saved[..] == b"abc\n!")
+
         var r = Reader.new(Source { at: 0, stop: -1 }, cap)?
         assert(r.read_line(mut empty)? == 0 and r.read(mut empty)? == 0)
         var pair: Array[u8, 2] = [0; 2]

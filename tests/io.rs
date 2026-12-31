@@ -322,6 +322,58 @@ fn main() {
 }
 
 #[test]
+fn buffered_writer_retries_only_the_suffix_and_counts_only_new_bytes() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"import std.buffer.Writer
+import std.io.{ProgressWrite, Write, write_all_progress}
+
+struct Sink { calls: int }
+impl Write for Sink {
+    type Error = int
+    fn write_all(mut self, input: [u8]) -> ! int { trap() }
+}
+impl ProgressWrite for Sink {
+    type Error = int
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, int]) {
+        self.calls += 1
+        match self.calls {
+            1 => { assert(input == b"abcdef"); return (2, Err(1)) },
+            2 => { assert(input == b"cdef"); return (1, Ok(())) },
+            3 => { assert(input == b"def"); return (0, Ok(())) },
+            4 => { assert(input == b"def"); return (0, Err(4)) },
+            5 => { assert(input == b"def"); return (3, Ok(())) },
+            6 => { assert(input == b"123456789"); return (2, Err(6)) },
+            7 => { assert(input == b"3456789"); return (7, Err(7)) },
+            _ => trap(),
+        }
+    }
+}
+
+fn main() {
+    var out = Writer.new(Sink { calls: 0 }, 6)?
+    let Ok(6) = write_all_progress(mut out, b"abcdef") else { trap() }
+    let next = b"123456789"
+    # Each stop while draining old bytes leaves the entire new offer pending.
+    let Err((.Write(1), 0)) = write_all_progress(mut out, next) else { trap() }
+    let Err((.NoProgress, 0)) = write_all_progress(mut out, next) else { trap() }
+    let Err((.Write(4), 0)) = write_all_progress(mut out, next) else { trap() }
+    # Only the forwarded offer advances the caller's retry cursor, even on error.
+    let Err((.Write(6), n)) = write_all_progress(mut out, next) else { trap() }
+    assert(n == 2)
+    let Err((.Write(7), 7)) = write_all_progress(mut out, next[n..]) else { trap() }
+    let Ok(done) = (take out).into_inner() else { trap() }
+    assert(done.calls == 7)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["run", "main.vro"]));
+}
+
+#[test]
 fn file_cursor_loans_and_affine_file() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
