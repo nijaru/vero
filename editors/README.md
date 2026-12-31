@@ -19,6 +19,13 @@ open [Ledger](../examples/ledger/README.md) and go to the definition of
 [main.vro](../examples/ledger/src/main/main.vro). It should open
 [the store module](../examples/ledger/src/store/lib.vro).
 
+With only the store file open, ask for incoming calls to `post_batch`.
+You should see `main` and the tests in both modules. Expand a caller's
+outgoing calls to see its call sites. Find References also includes
+non-call uses. Searches use unsaved changes and check unopened consumers
+on demand. If the server logs an incomplete search, fix the reported
+module and retry. See [search scope](../docs/spec/09-representation-and-tooling.md#language-server-vero-lsp).
+
 ## Zed
 
 Follow the [Zed setup](zed-vero/README.md) to stage a local extension.

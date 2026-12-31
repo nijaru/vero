@@ -209,9 +209,11 @@ pub fn render(
                     for method in methods {
                         text.push_str("\n    ");
                         text.push_str(method["signature"].as_str().unwrap());
+                        show_suspension(&mut text, method);
                     }
                     text.push_str("\n}");
                 }
+                show_suspension(&mut text, entry);
                 if entry["view"] == true {
                     show_loan_carriers(&mut text, &entry["loan_carriers"]);
                 }
@@ -240,7 +242,12 @@ pub fn render(
     if !api {
         artifact["tests"] = json!(tests);
     }
-    Ok(artifact.to_string())
+    // The cached answer, dependency digest and CLI use the same bytes.
+    Ok(if api {
+        format!("{artifact:#}")
+    } else {
+        artifact.to_string()
+    })
 }
 
 fn impl_is_public(program: &CheckedProgram, imp: &CheckedImpl) -> bool {
@@ -1191,6 +1198,25 @@ fn declaration(
             };
             json!({"kind": "const", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}const {name}: {}", prefix(item.is_pub), display_with(&empty, &item.ty)), "type": display_with(&empty, &item.ty), "value": value})
+        }
+    }
+}
+
+fn show_suspension(text: &mut String, entry: &Value) {
+    if entry["may_suspend"] == true {
+        text.push_str(" [may suspend]");
+    }
+    if entry["default_may_suspend"] == true {
+        text.push_str(" [default may suspend]");
+    }
+    if let Some(methods) = entry["method_effects"].as_array() {
+        let names = methods
+            .iter()
+            .filter(|m| m["may_suspend"] == true)
+            .filter_map(|m| m["name"].as_str())
+            .collect::<Vec<_>>();
+        if !names.is_empty() {
+            text.push_str(&format!(" [may suspend: {}]", names.join(", ")));
         }
     }
 }

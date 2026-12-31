@@ -1,6 +1,7 @@
 //! Source locations are recorded by resolution, not inferred by an editor.
 use super::*;
 use crate::diag::FileId;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SourceIndex {
@@ -12,8 +13,26 @@ pub(crate) struct SourceIndex {
 #[derive(Clone, Debug)]
 pub(crate) struct SourceReference {
     pub span: Span,
-    pub spelling: Option<String>,
+    pub kind: ReferenceKind,
     pub target: SourceTarget,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ReferenceKind {
+    /// Find this spelling within a larger syntax span.
+    Named(String),
+    Local,
+    /// Explicit call, with the exact span of the resolved callee.
+    Call,
+}
+
+impl SourceReference {
+    pub fn spelling(&self) -> Option<&str> {
+        match &self.kind {
+            ReferenceKind::Named(name) => Some(name),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -25,6 +44,7 @@ pub(crate) enum SourceTarget {
     Region(RegionId),
     Local(Span, String),
     Module(PathBuf),
+    Test(usize),
 }
 
 impl SourceTarget {
@@ -51,6 +71,10 @@ impl SourceTarget {
     pub fn site<'a>(&'a self, program: &'a CheckedProgram) -> Option<(&'a str, Span)> {
         match self {
             Self::Declaration(decl) => declaration_site(program, *decl),
+            Self::Test(index) => {
+                let test = &program.tests[*index];
+                Some((&test.name, test.span))
+            }
             Self::TraitMethod(id, i) => {
                 let method = &program.traits[id.0].methods[*i];
                 Some((&method.name, method.span))
@@ -105,6 +129,9 @@ impl SourceTarget {
     pub fn details(&self, program: &CheckedProgram, at: FileId) -> Option<Value> {
         let module = |file| program.modules.iter().find(|m| m.files.contains(&file));
         match self {
+            Self::Test(index) => {
+                Some(json!({"signature":format!("test {:?}", program.tests[*index].name)}))
+            }
             Self::Declaration(decl) => {
                 let (name, span) = self.site(program)?;
                 Some(declaration(
@@ -238,6 +265,44 @@ pub(super) fn declaration_site(
     Some(site)
 }
 
+/// Group written calls by source declaration, not by generated body.
+/// This includes calls in nested closures, traversal visitors and constant
+/// expressions in types, even when there is no runtime instruction.
+pub(crate) fn calls(
+    program: &CheckedProgram,
+) -> impl Iterator<Item = (&SourceReference, SourceTarget)> {
+    let mut owners = BTreeMap::new();
+    for (i, f) in program.functions.iter().enumerate() {
+        if !f.is_builtin && f.closure.is_none() {
+            owners.insert(
+                (f.span.file, f.span.start),
+                (
+                    f.span.end,
+                    SourceTarget::Declaration(Declaration::Function(FnId(i))),
+                ),
+            );
+        }
+    }
+    for (i, t) in program.tests.iter().enumerate() {
+        owners.insert(
+            (t.span.file, t.span.start),
+            (t.span.end, SourceTarget::Test(i)),
+        );
+    }
+    program
+        .source_index
+        .references
+        .iter()
+        .filter_map(move |reference| {
+            if !matches!(reference.kind, ReferenceKind::Call) {
+                return None;
+            }
+            let span = reference.span;
+            let ((file, _), (end, owner)) = owners.range(..=(span.file, span.start)).next_back()?;
+            (*file == span.file && span.end <= *end).then(|| (reference, owner.clone()))
+        })
+}
+
 pub(crate) struct Symbol {
     pub name: String,
     pub span: Span,
@@ -273,12 +338,13 @@ pub(crate) fn symbols(program: &CheckedProgram, file: FileId) -> Vec<Symbol> {
         program
             .tests
             .iter()
-            .filter(|t| t.span.file == file)
-            .map(|t| Symbol {
+            .enumerate()
+            .filter(|(_, t)| t.span.file == file)
+            .map(|(index, t)| Symbol {
                 name: t.name.clone(),
                 span: t.span,
                 kind: 12,
-                target: None,
+                target: Some(SourceTarget::Test(index)),
             }),
     );
     items.extend(

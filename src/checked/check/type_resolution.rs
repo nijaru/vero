@@ -681,12 +681,8 @@ impl Checker<'_> {
                 }
                 let names: Vec<&str> = segments.iter().map(|s| s.name.as_str()).collect();
                 let binding = self.lookup(span, names.iter().copied())?;
-                let decl = match &binding {
-                    Some(Binding::Declaration(id)) => self.declarations.get(id).copied(),
-                    Some(Binding::Standard(path)) => self.resolve_standard(path),
-                    None if segments.len() == 1 => self.resolve_prelude(&end.name),
-                    _ => None,
-                };
+                let decl = self
+                    .resolve_binding(binding.as_ref(), (segments.len() == 1).then_some(&end.name));
                 let args = &end.arguments;
                 if let Some(decl) = decl {
                     match decl {

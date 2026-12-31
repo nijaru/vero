@@ -117,7 +117,7 @@ impl Server<'_> {
         )
     }
 
-    pub(super) fn workspace_symbols(&self, query: &str) -> Value {
+    pub(super) fn workspace_inputs(&self) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
         let mut files = BTreeSet::new();
         let mut manifests = BTreeSet::new();
         // Discover once per package, not once per file or per keystroke in a
@@ -149,6 +149,11 @@ impl Server<'_> {
                 }
             }
         }
+        (manifests, files)
+    }
+
+    pub(super) fn workspace_symbols(&self, query: &str) -> Value {
+        let (manifests, mut files) = self.workspace_inputs();
         for manifest in manifests {
             if let Ok(graph) = pkg::load_with_overlay(
                 manifest.parent().unwrap(),

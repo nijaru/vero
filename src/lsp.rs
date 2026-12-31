@@ -17,10 +17,12 @@ use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
+mod calls;
 mod completion;
 mod locals;
 mod outline;
 mod rename;
+mod search;
 
 const FRAME_LIMIT: usize = 32 * 1024 * 1024;
 const HEADER_LIMIT: u64 = 8192;
@@ -56,6 +58,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
         let method = method.unwrap();
         let params = &message["params"];
         if let Some(id) = id {
+            let mut skipped = BTreeSet::new();
             let result = match (server.state, method) {
                 (State::Starting, "initialize") => {
                     server.state = State::Running;
@@ -80,7 +83,8 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
                         "positionEncoding": "utf-16",
                         "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": true}},
                         "hoverProvider": true, "definitionProvider": true,
-                        "referencesProvider": true, "renameProvider": {"prepareProvider": true},
+                        "referencesProvider": true, "callHierarchyProvider": true,
+                        "renameProvider": {"prepareProvider": true},
                         "completionProvider": {"triggerCharacters": ["."]},
                         "workspaceSymbolProvider": true,
                         "documentSymbolProvider": true, "documentFormattingProvider": true
@@ -94,8 +98,22 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
                 (State::Shutdown, _) | (_, "initialize") => {
                     Err((-32600, "Invalid lifecycle request"))
                 }
-                _ => server.query(method, params),
+                _ => server.query(method, params, &mut skipped),
             };
+            if let Some(path) = skipped.first() {
+                let mut message = format!(
+                    "Incomplete navigation results: could not check {}",
+                    path.display()
+                );
+                if skipped.len() > 1 {
+                    message.push_str(&format!(" and {} more", skipped.len() - 1));
+                }
+                send(
+                    &mut output,
+                    json!({"jsonrpc":"2.0", "method":"window/logMessage",
+                    "params":{"type":2, "message":message}}),
+                )?;
+            }
             send(
                 &mut output,
                 match result {
@@ -439,6 +457,7 @@ impl Server<'_> {
         &mut self,
         method: &str,
         params: &Value,
+        skipped: &mut BTreeSet<PathBuf>,
     ) -> std::result::Result<Value, (i32, &'static str)> {
         #[cfg(candidate_facts)]
         if method == "vero/candidateRecovery" {
@@ -461,6 +480,16 @@ impl Server<'_> {
                 json!({"uri":uri,"version":version,"decls":decls,"syntax":syntax,"facts":analysis.recovery.get(&file).ok_or(absent)?.observe()}),
             );
         }
+        if matches!(
+            method,
+            "callHierarchy/incomingCalls" | "callHierarchy/outgoingCalls"
+        ) {
+            return self.calls(
+                &params["item"],
+                method == "callHierarchy/incomingCalls",
+                skipped,
+            );
+        }
         if method == "workspace/symbol" {
             return Ok(self.workspace_symbols(params["query"].as_str().unwrap_or_default()));
         }
@@ -470,6 +499,7 @@ impl Server<'_> {
                 | "textDocument/hover"
                 | "textDocument/definition"
                 | "textDocument/references"
+                | "textDocument/prepareCallHierarchy"
                 | "textDocument/prepareRename"
                 | "textDocument/rename"
                 | "textDocument/documentSymbol"
@@ -516,6 +546,26 @@ impl Server<'_> {
         let Some((line, character)) = cursor else {
             return Ok(self.outline(&path));
         };
+        // A broken test must not prevent starting a production lookup.
+        // Never publish the fallback as the editor's test analysis.
+        let fallback;
+        let analysis = if matches!(
+            method,
+            "textDocument/references" | "textDocument/prepareCallHierarchy"
+        ) && analysis.checked.is_err()
+        {
+            skipped.insert(path.clone());
+            fallback = CompilerHost::default()
+                .database(SelectionMode::Compile)
+                .check_speculative(&path, self.db.overlays());
+            if fallback.checked.is_ok() {
+                &fallback
+            } else {
+                analysis
+            }
+        } else {
+            analysis
+        };
         let (Some(program), Some(file)) = (analysis.navigation(), analysis.sources.find(&path))
         else {
             return Ok(if method == "textDocument/references" {
@@ -535,6 +585,11 @@ impl Server<'_> {
         };
         let expression = inspect::expression_at(program, file, offset);
         let (target, span) = target_at(program, file, offset, &tokens, expression);
+        if method == "textDocument/prepareCallHierarchy" {
+            return Ok(self
+                .prepare_call(analysis, target.as_ref())
+                .unwrap_or(Value::Null));
+        }
         if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
             if !analysis.syntax_errors.is_empty() {
                 return Ok(Value::Null);
@@ -590,7 +645,7 @@ impl Server<'_> {
             let Some(key) = target_identity(&analysis.sources, program, &target) else {
                 return Ok(json!([]));
             };
-            return Ok(self.references(&key, include_declaration));
+            return Ok(self.references(analysis, &key, include_declaration, &target, skipped));
         }
         let details = target.and_then(|target| target.details(program, file));
         Ok(hover(
@@ -601,83 +656,6 @@ impl Server<'_> {
             details.as_ref(),
             span,
         ))
-    }
-
-    fn references(&self, key: &TargetKey, include_declaration: bool) -> Value {
-        let mut found: BTreeMap<(String, usize, usize, usize, usize), Value> = BTreeMap::new();
-        let mut insert = |source: &Source, span: Span| {
-            let uri = self.uri(source);
-            let (sl, sc) = source.utf16_position(span.start);
-            let (el, ec) = source.utf16_position(span.end);
-            found.entry((uri.clone(), sl, sc, el, ec)).or_insert_with(|| {
-                json!({"uri": uri, "range": {"start": position(sl, sc), "end": position(el, ec)}})
-            });
-        };
-        if include_declaration {
-            for analysis in self.db.snapshot().selections() {
-                if let Some(file) = analysis.sources.find(&key.path) {
-                    let source = analysis.sources.get(file);
-                    if source.bundled {
-                        continue;
-                    }
-                    let decl_span = Span {
-                        file,
-                        start: key.start,
-                        end: key.end,
-                    };
-                    let tokens = lexer::lex(&source.text, file).unwrap_or_default();
-                    let span = if key.name.is_empty() {
-                        decl_span
-                    } else {
-                        name_span(&tokens, decl_span, &key.name).unwrap_or(decl_span)
-                    };
-                    insert(source, span);
-                    break;
-                }
-            }
-        }
-        for analysis in self.db.snapshot().selections() {
-            let Some(program) = analysis.navigation() else {
-                continue;
-            };
-            let mut lexed: BTreeMap<FileId, Vec<Token>> = BTreeMap::new();
-            for reference in &program.source_index.references {
-                if target_identity(&analysis.sources, program, &reference.target).as_ref()
-                    != Some(key)
-                {
-                    continue;
-                }
-                let Some(source) = analysis.sources.try_get(reference.span.file) else {
-                    continue;
-                };
-                if source.bundled {
-                    continue;
-                }
-                let span = match &reference.spelling {
-                    Some(name) => {
-                        let tokens = lexed.entry(reference.span.file).or_insert_with(|| {
-                            lexer::lex(&source.text, reference.span.file).unwrap_or_default()
-                        });
-                        if matches!(reference.target, inspect::SourceTarget::StructField(..)) {
-                            let start =
-                                tokens.partition_point(|t| t.span.start < reference.span.start);
-                            let end = tokens.partition_point(|t| t.span.start < reference.span.end);
-                            tokens
-                                .get(start..end)
-                                .and_then(|slice| rename::field_name(slice, name))
-                                .map(|t| t.span)
-                                .or_else(|| name_span(tokens, reference.span, name))
-                                .unwrap_or(reference.span)
-                        } else {
-                            name_span(tokens, reference.span, name).unwrap_or(reference.span)
-                        }
-                    }
-                    None => reference.span,
-                };
-                insert(source, span);
-            }
-        }
-        json!(found.into_values().collect::<Vec<_>>())
     }
 }
 
@@ -753,7 +731,7 @@ fn local_rename_spans(
     sites.is_empty().then_some(edits)
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct TargetKey {
     path: PathBuf,
     start: u32,
@@ -868,7 +846,7 @@ fn target_at(
         .iter()
         .filter(|r| contains(r.span))
         .filter_map(|r| {
-            let token = match &r.spelling {
+            let token = match r.spelling() {
                 Some(name) => {
                     tokens_in(tokens, r.span)
                         .find(|t| contains(t.span) && token_name(t, name))?

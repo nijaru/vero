@@ -389,8 +389,14 @@ methods, operation projections, formal substitutions and `<=` growth.
 Changing one can invalidate callers even when the value types stay the same.
 
 `vero inspect --public` renders only the public interface as readable
-text. `vero inspect --api` emits a versioned public interface artifact
-(compact JSON) from the same checked program. The artifact has top-level
+text. A `[may suspend]` annotation marks a call that may suspend, even
+when the body handles every error. On a trait method this describes
+the dispatch contract; `[default may suspend]` describes the default
+body separately. An implementation lists its possibly suspending
+methods, including inherited defaults.
+
+`vero inspect --api` emits a versioned public interface artifact
+(indented JSON) from the same checked program. The artifact has top-level
 `schema_version` (currently `1`), `package_id`, `module_id`,
 `declarations`, and optional `impls` and `module_exports`. It includes
 public resolved signatures and
@@ -550,9 +556,26 @@ is an error.
 
 The server uses open document contents in place of saved files. It
 reports diagnostics and provides completion, hover, go to definition,
-references, document and workspace symbols, rename and document formatting.
-Workspace symbol search can discover unopened packages. References cover
-loaded analyses, not every file in the workspace.
+references, call hierarchy, document and workspace symbols, rename
+and document formatting.
+
+Workspace symbols discover unopened packages. On request, references
+and incoming calls check the defining package and discoverable workspace
+and loaded packages that depend on it. This includes unopened modules
+and uses the host target and current overlays. Local references stay
+local. Results combine production and test uses, counting a shared site
+once per target even when both builds resolve it. A site can name two
+different targets if a test file shadows an import. The server logs a
+warning for skipped checks and returns the sites it could verify.
+These searches do not publish diagnostics for unopened consumers.
+
+Call hierarchy groups explicit calls by enclosing named function,
+method or test, including calls inside closures and constant expressions.
+Outgoing calls show the other direction. Imports and passing a function
+as a value are references, not calls. A call through a trait or erased
+receiver names the resolved method contract; the server does not guess
+runtime implementations or indirect callback targets. Only declarations
+with editor-openable source files participate.
 
 Rename supports unambiguous `let` and `var` locals, eligible package
 declarations and struct fields. For cross-file edits the server checks

@@ -107,6 +107,42 @@ test "exposed test" { assert(shown() == 1) }
 }
 
 #[test]
+fn public_inspection_distinguishes_dispatch_default_and_override() {
+    let dir = temp();
+    put(
+        dir.path(),
+        "main.vro",
+        r#"import std.fs
+pub trait Load {
+    fn size(self) -> int { let page = fs.read("page", 64) catch _ => return 0; return page.len() }
+}
+pub struct Disk {}
+impl Load for Disk {}
+pub struct Memory {}
+impl Load for Memory { fn size(self) -> int { return 0 } }
+"#,
+    );
+    let out = expect(
+        &mut vero(dir.path(), &["inspect", "main.vro", "--public"]),
+        0,
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains("fn size(self: Self) -> int [may suspend] [default may suspend]"),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "impl Load for Disk [may suspend: size]"),
+        "{text}"
+    );
+    assert!(
+        text.lines().any(|line| line == "impl Load for Memory"),
+        "{text}"
+    );
+}
+
+#[test]
 fn inspect_tail_propagation_reports_the_success_type() {
     let tmp = temp();
     let f = "fn f() -> int ! int { return g()? }";

@@ -193,7 +193,7 @@ impl Body<'_, '_> {
                     .borrow_mut()
                     .push(inspect::SourceReference {
                         span,
-                        spelling: None,
+                        kind: inspect::ReferenceKind::Local,
                         target: inspect::SourceTarget::Local(local.span, local.name.clone()),
                     });
                 let mut place =

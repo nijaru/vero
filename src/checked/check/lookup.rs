@@ -246,11 +246,26 @@ impl Checker<'_> {
         span: Span,
         names: &[&str],
     ) -> Result<Option<Declaration>> {
-        match self.lookup(span, names.iter().copied())? {
-            Some(Binding::Declaration(id)) => Ok(self.declarations.get(&id).copied()),
-            Some(Binding::Standard(path)) => Ok(self.resolve_standard(&path)),
-            None if names.len() == 1 => Ok(self.resolve_prelude(names[0])),
-            _ => Ok(None),
+        let binding = self.lookup(span, names.iter().copied())?;
+        Ok(self.resolve_binding(
+            binding.as_ref(),
+            match names {
+                [name] => Some(name),
+                _ => None,
+            },
+        ))
+    }
+
+    pub(in crate::checked) fn resolve_binding(
+        &self,
+        binding: Option<&Binding>,
+        unqualified: Option<&str>,
+    ) -> Option<Declaration> {
+        match binding {
+            Some(Binding::Declaration(id)) => self.declarations.get(id).copied(),
+            Some(Binding::Standard(path)) => self.resolve_standard(path),
+            None => unqualified.and_then(|name| self.resolve_prelude(name)),
+            _ => None,
         }
     }
 
@@ -305,12 +320,20 @@ impl Checker<'_> {
     pub(in crate::checked) fn lookup<'a>(
         &self,
         span: Span,
-        mut path: impl Iterator<Item = &'a str>,
+        path: impl Iterator<Item = &'a str>,
+    ) -> Result<Option<Binding>> {
+        self.lookup_segments(span, path.map(|name| (name, span)))
+    }
+
+    pub(in crate::checked) fn lookup_segments<'a>(
+        &self,
+        span: Span,
+        mut path: impl Iterator<Item = (&'a str, Span)>,
     ) -> Result<Option<Binding>> {
         if span.file == builtin_span().file {
             return Ok(None);
         }
-        let Some(first) = path.next() else {
+        let Some((first, site)) = path.next() else {
             return Ok(None);
         };
         let mut binding = self
@@ -319,9 +342,9 @@ impl Checker<'_> {
                 self.standard_binding_exists(path)
             })?;
         if let Some(binding) = &binding {
-            self.note_binding(span, first, binding);
+            self.note_binding(site, first, binding);
         }
-        for name in path {
+        for (name, site) in path {
             binding = match binding {
                 Some(Binding::Module(module)) => {
                     match self.hir.public_member(&module, name, span)? {
@@ -338,7 +361,7 @@ impl Checker<'_> {
                 _ => return Ok(None),
             };
             if let Some(binding) = &binding {
-                self.note_binding(span, name, binding);
+                self.note_binding(site, name, binding);
             }
         }
         Ok(binding)
@@ -362,7 +385,7 @@ impl Checker<'_> {
         };
         self.references.borrow_mut().push(inspect::SourceReference {
             span,
-            spelling: Some(name.to_owned()),
+            kind: inspect::ReferenceKind::Named(name.to_owned()),
             target,
         });
     }
@@ -371,7 +394,7 @@ impl Checker<'_> {
         if let Some(target) = inspect::SourceTarget::call(call) {
             self.references.borrow_mut().push(inspect::SourceReference {
                 span,
-                spelling: None,
+                kind: inspect::ReferenceKind::Call,
                 target,
             });
         }
@@ -386,7 +409,7 @@ impl Checker<'_> {
     ) {
         self.references.borrow_mut().push(inspect::SourceReference {
             span,
-            spelling: Some(name.to_owned()),
+            kind: inspect::ReferenceKind::Named(name.to_owned()),
             target: inspect::SourceTarget::EnumVariant(id, index),
         });
     }
@@ -400,7 +423,7 @@ impl Checker<'_> {
     ) {
         self.references.borrow_mut().push(inspect::SourceReference {
             span,
-            spelling: Some(name.to_owned()),
+            kind: inspect::ReferenceKind::Named(name.to_owned()),
             target: inspect::SourceTarget::StructField(id, index),
         });
     }
@@ -408,7 +431,7 @@ impl Checker<'_> {
     pub(in crate::checked) fn note_region(&self, span: Span, name: &str, region: RegionId) {
         self.references.borrow_mut().push(inspect::SourceReference {
             span,
-            spelling: Some(name.to_owned()),
+            kind: inspect::ReferenceKind::Named(name.to_owned()),
             target: inspect::SourceTarget::Region(region),
         });
     }
@@ -615,13 +638,15 @@ impl Checker<'_> {
     }
 }
 
-pub(in crate::checked) fn path(expr: &ast::Expr) -> Vec<&str> {
+/// Keep the whole path for lookup and diagnostics, but record each use at
+/// its own segment. In `work.work()` the first token names the module.
+pub(in crate::checked) fn path(expr: &ast::Expr) -> Vec<(&str, Span)> {
     match &expr.kind {
-        ExprKind::Name(name) => vec![name],
+        ExprKind::Name(name) => vec![(name, expr.span)],
         ExprKind::Field(base, name) => {
             let mut path = path(base);
             if !path.is_empty() {
-                path.push(name);
+                path.push((name, expr.member_span()));
             }
             path
         }

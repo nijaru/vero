@@ -855,6 +855,9 @@ fn produce(mut c: Counter) -> int {
     success(vero(&app, &["check"]));
 }
 
+#[path = "incremental_lsp/calls.rs"]
+mod calls;
+
 #[path = "incremental_lsp/project.rs"]
 mod project;
 

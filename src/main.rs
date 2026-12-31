@@ -156,7 +156,7 @@ struct Inspect {
     /// Emit structured JSON.
     #[usage(long, conflicts("--api"))]
     json: bool,
-    /// Emit a versioned public interface.
+    /// Emit the versioned public interface as indented JSON.
     #[usage(long)]
     api: bool,
     /// Render only the public interface as readable text.

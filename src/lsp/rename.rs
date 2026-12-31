@@ -297,7 +297,7 @@ fn occurrences(
             continue;
         }
         let source = sources.try_get(reference.span.file)?;
-        let spelling = reference.spelling.as_deref().or_else(|| {
+        let spelling = reference.spelling().or_else(|| {
             source
                 .text
                 .get(reference.span.start as usize..reference.span.end as usize)

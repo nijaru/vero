@@ -396,6 +396,20 @@ pub struct Expr {
     pub kind: ExprKind,
 }
 
+impl Expr {
+    /// The member token rather than the qualified path. Synthesized paths
+    /// can have a single source span shared by every segment.
+    pub(crate) fn member_span(&self) -> Span {
+        match &self.kind {
+            ExprKind::Field(base, name) if base.span.end < self.span.end => Span {
+                start: self.span.end - name.len() as u32,
+                ..self.span
+            },
+            _ => self.span,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum ExprKind {
     /// Zero-width hole in a discarded declaration, never a checked value.

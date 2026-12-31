@@ -664,26 +664,29 @@ impl Body<'_, '_> {
     }
 
     fn lookup(&self, expr: &ast::Expr) -> Result<Option<Binding>> {
-        let parts = path(expr);
-        if parts
-            .first()
-            .is_some_and(|name| self.find_local(name).is_some())
-        {
-            return Ok(None);
-        }
-        self.checker.lookup(expr.span, parts.into_iter())
+        self.checker
+            .lookup_segments(expr.span, self.global_path(expr).into_iter())
     }
 
     fn lookup_decl(&self, expr: &ast::Expr) -> Result<Option<Declaration>> {
+        let parts = self.global_path(expr);
+        let unqualified = match parts.as_slice() {
+            [(name, _)] => Some(*name),
+            _ => None,
+        };
+        let binding = self.checker.lookup_segments(expr.span, parts.into_iter())?;
+        Ok(self.checker.resolve_binding(binding.as_ref(), unqualified))
+    }
+
+    fn global_path<'a>(&self, expr: &'a ast::Expr) -> Vec<(&'a str, Span)> {
         let parts = path(expr);
-        if parts.is_empty()
-            || parts
-                .first()
-                .is_some_and(|name| self.find_local(name).is_some())
+        if parts
+            .first()
+            .is_some_and(|(name, _)| self.find_local(name).is_some())
         {
-            return Ok(None);
+            return Vec::new();
         }
-        self.checker.lookup_decl(expr.span, &parts)
+        parts
     }
 
     fn node(&mut self, span: Span, ty: Type, kind: C) -> CheckedExpr {

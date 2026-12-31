@@ -684,6 +684,51 @@ pub portable fn wrap(a: u32, b: u32) -> u32 { return A.step(a, b) }
 }
 
 #[test]
+fn review_recovered_read_without_signature_or_path_noise() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let original =
+        "import std.fs\npub fn size() -> int { return 25 }\npub fn limit() -> int { return 50 }\n";
+    let edited = original.replace(
+        "return 25",
+        "let data = fs.read(\"page\", 64) catch _ => return 25; return data.len()",
+    );
+    let inspect = |text: &str| {
+        write(root, "main.vro", text);
+        success(root, &["check", "main.vro"]);
+        let inspect = |flag| {
+            let warm = success(root, &["inspect", "main.vro", flag]);
+            assert_eq!(
+                warm,
+                success(root, &["inspect", "main.vro", flag, "--no-cache"])
+            );
+            String::from_utf8(warm).unwrap()
+        };
+        (inspect("--api"), inspect("--public"))
+    };
+    let before = inspect(original);
+    let after = inspect(&edited);
+    let mut expected: Value = serde_json::from_str(&before.0).unwrap();
+    let size = expected["declarations"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|d| d["name"] == "size")
+        .unwrap();
+    assert_eq!(size["may_suspend"], false);
+    size["may_suspend"] = true.into();
+    assert_eq!(after.0, format!("{expected:#}\n"));
+    assert_eq!(
+        after.1,
+        before
+            .1
+            .replace("size() -> int", "size() -> int [may suspend]")
+    );
+    assert_eq!(after, inspect(&edited.replace("page", "other")));
+    assert_eq!(before, inspect(original));
+}
+
+#[test]
 fn recovering_a_whole_file_read_still_invalidates_drop() {
     let dep = r#"import std.fs
 fn load() -> int { return 25 }

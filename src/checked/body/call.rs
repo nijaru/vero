@@ -756,13 +756,7 @@ impl Body<'_, '_> {
     }
 
     fn note_callee(&self, callee: &ast::Expr, kind: &C) {
-        let span = match &callee.kind {
-            E::Field(_, name) => Span {
-                start: callee.span.end - name.len() as u32,
-                ..callee.span
-            },
-            _ => callee.span,
-        };
+        let span = callee.member_span();
         match kind {
             C::Call(call, _) => self.checker.note_call(span, call),
             C::WithProjection { accessor, .. } => self

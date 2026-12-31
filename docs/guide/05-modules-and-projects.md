@@ -96,10 +96,31 @@ total in decimal and hexadecimal:
 
 ## Change a public signature
 
+Before editing, open `src/stats/lib.vro` and ask your editor for incoming
+calls to `total`. You should see `main` and both tests without opening
+their files. Find References also includes the re-export.
+
+Save the checked interface of the module you're changing:
+
+```sh
+vero inspect --api src/stats > before.json
+```
+
 Run `vero check --timings` twice without editing. Look for
 `check_cache_hit=true` on the warm run. Now let callers supply a starting
 balance. In `src/stats/lib.vro`, change the parameter list to
 `(samples: [int], initial: int)` and start with `var sum = initial`.
+
+Compare the same module in the same checkout. The package identity
+includes its path, so moving the checkout adds noise.
+
+```sh
+vero inspect --api src/stats > after.json && diff -u before.json after.json
+```
+
+Look for the new parameter and the changed signature. The diff can also
+show facts such as `may_suspend` that change without a signature edit.
+An unchanged interface doesn't guarantee unchanged behavior.
 
 Run `vero check --message-format json`. On stderr, `V1010` reports
 `missing required argument initial`. Follow `primary` to the call in

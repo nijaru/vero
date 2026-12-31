@@ -114,6 +114,13 @@ pub struct Package {
 }
 
 impl Package {
+    pub(crate) fn has_test_files(&self) -> bool {
+        self.modules
+            .values()
+            .flatten()
+            .any(|path| file_kind(path).0)
+    }
+
     pub fn module_identity(&self, module: &Path) -> String {
         if self.name.is_none() {
             return path_string(&self.id);

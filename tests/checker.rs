@@ -4527,7 +4527,14 @@ fn packet1d_audit_regressions() {
         put(tmp.path(), "src/helper/lib.vro", dep_broad);
         put(tmp.path(), "src/main.vro", main);
         let before = success(vero(tmp.path(), "inspect", &["src/helper", "--api"]));
-        assert!(before.contains("\"from\":[\"p\"]"), "{before}");
+        let api: Value = serde_json::from_str(&before).unwrap();
+        let payload = api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == "payload_of")
+            .unwrap();
+        assert_eq!(payload["from"], json!(["p"]), "{before}");
         let out = vero(tmp.path(), "check", &[]);
         assert!(
             !out.status.success(),
