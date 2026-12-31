@@ -454,6 +454,34 @@ pub struct ClosureShape {
 }
 
 impl ClosureShape {
+    // A function item adapted to a callback also has a ClosureShape.
+    pub(super) fn is_scoped_literal(&self, program: &CheckedProgram) -> bool {
+        !self.signature.owned
+            && program
+                .functions
+                .get(self.function.0)
+                .is_some_and(|f| f.closure.is_some())
+    }
+
+    /// A scoped literal can owe a pure invocation proof without changing
+    /// the type of its storage. Only use this for callback compatibility.
+    pub(crate) fn argument_signature(
+        &self,
+        program: &CheckedProgram,
+    ) -> std::borrow::Cow<'_, CallableSignature> {
+        let mut sig = std::borrow::Cow::Borrowed(&self.signature);
+        if !sig.effects.pure
+            && self.is_scoped_literal(program)
+            && matches!(
+                program.action_bounds.get(&self.function),
+                Some(super::ActionBound::Pure)
+            )
+        {
+            sig.to_mut().effects.pure = true;
+        }
+        sig
+    }
+
     fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
         Self {
             function: self.function,

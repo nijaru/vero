@@ -82,9 +82,13 @@ the designated argument slot. Names on supplied arguments do not change
 that slot. Restrictions apply to deferred work and implicit cleanup too.
 
 A parameter such as `score: pure (int) -> int` requires a pure invocation.
-A function supplied by name must declare `pure fn`. An inline closure is
-checked against the required promise, including its private callees.
-A pure callback can supply an unrestricted slot, but not the reverse.
+A function supplied by name must declare `pure fn`. An inline closure
+and a scoped closure literal passed by its local name receive the same
+purity check, including their captures and private callees. For example,
+`let add = |x: int| x + offset` can supply `score` with a read capture.
+The binding must type-check on its own: the call cannot infer `x` for it.
+A pure callback can supply an unrestricted slot. An unrestricted
+callback parameter cannot supply a pure slot.
 The promise says nothing about constructing or releasing the environment.
 
 **Current checked subset.** The checker accepts integer, floating-point,
@@ -105,9 +109,7 @@ operations, and drop of supported values. The checker rejects captured
 mutation or captured mutable views in `pure` closures, mutable
 parameters in `via` functions, unverified storage or cleanup, unsafe
 blocks, indirect dispatch other than the named callback or a checked
-pure callback, and forming closures inside restricted code. A local
-closure formed without a pure context does not acquire a purity
-guarantee from a later use.
+pure callback, and forming closures inside restricted code.
 
 ### Escape and call permissions
 

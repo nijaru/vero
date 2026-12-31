@@ -201,6 +201,45 @@ fn main() { exercise(true); exercise(false) }"#,
 }
 
 #[test]
+fn named_scoped_literals_prove_purity_only_when_required() {
+    let source = r#"fn apply[R](f: pure (int) -> R) -> R { return f(2) }
+fn ordinary(f: (int) -> int) -> int { return f(2) }
+fn exercise() {
+    let offset = 3
+    let add = |x: int| x + offset
+    let result = apply(add)
+    assert(result == 5 and ordinary(add) == result)
+    var total = 0
+    let count = |x: int| { total += x; return total }
+    assert(ordinary(count) == 2)
+}
+fn main() { exercise() }"#;
+    inspect_and_run(source, "exercise");
+    reject(
+        &source.replace("ordinary(count)", "apply(count)"),
+        "V1010",
+        "cannot mutate a captured place",
+    );
+    reject(
+        &source
+            .replace("let offset = 3", "var xs = [1, 2]; let s = mut xs[..]")
+            .replace("x + offset", "x + s.len()"),
+        "V1010",
+        "cannot capture mutable caller storage",
+    );
+    reject(
+        &source.replace("|x: int| x + offset", "|x| x + offset"),
+        "V1010",
+        "cannot infer the type of closure parameter",
+    );
+    reject(
+        "fn apply(f: pure (int) -> int) -> int { return f(2) }\nfn bad(f: (int) -> int) -> int { return apply(f) }",
+        "V1010",
+        "expected pure",
+    );
+}
+
+#[test]
 fn partial_callback_hints_preserve_named_function_purity() {
     let source = r#"pure fn inc(x: int) -> int { return x + 1 }
 pure fn dec(x: int) -> int { return x - 1 }

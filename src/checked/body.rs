@@ -541,7 +541,10 @@ impl Body<'_, '_> {
             return self.expect(span, actual, Some(&Type::Callable(want.clone())));
         }
         if let Some(Type::Callable(want)) = expected
-            && let Some(got) = self.callable_signature(actual)
+            && let Some(got) = match actual {
+                Type::Closure(shape) => Some(shape.argument_signature(self.program())),
+                _ => self.callable_signature(actual).map(std::borrow::Cow::Owned),
+            }
             && want
                 .map_types(|t| self.normalize(t))
                 .accepts(&got.map_types(|t| self.normalize(t)))

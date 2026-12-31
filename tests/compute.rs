@@ -562,7 +562,7 @@ fn main() -> ! compute.Error {
         vec[i] = (i + 1).round_to.[f32]()
     }
     let scale = 2.5f32
-    compute.for_each_chunk(mut vec[..], 12, |_base, mut chunk| {
+    let visit = |_base: int, mut chunk: [f32]| {
         var i = 0
         let vscale = Simd.[f32, 4].splat(scale)
         for i + 4 <= chunk.len() {
@@ -574,7 +574,8 @@ fn main() -> ! compute.Error {
             chunk[i] = chunk[i] * scale
             i += 1
         }
-    })
+    }
+    compute.for_each_chunk(mut vec[..], 12, visit)
     for i in 0..37 {
         assert(vec[i] == (i + 1).round_to.[f32]() * 2.5f32)
     }
@@ -636,6 +637,28 @@ fn main() {
     compute.fill(mut xs[..], |i| { hits += 1; return i })
 }"#,
             "pure",
+        ),
+        (
+            r#"import std.compute
+fn main() {
+    var xs: Array[int, 4] = [0; 4]
+    let visit = |base: int, mut chunk: [int]| {
+        print(base) catch _ => {}
+        chunk[0] = base
+    }
+    compute.for_each_chunk(mut xs[..], 2, visit)
+}"#,
+            "pure contract",
+        ),
+        (
+            r#"import std.compute
+fn main() {
+    var xs: Array[int, 4] = [0; 4]
+    var hits = 0
+    let visit = |base: int, mut chunk: [int]| { hits += 1; chunk[0] = base }
+    compute.for_each_chunk(mut xs[..], 2, visit)
+}"#,
+            "does not implement Share",
         ),
         (
             r#"import std.compute

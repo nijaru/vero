@@ -181,7 +181,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             (Type::MutSpan(a), Type::Span(b)) => a == b,
             (source, Type::Callable(sig)) if !P::IS_SPECIALIZED => {
                 let actual = match source {
-                    Type::Closure(shape) => &shape.signature,
+                    Type::Closure(shape) => &*shape.argument_signature(self.env.program()),
                     Type::FnPointer(ptr) => &crate::checked::CallableSignature {
                         owned: true,
                         ..(**ptr).clone()
