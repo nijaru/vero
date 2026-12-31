@@ -334,6 +334,7 @@ impl Facts<'_> {
             Unary(op, child) => digest(&(format!("{op:?}"), expr(child))),
             Binary(op, lhs, rhs) => digest(&(format!("{op:?}"), expr(lhs), expr(rhs))),
             Convert(child) => digest(&("convert", expr(child))),
+            Exact(child) => digest(&("exact", expr(child))),
             If(cond, yes, no) => digest(&("if", expr(cond), expr(yes), expr(no))),
             Call(id, args, operands) => digest(&(
                 self.operation(LendingOperation::Function(*id)),

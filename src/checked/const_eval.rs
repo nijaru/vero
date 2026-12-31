@@ -190,16 +190,8 @@ fn convert_exact(value: Constant, ty: &Type, span: Span) -> Result<Constant> {
                 Err(failure(span, "constant conversion is not exact"))
             }
         }
-        (Constant::Float(f), Type::F32) => {
-            let narrowed = f as f32;
-            if !f.is_nan() && (narrowed as f64) == f {
-                Ok(Constant::Float(narrowed as f64))
-            } else {
-                Err(failure(span, "constant conversion is not exact"))
-            }
-        }
-        (Constant::Float(f), Type::F64) => {
-            if !f.is_nan() {
+        (Constant::Float(f), Type::F32 | Type::F64) => {
+            if f.is_finite() && (*ty == Type::F64 || (f as f32) as f64 == f) {
                 Ok(Constant::Float(f))
             } else {
                 Err(failure(span, "constant conversion is not exact"))
@@ -327,6 +319,7 @@ impl Eval<'_> {
                 }
             }
             Convert(e) => convert(self.term(e, args)?, &expr.ty, span)?,
+            Exact(e) => convert_exact(self.term(e, args)?, &expr.ty, span)?,
             If(c, a, b) => {
                 let cond = boolean(Some(self.term(c, args)?), span)?;
                 self.term(if cond { a } else { b }, args)?

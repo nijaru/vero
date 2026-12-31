@@ -288,17 +288,20 @@ impl FnEmitter<'_, '_> {
                 (f.icmp(bb, "eq", &back, &v), y)
             }
             (true, true) => {
+                let finite = self.fpclass(bb, x, MathOp::IsFinite);
                 if src == dst {
-                    return (f.fcmp(bb, "oeq", x, x), x.clone());
+                    return (finite, x.clone());
                 }
                 let (a, b) = if *src == Type::F32 {
                     ("fpext", "fptrunc")
                 } else {
                     ("fptrunc", "fpext")
                 };
+                let f = &mut self.func;
                 let y = f.cast(bb, a, x, to);
                 let back = f.cast(bb, b, &y, x.ty.clone());
-                (f.fcmp(bb, "oeq", &back, x), y)
+                let equal = f.fcmp(bb, "oeq", &back, x);
+                (f.binop(bb, "and", &finite, &equal), y)
             }
             (true, false) => {
                 let literal = |n: i128| {
@@ -325,6 +328,21 @@ impl FnEmitter<'_, '_> {
                 (valid, self.func.cast(bb, cast, &safe, to))
             }
         }
+    }
+
+    fn fpclass(&mut self, bb: usize, x: &LlvmVal, op: MathOp) -> LlvmVal {
+        let mask = match op {
+            MathOp::IsNan => 0x003,
+            MathOp::IsInfinite => 0x204,
+            MathOp::IsFinite => 0x1f8,
+            _ => unreachable!(),
+        };
+        self.intrinsic(
+            bb,
+            "is.fpclass",
+            &[x.clone(), LlvmVal::int(32, mask)],
+            LlvmType::I1,
+        )
     }
 
     fn math(
@@ -356,19 +374,7 @@ impl FnEmitter<'_, '_> {
                 let negative = self.func.icmp(*cur, "slt", a, &zero);
                 return self.func.select(*cur, &negative, &neg, a);
             }
-            IsNan | IsInfinite | IsFinite => {
-                let mask = match op {
-                    IsNan => 0x003,
-                    IsInfinite => 0x204,
-                    _ => 0x1f8,
-                };
-                return self.intrinsic(
-                    *cur,
-                    "is.fpclass",
-                    &[a.clone(), LlvmVal::int(32, mask)],
-                    LlvmType::I1,
-                );
-            }
+            IsNan | IsInfinite | IsFinite => return self.fpclass(*cur, a, op),
             Abs => "fabs",
             Sqrt => "sqrt",
             Floor => "floor",

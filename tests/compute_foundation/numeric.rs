@@ -68,10 +68,19 @@ fn events(output: Output, code: i32) -> Vec<Value> {
 
 /// Run a silent-success `main` program through the real executable route.
 fn run_main(body: &str) {
+    run_program(&format!("fn main() {{\n{body}\n}}\n"), &["2"]);
+}
+
+fn run_program(source: &str, levels: &[&str]) {
     let directory = temp();
     let root = directory.path();
-    write(root, "numeric.vro", &format!("fn main() {{\n{body}\n}}\n"));
-    silent_success(output(&mut vero(root, &["run", "numeric.vro"])));
+    write(root, "numeric.vro", source);
+    for opt in levels {
+        silent_success(output(&mut vero(
+            root,
+            &["run", "--opt", opt, "numeric.vro"],
+        )));
+    }
 }
 
 #[test]
@@ -136,37 +145,36 @@ fn float_exact_requires_exactness() {
         .Ok(v) => assert(v == 9007199254740992.0),
         .Err(_) => assert(false),
     }
-    let g = f64.from_bits(9221120237041090560u64).exact.[f32]()
-    match g {
-        .Ok(_) => assert(false),
-        .Err(_) => {},
-    }
-    let h = f64.from_bits(9218868437227405312u64).exact.[f64]()
-    match h {
-        .Ok(v) => assert(v.to_bits() == 9218868437227405312),
-        .Err(_) => assert(false),
-    }
-    let i = 1e300.exact.[f32]()
-    match i {
-        .Ok(_) => assert(false),
-        .Err(_) => {},
-    }
-    let j = 1e300.round_to.[f32]().exact.[f32]()
-    match j {
-        .Ok(v) => assert(v.to_bits() == 2139095040),
-        .Err(_) => assert(false),
-    }
-    let k = (-0.0f64).exact.[f64]()
-    match k {
-        .Ok(v) => assert(v.to_bits() == 9223372036854775808),
-        .Err(_) => assert(false),
-    }
-    let l = f64.from_bits(3936146074321813504u64).exact.[f64]()
-    match l {
-        .Ok(v) => assert(v.to_bits() == 3936146074321813504),
-        .Err(_) => assert(false),
-    }
+    assert(1e300.exact.[f32]().is_err())
+    assert(1e300.round_to.[f32]().exact.[f32]().is_err())
+    assert((-0.0f64).exact.[f64]().or_trap().to_bits() == 0x8000000000000000u64)
+    let tiny = f64.from_bits(3936146074321813504u64)
+    assert(tiny.exact.[f64]().or_trap().to_bits() == tiny.to_bits())
 "#,
+    );
+}
+
+#[test]
+fn float_exact_requires_every_lane_to_be_finite() {
+    run_program(
+        r#"
+import std.simd.Simd
+fn reject(x: f64) {
+    assert(x.exact.[f64]().is_err())
+    assert(x.exact.[f32]().is_err())
+    assert(x.round_to.[f32]().exact.[f64]().is_err())
+    assert(Simd.from([0.5, x, 1.0]).exact.[f32]().is_err())
+}
+fn main() {
+    let inf = f64.from_bits(0x7ff0000000000000u64)
+    reject(inf)
+    reject(-inf)
+    reject(f64.from_bits(0x7ff8000000000000u64))
+    let lanes = Simd.from([0.5f64, -0.0, 1.0]).exact.[f32]().or_trap().to_array()
+    assert(lanes[0] == 0.5f32 and lanes[1].to_bits() == 0x80000000u32)
+}
+"#,
+        &["0", "3"],
     );
 }
 
@@ -410,6 +418,30 @@ fn main() {
 "#,
     );
     silent_success(output(&mut vero(root, &["run", src.to_str().unwrap()])));
+}
+
+#[test]
+fn exact_const_conversions_never_fall_back_to_rounding() {
+    let directory = temp();
+    let root = directory.path();
+    for source in [
+        "const X = 1e300.round_to.[f32]().exact.[f64]().or_trap()\nfn main() {}",
+        "fn flag[const B: bool]() {}\nfn main() { flag.[const 0.1.exact.[f32]().or_trap() > 0.0]() }",
+    ] {
+        write(root, "exact.vro", source);
+        let out = output(&mut vero(root, &["check", "exact.vro"]));
+        expect_code(&out, 1);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("constant conversion is not exact"),
+            "{stderr}"
+        );
+    }
+    run_program(
+        r#"fn pick[const N: int]() -> int { return N }
+fn main() { assert(pick.[const 1.0.exact.[int]().or_trap()]() == 1) }"#,
+        &["2"],
+    );
 }
 
 #[test]

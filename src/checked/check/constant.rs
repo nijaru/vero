@@ -307,7 +307,7 @@ pub(in crate::checked) fn expression_term(
         C::ConstValue(e) => return Ok((**e).clone()),
         C::Unary(op, e) => T::Unary(*op, child(e)?),
         C::Binary(op, a, b) => T::Binary(*op, child(a)?, child(b)?),
-        C::Catch(..) if super::super::const_eval::exact_trap_operand(expr).is_some() => T::Convert(
+        C::Catch(..) if super::super::const_eval::exact_trap_operand(expr).is_some() => T::Exact(
             child(super::super::const_eval::exact_trap_operand(expr).unwrap())?,
         ),
         C::Call(

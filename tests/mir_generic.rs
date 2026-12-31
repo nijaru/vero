@@ -1128,6 +1128,28 @@ fn main() {
 }
 
 #[test]
+fn symbolic_exact_conversion_is_checked_after_substitution() {
+    let src = r#"fn flag[const B: bool]() -> bool { return B }
+fn positive[const N: int]() -> bool {
+    return flag.[const N.exact.[f32]().or_trap() > 0.0]()
+}
+fn main() { assert(positive.[16777217]()) }"#;
+    let p = stage1::check(src).0;
+    let err = vero::lower::specialize(&p).err().unwrap();
+    assert_eq!(err.code, "V1010");
+    assert!(
+        err.message.contains("constant conversion is not exact"),
+        "{err:?}"
+    );
+    for valid in [
+        src.replace("16777217", "16777216"),
+        src.replace("exact.[f32]().or_trap()", "round_to.[f32]()"),
+    ] {
+        vero::lower::specialize(&stage1::check(&valid).0).unwrap();
+    }
+}
+
+#[test]
 fn symbolic_repeat_error_only_on_selected_path() {
     let src = "fn size[const N: int]() -> int { let items = [0; N - 2]; return items.len() }\nfn main() { let _ = size.[1]() }";
     let p = stage1::check(src).0;

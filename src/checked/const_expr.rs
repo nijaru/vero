@@ -20,6 +20,7 @@ pub enum ConstExprKind {
     Unary(UnaryOp, Box<ConstExpr>),
     Binary(BinaryOp, Box<ConstExpr>, Box<ConstExpr>),
     Convert(Box<ConstExpr>),
+    Exact(Box<ConstExpr>),
     If(Box<ConstExpr>, Box<ConstExpr>, Box<ConstExpr>),
     Call(FnId, Vec<Type>, Vec<(usize, ConstExpr)>),
 }
@@ -68,7 +69,7 @@ impl ConstExpr {
             // to prove the entire expression, not a range for W itself.
             _ if declared_width => (1, 64),
             Call(id, _, _) if *id == program.builtins.simd_preferred_width => (1, 64),
-            Convert(inner) => {
+            Convert(inner) | Exact(inner) => {
                 let (a, b) = child(inner)?;
                 checked(a, b)?
             }
@@ -170,6 +171,7 @@ impl ConstExpr {
             Unary(op, e) => Unary(*op, child(&mut map, e)),
             Binary(op, a, b) => Binary(*op, child(&mut map, a), child(&mut map, b)),
             Convert(e) => Convert(child(&mut map, e)),
+            Exact(e) => Exact(child(&mut map, e)),
             If(c, a, b) => If(child(&mut map, c), child(&mut map, a), child(&mut map, b)),
             Call(id, types, operands) => {
                 let types = types.iter().map(&mut map).collect();
@@ -220,6 +222,11 @@ impl ConstExpr {
             ),
             Binary(op, a, b) => format!("({} {} {})", name(a), spelling(*op), name(b)),
             Convert(e) => format!("{}.from({})", self.ty.display_in(program, env), name(e)),
+            Exact(e) => format!(
+                "{}.exact.[{}]().or_trap()",
+                name(e),
+                self.ty.display_in(program, env)
+            ),
             If(c, a, b) => format!("if {} {{ {} }} else {{ {} }}", name(c), name(a), name(b)),
             Call(id, args, operands) => {
                 let generic = if args.is_empty() {
