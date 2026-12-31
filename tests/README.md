@@ -26,10 +26,13 @@ With `cargo-fuzz` installed, run from the repository root:
 mkdir -p fuzz/corpus/frontend
 cp examples/{views,readings}.vro fuzz/corpus/frontend/
 cp examples/interpreter/src/parser/lib.vro fuzz/corpus/frontend/parser.vro
-cargo fuzz run --dev --sanitizer none frontend -- -runs=20000 -max_len=1024 -seed=42
+cargo +nightly fuzz run --target "$(rustc +nightly -vV | awk '/^host:/ {print $2}')" \
+  --dev --sanitizer none frontend -- -runs=20000 -max_len=1024 -seed=42
 ```
 
-The corpus evolves between runs. Replay a saved input by passing its
+The explicit host target keeps an x86-64 build of cargo-fuzz from selecting
+the wrong architecture on Apple Silicon. The corpus evolves between runs.
+Replay a saved input by passing its
 path after `frontend` instead of the run options. Minimize disagreements
 and add them to the owning regression suite. The quick gate needs neither
 cargo-fuzz nor a corpus. This command does not test native code or run
@@ -149,7 +152,10 @@ compatibility mode, even for the current checkout.
 and again at `--opt 2` after formatting. A Rust oracle checks the computed
 sum and complete output trace, including cleanup order. Each run must exit
 successfully with empty stderr. The suite also checks formatter idempotence
-and diagnostic classes, codes and spans for malformed input.
+and diagnostic classes, codes and spans for malformed input. A separate
+traversal oracle checks all four optimization levels: a fallible callback
+selects each exit at each position, and the trace distinguishes visited,
+unvisited and returned owners.
 
 `--sanitizers` runs the ownership, collection, concurrency, network, FFI and
 standard library suites listed in [verify.py](../scripts/verify.py). It sets

@@ -377,6 +377,102 @@ fn main() {
 }
 
 #[test]
+fn nested_traversal_protects_the_selected_owner_and_snapshots_the_counter() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let source = r#"import std.sync.{Arc, Atomic}
+
+struct Token { id: int, label: Text, log: Arc[Atomic[int]] }
+fn mark(log: Arc[Atomic[int]], digit: int) {
+    with events = log.inspect() { events.store(events.load() * 10 + digit) }
+}
+impl Drop for Token {
+    fn drop(mut self) { mark(self.log, self.id) }
+}
+fn choose[T: Storable](take source: List[T], visit: (T) -> Result[int, int], mark: (int) -> void) -> (T, int)? ! int {
+    var at = 0
+    defer mark(8)
+    'scan: for item in take source {
+        at += 1
+        defer mark(6)
+        for _ in [1] {
+            defer { mark(7); at += 10 }
+            let code = visit(item)?
+            if code == 0 { continue 'scan }
+            if code == 1 { break 'scan }
+            if code == 2 { return Some((item, at)) }
+            if code == 3 { fail 33 }
+        }
+    }
+    return None
+}
+fn main() {
+    for stop in 1..5 {
+        for op in 0..6 {
+            let log = Arc.new(Atomic.new(0))?
+            var items = List.[Token].new()
+            for id in 1..4 {
+                items.push(Token { id, label: text(f"n{id}")?, log: log.share() })?
+            }
+            var seen = 0
+            let outcome = choose(take items, |item: Token| -> int ! int {
+                seen = seen * 10 + item.id
+                if item.id != stop { return 0 }
+                if op == 4 { fail 44 }
+                return op
+            }, |digit| mark(log, digit))
+            match take outcome {
+                Ok(Some((token, at))) => { print(token.label.str(), at)?; mark(log, 9) },
+                Ok(None) => print("none")?,
+                Err(e) => print(e)?
+            }
+            with events = log.inspect() { print(stop, op, seen, events.load())? }
+        }
+    }
+}
+"#;
+    fs::write(root.join("main.vro"), source).unwrap();
+
+    // Simulate the two loop scopes, including the suffix still owned by the
+    // list. A returned token is used (9) and destroyed only after dispatch.
+    let mut expected = String::new();
+    for stop in 1..=4 {
+        for op in 0..6 {
+            let exits = stop <= 3 && (1..=4).contains(&op);
+            let visited = if exits { stop } else { 3 };
+            let selected = exits && op == 2;
+            let result = match op {
+                2 if selected => format!("n{stop} {}", 1 + 11 * (stop - 1)),
+                3 | 4 if exits => (op * 11).to_string(),
+                _ => "none".into(),
+            };
+            let mut events = String::new();
+            let mut seen = 0;
+            for id in 1..=visited {
+                seen = seen * 10 + id;
+                events.push_str("76");
+                if !selected || id != stop {
+                    events.push_str(&id.to_string());
+                }
+            }
+            for id in (visited + 1..=3).rev() {
+                events.push_str(&id.to_string());
+            }
+            events.push('8');
+            if selected {
+                events.push_str(&format!("9{stop}"));
+            }
+            expected.push_str(&format!("{result}\n{stop} {op} {seen} {events}\n"));
+        }
+    }
+    for opt in ["0", "1", "2", "3"] {
+        let out = vero(root, &["run", "main.vro", "--opt", opt], 0);
+        assert!(out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "opt={opt}");
+    }
+}
+
+#[test]
 fn malformed_programs_report_source_errors_without_panicking() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     for (source, code, token) in [
