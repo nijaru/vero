@@ -382,30 +382,58 @@ fn consuming_traversal_destroys_each_owner_once() {
     fs::write(
         root.join("main.vro"),
         r#"
-@derive(Equal, Hash)
-struct Key { id: int }
-impl Drop for Key {
-    fn drop(mut self) { print("key", self.id) catch _ => assert(false) }
+import std.collections.Hasher
+import std.sync.{Arc, Mutex}
+fn note(log: Arc[Mutex[TextBuilder]], msg: Str) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(msg, to: mut out) catch _ => assert(false) }
+        }
+    }
 }
-struct Value { id: int }
+fn note_pair(log: Arc[Mutex[TextBuilder]], label: Str, id: int) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(label, id, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+struct Key { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return self.id == other.id } }
+impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { self.id.hash(mut h) } }
+impl Drop for Key {
+    fn drop(mut self) { note_pair(self.log, "key", self.id) }
+}
+struct Value { id: int, log: Arc[Mutex[TextBuilder]] }
 impl Drop for Value {
-    fn drop(mut self) { print("value", self.id) catch _ => assert(false) }
+    fn drop(mut self) { note_pair(self.log, "value", self.id) }
 }
 fn main() {
-    var set = Set.[Key].new()
-    set.insert(Key { id: 1 })?
-    set.insert(Key { id: 2 })?
-    for key in set { assert(key.id >= 1) }
-    print("consume set") catch _ => assert(false)
-    for key in take set { assert(key.id >= 1); break }
-    print("set drained") catch _ => assert(false)
-    var map = Map.[Key, Value].new()
-    map.insert(Key { id: 3 }, Value { id: 3 })?
-    map.insert(Key { id: 4 }, Value { id: 4 })?
-    for (key, value) in map { assert(key.id == value.id) }
-    print("consume map") catch _ => assert(false)
-    for (key, value) in take map { assert(key.id == value.id); break }
-    print("map drained") catch _ => assert(false)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        var set = Set.[Key].new()
+        set.insert(Key { id: 1, log: log.share() })?
+        set.insert(Key { id: 2, log: log.share() })?
+        for key in set { assert(key.id >= 1) }
+        note(log, "consume set")
+        for key in take set { assert(key.id >= 1); break }
+        note(log, "set drained")
+        var map = Map.[Key, Value].new()
+        map.insert(Key { id: 3, log: log.share() }, Value { id: 3, log: log.share() })?
+        map.insert(Key { id: 4, log: log.share() }, Value { id: 4, log: log.share() })?
+        for (key, value) in map { assert(key.id == value.id) }
+        note(log, "consume map")
+        for (key, value) in take map { assert(key.id == value.id); break }
+        note(log, "map drained")
+    }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )

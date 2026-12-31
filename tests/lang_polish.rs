@@ -40,15 +40,42 @@ fn reject(source: &str, reason: &str) {
 fn discarded_parameters_keep_argument_order_and_ownership_but_bind_no_name() {
     let dir = project(
         r#"
-struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn make(id: int) -> Token { print(id) catch _ => assert(false); return Token { id } }
-fn consume(take _: Token, take _: Token) { print(0) catch _ => assert(false) }
+import std.sync.{Arc, Mutex}
+struct Token { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn log_int(log: Arc[Mutex[TextBuilder]], n: int) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(n, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+fn make(log: Arc[Mutex[TextBuilder]], id: int) -> Token { log_int(log, id); return Token { id, log: log.share() } }
+fn consume(log: Arc[Mutex[TextBuilder]], take _: Token, take _: Token) { log_int(log, 0) }
 fn apply(f: (_: int, _: int) -> int) -> int { return f(1, 2) }
 fn main() {
-    let _count = 3
-    assert(apply(|_, _| _count) == 3)
-    consume(make(1), make(2))
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let _count = 3
+        assert(apply(|_, _| _count) == 3)
+        consume(log, make(log, 1), make(log, 2))
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );
@@ -243,31 +270,62 @@ fn step(mut input: Numbers, keep: (int) -> bool) -> Result[int?, int] {
 
 #[test]
 fn stream_adapters_drop_moved_fresh_and_unvisited_sources_once() {
-    let source = [
-        CURSOR,
-        r#"
-impl Drop for Numbers { fn drop(mut self) { print(self.next) catch _ => assert(false) } }
+    let source = r#"
+import std.sync.{Arc, Mutex}
+struct Numbers { next: int, log: Arc[Mutex[TextBuilder]] }
+impl Cursor[Result[int, int]] for Numbers {
+    fn next(mut self) -> Result[int, int]? {
+        if self.next == 5 { return Some(Err(77)) }
+        let n = self.next
+        self.next += 1
+        return Some(Ok(n))
+    }
+}
+fn step(mut input: Numbers, keep: (int) -> bool) -> Result[int?, int] {
+    for item in mut input {
+        let n = item catch e => return Err(e)
+        if keep(n) { return Ok(Some(n * 2)) }
+    }
+    return Ok(None)
+}
+impl Drop for Numbers {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.next, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 struct Filter { source: Numbers }
 impl Cursor[int] for Filter {
     fn next(mut self) -> int? { return step(mut self.source, |n| n > 0) catch _ => trap() }
 }
 fn main() {
-    let cursor = Numbers { next: 0 }
-    var taken = Filter { source: take cursor }
-    let Some(2) = taken.next() else { assert(false); return }
-    drop(take taken)
-    var matched = false
-    for item in (Numbers { next: 0 }) {
-        let n = item?
-        if n + 1 == 4 { matched = true; break }
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let cursor = Numbers { next: 0, log: log.share() }
+        var taken = Filter { source: take cursor }
+        let Some(2) = taken.next() else { assert(false); return }
+        drop(take taken)
+        var matched = false
+        for item in (Numbers { next: 0, log: log.share() }) {
+            let n = item?
+            if n + 1 == 4 { matched = true; break }
+        }
+        assert(matched)
+        let unused = Filter { source: Numbers { next: 0, log: log.share() } }
     }
-    assert(matched)
-    let unused = Filter { source: Numbers { next: 0 } }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
-"#,
-    ]
-    .concat();
-    let out = vero(&project(&source), "run");
+"#;
+    let out = vero(&project(source), "run");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"2\n4\n0\n");
     reject(

@@ -64,31 +64,50 @@ pub enum Entry[T: Storable] { Pair { first: T, second: T }, Single(T) }
         root.join("src/main.vro"),
         r#"
 import .model.Entry
-struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn item(id: int) -> Item { return Item { id } }
+import std.sync.{Arc, Mutex}
+struct Item { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item { return Item { id, log: log.share() } }
 fn stop() -> Item ! int { fail 7 }
-fn interrupted() -> void ! int {
+fn interrupted(log: Arc[Mutex[TextBuilder]]) -> void ! int {
     let entries = List.of(
-        Entry.Pair { first: item(4), second: item(5) },
-        .Pair { second: item(6), first: stop()? },
-        .Single(item(8)),
+        Entry.Pair { first: item(log, 4), second: item(log, 5) },
+        .Pair { second: item(log, 6), first: stop()? },
+        .Single(item(log, 8)),
     ) catch _ => fail 99
 }
 fn main() {
-    let entries = List.of(
-        Entry.Pair { second: item(2), first: item(1) },
-        .Single(item(3)),
-    )?
-    for entry in take entries {
-        match take entry {
-            .Pair { first, .. } => assert(first.id == 1),
-            .Single(value) => assert(value.id == 3),
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let entries = List.of(
+            Entry.Pair { second: item(log, 2), first: item(log, 1) },
+            .Single(item(log, 3)),
+        )?
+        for entry in take entries {
+            match take entry {
+                .Pair { first, .. } => assert(first.id == 1),
+                .Single(value) => assert(value.id == 3),
+            }
+        }
+        match interrupted(log) {
+            .Err(code) => assert(code == 7),
+            .Ok(_) => assert(false),
         }
     }
-    match interrupted() {
-        .Err(code) => assert(code == 7),
-        .Ok(_) => assert(false),
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
     }
 }
 "#,
@@ -138,23 +157,42 @@ fn variant_arguments_require_the_same_transfer_as_consuming_calls() {
     let dir = fixture();
     let root = dir.path();
     let program = r#"
+import std.sync.{Arc, Mutex}
 enum Problem[E] { Input(E), Pair(E, E) }
-struct Fault { id: int }
-impl Drop for Fault { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+struct Fault { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Fault {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 fn forward(take e: Fault) -> Fault { return e }
 fn wrap[E](take e: E) -> Problem[E] { return .Input(take e) }
 fn stop() -> Fault ! int { fail 7 }
-fn interrupted() -> ! int {
-    let e = Fault { id: 2 }
+fn interrupted(log: Arc[Mutex[TextBuilder]]) -> ! int {
+    let e = Fault { id: 2, log: log.share() }
     let pair = Problem.Pair(take e, stop()?)
 }
 fn main() {
-    let e = forward(Fault { id: 1 })
-    let wrapped = wrap(take e)
-    let code = 7
-    let copy = Problem.Input(code)
-    assert(code == 7)
-    assert(interrupted().is_err())
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let e = forward(Fault { id: 1, log: log.share() })
+        let wrapped = wrap(take e)
+        let code = 7
+        let copy = Problem.Input(code)
+        assert(code == 7)
+        assert(interrupted(log).is_err())
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#;
     source(root, program);
@@ -237,36 +275,55 @@ fn branch_context_flows_back_without_reordering_effects() {
 fn array_context_preserves_element_order_scope_and_ownership() {
     let dir = fixture();
     let root = dir.path();
-    let program = r#"struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+    let program = r#"import std.sync.{Arc, Mutex}
+struct Item { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 fn main() {
-    let empty = [None, Some(7)]
-    let full = [Some(7), None]
-    assert(empty[0] == full[1] and empty[1] == full[0])
-    var trace = 0
-    let byte: u8 = 7
-    let row = [
-        ({ trace = trace * 10 + 1; let flag = true; assert(flag); None }),
-        { trace = trace * 10 + 2; Some(0) },
-        { trace = trace * 10 + 3; Some(byte) },
-        { trace = trace * 10 + 4; None },
-    ]
-    assert(trace == 1234)
-    assert(row[0] == None and row[1] == Some(0u8))
-    assert(row[2] == Some(byte) and row[3] == None)
-    let deep = [Some(None), Some(Some(byte))]
-    assert(deep[1] == Some(Some(byte)))
-    let grid = [[None, None], [Some(0), None], [None, Some(byte)]]
-    let reversed = [[None, Some(byte)], [Some(0), None], [None, None]]
-    assert(grid[0][0] == reversed[2][0] and grid[2][1] == Some(byte))
-    assert(grid[1][0] == Some(0u8))
-    let cube = [[[None]], [[Some(7)]]]
-    assert(cube[1][0][0] == Some(7))
-    let typed: Array[int?, 2] = [None, None]
-    assert(typed[0] == None)
-    let item = Item { id: 7 }
-    let owned = [None, Some(take item)]
-    assert(owned.len() == 2)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let empty = [None, Some(7)]
+        let full = [Some(7), None]
+        assert(empty[0] == full[1] and empty[1] == full[0])
+        var trace = 0
+        let byte: u8 = 7
+        let row = [
+            ({ trace = trace * 10 + 1; let flag = true; assert(flag); None }),
+            { trace = trace * 10 + 2; Some(0) },
+            { trace = trace * 10 + 3; Some(byte) },
+            { trace = trace * 10 + 4; None },
+        ]
+        assert(trace == 1234)
+        assert(row[0] == None and row[1] == Some(0u8))
+        assert(row[2] == Some(byte) and row[3] == None)
+        let deep = [Some(None), Some(Some(byte))]
+        assert(deep[1] == Some(Some(byte)))
+        let grid = [[None, None], [Some(0), None], [None, Some(byte)]]
+        let reversed = [[None, Some(byte)], [Some(0), None], [None, None]]
+        assert(grid[0][0] == reversed[2][0] and grid[2][1] == Some(byte))
+        assert(grid[1][0] == Some(0u8))
+        let cube = [[[None]], [[Some(7)]]]
+        assert(cube[1][0][0] == Some(7))
+        let typed: Array[int?, 2] = [None, None]
+        assert(typed[0] == None)
+        let item = Item { id: 7, log: log.share() }
+        let owned = [None, Some(take item)]
+        assert(owned.len() == 2)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }"#;
     source(root, program);
     assert_eq!(success(vero(root, &["run", "main.vro"])), "7\n");
@@ -493,31 +550,61 @@ fn explicit_conversions_check_once_and_wrap_affine_errors() {
     source(
         root,
         r#"
-@derive(Debug)
-struct Detail { id: int }
-impl Drop for Detail { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+import std.sync.{Arc, Mutex}
+struct Detail { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Detail {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+impl Debug for Detail {
+    fn debug[S: TextSink](self, mut sink: S) -> void ! S.Error { self.id.debug(mut sink)? }
+}
 @derive(Debug)
 pub enum AppError[T] {
     Inner(T), Empty }
-fn parse() -> int ! Detail { fail Detail { id: 71 } }
+fn parse(log: Arc[Mutex[TextBuilder]]) -> int ! Detail { fail Detail { id: 71, log: log.share() } }
 fn success() -> int ! Detail { return 2 }
-fn run() -> int ! AppError[Detail] {
-    defer print("leaving") catch _ => assert(false)
-    return parse() catch e => fail .Inner(take e)
+fn run(log: Arc[Mutex[TextBuilder]]) -> int ! AppError[Detail] {
+    defer log_str(log, "leaving")
+    return parse(log) catch e => fail .Inner(take e)
 }
-fn explicit() -> Result[int, AppError[Detail]] { return Ok(parse() catch e => return Err(.Inner(take e))) }
+fn explicit(log: Arc[Mutex[TextBuilder]]) -> Result[int, AppError[Detail]] { return Ok(parse(log) catch e => return Err(.Inner(take e))) }
 fn declared[T](take source: Result[int, T]) -> int ! AppError[T] { return (take source) catch e => fail .Inner(take e) }
 fn main() {
-    let Err(.Inner(d)) = run() else { assert(false); return }
-    assert(d.id == 71)
-    drop(take d)
-    let Err(.Inner(explicit_detail)) = explicit() else { assert(false); return }
-    drop(take explicit_detail)
-    let Err(.Inner(n)) = declared.[int](Err(9)) else { assert(false); return }
-    assert(n == 9)
-    let cb = own || -> Result[int, AppError[Detail]] { return parse().map_err(AppError.[Detail].Inner) }
-    let Err(.Inner(callback_detail)) = cb() else { assert(false); return }
-    drop(take callback_detail)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let Err(.Inner(d)) = run(log) else { assert(false); return }
+        assert(d.id == 71)
+        drop(take d)
+        let Err(.Inner(explicit_detail)) = explicit(log) else { assert(false); return }
+        drop(take explicit_detail)
+        let Err(.Inner(n)) = declared.[int](Err(9)) else { assert(false); return }
+        assert(n == 9)
+        let cb_log = log.share()
+        let cb = own || -> Result[int, AppError[Detail]] { return parse(cb_log).map_err(AppError.[Detail].Inner) }
+        let Err(.Inner(callback_detail)) = cb() else { assert(false); return }
+        drop(take callback_detail)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 test "fallible header maps errors explicitly" -> ! AppError[Detail] {
     let n = success() catch e => fail .Inner(take e)
@@ -740,26 +827,52 @@ fn entry_or_insert_drops_only_unstored_owners_and_yields_the_slot() {
         r#"
 import std.collections.Hasher
 import std.ops.Hash
-struct Key { key: int, stamp: int }
+import std.sync.{Arc, Mutex}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+fn log_pair(log: Arc[Mutex[TextBuilder]], tag: Str, n: int) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(tag, n, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+struct Key { key: int, stamp: int, log: Arc[Mutex[TextBuilder]] }
 impl Equal for Key { fn eq(self, other: Self) -> bool { return self.key == other.key } }
 impl Hash for Key {
-    fn hash[H: Hasher](self, mut h: H) { print("hash", self.stamp) catch _ => assert(false); h.write(b"collision") }
+    fn hash[H: Hasher](self, mut h: H) { log_pair(self.log, "hash", self.stamp); h.write(b"collision") }
 }
-impl Drop for Key { fn drop(mut self) { print("key", self.stamp) catch _ => assert(false) } }
-struct Item { value: int }
-impl Drop for Item { fn drop(mut self) { print("value", self.value) catch _ => assert(false) } }
+impl Drop for Key { fn drop(mut self) { log_pair(self.log, "key", self.stamp) } }
+struct Item { value: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item { fn drop(mut self) { log_pair(self.log, "value", self.value) } }
 fn main() {
-    var map = Map.[Key, Item].new()
-    let first = Key { key: 1, stamp: 10 }
-    let original = Item { value: 100 }
-    with mut item = map.entry_or_insert(take first, take original) { item.value += 1 }?
-    print("inserted") catch _ => assert(false)
-    let duplicate = Key { key: 1, stamp: 20 }
-    let unused = Item { value: 200 }
-    with mut item = map.entry_or_insert(take duplicate, default: take unused) { item.value += 1 }?
-    assert(map.len() == 1)
-    print("updated") catch _ => assert(false)
-    drop(take map)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var map = Map.[Key, Item].new()
+        let first = Key { key: 1, stamp: 10, log: log.share() }
+        let original = Item { value: 100, log: log.share() }
+        with mut item = map.entry_or_insert(take first, take original) { item.value += 1 }?
+        log_str(log, "inserted")
+        let duplicate = Key { key: 1, stamp: 20, log: log.share() }
+        let unused = Item { value: 200, log: log.share() }
+        with mut item = map.entry_or_insert(take duplicate, default: take unused) { item.value += 1 }?
+        assert(map.len() == 1)
+        log_str(log, "updated")
+        drop(take map)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );
@@ -830,62 +943,89 @@ fn reorder_affine_elements_stably_and_copy_spans_into_lists() {
     source(
         root,
         r#"
+import std.sync.{Arc, Mutex}
 struct Cell { value: int }
-struct Item { key: int, id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+struct Item { key: int, id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
 fn compare(a: Item, b: Item) -> Ordering { return Order.cmp(a.key, b.key) }
 fn sort_generic[T: Order](mut span: [T]) -> ! AllocationError { span.sort()? }
 fn main() {
-    var table = Table.[Cell].new()
-    table.push(Cell { value: 5 })?
-    var rows = mut table.span()
-    rows.value[0] += 2
-    assert(table.value[0] == 7)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var table = Table.[Cell].new()
+        table.push(Cell { value: 5 })?
+        var rows = mut table.span()
+        rows.value[0] += 2
+        assert(table.value[0] == 7)
 
-    let bytes: List[u8] = List.from([1, 255])?
-    let repeated: List[u8] = List.filled(2, 255) catch _ => trap()
-    let spare: List[u8] = List.with_capacity(2)?
-    assert(bytes[1] == repeated[1] and spare.capacity() >= 2)
-    let sorted = List.from([1, 2, 3])?
-    assert(sorted.len() == 3 and sorted[2] == 3)
-    var nums = List.from([3, 1, 2])?
-    sort_generic(mut nums)?
-    assert(nums[0] == 1 and nums[2] == 3)
-    var copy = List.from(nums[..])?
-    copy.reverse()
-    assert(copy[0] == 3 and nums[0] == 1)
-    var small = [3, 2, 1]
-    small.reverse()
-    small.sort()?
-    small.sort(by: |a, b| Order.cmp(b, a))?
-    assert(small[0] == 3 and small[2] == 1)
-    var span = mut small[..]
-    span.reverse()
-    span.sort(by: |a, b| Order.cmp(a, b))?
-    assert(span[0] == 1 and span[2] == 3)
-    var empty = List.[int].from([])?
-    empty.sort()?
-    empty.sort_unstable()
-    var other = List.[int].new()
-    let Ok(()) = empty.append(mut other) else { assert(false); return }
-    empty.reverse()
-    assert(empty.is_empty())
+        let bytes: List[u8] = List.from([1, 255])?
+        let repeated: List[u8] = List.filled(2, 255) catch _ => trap()
+        let spare: List[u8] = List.with_capacity(2)?
+        assert(bytes[1] == repeated[1] and spare.capacity() >= 2)
+        let sorted = List.from([1, 2, 3])?
+        assert(sorted.len() == 3 and sorted[2] == 3)
+        var nums = List.from([3, 1, 2])?
+        sort_generic(mut nums)?
+        assert(nums[0] == 1 and nums[2] == 3)
+        var copy = List.from(nums[..])?
+        copy.reverse()
+        assert(copy[0] == 3 and nums[0] == 1)
+        var small = [3, 2, 1]
+        small.reverse()
+        small.sort()?
+        small.sort(by: |a, b| Order.cmp(b, a))?
+        assert(small[0] == 3 and small[2] == 1)
+        var span = mut small[..]
+        span.reverse()
+        span.sort(by: |a, b| Order.cmp(a, b))?
+        assert(span[0] == 1 and span[2] == 3)
+        var empty = List.[int].from([])?
+        empty.sort()?
+        empty.sort_unstable()
+        var other = List.[int].new()
+        let Ok(()) = empty.append(mut other) else { assert(false); return }
+        empty.reverse()
+        assert(empty.is_empty())
 
-    var items = List.[Item].new()
-    items.push(Item { key: 2, id: 10 })?
-    items.push(Item { key: 1, id: 20 })?
-    items.push(Item { key: 2, id: 30 })?
-    items.push(Item { key: 1, id: 40 })?
-    let descending = false
-    items.sort(by: |a, b| { return if descending { compare(b, a) } else { compare(a, b) } })?
-    assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
-    let pointer: fn(Item, Item) -> Ordering = compare
-    items.sort(by: pointer)?
-    assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
-    items.reverse()
-    assert(items[0].id == 30 and items[3].id == 20)
-    print("drop") catch _ => assert(false)
-    drop(take items)
+        var items = List.[Item].new()
+        items.push(Item { key: 2, id: 10, log: log.share() })?
+        items.push(Item { key: 1, id: 20, log: log.share() })?
+        items.push(Item { key: 2, id: 30, log: log.share() })?
+        items.push(Item { key: 1, id: 40, log: log.share() })?
+        let descending = false
+        items.sort(by: |a, b| { return if descending { compare(b, a) } else { compare(a, b) } })?
+        assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
+        let pointer: fn(Item, Item) -> Ordering = compare
+        items.sort(by: pointer)?
+        assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
+        items.reverse()
+        assert(items[0].id == 30 and items[3].id == 20)
+        log_str(log, "drop")
+        drop(take items)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );

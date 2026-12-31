@@ -147,13 +147,35 @@ fn main() {
 }
 "#;
 
-pub const FRESH_MUT: &str = r#"struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print(if self.n == 1 { "1" } else { "2" }) catch _ => trap() } }
-fn make() -> Token { return Token { n: 1 } }
-fn replace(mut t: Token) { t = Token { n: 2 } }
+pub const FRESH_MUT: &str = r#"import std.sync.{Arc, Mutex}
+struct Token { n: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(if self.n == 1 { "1" } else { "2" }, to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn make(log: Arc[Mutex[TextBuilder]]) -> Token { return Token { n: 1, log: log.share() } }
+fn replace(mut t: Token) { let log = t.log.share(); t = Token { n: 2, log: take log } }
 fn main() {
-    replace(make())
-    print("done") catch _ => trap()
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    replace(make(log))
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print("done", to: mut out) catch _ => trap() }
+        }
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
 }"#;
 
 pub const FALLBACK: &str = r#"struct Slot { n: int }

@@ -216,33 +216,77 @@ fn main() {
 
 #[test]
 fn preparation_and_visits_have_ordinary_exit_cleanup() {
-    let source = r#"struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
-fn token(n: int) -> Token { print("make", n) catch _ => assert(false); return Token { id: n } }
-fn stop() -> int ! int { print("stop") catch _ => assert(false); fail 9 }
-fn emit[...T: Display](take t: Token, xs: ...T, tail: int) { print(t.id, ...xs, tail) catch _ => assert(false) }
-fn number(n: int) -> int { print(n) catch _ => assert(false); return n }
-fn prepare() -> void ! int {
-    defer print("outer") catch _ => assert(false)
-    emit(token(1), number(2), token(3).id, stop()?, tail: number(4))
+    let source = r#"import std.sync.{Arc, Mutex}
+fn note(log: Arc[Mutex[TextBuilder]], msg: Str) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(msg, to: mut out) catch _ => assert(false) }
+        }
+    }
 }
-fn visit[...T: Display](mode: int, xs: ...T) -> void ! int {
-    defer print("done") catch _ => assert(false)
+fn note_pair(log: Arc[Mutex[TextBuilder]], label: Str, id: int) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(label, id, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+struct Token { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token { fn drop(mut self) { note_pair(self.log, "drop", self.id) } }
+fn token(n: int, log: Arc[Mutex[TextBuilder]]) -> Token { note_pair(log, "make", n); return Token { id: n, log: log.share() } }
+fn stop(log: Arc[Mutex[TextBuilder]]) -> int ! int { note(log, "stop"); fail 9 }
+fn emit[...T: Display](take t: Token, xs: ...T, tail: int) { print(t.id, ...xs, tail) catch _ => assert(false) }
+fn number(n: int, log: Arc[Mutex[TextBuilder]]) -> int {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(n, to: mut out) catch _ => assert(false) }
+        }
+    }
+    return n
+}
+fn prepare(log: Arc[Mutex[TextBuilder]]) -> void ! int {
+    defer note(log, "outer")
+    emit(token(1, log), number(2, log), token(3, log).id, stop(log)?, tail: number(4, log))
+}
+fn visit[...T: Display](mode: int, log: Arc[Mutex[TextBuilder]], xs: ...T) -> void ! int {
+    defer note(log, "done")
     var n = 0
     comptime for v in xs {
-        defer print("after", v) catch _ => assert(false)
+        defer {
+            with m = log.inspect() {
+                if let Some(g) = m.try_lock() {
+                    var guard = take g
+                    with mut out = guard.access() { print("after", v, to: mut out) catch _ => assert(false) }
+                }
+            }
+        }
         n += 1
         if n == 1 { continue }
         if mode == 1 { break }
         if mode == 2 { return }
-        if mode == 3 { let _ = stop()? }
-        print(v) catch _ => assert(false)
+        if mode == 3 { let _ = stop(log)? }
+        with m = log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print(v, to: mut out) catch _ => assert(false) }
+            }
+        }
     }
-    print("end") catch _ => assert(false)
+    note(log, "end")
 }
 fn main() {
-    let Err(9) = prepare() else { assert(false); return }
-    for i in 0..4 { visit(i, 1, "two", true) catch _ => { assert(i == 3) } }
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    let Err(9) = prepare(log) else { assert(false); return }
+    for i in 0..4 { visit(i, log, 1, "two", true) catch _ => { assert(i == 3) } }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#;
     assert_eq!(

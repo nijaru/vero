@@ -157,15 +157,18 @@ impl Checker<'_> {
     }
 }
 
-/// Effects are computed on checked bodies, including deferred expressions and
-/// accessor activations. GPU admissions can wait directly or at lexical
-/// retirement; either route disqualifies a non-suspending Drop hook.
+/// Effects are computed on checked bodies, including deferred expressions,
+/// accessor activations, and implicit destruction of locals/fields/containers.
+/// Parking (`may_park`) and synchronous OS/device blocking (`may_block`) are
+/// tracked separately; user-defined `Drop.drop` hooks must satisfy neither.
 pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
     // Test roots participate in propagation but have no exported effect contract.
     let roots = program.functions.len() + program.mir.tests.len();
     let mut callers = vec![vec![]; roots];
-    let mut pending = Vec::new();
-    let mut causes = vec![None; roots];
+    let mut park_pending = Vec::new();
+    let mut block_pending = Vec::new();
+    let mut park_causes = vec![None; roots];
+    let mut block_causes = vec![None; roots];
     // Keep direct dispatch on a type parameter separate from unconditional
     // effects. A concrete caller supplies its witness; an indirect caller
     // and the generic interface must still account for any implementation.
@@ -173,25 +176,28 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
     let mut dispatch = Vec::new();
     let empty = GenericParams::default();
     let functions = program.functions.iter().enumerate().map(|(i, f)| {
+        let foreign = (f.boundary.abi() == CallableAbi::C).then_some(f.span);
         (
             &f.generics,
             program.mir.functions.get(&FnId(i)),
-            (f.boundary.abi() == CallableAbi::C).then_some(f.span),
+            foreign,
+            foreign,
         )
     });
     let tests = program
         .mir
         .tests
         .values()
-        .map(|body| (&empty, Some(body), None));
-    for (env, body, suspends) in functions.chain(tests) {
+        .map(|body| (&empty, Some(body), None, None));
+    for (env, body, parks, blocks) in functions.chain(tests) {
         let mut scan = Calls {
             program,
             env,
             edges: vec![],
             direct: vec![],
             dispatch: vec![],
-            suspends,
+            parks,
+            blocks,
         };
         if let Some(b) = body {
             scan.scan(&b.0);
@@ -234,41 +240,69 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
                 }
             }
         }
-        for (callee, site) in scan.edges {
+        for (callee, site) in std::mem::take(&mut scan.edges) {
             if !dispatch[callee.0].is_empty() {
-                scan.suspends = Some(site);
+                scan.unknown_dispatch(site);
             }
             callers[callee.0].push((i, site));
         }
-        if let Some(span) = scan.suspends {
-            pending.push(i);
-            causes[i] = Some(span);
+        if let Some(span) = scan.parks {
+            park_pending.push(i);
+            park_causes[i] = Some(span);
+        }
+        if let Some(span) = scan.blocks {
+            block_pending.push(i);
+            block_causes[i] = Some(span);
         }
     }
-    while let Some(callee) = pending.pop() {
+    while let Some(callee) = park_pending.pop() {
         for &(caller, site) in &callers[callee] {
-            if causes[caller].is_none() {
-                causes[caller] = Some(site);
-                pending.push(caller);
+            if park_causes[caller].is_none() {
+                park_causes[caller] = Some(site);
+                park_pending.push(caller);
+            }
+        }
+    }
+    while let Some(callee) = block_pending.pop() {
+        for &(caller, site) in &callers[callee] {
+            if block_causes[caller].is_none() {
+                block_causes[caller] = Some(site);
+                block_pending.push(caller);
             }
         }
     }
     for (i, requirements) in dispatch.iter().enumerate() {
         if let Some((_, _, _, site)) = requirements.first() {
-            causes[i].get_or_insert(*site);
+            park_causes[i].get_or_insert(*site);
+            block_causes[i].get_or_insert(*site);
         }
     }
-    for (function, cause) in program.functions.iter_mut().zip(causes) {
-        function.may_suspend = cause.is_some();
-        if let Some(span) = cause
+    for ((function, park), block) in program
+        .functions
+        .iter_mut()
+        .zip(park_causes)
+        .zip(block_causes)
+    {
+        function.may_park = park.is_some();
+        function.may_block = block.is_some();
+        function.may_suspend = function.may_park || function.may_block;
+        let is_user_drop = !function.is_builtin
             && function.impl_trait.is_some_and(|id| {
                 program.impls[id.0].trait_ref.trait_id == program.builtins.drop_trait
-            })
-        {
-            return Err(invalid(
-                span,
-                "Drop.drop must be non-suspending; this call may suspend",
-            ));
+            });
+        if is_user_drop {
+            if let Some(span) = park {
+                return Err(invalid(
+                    span,
+                    "Drop.drop must be non-suspending; this call may suspend",
+                ));
+            }
+            if let Some(span) = block {
+                return Err(invalid(
+                    span,
+                    "Drop.drop must be non-suspending; this operation may block",
+                ));
+            }
         }
     }
     Ok(())
@@ -280,12 +314,86 @@ struct Calls<'a> {
     edges: Vec<(FnId, Span)>,
     direct: Vec<(FnId, Span, Vec<Type>)>,
     dispatch: Vec<(usize, TraitId, usize, Span)>,
-    suspends: Option<Span>,
+    parks: Option<Span>,
+    blocks: Option<Span>,
 }
 
 impl<'a> Calls<'a> {
     fn unknown_dispatch(&mut self, site: Span) {
-        self.suspends = Some(site);
+        self.parks.get_or_insert(site);
+        self.blocks.get_or_insert(site);
+    }
+
+    fn drop_type(&mut self, ty: &Type, site: Span, seen: &mut BTreeSet<Type>) {
+        let ty = ty.normalize(self.program, self.env);
+        if !seen.insert(ty.clone()) {
+            return;
+        }
+        if !ty.has_generic()
+            && !matches!(ty, Type::Opaque(..))
+            && let Some((imp, _)) = find_matching_impl(
+                self.program,
+                self.env,
+                self.program.builtins.drop_trait,
+                &ty,
+                &[],
+            )
+            && let Some((_, target)) = self.program.impls[imp.0].methods.first()
+        {
+            self.edges.push((*target, site));
+        }
+        match &ty {
+            Type::File => {
+                self.blocks.get_or_insert(site);
+            }
+            Type::Struct(id, args) => {
+                if self
+                    .program
+                    .gpu
+                    .types
+                    .get(id)
+                    .is_some_and(|(gt, _)| *gt == crate::checked::gpu::GpuType::Completion)
+                {
+                    self.blocks.get_or_insert(site);
+                }
+                for field in &self.program.structs[id.0].fields {
+                    self.drop_type(&field.ty.substitute(args), site, seen);
+                }
+            }
+            Type::Enum(id, args) => {
+                for payload in enum_payload_types(&self.program.enums[id.0], args) {
+                    self.drop_type(&payload, site, seen);
+                }
+            }
+            Type::Tuple(elems) => {
+                for elem in elems {
+                    self.drop_type(elem, site, seen);
+                }
+            }
+            Type::Array { elem, .. }
+            | Type::List(elem)
+            | Type::Deque(elem)
+            | Type::Box(elem)
+            | Type::Option(elem)
+            | Type::Sync(
+                SyncKind::Arc
+                | SyncKind::Mutex
+                | SyncKind::Channel
+                | SyncKind::Sender
+                | SyncKind::Receiver
+                | SyncKind::Shared,
+                elem,
+            ) => self.drop_type(elem, site, seen),
+            Type::Map { key, value }
+            | Type::Result {
+                ok: key,
+                err: value,
+            } => {
+                self.drop_type(key, site, seen);
+                self.drop_type(value, site, seen);
+            }
+            _ => {}
+        }
     }
 
     fn table_equality(&mut self, owner: &Type, site: Span) {
@@ -463,7 +571,30 @@ impl<'a> Calls<'a> {
                 let id = match inst.kind {
                     I::Effect(Effect::EnterScope { .. } | Effect::DrainScope { .. })
                     | I::JoinTask(_) => {
-                        self.suspends = Some(site);
+                        self.parks.get_or_insert(site);
+                        continue;
+                    }
+                    I::Effect(Effect::DrainGpu { .. }) => {
+                        self.blocks.get_or_insert(site);
+                        continue;
+                    }
+                    I::Effect(Effect::DropLocal { local }) => {
+                        let ty = b.locals[local].ty.clone();
+                        self.drop_type(&ty, site, &mut BTreeSet::new());
+                        continue;
+                    }
+                    I::Effect(Effect::DropValue { value }) => {
+                        let ty = b.operand_ty(value).clone();
+                        self.drop_type(&ty, site, &mut BTreeSet::new());
+                        continue;
+                    }
+                    I::Store(store_id) => {
+                        if let mir::StoreTarget::Place(place) = b.semantics.stores[store_id].target
+                            && b.locals[b.places[place].root].mutable
+                        {
+                            let ty = b.places[place].ty.clone();
+                            self.drop_type(&ty, site, &mut BTreeSet::new());
+                        }
                         continue;
                     }
                     I::Spawn { direct, .. } => {
@@ -537,18 +668,32 @@ impl<'a> Calls<'a> {
                     Target::Erase(_) => (),
                     Target::Builtin(op) => match op {
                         Builtin::GpuSubmit { .. } | Builtin::GpuDownload { .. } => {
-                            self.suspends = Some(site)
+                            self.blocks.get_or_insert(site);
                         }
                         Builtin::MapEntryFactory { direct, .. } => {
                             self.map_dispatch(b.operand_ty(args[0].value).hash_table_key(), site);
                             self.callable(b, args[2].value, *direct, site);
                         }
                         Builtin::Checked(BuiltinOp::Net(op)) if op.may_suspend() => {
-                            self.suspends = Some(site);
+                            self.parks.get_or_insert(site);
+                        }
+                        Builtin::Checked(BuiltinOp::Io(op)) if op.may_block() => {
+                            self.blocks.get_or_insert(site);
+                        }
+                        Builtin::Checked(BuiltinOp::Hosted(op)) if op.may_block() => {
+                            self.blocks.get_or_insert(site);
                         }
                         Builtin::Checked(
                             BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
-                            | BuiltinOp::Gpu(
+                            | BuiltinOp::TaskJoin
+                            | BuiltinOp::Sync(SyncOp::Hosted(
+                                HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
+                            )),
+                        ) => {
+                            self.parks.get_or_insert(site);
+                        }
+                        Builtin::Checked(
+                            BuiltinOp::Gpu(
                                 crate::checked::gpu::GpuOp::Wait
                                 | crate::checked::gpu::GpuOp::Download,
                             )
@@ -558,12 +703,10 @@ impl<'a> Calls<'a> {
                                 | ComputeOp::MapToHost { .. }
                                 | ComputeOp::MapReduce { .. }
                                 | ComputeOp::HistogramU8,
-                            )
-                            | BuiltinOp::TaskJoin
-                            | BuiltinOp::Sync(SyncOp::Hosted(
-                                HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
-                            )),
-                        ) => self.suspends = Some(site),
+                            ),
+                        ) => {
+                            self.blocks.get_or_insert(site);
+                        }
                         Builtin::Checked(BuiltinOp::HashTableEqual(_)) => {
                             self.table_equality(b.operand_ty(args[0].value), site);
                         }
@@ -594,6 +737,16 @@ impl<'a> Calls<'a> {
                                 .push((0, self.program.builtins.write_trait, 0, site));
                         }
                         Builtin::Checked(BuiltinOp::Print { .. }) => {
+                            let has_target = args.iter().any(|arg| {
+                                matches!(
+                                    arg.parameter,
+                                    crate::checked::print_slot::SINK
+                                        | crate::checked::print_slot::WRITER
+                                )
+                            });
+                            if !has_target {
+                                self.blocks.get_or_insert(site);
+                            }
                             let traits = self.program.builtins;
                             for arg in args {
                                 if crate::checked::print_slot::renders(arg.parameter) {

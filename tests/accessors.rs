@@ -223,39 +223,55 @@ impl Counter {
 fn indexed_receiver_suspends_once_and_deferred_access_uses_the_final_index() {
     let caller = r#"import .storage.Counter
 import std.collections.{List, Map}
+import std.sync.{Arc, Mutex}
 fn refuse() -> void ! int { fail 7 }
-struct IndexOwner { i: int }
-impl Drop for IndexOwner { fn drop(mut self) { print("index") catch _ => assert(false) } }
-fn index(mut count: int) -> IndexOwner { count += 1; return IndexOwner { i: 0 } }
-fn update(mut records: List[Counter], mut count: int) -> void ! int {
-    defer { records[0].mark(6); print("outer") catch _ => assert(false) }
-    with mut n = records[index(mut count).i].value() {
-        defer { n = n * 10 + 3; print("caller") catch _ => assert(false) }
+fn note(log: Arc[Mutex[TextBuilder]], msg: Str) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(msg, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+struct IndexOwner { i: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for IndexOwner { fn drop(mut self) { note(self.log, "index") } }
+fn index(mut count: int, log: Arc[Mutex[TextBuilder]]) -> IndexOwner { count += 1; return IndexOwner { i: 0, log: log.share() } }
+fn update(mut records: List[Counter], mut count: int, log: Arc[Mutex[TextBuilder]]) -> void ! int {
+    defer { records[0].mark(6); note(log, "outer") }
+    with mut n = records[index(mut count, log).i].value() {
+        defer { n = n * 10 + 3; note(log, "caller") }
         n += 1
         refuse()?
     }
 }
-fn late(mut records: List[Counter], mut maps: List[Map[int, int]]) {
+fn late(mut records: List[Counter], mut maps: List[Map[int, int]], log: Arc[Mutex[TextBuilder]]) {
     var i = 0
     defer {
         with mut n = records[i].value() { n += 2 }
         if let mut v = maps[i].entry(3) { v += 4 } else { assert(false) }
-        if let _v = maps[i].inspect(2) { assert(false) } else { print("miss") catch _ => assert(false) }
+        if let _v = maps[i].inspect(2) { assert(false) } else { note(log, "miss") }
     }
     i = 1
     records[i].mark(2)
     maps[i].insert(3, 5) catch _ => assert(false)
 }
 fn main() {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
     var records = List.[Counter].of(Counter.new(), Counter.new())?
     var count = 0
-    let Err(7) = update(mut records, mut count) else { assert(false); return }
+    let Err(7) = update(mut records, mut count, log) else { assert(false); return }
     assert(count == 1)
     var maps = List.[Map[int, int]].of(Map.[int, int].new(), Map.[int, int].new())?
-    late(mut records, mut maps)
+    late(mut records, mut maps, log)
     with n = records[0].read_value() { assert(n == 23456) }
     with n = records[1].read_value() { assert(n == 1445) }
     assert(maps[1].get(3) == Some(9))
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#;
     let dir = package(COUNTER, caller);
@@ -996,9 +1012,18 @@ fn main() {
 
 #[test]
 fn guarded_match_resumes_only_the_selected_arm_before_dropping_its_binding() {
-    let storage = r#"pub struct Pair { left: int, right: int }
-struct Choice { left: bool }
-impl Drop for Choice { fn drop(mut self) { print("drop") catch _ => assert(false) } }
+    let storage = r#"import std.sync.{Arc, Mutex}
+pub fn note(log: Arc[Mutex[TextBuilder]], msg: Str) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(msg, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+pub struct Pair { left: int, right: int }
+struct Choice { left: bool, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Choice { fn drop(mut self) { note(self.log, "drop") } }
 impl Pair {
     pub fn new() -> Pair { return Pair { left: 1, right: 2 } }
     pub fn values(self) -> (int, int) { return (self.left, self.right) }
@@ -1010,43 +1035,51 @@ impl Pair {
         }
         yield mut self.right
     }
-    pub accessor always select(mut self, side: Option[bool]) -> mut int {
-        defer { print("outer") catch _ => assert(false) }
+    pub accessor always select(mut self, side: Option[bool], log: Arc[Mutex[TextBuilder]]) -> mut int {
+        defer { note(log, "outer") }
         let choice = match side {
-            Some(left) => Some(Choice { left: left }),
+            Some(left) => Some(Choice { left: left, log: log.share() }),
             None => None,
         }
         match take choice {
             Some(c) if c.left => {
-                defer { print("left") catch _ => assert(false) }
+                defer { note(log, "left") }
                 yield mut self.left
             },
             Some(c) => {
                 yield mut self.right
-                defer { assert(not c.left); print("right") catch _ => assert(false) }
+                defer { assert(not c.left); note(log, "right") }
             },
             None => { yield mut self.left },
         }
     }
 }
 "#;
-    let caller = r#"import .storage.Pair
-fn update(mut pair: Pair, side: Option[bool]) {
-    with mut n = pair.select(side) {
-        defer { print("caller") catch _ => assert(false) }
+    let caller = r#"import .storage.{Pair, note}
+import std.sync.{Arc, Mutex}
+fn update(mut pair: Pair, side: Option[bool], log: Arc[Mutex[TextBuilder]]) {
+    with mut n = pair.select(side, log) {
+        defer { note(log, "caller") }
         n += 10
         return
     }
 }
 fn main() {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
     var pair = Pair.new()
-    update(mut pair, Some(true))
-    update(mut pair, Some(false))
-    update(mut pair, None)
+    update(mut pair, Some(true), log)
+    update(mut pair, Some(false), log)
+    update(mut pair, None, log)
     assert(pair.values() == (21, 12))
     if let mut n = pair.choose(Some(true)) { n += 1 }
     if let mut n = pair.choose(Some(false)) { n += 2 }
     if let mut n = pair.choose(None) { assert(false) } else { assert(pair.values() == (22, 14)) }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#;
     assert_eq!(

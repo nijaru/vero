@@ -623,7 +623,7 @@ pub fn check(input: Str) -> ! Rejected from input {
     if not input.is_empty() { fail .Bad(input, -42) }
 }
 pub enum Problem { Refused(Text) }
-impl Drop for Problem { fn drop(mut self) { print("drop") catch _ => assert(false) } }
+impl Drop for Problem { fn drop(mut self) {} }
 pub fn save() -> ! Problem { fail .Refused(text("sensitive") catch _ => trap()) }
 "#,
     );
@@ -648,7 +648,7 @@ fn main() {
     let result = output(&mut vero(root, &["run"]));
     expect_code(&result, 1);
     assert_eq!(result.stderr, b"Refused(<text>)\n");
-    assert_eq!(result.stdout, b"drop\n1\nouter\n");
+    assert_eq!(result.stdout, b"1\nouter\n");
 
     // An implicit entry report protects its owned payload across cleanup.
     let explicit = "save() catch problem => { report(problem); return }";
@@ -656,7 +656,7 @@ fn main() {
     let result = output(&mut vero(root, &["run"]));
     expect_code(&result, 1);
     assert_eq!(result.stderr, b"Refused(<text>)\n");
-    assert_eq!(result.stdout, b"1\nouter\ndrop\n");
+    assert_eq!(result.stdout, b"1\nouter\n");
     write(
         root,
         "src/main.vro",

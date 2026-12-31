@@ -508,19 +508,38 @@ fn main() {
 fn drop_paths_and_overwrite() {
     qualify(
         stage1::check(
-            r#"struct Token { name: Text }
-impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
-fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { name: Text, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.name.str(), to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn token(log: Arc[Mutex[TextBuilder]], s: Str) -> Token { return Token { name: text(s) catch _ => trap(), log: log.share() } }
 struct Pair { left: Token, right: Token }
 fn pass(take owner: Token) -> Token { return take owner }
 fn main() {
-    var p = Pair { left: token("a"), right: token("b") }
-    let first = pass(take p.left)
-    p.left = token("c")
-    p.right = token("d")
-    drop(take first)
-    let nested = Some(([token("e"), token("f")], token("g")))
-    drop(take nested)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        var p = Pair { left: token(log, "a"), right: token(log, "b") }
+        let first = pass(take p.left)
+        p.left = token(log, "c")
+        p.right = token(log, "d")
+        drop(take first)
+        let nested = Some(([token(log, "e"), token(log, "f")], token(log, "g")))
+        drop(take nested)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
 }"#,
         ),
         Case::Output(b"b\na\ng\nf\ne\nd\nc\n"),
@@ -531,18 +550,40 @@ fn main() {
 fn captured_task_and_result_drop() {
     let ir = qualify(
         stage1::check(
-            r#"struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { assert(self.n == 42); print("result") catch _ => trap() } }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { n: int, drops: Arc[Mutex[int]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        assert(self.n == 42)
+        with m = self.drops.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut count = guard.access() { count += 1 }
+            }
+        }
+    }
+}
 fn pass(take h: TaskHandle[Token]) -> TaskHandle[Token] from h { return take h }
 fn main() {
-    var n = 2
-    let input = [40, 1]
-    scope s {
-        let h = s.spawn(|| { n += input[0]; return Token { n: n } }) catch _ => trap()
-        let moved = pass(take h)
-        drop(take moved)
+    let drops = Arc.new(Mutex.new(0) catch _ => trap()) catch _ => trap()
+    {
+        var n = 2
+        let input = [40, 1]
+        scope s {
+            let h = s.spawn(|| { n += input[0]; return Token { n: n, drops: drops.share() } }) catch _ => trap()
+            let moved = pass(take h)
+            drop(take moved)
+        }
+        assert(n == 42)
     }
-    assert(n == 42)
+    with m = drops.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with count = guard.inspect() {
+                for _ in 0..count { print("result") catch _ => trap() }
+            }
+        }
+    }
 }"#,
         ),
         Case::Output(b"result\n"),
@@ -557,17 +598,38 @@ fn main() {
 fn refused_task() {
     qualify(
         stage1::check(
-            r#"struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print("released") catch _ => trap() } }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { n: int, drops: Arc[Mutex[int]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.drops.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut count = guard.access() { count += 1 }
+            }
+        }
+    }
+}
 fn main() {
-    scope s {
-        s.cancel()
-        var item = Token { n: 41 }
-        let Err(_) = s.spawn(take(item) || { item.n += 1 }) else { trap() }
-        let pending = Token { n: 42 }
-        let Err((.Refused, recovered)) = s.spawn_with(take pending, |x| take x) else { trap() }
-        assert(recovered.n == 42)
-        drop(take recovered)
+    let drops = Arc.new(Mutex.new(0) catch _ => trap()) catch _ => trap()
+    {
+        scope s {
+            s.cancel()
+            var item = Token { n: 41, drops: drops.share() }
+            let Err(_) = s.spawn(take(item) || { item.n += 1 }) else { trap() }
+            let pending = Token { n: 42, drops: drops.share() }
+            let Err((.Refused, recovered)) = s.spawn_with(take pending, |x| take x) else { trap() }
+            assert(recovered.n == 42)
+            drop(take recovered)
+        }
+    }
+    with m = drops.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with count = guard.inspect() {
+                for _ in 0..count { print("released") catch _ => trap() }
+            }
+        }
     }
 }"#,
         ),
@@ -597,18 +659,45 @@ fn direct_capture() {
 fn abandoned_temporaries() {
     qualify(
         stage1::check(
-            r#"struct Token { name: Text }
-impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
-fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { name: Text, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.name.str(), to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => trap() }
+        }
+    }
+}
+fn token(log: Arc[Mutex[TextBuilder]], s: Str) -> Token { return Token { name: text(s) catch _ => trap(), log: log.share() } }
 fn failer() -> ! int { fail 9 }
 fn discard(take t: Token, n: int) { assert(n == 0) }
-fn exercise() -> ! int {
-    let lexical = token("lexical")
-    defer { print("defer") catch _ => trap() }
-    let _ = token("wildcard")
-    discard(token("arg"), { failer()?; 0 })
+fn exercise(log: Arc[Mutex[TextBuilder]]) -> ! int {
+    let lexical = token(log, "lexical")
+    defer { log_str(log, "defer") }
+    let _ = token(log, "wildcard")
+    discard(token(log, "arg"), { failer()?; 0 })
 }
-fn main() { exercise() catch e => assert(e == 9) }"#,
+fn main() {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    exercise(log) catch e => assert(e == 9)
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
+}"#,
         ),
         Case::Output(b"wildcard\narg\ndefer\nlexical\n"),
     );
@@ -618,19 +707,46 @@ fn main() { exercise() catch e => assert(e == 9) }"#,
 fn full_expression_and_guard_owners() {
     qualify(
         stage1::check(
-            r#"struct Token { name: Text }
-impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
-fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { name: Text, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.name.str(), to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => trap() }
+        }
+    }
+}
+fn token(log: Arc[Mutex[TextBuilder]], s: Str) -> Token { return Token { name: text(s) catch _ => trap(), log: log.share() } }
 fn label(t: Token) -> Str from t { return t.name.str() }
 fn failer() -> ! int { fail 9 }
-fn exercise() -> ! int {
-    print(label(token("view"))) catch _ => trap()
-    match token("guard") {
+fn exercise(log: Arc[Mutex[TextBuilder]]) -> ! int {
+    log_str(log, label(token(log, "view")))
+    match token(log, "guard") {
         _ if { failer()?; true } => {},
         _ => {},
     }
 }
-fn main() { exercise() catch e => assert(e == 9) }"#,
+fn main() {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    exercise(log) catch e => assert(e == 9)
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
+}"#,
         ),
         Case::Output(b"view\nview\nguard\n"),
     );
@@ -640,27 +756,57 @@ fn main() { exercise() catch e => assert(e == 9) }"#,
 fn accessor_argument_survives_early_return() {
     qualify(
         stage1::check(
-            r#"struct Token { name: Text }
-impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
-fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { name: Text, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.name.str(), to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => trap() }
+        }
+    }
+}
+fn token(log: Arc[Mutex[TextBuilder]], s: Str) -> Token { return Token { name: text(s) catch _ => trap(), log: log.share() } }
 struct Cell { n: int }
 impl Cell {
     accessor always value(mut self, t: Token) -> mut int {
         defer {
-            print("resume") catch _ => trap()
-            print(t.name.str()) catch _ => trap()
+            log_str(t.log, "resume")
+            log_str(t.log, t.name.str())
         }
         yield mut self.n
     }
 }
-fn read(mut c: Cell) -> int {
-    defer { print("outer") catch _ => trap() }
-    with mut x = c.value(token("argument")) {
-        let inner = token("body")
+fn read(mut c: Cell, log: Arc[Mutex[TextBuilder]]) -> int {
+    defer { log_str(log, "outer") }
+    with mut x = c.value(token(log, "argument")) {
+        let inner = token(log, "body")
         return x
     }
 }
-fn main() { var c = Cell { n: 1 }; assert(read(mut c) == 1) }"#,
+fn main() {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        var c = Cell { n: 1 }
+        assert(read(mut c, log) == 1)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
+}"#,
         ),
         Case::Output(b"body\nresume\nargument\nargument\nouter\n"),
     );
@@ -670,16 +816,43 @@ fn main() { var c = Cell { n: 1 }; assert(read(mut c) == 1) }"#,
 fn catch_and_defer_temporary_owners() {
     qualify(
         stage1::check(
-            r#"struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print(if self.n == 1 { "catch" } else { "defer" }) catch _ => trap() } }
-fn observe(t: Token) { print("read") catch _ => trap() }
+            r#"import std.sync.{Arc, Mutex}
+struct Token { n: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(if self.n == 1 { "catch" } else { "defer" }, to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => trap() }
+        }
+    }
+}
+fn observe(t: Token) { log_str(t.log, "read") }
 fn recover(t: Token) -> int { observe(t); return t.n }
 fn failer() -> int ! int { fail 9 }
-fn body(n: int) { assert(n == 1); print("body") catch _ => trap() }
+fn body(log: Arc[Mutex[TextBuilder]], n: int) { assert(n == 1); log_str(log, "body") }
 fn main() {
-    defer { print("end") catch _ => trap() }
-    defer observe(Token { n: 2 })
-    body(failer() catch _ => recover(Token { n: 1 }))
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        defer { log_str(log, "end") }
+        defer observe(Token { n: 2, log: log.share() })
+        body(log, failer() catch _ => recover(Token { n: 1, log: log.share() }))
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
 }"#,
         ),
         Case::Output(b"read\ncatch\nbody\nread\ndefer\nend\n"),

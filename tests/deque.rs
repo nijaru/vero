@@ -57,6 +57,7 @@ pub fn take_first(take source: Deque[int]) -> int {
         root.join("src/main.vro"),
         r#"
 import .visits.{Queue, checksum, bump, take_first}
+import std.sync.{Arc, Mutex}
 
 fn ints() -> ! AllocationError {
     var q: Queue[int] = Queue.new()
@@ -117,30 +118,44 @@ fn texts() -> ! AllocationError {
     assert(q.is_empty() and left.str() == "item 5")
 }
 
-struct Tracked { id: int, text: Text }
+struct Tracked { id: int, text: Text, log: Arc[Mutex[TextBuilder]] }
 impl Drop for Tracked {
     fn drop(mut self) {
         assert(self.text.str() == "owned")
-        print(self.id, end: ",") catch _ => assert(false)
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print(self.id, end: ",", to: mut out) catch _ => assert(false) }
+            }
+        }
     }
 }
-fn item(id: int) -> Tracked { return Tracked { id: id, text: text("owned") catch _ => trap() } }
+fn item(id: int, take log: Arc[Mutex[TextBuilder]]) -> Tracked { return Tracked { id: id, text: text("owned") catch _ => trap(), log: take log } }
 
 fn destruction() -> ! AllocationError {
-    var q = Queue.[Tracked].new()
-    for i in 1..5 { q.push_back(item(i))? }
-    let Some(a) = q.pop_front() else { assert(false); return }
-    drop(take a)
-    q.push_back(item(5))?
-    q.clear()
-    q.push_back(item(6))?
-    q.push_front(item(7))?
-    q.push_back(item(8))?
-    q.push_front(item(11))?
-    for owned in take q { assert(owned.id == 11); break }
-    var tail = Queue.[Tracked].new()
-    tail.push_front(item(9))?
-    tail.push_front(item(10))?
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        var q = Queue.[Tracked].new()
+        for i in 1..5 { q.push_back(item(i, log.share()))? }
+        let Some(a) = q.pop_front() else { assert(false); return }
+        drop(take a)
+        q.push_back(item(5, log.share()))?
+        q.clear()
+        q.push_back(item(6, log.share()))?
+        q.push_front(item(7, log.share()))?
+        q.push_back(item(8, log.share()))?
+        q.push_front(item(11, log.share()))?
+        for owned in take q { assert(owned.id == 11); break }
+        var tail = Queue.[Tracked].new()
+        tail.push_front(item(9, log.share()))?
+        tail.push_front(item(10, log.share()))?
+    }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 
 fn exercise() -> ! AllocationError { ints()?; texts()?; destruction()? }

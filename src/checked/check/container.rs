@@ -271,6 +271,8 @@ impl Checker<'_> {
             },
             boundary: FunctionBoundary::Safe,
             may_suspend: false,
+            may_park: false,
+            may_block: false,
             closure: None,
             once_captures: vec![],
             span,

@@ -113,13 +113,49 @@ fn consume(x: int) {
     }
     print(row.x, row.offset) catch _ => assert(false)
 }"#,
-    r#"struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
-fn consume(x: int) {
+    r#"import std.sync.{Arc, Mutex}
+struct Token { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print("drop", self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn log_text(log: Arc[Mutex[TextBuilder]], msg: Str) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(msg, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+fn log_int(log: Arc[Mutex[TextBuilder]], n: int) {
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with mut out = guard.access() { print(n, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+fn run_tokens(x: int, log: Arc[Mutex[TextBuilder]]) {
     var tokens = List.[Token].new()
-    for i in 0..4 { tokens.push(Token { id: x + i }) catch _ => assert(false) }
-    defer print("leaving") catch _ => assert(false)
-    for t in take tokens { if t.id == x + 2 { break }; print(t.id) catch _ => assert(false) }
+    for i in 0..4 { tokens.push(Token { id: x + i, log: log.share() }) catch _ => assert(false) }
+    defer log_text(log, "leaving")
+    for t in take tokens { if t.id == x + 2 { break }; log_int(log, t.id) }
+}
+fn consume(x: int) {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    run_tokens(x, log)
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }"#,
 ];
 

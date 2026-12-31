@@ -426,6 +426,8 @@ impl Facts<'_> {
                 },
                 f.is_pub,
                 f.may_suspend,
+                f.may_park,
+                f.may_block,
                 p.must_use_functions.contains(&id),
                 format!("{:?}", f.boundary),
                 params,

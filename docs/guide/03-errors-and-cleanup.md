@@ -4,6 +4,8 @@ Suppose a batch must contain only nonnegative readings. Reject the first
 bad field, tell the caller why, and log how far the parser got.
 
 ```vero
+import std.sync.{Atomic, Shared}
+
 enum BatchError {
     Invalid(ParseIntError),
     Overflow(NumericError),
@@ -12,20 +14,28 @@ enum BatchError {
 
 struct Batch {
     id: int,
+    released: Shared[Atomic[int]],
 }
 
 impl Drop for Batch {
     fn drop(mut self) {
-        let _ = print("released", self.id)
+        with last = self.released.inspect() {
+            last.store(self.id)
+        }
     }
 }
 
 fn total(line: Str) -> int ! BatchError {
     var count = 0
+    let released = Shared.new(Atomic.new(0)) catch _ => trap()
     defer {
-        let _ = print("accepted", count)
+        var last = 0
+        with n = released.inspect() {
+            last = n.load()
+        }
+        let _ = print("accepted", count, "released", last)
     }
-    let batch = Batch { id: 7 }
+    let batch = Batch { id: 7, released: released.share() }
     defer {
         let _ = print("closing", batch.id)
     }
@@ -53,8 +63,7 @@ fn main() {
 
 ```text
 closing 7
-released 7
-accepted 2
+accepted 2 released 7
 invalid number
 ```
 

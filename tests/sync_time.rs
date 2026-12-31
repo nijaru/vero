@@ -373,6 +373,105 @@ fn main() {{}}
 }
 
 #[test]
+fn drop_rejects_blocking_io_and_compositional_resource_drops() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+
+    // Blocking File.sync_all inside Drop.drop must be rejected.
+    source(
+        root,
+        r#"import std.fs.File
+struct FlushOnDrop { file: File }
+impl Drop for FlushOnDrop {
+    fn drop(mut self) { let _ = self.file.sync_all() }
+}
+fn main() {}
+"#,
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "Drop.drop must be non-suspending; this operation may block",
+    );
+
+    // Default stdout print inside Drop.drop must be rejected.
+    source(
+        root,
+        r#"struct PrintOnDrop {}
+impl Drop for PrintOnDrop {
+    fn drop(mut self) { let _ = print("hi") }
+}
+fn main() {}
+"#,
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "Drop.drop must be non-suspending; this operation may block",
+    );
+
+    // In-memory TextBuilder sink inside Drop.drop remains non-blocking and legal.
+    source(
+        root,
+        r#"struct BufferOnDrop {}
+impl Drop for BufferOnDrop {
+    fn drop(mut self) {
+        var buf = TextBuilder.new()
+        let _ = print("hi", to: mut buf)
+    }
+}
+fn main() {}
+"#,
+    );
+    success(vero(root, &["check", "main.vro"]));
+
+    // Dropping a blocking resource container (List[File]) inside Drop.drop must be rejected.
+    source(
+        root,
+        r#"import std.fs.File
+struct ClearFiles { files: List[File] }
+impl Drop for ClearFiles {
+    fn drop(mut self) { self.files = List.[File].new() }
+}
+fn main() {}
+"#,
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "Drop.drop must be non-suspending; this operation may block",
+    );
+
+    // Owning a File in a struct with a non-blocking Drop hook is legal,
+    // and functions dropping that struct inherit may_suspend = true.
+    source(
+        root,
+        r#"import std.fs.File
+import std.sync.{Arc, Atomic}
+pub struct LoggedFile { file: File, drops: Arc[Atomic[int]] }
+impl Drop for LoggedFile {
+    fn drop(mut self) {
+        with c = self.drops.inspect() { c.fetch_add(1); }
+    }
+}
+pub fn release(take item: LoggedFile) {}
+fn main() {}
+"#,
+    );
+    success(vero(root, &["check", "main.vro"]));
+    fn find_effect(j: &Value, name: &str) -> Option<bool> {
+        if j["name"] == name {
+            return j["may_suspend"].as_bool();
+        }
+        match j {
+            Value::Array(items) => items.iter().find_map(|v| find_effect(v, name)),
+            Value::Object(items) => items.values().find_map(|v| find_effect(v, name)),
+            _ => None,
+        }
+    }
+    let report: Value =
+        serde_json::from_str(&success(vero(root, &["inspect", "main.vro", "--api"]))).unwrap();
+    assert_eq!(find_effect(&report, "release"), Some(true));
+}
+
+#[test]
 fn time_and_atomics_run_natively() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

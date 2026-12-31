@@ -922,6 +922,8 @@ pub struct CheckedFunction {
     pub body: CheckedBlock,
     pub boundary: FunctionBoundary,
     pub may_suspend: bool,
+    pub may_park: bool,
+    pub may_block: bool,
     /// Captures consumed by a once invocation even when the body only reads or mutates them.
     pub(crate) closure: Option<Box<ownership::ClosureContext>>,
     pub once_captures: Vec<LocalId>,
@@ -1419,6 +1421,25 @@ pub enum IoOp {
     StandardFlush,
 }
 
+impl IoOp {
+    pub(crate) fn may_block(self) -> bool {
+        matches!(
+            self,
+            Self::Open(_)
+                | Self::Read
+                | Self::Write
+                | Self::Flush
+                | Self::SyncAll
+                | Self::Close
+                | Self::DropFile
+                | Self::NextLine
+                | Self::StdinRead
+                | Self::StandardWrite { .. }
+                | Self::StandardFlush
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum HostedOp {
     WriteFile,
@@ -1447,6 +1468,33 @@ pub enum HostedOp {
     CommandDrop,
     ProcessSuccess,
     Exit,
+}
+
+impl HostedOp {
+    pub(crate) fn may_block(self) -> bool {
+        matches!(
+            self,
+            Self::WriteFile
+                | Self::Probe(_)
+                | Self::Change(_)
+                | Self::ReadDir
+                | Self::SyncDir
+                | Self::OpenDirEntries
+                | Self::NextDirEntry
+                | Self::OpenRawDirEntries
+                | Self::NextDirEntryWithKind
+                | Self::DropDirEntries
+                | Self::FileSize
+                | Self::Metadata
+                | Self::CurrentDir
+                | Self::CommandOutput
+                | Self::CommandStreamStart
+                | Self::CommandStreamNext
+                | Self::CommandStreamFinish
+                | Self::CommandStreamStop
+                | Self::CommandStreamDrop
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

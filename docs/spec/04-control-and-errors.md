@@ -392,9 +392,12 @@ follows the loan through calls and through any views or closure captures
 that carry it. The checker uses the exported `may_suspend` interface
 property for [ordinary calls that can suspend](08-concurrency-and-compute.md#structured-concurrency).
 The property is transitive and covers operations that can park a
-fiber or block its thread. A call is permitted in `Drop` only if
-the checker can establish `may_suspend = false`, including for
-imported helpers and every possible target of an indirect call.
+fiber or block its thread, including stdout/file/process I/O and
+implicit destruction of blocking OS or device handles (including
+through owning containers). A call or implicit drop is permitted in
+user-defined `Drop.drop` only if the checker can establish
+`may_suspend = false`, including for imported helpers and every
+possible target of an indirect call.
 After custom cleanup returns, still-owned fields are
 destroyed in reverse declaration order. A type with custom `Drop`
 cannot be copied structurally.

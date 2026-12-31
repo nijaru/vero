@@ -3908,7 +3908,8 @@ fn main() {
 
 #[test]
 fn view_enum_cases_preserve_only_live_payloads_across_modules() {
-    let helper = r#"pub view enum Token {
+    let helper = r#"import std.sync.{Arc, Atomic}
+pub view enum Token {
     Word(int, Str),
     Empty,
     Named { value: Str },
@@ -3924,21 +3925,25 @@ pub fn word(take t: Token) -> Str from value t {
         .Empty => "",
     }
 }
-pub struct Guard { pub id: int }
-impl Drop for Guard { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+pub struct Guard { pub id: int, drops: Arc[Atomic[int]] }
+impl Drop for Guard { fn drop(mut self) { with n = self.drops.inspect() { n.store(self.id) } } }
 pub view enum Event[T] { Data(Guard, T), End }
-pub fn event(s: Str) -> Event[Str] from value s { return .Data(Guard { id: 73 }, s) }
+pub fn event(s: Str, take drops: Arc[Atomic[int]]) -> Event[Str] from value s { return .Data(Guard { id: 73, drops: take drops }, s) }
 "#;
     let main = r#"import .helper.{Token, token, word, Event, event}
+import std.sync.{Arc, Atomic}
 fn main() {
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
     let owner = text("猫")?
     let first = word(token(owner.str()))
     let other = word(Token.Named { value: owner.str() })
     assert(first == "猫" and other == first)
     assert(word(token("")) == "")
-    let e = event(owner.str())
+    let e = event(owner.str(), drops.share())
     let .Data(guard, payload) = take e else { assert(false); return }
     assert(payload == first and guard.id == 73)
+    drop(take guard)
+    with n = drops.inspect() { print(n.load()) catch _ => assert(false) }
     let empty: Event[Str] = .End
     drop(take empty)
     let blank = text("")?

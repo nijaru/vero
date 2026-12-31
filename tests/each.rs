@@ -99,7 +99,8 @@ fn main() {
 fn owned_sources_are_evaluated_once_and_dropped_on_every_exit() {
     assert_eq!(
         run(r#"
-struct Count { n: int }
+import std.sync.{Arc, Mutex}
+struct Count { n: int, log: Arc[Mutex[TextBuilder]] }
 impl Count {
     fn next(mut self) -> int? {
         if self.n == 3 { return None }
@@ -107,22 +108,48 @@ impl Count {
         return Some(self.n)
     }
 }
-impl Drop for Count { fn drop(mut self) { print(self.n) catch _ => trap() } }
-fn make_cursor() -> Count { return Count { n: 0 } }
-fn early(stop: bool) -> ! int {
-    for n in make_cursor() {
+impl Drop for Count {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.n, to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
+fn log_int(log: Arc[Mutex[TextBuilder]], n: int) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(n, to: mut out) catch _ => trap() }
+        }
+    }
+}
+fn make_cursor(log: Arc[Mutex[TextBuilder]]) -> Count { return Count { n: 0, log: log.share() } }
+fn early(log: Arc[Mutex[TextBuilder]], stop: bool) -> ! int {
+    for n in make_cursor(log) {
         if stop { return }
         if n == 2 { fail 9 }
     }
 }
 fn main() {
-    early(true) catch _ => trap()
-    let Err(9) = early(false) else { trap() }
-    for n in make_cursor() { break }
-    print(8)?
-    let named = make_cursor()
-    for n in take named { assert(n <= 3) }
-    print(9)?
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        early(log, true) catch _ => trap()
+        let Err(9) = early(log, false) else { trap() }
+        for n in make_cursor(log) { break }
+        log_int(log, 8)
+        let named = make_cursor(log)
+        for n in take named { assert(n <= 3) }
+        log_int(log, 9)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
 }
 "#),
         "1\n2\n1\n8\n3\n9\n"
@@ -251,26 +278,45 @@ fn main() {
 #[test]
 fn sparse_and_columnar_owners_visit_only_live_items_and_drop_the_suffix() {
     let output = run(r#"
-struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => trap() } }
+import std.sync.{Arc, Mutex}
+struct Token { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
 struct Row { token: Token, count: int }
 fn main() {
-    var rows = Table.[Row].new()
-    rows.push(Row { token: Token { id: 1 }, count: 0 })?
-    rows.push(Row { token: Token { id: 2 }, count: 1 })?
-    for row in mut rows { row.count += 3; break }
-    assert(rows.count[0] == 3 and rows.count[1] == 1)
-    for row in take rows { assert(row.count == 3); break }
-    var pool = Pool.[Token].new()
-    let dead = pool.insert(Token { id: 3 }) catch _ => trap()
-    let _ = pool.insert(Token { id: 4 }) catch _ => trap()
-    let _ = pool.insert(Token { id: 5 }) catch _ => trap()
-    drop(pool.remove(dead))
-    for token in mut pool { token.id += 10 }
-    var total = 0
-    for token in pool { total += token.id }
-    assert(total == 29)
-    for token in take pool { break }
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        var rows = Table.[Row].new()
+        rows.push(Row { token: Token { id: 1, log: log.share() }, count: 0 })?
+        rows.push(Row { token: Token { id: 2, log: log.share() }, count: 1 })?
+        for row in mut rows { row.count += 3; break }
+        assert(rows.count[0] == 3 and rows.count[1] == 1)
+        for row in take rows { assert(row.count == 3); break }
+        var pool = Pool.[Token].new()
+        let dead = pool.insert(Token { id: 3, log: log.share() }) catch _ => trap()
+        let _ = pool.insert(Token { id: 4, log: log.share() }) catch _ => trap()
+        let _ = pool.insert(Token { id: 5, log: log.share() }) catch _ => trap()
+        drop(pool.remove(dead))
+        for token in mut pool { token.id += 10 }
+        var total = 0
+        for token in pool { total += token.id }
+        assert(total == 29)
+        for token in take pool { break }
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
 }
 "#);
     assert_eq!(output, "1\n2\n3\n14\n15\n");

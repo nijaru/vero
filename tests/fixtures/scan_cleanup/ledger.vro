@@ -1,15 +1,47 @@
+import std.sync.{Arc, Mutex}
+
 pub struct Ledger {
-    pub balance: int
+    pub balance: int,
+    pub log: Arc[Mutex[TextBuilder]]
+}
+
+pub fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() {
+                print(s, end: "", to: mut out) catch _ => assert(false)
+            }
+        }
+    }
+}
+
+pub fn log_int(log: Arc[Mutex[TextBuilder]], n: int, end: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() {
+                print(n, end: end, to: mut out) catch _ => assert(false)
+            }
+        }
+    }
 }
 
 impl Drop for Ledger {
     fn drop(mut self) {
-        print("drop:", self.balance, sep: "", end: " ") catch _ => assert(false)
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() {
+                    print("drop:", self.balance, sep: "", end: " ", to: mut out) catch _ => assert(false)
+                }
+            }
+        }
     }
 }
 
 pub fn apply_logged(mut ledger: Ledger, byte: u8, at: int) -> ! int {
-    defer print(at, end: " ") catch _ => assert(false)
+    defer log_int(ledger.log, at, " ")
     apply(mut ledger, byte, at)?
 }
 

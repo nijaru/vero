@@ -122,35 +122,59 @@ fn boxed_callbacks_drop_once_on_call_abandonment_and_argument_failure() {
     let dir = fixture();
     fs::write(
         dir.path().join("main.vro"),
-        r#"struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.n) catch _ => assert(false) } }
+        r#"import std.sync.{Arc, Mutex}
+struct Token { n: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print("drop", self.n, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 fn get(t: Token) -> int { return t.n }
 fn consume(take x: Token) -> int { return x.n }
 fn finish(f: own once () -> int) -> int { return f() }
 fn read(f: (int) -> int) -> int { return f(1) + f(2) }
-fn make(n: int) -> Box[own (int) -> int] ! AllocationError {
-    let t = Token { n }
+fn make(n: int, log: Arc[Mutex[TextBuilder]]) -> Box[own (int) -> int] ! AllocationError {
+    let t = Token { n, log: log.share() }
     return if n > 0 { Box.new(own |x| get(t) + x)? } else { Box.new(own |x| x - get(t))? }
 }
 fn cancel() -> int ! int { fail 8 }
-fn early() -> ! int {
-    let t = Token { n: 4 }
+fn early(log: Arc[Mutex[TextBuilder]]) -> ! int {
+    let t = Token { n: 4, log: log.share() }
     let f: Box[own once (int) -> int] = Box.new(own once |x| consume(take t) + x) catch _ => fail 9
     let _ = f(cancel()?)
 }
 fn main() {
-    let a = Token { n: 1 }
-    let f: Box[own once () -> int] = Box.new(own once || consume(take a))?
-    assert(f() == 1)
-    let b = Token { n: 2 }
-    let g: Box[own once () -> int] = Box.new(own once || consume(take b))?
-    let c = Token { n: 3 }
-    let h: Box[own () -> int] = Box.new(own || get(c))?
-    assert(finish(take h) == 3)
-    assert(early() == Err(8))
-    assert(read(make(5)?) == 13)
-    assert(make(-1)?(3) == 4)
-    print("done") catch _ => assert(false)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        let a = Token { n: 1, log: log.share() }
+        let f: Box[own once () -> int] = Box.new(own once || consume(take a))?
+        assert(f() == 1)
+        let b = Token { n: 2, log: log.share() }
+        let g: Box[own once () -> int] = Box.new(own once || consume(take b))?
+        let c = Token { n: 3, log: log.share() }
+        let h: Box[own () -> int] = Box.new(own || get(c))?
+        assert(finish(take h) == 3)
+        assert(early(log) == Err(8))
+        assert(read(make(5, log)?) == 13)
+        assert(make(-1, log)?(3) == 4)
+        with m = log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print("done", to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )

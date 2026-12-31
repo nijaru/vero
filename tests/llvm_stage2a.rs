@@ -381,16 +381,35 @@ fn main() {
 #[test]
 fn erased_owner_cleanup() {
     expect_stdout(
-        r#"trait Read { fn value(self) -> int }
-struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print("released", self.n) catch _ => trap() } }
+        r#"import std.sync.{Arc, Mutex}
+trait Read { fn value(self) -> int }
+struct Token { n: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print("released", self.n, to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
 impl Read for Token { fn value(self) -> int { return self.n } }
 fn main() {
-    let owner: Box[dyn Read] = Box.new(Token { n: 8 }) catch _ => trap()
-    assert(owner.value() == 8)
-    var xs = List.[Token].new()
-    xs.push(Token { n: 2 }) catch _ => trap()
-    xs.clear()
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        let owner: Box[dyn Read] = Box.new(Token { n: 8, log: log.share() }) catch _ => trap()
+        assert(owner.value() == 8)
+        var xs = List.[Token].new()
+        xs.push(Token { n: 2, log: log.share() }) catch _ => trap()
+        xs.clear()
+    }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
+        }
+    }
 }"#,
         b"released 2\nreleased 8\n",
     )

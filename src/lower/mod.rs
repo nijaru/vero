@@ -783,7 +783,7 @@ impl Specializer<'_> {
             let hook = self.src.impls[id.0].methods[0].1;
             let function = &self.src.functions[hook.0];
             debug_assert_eq!(function.call_type(), Type::Void);
-            debug_assert!(!function.may_suspend);
+            debug_assert!(function.is_builtin || !function.may_suspend);
             let hook = self.request_fn(hook, args);
             self.drop_hooks.insert(mono, hook);
         }
@@ -980,6 +980,8 @@ impl Specializer<'_> {
             body: empty_block(f.span),
             boundary: f.boundary,
             may_suspend: f.may_suspend,
+            may_park: f.may_park,
+            may_block: f.may_block,
             // A descendant may borrow through a task parameter after this task returns.
             // Keep the original storage identity, even for normally by-value reads.
             closure: f.closure.as_ref().filter(|c| c.task.is_some()).cloned(),

@@ -156,23 +156,32 @@ fn deferred_read_errors_have_one_owner() {
         r#"
 import std.buffer.Reader
 import std.io.Read
-struct Fault { id: int }
+import std.sync.{Arc, Mutex}
+struct Fault { id: int, log: Arc[Mutex[TextBuilder]] }
 impl Drop for Fault {
-    fn drop(mut self) { print(self.id) catch _ => assert(false) }
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
 }
-struct Source { id: int, first: bool }
+struct Source { id: int, first: bool, log: Arc[Mutex[TextBuilder]] }
 impl Read for Source {
     type Error = Fault
     fn read(mut self, mut buf: [u8]) -> int ! Fault {
-        if not self.first { fail Fault { id: self.id } }
+        if not self.first { fail Fault { id: self.id, log: self.log.share() } }
         self.first = false
         buf[0] = b'x'
         return 1
     }
 }
 fn main() {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
     for id in 1..4 {
-        var input = Reader.new(Source { id, first: true }, 1)?
+        var input = Reader.new(Source { id, first: true, log: log.share() }, 1)?
         var buf: Array[u8, 2] = [0; 2]
         let Ok(1) = input.read_line(mut buf) else { assert(false); return }
         assert(buf[0] == b'x')
@@ -185,6 +194,12 @@ fn main() {
             assert(not source.first)
         }
         # The third reader goes out of scope with its fault still pending.
+    }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
     }
 }
 "#,

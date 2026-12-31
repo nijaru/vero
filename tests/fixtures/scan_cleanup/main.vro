@@ -1,13 +1,15 @@
-import .ledger.{Ledger, apply, apply_logged}
+import .ledger.{Ledger, apply, apply_logged, log_int, log_str}
 import std.env.args
 import std.fs
 import std.io.IoError
+import std.sync.{Arc, Mutex}
 
 fn recursive(input: [u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
         return take ledger
     }
-    defer print(at, end: " ") catch _ => assert(false)
+    let log = ledger.log.share()
+    defer log_int(log, at, " ")
     apply(mut ledger, input[at], at)?
     return recursive(input, at + 1, take ledger)?
 }
@@ -67,7 +69,7 @@ fn iterative(input: [u8], take ledger: Ledger) -> Ledger ! int {
 # The child reads a caller-local array. Each caller also owes a separate drop
 # after the child returns, even though its Result passes through unchanged.
 fn nested(depth: int, parent: Array[int, 1], take ledger: Ledger, refuse: bool) -> Ledger ! int {
-    let marker = Ledger { balance: depth }
+    let marker = Ledger { balance: depth, log: ledger.log.share() }
     let local = [depth]
     ledger.balance += parent[0]
     if depth == 0 {
@@ -79,38 +81,57 @@ fn nested(depth: int, parent: Array[int, 1], take ledger: Ledger, refuse: bool) 
     return nested(depth - 1, local, take ledger, refuse)?
 }
 
-fn report(take result: Result[Ledger, int]) {
+fn report(take result: Result[Ledger, int], log: Arc[Mutex[TextBuilder]]) {
     match take result {
         Ok(ledger) => {
-            print("ok:", ledger.balance, sep: "", end: " ") catch _ => assert(false)
+            log_str(log, "ok:")
+            log_int(log, ledger.balance, " ")
         },
         Err(at) => {
-            print("bad:", at, sep: "", end: " ") catch _ => assert(false)
+            log_str(log, "bad:")
+            log_int(log, at, " ")
         },
     }
-    print("") catch _ => assert(false)
+    log_str(log, "\n")
+}
+
+fn flush(log: Arc[Mutex[TextBuilder]]) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() {
+                print(out.str(), end: "") catch _ => assert(false)
+            }
+        }
+    }
 }
 
 fn main() -> ! IoError {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => {
+        assert(false);
+        return
+    }
     if args().len() == 1 {
         let input = fs.read("entries", max_bytes: 131072)?
         let bytes = input.str().bytes()
         let mode = args().get(0) catch _ => None
         if (mode ?? "") == "mutual" {
-            report(mutual_even(bytes, 0, Ledger { balance: 0 }));
+            report(mutual_even(bytes, 0, Ledger { balance: 0, log: log.share() }), log);
         } else if (mode ?? "") == "mutual-result" {
-            report(mutual_result_even(bytes, 0, Ledger { balance: 0 }));
+            report(mutual_result_even(bytes, 0, Ledger { balance: 0, log: log.share() }), log);
         } else {
-            report(per_entry(bytes, 0, Ledger { balance: 0 }));
+            report(per_entry(bytes, 0, Ledger { balance: 0, log: log.share() }), log);
         }
+        flush(log)
         return
     }
-    report(recursive("++-".bytes(), 0, Ledger { balance: 0 }))
-    report(per_entry("++-".bytes(), 0, Ledger { balance: 0 }))
-    report(iterative("++-".bytes(), Ledger { balance: 0 }))
-    report(recursive("++?".bytes(), 0, Ledger { balance: 0 }))
-    report(per_entry("++?".bytes(), 0, Ledger { balance: 0 }))
-    report(iterative("++?".bytes(), Ledger { balance: 0 }))
-    report(nested(2, [90], Ledger { balance: 0 }, false))
-    report(nested(2, [90], Ledger { balance: 0 }, true))
+    report(recursive("++-".bytes(), 0, Ledger { balance: 0, log: log.share() }), log)
+    report(per_entry("++-".bytes(), 0, Ledger { balance: 0, log: log.share() }), log)
+    report(iterative("++-".bytes(), Ledger { balance: 0, log: log.share() }), log)
+    report(recursive("++?".bytes(), 0, Ledger { balance: 0, log: log.share() }), log)
+    report(per_entry("++?".bytes(), 0, Ledger { balance: 0, log: log.share() }), log)
+    report(iterative("++?".bytes(), Ledger { balance: 0, log: log.share() }), log)
+    report(nested(2, [90], Ledger { balance: 0, log: log.share() }, false), log)
+    report(nested(2, [90], Ledger { balance: 0, log: log.share() }, true), log)
+    flush(log)
 }

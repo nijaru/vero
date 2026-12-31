@@ -1376,28 +1376,52 @@ pub fn discard(f: own once () -> int) {}
     fs::write(
         root.join("src/main.vro"),
         r#"import .actions.{twice, advance, finish, forward, keep, discard}
-struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.n) catch _ => assert(false) } }
+import std.sync.{Arc, Mutex}
+struct Token { n: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print("drop", self.n, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 fn use_token(take t: Token) -> int { return t.n }
 fn read_token(t: Token) -> int { return t.n }
 fn bump(mut t: Token) -> int { t.n += 1; return t.n }
 fn inc(n: int) -> int { return n + 1 }
 fn main() {
-    assert(twice(inc) == 5)
-    let offset = 4
-    assert(twice(own |n| n + offset) == 11)
-    let a = Token { n: 5 }
-    assert(advance(own mut || bump(mut a)) == 13)
-    let b = Token { n: 8 }
-    assert(finish(own once || use_token(take b)) == 8)
-    let c = Token { n: 9 }
-    assert(forward(own || read_token(c)) == 9)
-    let d = Token { n: 10 }
-    discard(own once || use_token(take d))
-    let e = Token { n: 11 }
-    let saved = keep(own || read_token(e))
-    assert(saved() == 11)
-    print("done") catch _ => assert(false)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        assert(twice(inc) == 5)
+        let offset = 4
+        assert(twice(own |n| n + offset) == 11)
+        let a = Token { n: 5, log: log.share() }
+        assert(advance(own mut || bump(mut a)) == 13)
+        let b = Token { n: 8, log: log.share() }
+        assert(finish(own once || use_token(take b)) == 8)
+        let c = Token { n: 9, log: log.share() }
+        assert(forward(own || read_token(c)) == 9)
+        let d = Token { n: 10, log: log.share() }
+        discard(own once || use_token(take d))
+        let e = Token { n: 11, log: log.share() }
+        let saved = keep(own || read_token(e))
+        assert(saved() == 11)
+        with m = log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print("done", to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+    with m = log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )

@@ -1,15 +1,36 @@
+import std.sync.{Arc, Mutex}
+
 struct Token {
-    id: int
+    id: int,
+    log: Arc[Mutex[TextBuilder]]
 }
 
 impl Drop for Token {
     fn drop(mut self) {
-        print(self.id, end: ",") catch _ => assert(false)
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() {
+                    print(self.id, end: ",", to: mut out) catch _ => assert(false)
+                }
+            }
+        }
     }
 }
 
-fn token(id: int) -> Token {
-    return Token { id }
+fn log_label(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() {
+                print(s, end: ":", to: mut out) catch _ => assert(false)
+            }
+        }
+    }
+}
+
+fn token(log: Arc[Mutex[TextBuilder]], id: int) -> Token {
+    return Token { id, log: log.share() }
 }
 
 struct Pair[T] {
@@ -22,8 +43,8 @@ struct Mail {
     receipt: Token
 }
 
-fn mail(base: int) -> Mail {
-    return Mail { payload: Pair { left: token(base), right: token(base + 1) }, receipt: token(base + 2) }
+fn mail(log: Arc[Mutex[TextBuilder]], base: int) -> Mail {
+    return Mail { payload: Pair { left: token(log, base), right: token(log, base + 1) }, receipt: token(log, base + 2) }
 }
 
 fn deliver(take m: Mail, refuse: bool) -> Token ! Token {
@@ -33,56 +54,56 @@ fn deliver(take m: Mail, refuse: bool) -> Token ! Token {
     return take m.payload.right
 }
 
-fn overwrite(branch: bool) {
-    var m = mail(10)
+fn overwrite(log: Arc[Mutex[TextBuilder]], branch: bool) {
+    var m = mail(log, 10)
     if branch {
         drop(take m.payload.left)
     }
-    m.payload.left = token(13)
+    m.payload.left = token(log, 13)
     drop(take m)
 }
 
-fn whole(branch: bool) {
-    var m = mail(20)
+fn whole(log: Arc[Mutex[TextBuilder]], branch: bool) {
+    var m = mail(log, 20)
     if branch {
         drop(take m.payload.right)
     }
-    m = mail(30)
+    m = mail(log, 30)
 }
 
-fn restore() {
-    var m = mail(40)
+fn restore(log: Arc[Mutex[TextBuilder]]) {
+    var m = mail(log, 40)
     drop(take m)
-    m.payload.right = token(43)
+    m.payload.right = token(log, 43)
 }
 
-fn replacement(refuse: bool) -> Token ! int {
+fn replacement(log: Arc[Mutex[TextBuilder]], refuse: bool) -> Token ! int {
     if refuse {
         fail 7
     }
-    return token(53)
+    return token(log, 53)
 }
 
-fn failed_restore() -> ! int {
-    var m = mail(50)
+fn failed_restore(log: Arc[Mutex[TextBuilder]]) -> ! int {
+    var m = mail(log, 50)
     drop(take m.payload.left)
-    m.payload.left = replacement(true)?
+    m.payload.left = replacement(log, true)?
 }
 
 fn consume(take selected: Token, n: int) {
-    print("call", end: ":") catch _ => assert(false)
+    log_label(selected.log, "call")
 }
 
-fn next(refuse: bool) -> int ! int {
-    print("next", end: ":") catch _ => assert(false)
+fn next(log: Arc[Mutex[TextBuilder]], refuse: bool) -> int ! int {
+    log_label(log, "next")
     if refuse {
         fail 8
     }
     return 0
 }
 
-fn temporary(refuse: bool) -> ! int {
-    consume(mail(60).payload.left, next(refuse)?)
+fn temporary(log: Arc[Mutex[TextBuilder]], refuse: bool) -> ! int {
+    consume(mail(log, 60).payload.left, next(log, refuse)?)
 }
 
 fn first[T](take pair: Pair[T]) -> T {
@@ -90,66 +111,81 @@ fn first[T](take pair: Pair[T]) -> T {
 }
 
 struct Slot {
-    value: int
+    value: int,
+    log: Arc[Mutex[TextBuilder]]
 }
 
 impl Slot {
     accessor field(mut self) -> mut int {
-        let hold = mail(80)
+        let hold = mail(self.log, 80)
         drop(take hold.payload.left)
         yield mut self.value
     }
 }
 
-fn take_projection() {
-    let m = mail(70)
+fn take_projection(log: Arc[Mutex[TextBuilder]]) {
+    let m = mail(log, 70)
     let part = (take m).payload.right
-    print("kept", end: ":") catch _ => assert(false)
+    log_label(log, "kept")
     drop(take part)
 }
 
 fn main() {
-    let Err(refused) = deliver(mail(0), true) else {
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => {
         assert(false);
         return
     }
-    print("error", end: ":") catch _ => assert(false)
-    drop(take refused)
-    let Ok(delivered) = deliver(mail(4), false) else {
-        assert(false);
-        return
-    }
-    print("ok", end: ":") catch _ => assert(false)
-    drop(take delivered)
-    overwrite(true)
-    overwrite(false)
-    whole(true)
-    whole(false)
-    restore()
-    assert(first(Pair { left: 1, right: 2 }) == 1)
-    drop(first(Pair { left: token(90), right: token(91) }))
-    var slot = Slot { value: 0 }
-    if let mut field = slot.field() {
-        field = 1;
-        print("yield", end: ":") catch _ => assert(false)
-    }
-    assert(slot.value == 1)
     {
-        var pair = (token(100), token(101))
-        drop(take pair.0)
-        pair.0 = token(102)
+        let Err(refused) = deliver(mail(log, 0), true) else {
+            assert(false);
+            return
+        }
+        log_label(log, "error")
+        drop(take refused)
+        let Ok(delivered) = deliver(mail(log, 4), false) else {
+            assert(false);
+            return
+        }
+        log_label(log, "ok")
+        drop(take delivered)
+        overwrite(log, true)
+        overwrite(log, false)
+        whole(log, true)
+        whole(log, false)
+        restore(log)
+        assert(first(Pair { left: 1, right: 2 }) == 1)
+        drop(first(Pair { left: token(log, 90), right: token(log, 91) }))
+        var slot = Slot { value: 0, log: log.share() }
+        if let mut field = slot.field() {
+            field = 1;
+            log_label(log, "yield")
+        }
+        assert(slot.value == 1)
+        {
+            var pair = (token(log, 100), token(log, 101))
+            drop(take pair.0)
+            pair.0 = token(log, 102)
+        }
+        take_projection(log)
+        temporary(log, false) catch _ => {
+            assert(false);
+            return
+        }
+        let Err(8) = temporary(log, true) else {
+            assert(false);
+            return
+        }
+        let Err(7) = failed_restore(log) else {
+            assert(false);
+            return
+        }
     }
-    take_projection()
-    temporary(false) catch _ => {
-        assert(false);
-        return
-    }
-    let Err(8) = temporary(true) else {
-        assert(false);
-        return
-    }
-    let Err(7) = failed_restore() else {
-        assert(false);
-        return
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() {
+                print(out.str(), end: "") catch _ => assert(false)
+            }
+        }
     }
 }

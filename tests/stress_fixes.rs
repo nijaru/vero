@@ -53,18 +53,37 @@ fn generic_owned_array_field_is_not_a_span() {
     let f = Fixture::new();
     f.source(
         r#"
+import std.sync.{Arc, Mutex}
 struct Slots[T] { items: Array[T?, 1] }
 fn put[T](take src: Slots[T], take item: T) -> Slots[T] {
     var dst = take src
     dst.items[0] = Some(take item)
     return take dst
 }
-struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+struct Item { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 fn main() {
-    let initial = Slots.[Item] { items: [Some(Item { id: 1 })] }
-    let next = put(take initial, Item { id: 2 })
-    drop(take next)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let initial = Slots.[Item] { items: [Some(Item { id: 1, log: log.share() })] }
+        let next = put(take initial, Item { id: 2, log: log.share() })
+        drop(take next)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );
@@ -293,58 +312,76 @@ fn collection_of_owns_arguments_and_drops_overwrites() {
     f.source(
         r#"
 import std.collections.Hasher
-struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print("item", self.id) catch _ => assert(false) } }
-struct Key { id: int }
-impl Drop for Key { fn drop(mut self) { print("key", self.id) catch _ => assert(false) } }
+import std.sync.{Arc, Mutex}
+fn log_pair(log: Arc[Mutex[TextBuilder]], tag: Str, n: int) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(tag, n, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+struct Item { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item { fn drop(mut self) { log_pair(self.log, "item", self.id) } }
+struct Key { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Key { fn drop(mut self) { log_pair(self.log, "key", self.id) } }
 impl Equal for Key { fn eq(self, other: Self) -> bool { return self.id / 10 == other.id / 10 } }
 impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { (self.id / 10).hash(mut h) } }
-fn item(id: int) -> Item { print("make", id) catch _ => assert(false); return Item { id } }
+fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item { log_pair(log, "make", id); return Item { id, log: log.share() } }
 fn stop() -> Item ! int { fail 99 }
-fn partial() -> void ! int { let xs = List.of(item(30), stop()?) catch _ => fail 98 }
-fn partial_map() -> void ! int {
-    let entries = Map.of((Key { id: 40 }, item(40)), (Key { id: 50 }, stop()?)) catch _ => fail 98
+fn partial(log: Arc[Mutex[TextBuilder]]) -> void ! int { let xs = List.of(item(log, 30), stop()?) catch _ => fail 98 }
+fn partial_map(log: Arc[Mutex[TextBuilder]]) -> void ! int {
+    let entries = Map.of((Key { id: 40, log: log.share() }, item(log, 40)), (Key { id: 50, log: log.share() }, stop()?)) catch _ => fail 98
 }
 fn main() {
-    let pending: Result[List[u8], AllocationError] = List.of(1, 2, 255)
-    let nums = (take pending)?
-    let exit = for {
-        let _ = List.of(1, if nums[0] == 1 { break 7 } else { 2 })?
-        break 8
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let pending: Result[List[u8], AllocationError] = List.of(1, 2, 255)
+        let nums = (take pending)?
+        let exit = for {
+            let _ = List.of(1, if nums[0] == 1 { break 7 } else { 2 })?
+            break 8
+        }
+        assert(exit == 7)
+        assert(nums[2] == 255 and List.[int].of()?.is_empty())
+        let empty: List[int] = List.of()?
+        assert(empty.is_empty())
+        let m = Map.of((1, 2), (1, 3))?
+        assert(m.len() == 1 and m.get(1) == Some(3))
+        let typed: Map[u8, u8] = Map.of((1, 2))?
+        assert(typed.get(1) == Some(2) and Map.[int, int].of()?.len() == 0)
+        let empty_map: Map[int, int] = Map.of()?
+        assert(empty_map.len() == 0)
+        let s = Set.of(1, 2, 1)?
+        assert(s.len() == 2 and s.contains(2) and Set.[int].of()?.len() == 0)
+        let empty_set: Set[int] = Set.of()?
+        assert(empty_set.len() == 0)
+        let typed_set: Set[u8] = Set.of(255)?
+        assert(typed_set.contains(255))
+        let owned = item(log, 1)
+        let xs = List.of(take owned, item(log, 2))?
+        assert(xs[0].id == 1 and xs[1].id == 2)
+        drop(take xs)
+        let pair = (Key { id: 10, log: log.share() }, item(log, 3))
+        let entries = Map.[Key, Item].of(take pair, (Key { id: 11, log: log.share() }, item(log, 4)), (Key { id: 20, log: log.share() }, item(log, 5)))?
+        assert(entries.len() == 2)
+        let query = Key { id: 12, log: log.share() }
+        if let v = entries.inspect(query) { assert(v.id == 4) } else { assert(false) }
+        drop(take query)
+        drop(take entries)
+        let k = Key { id: 30, log: log.share() }
+        let keys = Set.[Key].of(take k, Key { id: 31, log: log.share() })?
+        assert(keys.len() == 1)
+        drop(take keys)
+        partial(log) catch e => { assert(e == 99) }
+        partial_map(log) catch e => { assert(e == 99) }
     }
-    assert(exit == 7)
-    assert(nums[2] == 255 and List.[int].of()?.is_empty())
-    let empty: List[int] = List.of()?
-    assert(empty.is_empty())
-    let m = Map.of((1, 2), (1, 3))?
-    assert(m.len() == 1 and m.get(1) == Some(3))
-    let typed: Map[u8, u8] = Map.of((1, 2))?
-    assert(typed.get(1) == Some(2) and Map.[int, int].of()?.len() == 0)
-    let empty_map: Map[int, int] = Map.of()?
-    assert(empty_map.len() == 0)
-    let s = Set.of(1, 2, 1)?
-    assert(s.len() == 2 and s.contains(2) and Set.[int].of()?.len() == 0)
-    let empty_set: Set[int] = Set.of()?
-    assert(empty_set.len() == 0)
-    let typed_set: Set[u8] = Set.of(255)?
-    assert(typed_set.contains(255))
-    let owned = item(1)
-    let xs = List.of(take owned, item(2))?
-    assert(xs[0].id == 1 and xs[1].id == 2)
-    drop(take xs)
-    let pair = (Key { id: 10 }, item(3))
-    let entries = Map.[Key, Item].of(take pair, (Key { id: 11 }, item(4)), (Key { id: 20 }, item(5)))?
-    assert(entries.len() == 2)
-    let query = Key { id: 12 }
-    if let v = entries.inspect(query) { assert(v.id == 4) } else { assert(false) }
-    drop(take query)
-    drop(take entries)
-    let k = Key { id: 30 }
-    let keys = Set.[Key].of(take k, Key { id: 31 })?
-    assert(keys.len() == 1)
-    drop(take keys)
-    partial() catch e => { assert(e == 99) }
-    partial_map() catch e => { assert(e == 99) }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );
@@ -429,23 +466,42 @@ fn sequence_swap_transfers_affine_slots_and_checks_both_indices() {
     let f = Fixture::new();
     f.source(
         r#"
-struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn item(id: int) -> Item { return Item { id } }
+import std.sync.{Arc, Mutex}
+struct Item { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item { return Item { id, log: log.share() } }
 fn main() {
-    var xs = List.of(item(1), item(2), item(3))?
-    xs.swap(0, 2)
-    assert(xs[0].id == 3 and xs[2].id == 1)
-    xs.swap(1, 1)
-    var s = mut xs[..]
-    s.swap(0, 1)
-    s.swap(2, 2)
-    assert(s[0].id == 2 and s[1].id == 3 and s[2].id == 1)
-    drop(take xs)
-    var a = [item(4), item(5)]
-    a.swap(0, 1)
-    assert(a[0].id == 5 and a[1].id == 4)
-    drop(take a)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var xs = List.of(item(log, 1), item(log, 2), item(log, 3))?
+        xs.swap(0, 2)
+        assert(xs[0].id == 3 and xs[2].id == 1)
+        xs.swap(1, 1)
+        var s = mut xs[..]
+        s.swap(0, 1)
+        s.swap(2, 2)
+        assert(s[0].id == 2 and s[1].id == 3 and s[2].id == 1)
+        drop(take xs)
+        var a = [item(log, 4), item(log, 5)]
+        a.swap(0, 1)
+        assert(a[0].id == 5 and a[1].id == 4)
+        drop(take a)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );
@@ -525,29 +581,56 @@ fn large_stable_sort_keeps_affine_drop_owners() {
     let f = Fixture::new();
     f.source(
         r#"
-struct Item { key: int, ordinal: int }
-impl Drop for Item { fn drop(mut self) { print(self.ordinal) catch _ => assert(false) } }
+import std.sync.{Arc, Mutex}
+struct Item { key: int, ordinal: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.ordinal, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
 fn main() {
-    var items = List.[Item].new()
-    var numbers = List.[int].new()
-    for i in 0..2048 {
-        items.push(Item { key: (2047 - i) % 16, ordinal: i })?
-        numbers.push(2047 - i)?
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var items = List.[Item].new()
+        var numbers = List.[int].new()
+        for i in 0..2048 {
+            items.push(Item { key: (2047 - i) % 16, ordinal: i, log: log.share() })?
+            numbers.push(2047 - i)?
+        }
+        # Leave a single owner in the unpaired run until the final merge.
+        items.push(Item { key: 16, ordinal: 2048, log: log.share() })?
+        var rows = mut items[..]
+        rows.sort(by: |a, b| { log_str(log, "compare"); return Order.cmp(a.key, b.key) })?
+        log_str(log, "sorted")
+        var ints = mut numbers[..]
+        ints.sort()?
+        for i in 0..2048 {
+            assert(rows[i].key == i / 128)
+            assert(rows[i].ordinal == (15 - i / 128) + (i % 128) * 16)
+            assert(ints[i] == i)
+        }
+        assert(rows[2048].ordinal == 2048)
+        drop(take items)
     }
-    # Leave a single owner in the unpaired run until the final merge.
-    items.push(Item { key: 16, ordinal: 2048 })?
-    var rows = mut items[..]
-    rows.sort(by: |a, b| { print("compare") catch _ => assert(false); return Order.cmp(a.key, b.key) })?
-    print("sorted") catch _ => assert(false)
-    var ints = mut numbers[..]
-    ints.sort()?
-    for i in 0..2048 {
-        assert(rows[i].key == i / 128)
-        assert(rows[i].ordinal == (15 - i / 128) + (i % 128) * 16)
-        assert(ints[i] == i)
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
     }
-    assert(rows[2048].ordinal == 2048)
-    drop(take items)
 }
 "#,
     );

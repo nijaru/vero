@@ -727,6 +727,8 @@ impl Body<'_, '_> {
             closure: Some(Box::new(context)),
             boundary: FunctionBoundary::Safe,
             may_suspend: false,
+            may_park: false,
+            may_block: false,
             once_captures: once_captures.clone(),
             span: body_span,
         });

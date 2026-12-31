@@ -156,8 +156,18 @@ fn match_guards_leave_ownership_with_the_input_until_success() {
     fs::write(
         dir.path().join("main.vro"),
         r#"
-struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => trap() } }
+import std.sync.{Arc, Mutex}
+struct Token { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => trap() }
+            }
+        }
+    }
+}
 fn early(take input: Option[Token]) -> int {
     match take input {
         Some(x) if { assert(x.id == 1); return 7 } => (),
@@ -167,14 +177,23 @@ fn early(take input: Option[Token]) -> int {
     return 0
 }
 fn main() {
-    assert(early(Some(Token { id: 1 })) == 7)
-    assert(early(None) == 8)
-    for i in 2..5 {
-        match Some(Token { id: i }) {
-            Some(x) if x.id == 4 => assert(x.id == 4),
-            Some(y) if y.id == 0 => trap(),
-            Some(z) => assert(z.id == i),
-            None => trap(),
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        assert(early(Some(Token { id: 1, log: log.share() })) == 7)
+        assert(early(None) == 8)
+        for i in 2..5 {
+            match Some(Token { id: i, log: log.share() }) {
+                Some(x) if x.id == 4 => assert(x.id == 4),
+                Some(y) if y.id == 0 => trap(),
+                Some(z) => assert(z.id == i),
+                None => trap(),
+            }
+        }
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => trap() }
         }
     }
 }
@@ -196,20 +215,48 @@ fn fresh_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
     fs::write(
         dir.path().join("main.vro"),
         r#"
-struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn make() -> Token { print("make") catch _ => assert(false); return Token { id: 1 } }
-fn later() -> int ! int { print("later") catch _ => assert(false); fail 7 }
+import std.sync.{Arc, Mutex}
+struct Token { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn log_str(log: Arc[Mutex[TextBuilder]], s: Str) {
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with mut out = guard.access() { print(s, to: mut out) catch _ => assert(false) }
+        }
+    }
+}
+fn make(log: Arc[Mutex[TextBuilder]]) -> Token { log_str(log, "make"); return Token { id: 1, log: log.share() } }
+fn later(log: Arc[Mutex[TextBuilder]]) -> int ! int { log_str(log, "later"); fail 7 }
 fn replace(mut t: Token, n: int) -> ! int {
-    t = Token { id: 2 }
+    let log = t.log.share()
+    t = Token { id: 2, log: take log }
     if n == 0 { fail 8 }
 }
-fn interrupted() -> ! int { replace(make(), later()?)? }
+fn interrupted(log: Arc[Mutex[TextBuilder]]) -> ! int { replace(make(log), later(log)?)? }
 fn main() {
-    let Ok(_) = replace(make(), 1) else { assert(false); return }
-    let Err(8) = replace(make(), 0) else { assert(false); return }
-    let Err(7) = interrupted() else { assert(false); return }
-    print("done") catch _ => assert(false)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        let Ok(_) = replace(make(log), 1) else { assert(false); return }
+        let Err(8) = replace(make(log), 0) else { assert(false); return }
+        let Err(7) = interrupted(log) else { assert(false); return }
+        log_str(log, "done")
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )
@@ -546,7 +593,8 @@ fn rejects_drop_copy_conflicts_and_retains_backing_until_destruction() {
 fn restoring_a_moved_hook_receiver_requires_a_whole_value() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let dir = tmp.path();
-    let prefix = "struct Handle { fd: int }\nimpl Drop for Handle { fn drop(mut self) { print(self.fd) catch _ => assert(false) } }\nstruct Envelope { handle: Handle, other: Handle }\nfn go(branch: bool) {\n    var packet = Envelope { handle: Handle { fd: 1 }, other: Handle { fd: 2 } }\n";
+    let prefix = "import std.sync.{Arc, Mutex}\nstruct Handle { fd: int, log: Arc[Mutex[TextBuilder]] }\nimpl Drop for Handle { fn drop(mut self) { with m = self.log.inspect() { if let Some(lk) = m.try_lock() { var guard = take lk; with mut out = guard.access() { print(self.fd, to: mut out) catch _ => assert(false) } } } } }\nstruct Envelope { handle: Handle, other: Handle }\nfn go(branch: bool, log: Arc[Mutex[TextBuilder]]) {\n    var packet = Envelope { handle: Handle { fd: 1, log: log.share() }, other: Handle { fd: 2, log: log.share() } }\n";
+    let main_fn = "fn main() { let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }; go(true, log); with m = log.inspect() { if let Some(lk) = m.try_lock() { var guard = take lk; with out = guard.inspect() { print(out.str(), end: \"\") catch _ => assert(false) } } } }\n";
     for movement in [
         "drop(take packet)",
         "drop(take packet.handle)",
@@ -554,17 +602,15 @@ fn restoring_a_moved_hook_receiver_requires_a_whole_value() {
     ] {
         fs::write(
             dir.join("main.vro"),
-            format!(
-                "{prefix}    {movement}\n    packet.handle.fd = 3\n}}\nfn main() {{ go(true) }}\n"
-            ),
+            format!("{prefix}    {movement}\n    packet.handle.fd = 3\n}}\n{main_fn}"),
         )
         .unwrap();
         let out = vero(dir, &["check", "main.vro", "--message-format", "json"]);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         let err: Value = serde_json::from_slice(&out.stderr).unwrap();
         assert_eq!(err["code"], "V1001");
-        assert_eq!(err["primary"]["line"], 7);
-        assert_eq!(err["related"][0]["line"], 6);
+        assert_eq!(err["primary"]["line"], 8);
+        assert_eq!(err["related"][0]["line"], 7);
         assert!(
             err["message"]
                 .as_str()
@@ -575,7 +621,7 @@ fn restoring_a_moved_hook_receiver_requires_a_whole_value() {
     }
     // Moving a sibling must not freeze this handle. Moving the handle itself
     // allows whole replacement; neither path can run a hook on stale bits.
-    fs::write(dir.join("main.vro"), format!("{prefix}    drop(take packet.other)\n    packet.handle.fd = 3\n    drop(take packet.handle)\n    packet.handle = Handle {{ fd: 4 }}\n}}\nfn main() {{ go(true) }}\n")).unwrap();
+    fs::write(dir.join("main.vro"), format!("{prefix}    drop(take packet.other)\n    packet.handle.fd = 3\n    drop(take packet.handle)\n    packet.handle = Handle {{ fd: 4, log: log.share() }}\n}}\n{main_fn}")).unwrap();
     let out = vero(dir, &["run", "main.vro"]);
     assert_eq!(out.stdout, b"2\n3\n4\n", "{out:?}");
     success(out);
@@ -649,7 +695,10 @@ fn recursive_scan_preserves_cleanup_across_the_final_call() {
         }
     }
 
-    let bad = source.replace("defer print(at,", "defer print(ledger.balance,");
+    let bad = source.replace(
+        "defer log_int(log, at,",
+        "defer log_int(log, ledger.balance,",
+    );
     fs::write(main, &bad).unwrap();
     let out = vero(dir, &["check", "--message-format", "json"]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");

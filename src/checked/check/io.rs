@@ -711,6 +711,8 @@ pub(super) fn io_function(
         body: empty_block(span),
         boundary: FunctionBoundary::Safe,
         may_suspend: false,
+        may_park: false,
+        may_block: false,
         closure: None,
         once_captures: vec![],
         span,

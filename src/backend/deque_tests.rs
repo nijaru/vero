@@ -27,6 +27,22 @@ fn native_deque_refusal_preserves_wrapped_storage_and_item() {
         runtime.data_layout(),
     )
     .unwrap();
+    let observe = mono
+        .checked
+        .functions
+        .iter()
+        .position(|f| f.name == "observe")
+        .unwrap();
+    let ir = ir
+        .replacen(
+            "\n\n",
+            "\n  declare void @__vero_probe_sync_observe(i64)\n",
+            1,
+        )
+        .replace(
+            &format!("call void @vero_fn_{observe}("),
+            "call void @__vero_probe_sync_observe(",
+        );
     let exe = compile_llvm_ir(&runtime, &ir, root, Some("deque")).unwrap();
     let output = Command::new(exe).output().unwrap();
     assert!(
@@ -35,7 +51,7 @@ fn native_deque_refusal_preserves_wrapped_storage_and_item() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "refused 1\n99,1,refused 3\n6,refused 4\nrefused 5\n8,refused 6\n9,free 2\n2,7,5,4,3,free 7\n",
+        "refused 1\ndrop 99\ndrop 1\nrefused 3\ndrop 6\nrefused 4\nrefused 5\ndrop 8\nrefused 6\ndrop 9\nfree 2\ndrop 2\ndrop 7\ndrop 5\ndrop 4\ndrop 3\nfree 7\n",
     );
 }
 
@@ -43,10 +59,11 @@ const SOURCE: &str = r#"
 import std.collections.Deque
 
 struct Item { id: int, text: Text }
+fn observe(id: int) { assert(id > 0) }
 impl Drop for Item {
     fn drop(mut self) {
         assert(self.text.str() == "kept")
-        print(self.id, end: ",") catch _ => assert(false)
+        observe(self.id)
     }
 }
 fn make(id: int) -> Item { return Item { id: id, text: text("kept") catch _ => trap() } }

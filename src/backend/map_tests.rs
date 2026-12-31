@@ -45,7 +45,7 @@ fn package_ledger(
     // Route this fixture's allocation calls through a recorder. The real allocator,
     // deallocator, application, and drop glue otherwise run unchanged.
     let runtime = qualification();
-    let ir = llvm::lower_native_to_llvm_ir(
+    let mut ir = llvm::lower_native_to_llvm_ir(
         &mono,
         &sources,
         Entry::Executable(mono.checked.entry.unwrap()),
@@ -53,6 +53,23 @@ fn package_ledger(
         runtime.data_layout(),
     )
     .unwrap();
+    if let Some(observe) = mono
+        .checked
+        .functions
+        .iter()
+        .position(|f| f.name == "observe")
+    {
+        ir = ir
+            .replacen(
+                "\n\n",
+                "\n  declare void @__vero_probe_sync_observe(i64)\n",
+                1,
+            )
+            .replace(
+                &format!("call void @vero_fn_{observe}("),
+                "call void @__vero_probe_sync_observe(",
+            );
+    }
     assert!(
         !ir.lines()
             .any(|line| line.contains("call ") && !line.contains('@')),
@@ -78,7 +95,7 @@ fn package_ledger(
     std::str::from_utf8(&output.stdout)
         .unwrap()
         .lines()
-        .map(|line| line.parse().unwrap())
+        .map(|line| line.strip_prefix("drop ").unwrap_or(line).parse().unwrap())
         .collect()
 }
 
@@ -86,7 +103,8 @@ fn package_ledger(
 fn refused_construction_drops_the_prefix_and_skips_later_arguments() {
     let source = r#"
 struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => trap() } }
+fn observe(id: int) { assert(id > 0) }
+impl Drop for Item { fn drop(mut self) { observe(self.id) } }
 fn item(id: int) -> Item { return Item { id } }
 fn later() -> int { trap() }
 fn main() {

@@ -125,6 +125,7 @@ fn imported_operator_witnesses_read_affine_values_and_preserve_partial_order() {
         root,
         "src/helper/lib.vro",
         r#"import std.ops.{Add, Neg, BitNot, BitXor, PartialOrder, Ordering}
+import std.sync.{Arc, Mutex}
 pub struct Bytes { pub n: int }
 impl Add for Bytes { fn add(self, other: Self) -> Self { return Bytes { n: self.n + other.n } } }
 impl Neg for Bytes { fn neg(self) -> Self { return Bytes { n: -self.n } } }
@@ -137,9 +138,18 @@ pub fn sum[T: Add](take initial: T, xs: [T]) -> T {
     for x in xs { acc += x }
     return take acc
 }
-pub struct Token { pub n: int }
-impl Drop for Token { fn drop(mut self) { print(self.n) catch _ => assert(false) } }
-impl Add for Token { fn add(self, other: Self) -> Self { return Token { n: self.n + other.n } } }
+pub struct Token { pub n: int, pub log: Arc[Mutex[TextBuilder]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(g) = m.try_lock() {
+                var guard = take g
+                with mut out = guard.access() { print(self.n, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+impl Add for Token { fn add(self, other: Self) -> Self { return Token { n: self.n + other.n, log: self.log.share() } } }
 pub fn le[T: PartialOrder](a: T, b: T) -> bool { return a <= b }
 pub fn compare[T: PartialOrder](a: T, b: T) -> Ordering? { return PartialOrder.partial_cmp(a, b) }
 pub fn total[T: Order](a: T, b: T) -> Ordering? { return a.partial_cmp(b) }
@@ -157,6 +167,7 @@ impl PartialOrder for Rank {
         "src/main.vro",
         r#"import .helper.{Bytes, plus, minus, invert, bits, sum, Token, le, compare, total, Rank}
 import std.ops.{Add, Sub, Mul, Div, Rem, BitAnd, BitOr, Shl, Shr}
+import std.sync.{Arc, Mutex}
 fn index(mut log: int) -> int { log = log * 10 + 1; return 0 }
 fn step(mut log: int) -> int { log = log * 10 + 2; return 3 }
 fn main() {
@@ -198,9 +209,18 @@ fn main() {
     var numbers = [1]
     numbers[index(mut log)] += step(mut log)
     assert(log == 12 and numbers[0] == 4)
-    var tokens = [Token { n: 1 }]
-    tokens[index(mut log)] += Token { n: step(mut log) }
-    assert(log == 1212 and tokens[0].n == 4)
+    let drop_log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
+    {
+        var tokens = [Token { n: 1, log: drop_log.share() }]
+        tokens[index(mut log)] += Token { n: step(mut log), log: drop_log.share() }
+        assert(log == 1212 and tokens[0].n == 4)
+    }
+    with m = drop_log.inspect() {
+        if let Some(g) = m.try_lock() {
+            var guard = take g
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     );

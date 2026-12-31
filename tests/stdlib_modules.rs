@@ -824,50 +824,69 @@ pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.reserve(n)? }
         &main,
         r#"
 import .buffers.{repeated, grow, add}
-struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+import std.sync.{Arc, Mutex}
+struct Item { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 fn tick(mut calls: int) -> int { calls += 1; return calls }
 fn main() {
-    var calls = 0
-    var xs = List.filled(0, tick(mut calls))?
-    xs.reserve(0)?
-    assert(xs.is_empty() and calls == 1)
-    xs.resize(6, tick(mut calls))?
-    xs[3] = 99
-    assert(xs.len() == 6 and xs[2] == 2 and xs[4] == 2)
-    xs.resize(4, tick(mut calls))?
-    let Ok(()) = xs.resize(8, tick(mut calls)) else { assert(false); return }
-    assert(calls == 4 and xs[3] == 99 and xs[4] == 4 and xs[7] == 4)
-    let Err(.Refused) = xs.resize(int.max, 0) else { assert(false); return }
-    assert(xs.len() == 8 and xs[3] == 99)
-    let Err(.Refused) = grow(mut xs, int.max) else { assert(false); return }
-    assert(xs.len() == 8 and xs[7] == 4)
-    let ys = repeated(9, -1)?
-    assert(ys[0] == -1 and ys[8] == -1)
-    var tail = [6, 7, 8]
-    let Ok(()) = add(mut xs, tail[1..]) else { assert(false); return }
-    tail[1] = 0
-    assert(xs.len() == 10 and xs[7] == 4 and xs[8] == 7 and xs[9] == 8)
-    xs.extend(ys)?
-    assert(xs.len() == 19 and xs[10] == -1 and ys.len() == 9)
-    var bytes = Bytes.new()
-    bytes.extend_reserved(b"")
-    assert(bytes.capacity() == 0)
-    bytes.extend(b"a\x00b")?
-    assert(bytes[..] == b"a\x00b")
-    let Ok(zs) = List.[int].filled(3, 5) else { assert(false); return }
-    assert(zs.len() == 3 and zs[2] == 5)
-    let Err(.Refused) = List.[int].filled(int.max, 5) else { assert(false); return }
-    let Err(.Refused) = List.[int].with_capacity(int.max) else { assert(false); return }
-    let Ok(empty) = List.[Item].with_capacity(0) else { assert(false); return }
-    assert(empty.is_empty())
-    var items = List.[Item].with_capacity(1)?
-    assert(items.is_empty())
-    items.push(Item { id: 1 })?
-    items.reserve(20)?
-    items.push(Item { id: 2 })?
-    let Err(.Refused) = items.reserve(int.max) else { assert(false); return }
-    assert(items[0].id == 1 and items[1].id == 2)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var calls = 0
+        var xs = List.filled(0, tick(mut calls))?
+        xs.reserve(0)?
+        assert(xs.is_empty() and calls == 1)
+        xs.resize(6, tick(mut calls))?
+        xs[3] = 99
+        assert(xs.len() == 6 and xs[2] == 2 and xs[4] == 2)
+        xs.resize(4, tick(mut calls))?
+        let Ok(()) = xs.resize(8, tick(mut calls)) else { assert(false); return }
+        assert(calls == 4 and xs[3] == 99 and xs[4] == 4 and xs[7] == 4)
+        let Err(.Refused) = xs.resize(int.max, 0) else { assert(false); return }
+        assert(xs.len() == 8 and xs[3] == 99)
+        let Err(.Refused) = grow(mut xs, int.max) else { assert(false); return }
+        assert(xs.len() == 8 and xs[7] == 4)
+        let ys = repeated(9, -1)?
+        assert(ys[0] == -1 and ys[8] == -1)
+        var tail = [6, 7, 8]
+        let Ok(()) = add(mut xs, tail[1..]) else { assert(false); return }
+        tail[1] = 0
+        assert(xs.len() == 10 and xs[7] == 4 and xs[8] == 7 and xs[9] == 8)
+        xs.extend(ys)?
+        assert(xs.len() == 19 and xs[10] == -1 and ys.len() == 9)
+        var bytes = Bytes.new()
+        bytes.extend_reserved(b"")
+        assert(bytes.capacity() == 0)
+        bytes.extend(b"a\x00b")?
+        assert(bytes[..] == b"a\x00b")
+        let Ok(zs) = List.[int].filled(3, 5) else { assert(false); return }
+        assert(zs.len() == 3 and zs[2] == 5)
+        let Err(.Refused) = List.[int].filled(int.max, 5) else { assert(false); return }
+        let Err(.Refused) = List.[int].with_capacity(int.max) else { assert(false); return }
+        let Ok(empty) = List.[Item].with_capacity(0) else { assert(false); return }
+        assert(empty.is_empty())
+        var items = List.[Item].with_capacity(1)?
+        assert(items.is_empty())
+        items.push(Item { id: 1, log: log.share() })?
+        items.reserve(20)?
+        items.push(Item { id: 2, log: log.share() })?
+        let Err(.Refused) = items.reserve(int.max) else { assert(false); return }
+        assert(items[0].id == 1 and items[1].id == 2)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )
@@ -920,31 +939,52 @@ fn list_mutators_transfer_and_destroy_only_the_owned_elements() {
     fs::write(
         root.join("lists.vro"),
         r#"
-struct Item { id: int, label: Text }
-impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
-fn item(id: int) -> Item ! AllocationError { return Item { id, label: text(f"item:{id}")? } }
+import std.sync.{Arc, Mutex}
+struct Item { id: int, label: Text, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Item {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, end: ",", to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
+fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item ! AllocationError {
+    return Item { id, label: text(f"item:{id}")?, log: log.share() }
+}
 
 fn main() {
-    var left = List.of(item(1)?, item(2)?, item(3)?)?
-    var right = List.of(item(4)?, item(5)?, item(6)?)?
-    left.append(mut right)?
-    assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
-    left.append(mut right)?
-    right.push(item(7)?)?
-    right.clear()
-    right.clear()
-    let removed = left.swap_remove(1)
-    assert(left.len() == 5 and left[1].label.str() == "item:6")
-    assert(removed.label.str() == "item:2")
-    drop(take removed)
-    left.truncate(new_len: 3)
-    left.truncate(99)
-    assert(left.len() == 3 and left[2].id == 3)
-    left.clear()
-    assert(left.len() == 0)
-    left.push(item(8)?)?
-    let only = left.swap_remove(0)
-    assert(only.id == 8 and left.len() == 0)
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var left = List.of(item(log, 1)?, item(log, 2)?, item(log, 3)?)?
+        var right = List.of(item(log, 4)?, item(log, 5)?, item(log, 6)?)?
+        left.append(mut right)?
+        assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
+        left.append(mut right)?
+        right.push(item(log, 7)?)?
+        right.clear()
+        right.clear()
+        let removed = left.swap_remove(1)
+        assert(left.len() == 5 and left[1].label.str() == "item:6")
+        assert(removed.label.str() == "item:2")
+        drop(take removed)
+        left.truncate(new_len: 3)
+        left.truncate(99)
+        assert(left.len() == 3 and left[2].id == 3)
+        left.clear()
+        assert(left.len() == 0)
+        left.push(item(log, 8)?)?
+        let only = left.swap_remove(0)
+        assert(only.id == 8 and left.len() == 0)
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )
@@ -997,26 +1037,45 @@ fn swap_remove_moves_owned_table_fields_out_and_reuses_the_slot() {
         dir.path().join("table.vro"),
         r#"
 import std.collections.Table
+import std.sync.{Arc, Mutex}
 
-struct Marker { id: int }
-impl Drop for Marker { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
+struct Marker { id: int, log: Arc[Mutex[TextBuilder]] }
+impl Drop for Marker {
+    fn drop(mut self) {
+        with m = self.log.inspect() {
+            if let Some(lk) = m.try_lock() {
+                var guard = take lk
+                with mut out = guard.access() { print(self.id, end: ",", to: mut out) catch _ => assert(false) }
+            }
+        }
+    }
+}
 struct Row { name: Text, value: Text, marker: Marker }
-fn row(id: int, name: Str) -> Row ! AllocationError {
-    return Row { name: text(name)?, value: text(f"value:{name}")?, marker: Marker { id } }
+fn row(log: Arc[Mutex[TextBuilder]], id: int, name: Str) -> Row ! AllocationError {
+    return Row { name: text(name)?, value: text(f"value:{name}")?, marker: Marker { id, log: log.share() } }
 }
 fn main() {
-    var rows = Table.[Row].new()
-    rows.push(row(1, "first")?)?
-    rows.push(row(2, "middle")?)?
-    rows.push(row(3, "last")?)?
-    let removed = rows.swap_remove(index: 1)
-    assert(rows.len() == 2 and rows.name[1].str() == "last")
-    let last = rows.swap_remove(1)
-    assert(last.name.str() == "last" and last.value.str() == "value:last")
-    drop(take last)
-    rows.push(row(4, "replacement")?)?
-    drop(take rows)
-    assert(removed.name.str() == "middle" and removed.value.str() == "value:middle")
+    let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
+    {
+        var rows = Table.[Row].new()
+        rows.push(row(log, 1, "first")?)?
+        rows.push(row(log, 2, "middle")?)?
+        rows.push(row(log, 3, "last")?)?
+        let removed = rows.swap_remove(index: 1)
+        assert(rows.len() == 2 and rows.name[1].str() == "last")
+        let last = rows.swap_remove(1)
+        assert(last.name.str() == "last" and last.value.str() == "value:last")
+        drop(take last)
+        rows.push(row(log, 4, "replacement")?)?
+        drop(take rows)
+        assert(removed.name.str() == "middle" and removed.value.str() == "value:middle")
+    }
+    with m = log.inspect() {
+        if let Some(lk) = m.try_lock() {
+            var guard = take lk
+            with out = guard.inspect() { print(out.str(), end: "") catch _ => assert(false) }
+        }
+    }
 }
 "#,
     )
