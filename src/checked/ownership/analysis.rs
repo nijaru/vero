@@ -1918,24 +1918,11 @@ impl Analyzer<'_> {
                     dep.component.splice(..0, payload_path(tag));
                 }
             }
-            let covered_keys: BTreeSet<_> = payload_deps
-                .iter()
-                .filter(|dep| {
-                    matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                        || self.source_covers(self.from, dep)
-                })
-                .map(|dep| {
-                    (
-                        dep.component.clone(),
-                        dep.origin,
-                        dep.loan
-                            .as_ref()
-                            .map(|loan| (loan.id, loan.backing.clone())),
-                    )
-                })
-                .collect();
             for dep in &payload_deps {
-                if self.source_covers(self.from, dep) {
+                // A descriptor and a view copied through it can share a loan
+                // without sharing a selector. Check each path independently.
+                let covered = self.source_covers(self.from, dep);
+                if covered {
                     self.verify_lent_result(dep, *span)?;
                 }
                 if dep.role.is_token() {
@@ -1953,19 +1940,7 @@ impl Analyzer<'_> {
                         ));
                     }
                     BackingOrigin::Known(Origin::Static) => continue,
-                    BackingOrigin::Known(Origin::Param(_))
-                        if (self.source_covers(self.from, dep)
-                            || !self.from.iter().any(|s| !s.operation.is_empty()))
-                            && covered_keys.contains(&(
-                                dep.component.clone(),
-                                dep.origin,
-                                dep.loan
-                                    .as_ref()
-                                    .map(|loan| (loan.id, loan.backing.clone())),
-                            )) =>
-                    {
-                        continue;
-                    }
+                    BackingOrigin::Known(Origin::Param(_)) if covered => continue,
                     BackingOrigin::Known(Origin::Param(index)) => {
                         let param = &self.params[index];
                         let name = &param.name;
@@ -3304,6 +3279,38 @@ impl Analyzer<'_> {
         path: &[Part],
         derefs: &[usize],
     ) -> Option<(Dependencies, ResolvedTargets, bool)> {
+        // A named intermediate descriptor and an inline chain must load
+        // the same cells. Once the outer cell is known, an unresolved
+        // inner target falls back to *that cell*, not the original span.
+        if derefs.len() < 2 {
+            return self.load_cells(state, root_deps, path, derefs);
+        }
+        let mut inner = None;
+        let mut targets = Vec::new();
+        let mut start = 0;
+        for (level, &step) in derefs.iter().enumerate() {
+            let end = derefs.get(level + 1).copied().unwrap_or(path.len());
+            let segment = &path[start..end];
+            let prior = inner.as_ref().or(root_deps);
+            let cells = self.load_cells(state, prior, segment, &[step - start]);
+            inner = Some(self.project_load(prior, segment, &cells, false));
+            if let Some((_, reached, _)) = cells {
+                targets.extend(reached);
+            }
+            start = end;
+        }
+        // Each step has already incorporated any unresolved alternatives.
+        // This is a value read, never evidence for a strong update.
+        Some((inner?, targets, true))
+    }
+
+    fn load_cells(
+        &self,
+        state: &State,
+        root_deps: Option<&Dependencies>,
+        path: &[Part],
+        derefs: &[usize],
+    ) -> Option<(Dependencies, ResolvedTargets, bool)> {
         let (finals, all, complete) = self.resolve_deref(state, root_deps, path, derefs)?;
         let mut loaded = Dependencies::new();
         for (footprint, _, _) in &finals {
@@ -3583,7 +3590,8 @@ impl Analyzer<'_> {
             TransferMode::Selector(selector) => {
                 // Facts stored at or below the selector are selected values;
                 // a fact at a strict prefix is the container/descriptor
-                // itself, whose element facts arrive through `load_through`.
+                // itself. A selector inherits only the selected cells, never
+                // the intermediate descriptor used to reach those cells.
                 let selected: Dependencies = slot_deps
                     .into_iter()
                     .flatten()
@@ -3598,7 +3606,7 @@ impl Analyzer<'_> {
                     .collect();
                 if !derefs.is_empty()
                     && let Some((loaded, _, _)) =
-                        self.load_through(state, slot_deps, selector, &derefs)
+                        self.load_cells(state, slot_deps, selector, &derefs)
                 {
                     values.extend(loaded);
                 }

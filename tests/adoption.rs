@@ -1077,6 +1077,18 @@ fn main() {{}}"#
 }
 
 #[test]
+fn nested_index_distinguishes_a_copy_from_a_borrow_of_element_storage() {
+    for ty in ["List[view [Str]]", "Array[view [Str], 2]", "[view [Str]]"] {
+        check(&format!(
+            "fn read(xs: {ty}) -> Str from value xs[*] {{ let r = xs[1..]; return r[0][0] }}\nfn main() {{}}"
+        ));
+    }
+    let owned = "fn read(xs: List[view [Text]]) -> Str from value xs[*] { return xs[..][0][0].str() }\nfn main() {}";
+    check(owned);
+    reject(&owned.replace("xs[*]", "xs[*][*]"), "V1005");
+}
+
+#[test]
 fn indexing_a_range_inherits_the_element_not_the_container() {
     for ty in ["List[Str]", "Array[Str, 2]", "[Str]"] {
         check(&format!(

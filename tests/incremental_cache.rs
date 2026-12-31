@@ -77,6 +77,43 @@ fn reused(path: &Path) -> bool {
 }
 
 #[test]
+fn nested_range_reads_preserve_only_the_declared_backing() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    write(root, "vero.toml", "[package]\nname='rows'\nentry='src'\n");
+    let helper = r#"pub fn read(xs: List[view [Str]]) -> Str from value xs[*][*] {
+    let r = xs[1..]
+    return r[0][0]
+}
+"#;
+    let provider = write(root, "src/lib/lib.vro", helper);
+    let source = r#"import .lib.read
+fn main() {
+    let owner = text("kept")?
+    var words = [owner.str()]
+    let rows = List.of(words[..], words[..])?
+    let copy = read(rows)
+    drop(take rows)
+    words = ["new"]
+    assert(copy == "kept")
+}
+"#;
+    let caller = write(root, "src/main.vro", source);
+    success(root, &["check"]);
+    success(root, &["run", "--opt", "2"]);
+    fs::write(&provider, helper.replace("[*][*]", "[*]")).unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1004");
+    fs::write(&provider, helper).unwrap();
+    success(root, &["check"]);
+    fs::write(
+        &caller,
+        source.replace("    assert", "    drop(take owner)\n    assert"),
+    )
+    .unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1004");
+}
+
+#[test]
 fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
