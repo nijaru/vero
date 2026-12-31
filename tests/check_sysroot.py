@@ -55,7 +55,7 @@ def check(path):
     assert (
         data["format"] == 1
         and data["runtime_abi"] == "1"
-        and data["compiler_contract"] == "2"
+        and data["compiler_contract"] == "3"
     )
     assert data["llvm_version"] == 23 and data["data_layout"]
     assert re.fullmatch("[0-9a-f]{64}", data["producer_key"])
