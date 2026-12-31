@@ -175,11 +175,12 @@ restrictions of any view it carries. A wrapper provides no way to hide
 a dependency from the checker.
 
 A value with a scoped dependency can live in a local scope or in a
-view struct within that scope. It cannot be stored in an ordinary
-struct or other user-defined owning aggregate, a heap owner such as
-`List`, `Map`, or `Box`, a detached task, or an escaping closure. The
-restriction applies transitively. A borrow-backed result can return
-to the caller when its source remains
+view aggregate within that scope. It cannot be stored in an ordinary
+struct, a `List` or `Box`, or an escaping closure. A map can retain a
+`Copy` view as a value, not as a key. The map then depends on the view's
+backing. See [independent storage](03-data-and-containers.md#independent-storage).
+
+A borrow-backed result can return to the caller when its source remains
 valid there. During a view’s lifetime, the checker rejects any mutation,
 replacement, clear, move, or destruction that would invalidate it or
 conflict with its access. Disjoint mutation remains legal. A loan can end

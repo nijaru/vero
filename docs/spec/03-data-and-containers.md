@@ -137,9 +137,9 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   viewed bytes. Slicing checks the requested byte range and character
   boundaries unless those checks are already proved.
 
-These owners accept only storage-eligible values. Wrapping a view in an
-option, result, or tuple does not make it eligible. See
-[dependent views](02-ownership-and-borrowing.md#dependent-views).
+Wrapping a view in an option, result, or tuple does not make it
+`Storable`. The [map value exception](#independent-storage) preserves
+the dependency rather than turning a borrow into independent storage.
 
 `List.of`, `Bytes.of`, `Map.of` and `Set.of` evaluate and insert each
 argument before evaluating the next. On refusal they destroy the rejected

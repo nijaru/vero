@@ -40,8 +40,9 @@ pub trait ProgressWrite {
 means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`,
 `TcpStream` and `TcpReader` implement `Read` with `Error = IoError`. Use the same
 `reader.read(mut buf)` call on a concrete reader or a generic `R: Read`.
-Implement `Read` on other sources to use `read_exact` and
-[`buffer.Reader`](#stdbuffer).
+Implement `Read` on other sources to use `read_exact`. The owning
+[`buffer.Reader`](#stdbuffer) also requires `Storable`: it can own a
+`TcpStream`, but not a `TcpReader` borrowed from one.
 
 `read_exact` retries positive short reads on the unfilled suffix. It
 skips empty requests, traps on invalid counts and returns `UnexpectedEof`
