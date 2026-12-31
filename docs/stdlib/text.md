@@ -149,7 +149,7 @@ Size overflow and allocation refusal return `AllocationError.Refused`.
 @derive(Copy, Clone, Equal, Debug)
 pub enum ParseIntError { Empty, InvalidDigit, Overflow }
 
-fn T.parse(s: Str, radix: int = 10) -> T ! ParseIntError
+pure fn T.parse(s: Str, radix: int = 10) -> T ! ParseIntError
 ```
 
 Each built-in integer scalar type `T` (`int`, `uint`, `i8`, `i16`, `i32`,
@@ -163,8 +163,8 @@ accepted for all integer types and an optional leading `-` is accepted for
 signed types only; a lone sign, `-` on an unsigned type, or any invalid
 byte returns `Err(.InvalidDigit)`. Any syntactically valid digit sequence
 outside `[T.min, T.max]` returns `Err(.Overflow)`; `T.min` parses
-exactly for signed types without overflowing intermediate magnitude. Both
-functions are pure, non-suspending, O(`s.len()`), and allocate nothing.
+exactly for signed types without overflowing intermediate magnitude.
+These methods are pure, non-suspending, O(`s.len()`), and allocate nothing.
 
 ### Floating-point parsing
 
@@ -172,8 +172,8 @@ functions are pure, non-suspending, O(`s.len()`), and allocate nothing.
 @derive(Copy, Clone, Equal, Debug)
 pub enum ParseFloatError { Empty, Invalid }
 
-fn f32.parse(s: Str) -> f32 ! ParseFloatError
-fn f64.parse(s: Str) -> f64 ! ParseFloatError
+pure fn f32.parse(s: Str) -> f32 ! ParseFloatError
+pure fn f64.parse(s: Str) -> f64 ! ParseFloatError
 ```
 
 Both methods accept a complete ASCII decimal matching

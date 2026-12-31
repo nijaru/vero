@@ -88,7 +88,7 @@ impl Body<'_, '_> {
         // The scalar parse operation is specialized by its checked success type.
         Ok((
             Type::result(target, Type::Enum(error, vec![])),
-            C::Call(CallTarget::Builtin(BuiltinOp::ParseInt), arguments),
+            C::Call(CallTarget::Builtin(BuiltinOp::ParseNumber), arguments),
         ))
     }
 

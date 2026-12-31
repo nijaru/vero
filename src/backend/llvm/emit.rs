@@ -2248,7 +2248,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             | BuiltinOp::Compute(_)
             | BuiltinOp::DisplayScalar(_)
             | BuiltinOp::WriteSink(_)
-            | BuiltinOp::ParseInt => self.host_builtin(cur, op, args, ret_ty, span),
+            | BuiltinOp::ParseNumber => self.host_builtin(cur, op, args, ret_ty, span),
             BuiltinOp::Report => {
                 let id = args.iter().find(|a| a.parameter == 0).unwrap().value;
                 let ty = self.argument_ty(id).clone();

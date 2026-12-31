@@ -622,6 +622,7 @@ impl Ceiling<'_> {
                 | BuiltinOp::Min
                 | BuiltinOp::Max
                 | BuiltinOp::Integer(_)
+                | BuiltinOp::ParseNumber
                 | BuiltinOp::ToBits
                 | BuiltinOp::FromBits
                 | BuiltinOp::MulAdd

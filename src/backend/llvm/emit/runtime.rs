@@ -59,7 +59,7 @@ impl FnEmitter<'_, '_> {
             Net(o) => h.net_operation(*o, args, ty),
             Time(o) => h.time_operation(*o, args, ty),
             Sync(o) => h.sync_operation(*o, args, ty),
-            ParseInt => h.parse_number(args, ty, span),
+            ParseNumber => h.parse_number(args, ty, span),
             DisplayScalar(Some(w)) if args.len() == 3 => h.debug_to(*w, args, ty),
             DisplayScalar(Some(w)) => h.display_scalar(*w, args, ty),
             WriteSink(Some(w)) => h.write_sink(*w, args, ty),

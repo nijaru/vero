@@ -23,6 +23,23 @@ fn run(source: &str) -> String {
 }
 
 #[test]
+fn pure_numeric_parsers_can_recover_or_propagate() {
+    let source = r#"
+pure fn page_size(s: Str) -> int { return int.parse(s) catch _ => 25 }
+pure fn scale(s: Str) -> f64 ! ParseFloatError { return f64.parse(s)? }
+fn apply(parse: pure (Str) -> int, input: Str) -> int { return parse(input) }
+fn main() -> ! ParseFloatError {
+    assert(apply(page_size, "50") == 50 and apply(page_size, "x") == 25)
+    assert(scale("1.25")? == 1.25)
+    let Err(.Invalid) = scale("x") else { trap() }
+    let single: pure (Str) -> f32 = |s: Str| f32.parse(s) catch _ => 0.0f32
+    assert(single("-0.5") == -0.5f32)
+}
+"#;
+    assert_eq!(run(source), "");
+}
+
+#[test]
 fn strict_float_parsing_rounds_once_at_the_destination_precision() {
     let source = r#"
 import std.json

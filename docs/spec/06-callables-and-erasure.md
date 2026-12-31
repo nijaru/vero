@@ -104,8 +104,8 @@ if the table's destructor records its release. The helper cannot take
 and discard that table: cleanup would then run during invocation.
 
 Supported built-in calls include
-length, emptiness, element lookup, span formation, numeric/SIMD/math
-operations, and drop of supported values. The checker rejects captured
+length, emptiness, element lookup, span formation, numeric parsing,
+numeric/SIMD/math operations, and drop of supported values. The checker rejects captured
 mutation or captured mutable views in `pure` closures, mutable
 parameters in `via` functions, unverified storage or cleanup, unsafe
 blocks, indirect dispatch other than the named callback or a checked

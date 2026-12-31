@@ -1768,7 +1768,7 @@ pub enum BuiltinOp {
         visit: Option<FnId>,
     },
     SequenceReorder(ReorderOp),
-    ParseInt,
+    ParseNumber,
     Trap,
     Arena(ArenaOp),
     List(ListOp),
