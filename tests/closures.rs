@@ -1139,9 +1139,9 @@ fn main() {
         "owned closure cannot capture a scoped callable",
     );
     reject(
-        "fn main() { let f = || 1; scope s { let _ = s.spawn(|| f()) } }",
+        "import std.sync.{Shared, SpawnError}\nfn main() -> void ! SpawnError { let s = Shared.new(1) catch _ => trap(); let f = || { var v = 0; with x = s.inspect() { v = x }; return v }; scope jobs { let h = jobs.spawn(|| f())?; let _ = (take h).join() } }",
         "V1010",
-        "scoped callable cannot outlive",
+        "requires Share",
     );
     // Control is ordinary data, not an affine loop-exit signal.
     fs::write(

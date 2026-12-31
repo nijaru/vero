@@ -1211,6 +1211,8 @@ impl Type {
             Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
             Self::Tuple(types) => types.iter().any(carries),
             Self::Result { ok, err } => carries(&ok) || carries(&err),
+            // A scoped callable borrows its caller's environment until the accepting call returns.
+            Self::Callable(sig) => !sig.owned,
             // The environment borrows the captured place even when its
             // contents (for example an integer counter) carry no views.
             Self::Closure(shape) => shape.fields.iter().any(|(mode, ty)| {

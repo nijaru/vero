@@ -973,7 +973,16 @@ impl Checker<'_> {
                         if matches!(
                             inner.kind,
                             TypeKind::Callable {
-                                mode: Some("own" | "own mut" | "own once" | "pure own"),
+                                mode: None
+                                    | Some(
+                                        "pure"
+                                            | "pure own"
+                                            | "mut"
+                                            | "once"
+                                            | "own"
+                                            | "own mut"
+                                            | "own once",
+                                    ),
                                 ..
                             }
                         ) =>

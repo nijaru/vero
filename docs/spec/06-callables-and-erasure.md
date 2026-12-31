@@ -150,10 +150,14 @@ may extend the lifetime of an invocation-local value.
 | `own (T) -> R` | An owned environment that supports repeated calls through shared access. |
 
 `own` combines with the explicit modes as `own mut (T) -> R`,
-`own once (T) -> R`, and `pure own (T) -> R`. Group an owned callable
-parameter before `+ Send` and/or `+ Share`, as in
+`own once (T) -> R`, and `pure own (T) -> R`. Group a scoped or owned
+callable parameter before `+ Send` and/or `+ Share`, as in
+`f: (once () -> B) + Send`, `score: ((int) -> int) + Share`, or
 `f: (pure own (int) -> int) + Send`, to require transfer or concurrent
-sharing of its environment; `+ Share` requires shared serial invocation.
+sharing of its environment; `+ Share` requires shared serial invocation
+and forbids exclusive (`mut`) captures. A scoped callable with `+ Send`
+or `+ Share` remains valid only through the call that accepts it and
+cannot be registered on an outer `Scope` whose drain may outlive that call.
 An owned closure that updates its environment
 requires the mutable mode unless it consumes the environment. A
 read-callable value can adapt to a serial mutable call. Both repeated

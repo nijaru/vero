@@ -458,12 +458,6 @@ impl Body<'_, '_> {
                 ));
             }
             if is_scoped_callable(&ty) {
-                if task {
-                    return Err(invalid(
-                        site,
-                        "scoped callable cannot outlive the call that accepts it in a spawned task",
-                    ));
-                }
                 if owned {
                     return Err(Diagnostic::invalid(
                         "V1005",
@@ -471,7 +465,7 @@ impl Body<'_, '_> {
                     )
                     .at(site));
                 }
-                if intent == ParamIntent::Take {
+                if intent == ParamIntent::Take && !task {
                     return Err(Diagnostic::invalid(
                         "V1005",
                         "cannot consume a scoped callable captured from an outer scope",
@@ -836,7 +830,7 @@ impl Body<'_, '_> {
         };
         if sig.owned {
             sig.mode == CallableMode::Mut
-        } else if sig.mode == CallableMode::Once || matches!(ty, Type::FnPointer(_)) {
+        } else if sig.mode == CallableMode::Once || sig.share || matches!(ty, Type::FnPointer(_)) {
             false
         } else if let Type::Closure(shape) = ty {
             shape

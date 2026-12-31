@@ -313,7 +313,265 @@ fn main() -> void ! SpawnError {
         &[],
         "src/queue/lib.vro",
         "s.spawn(|| { callback() })",
-        &["scoped callable", "scoped callback"],
+        &["requires Send"],
+    );
+    write(
+        root,
+        "src/queue/lib.vro",
+        r#"pub fn enqueue_once(s: Scope, callback: (once () -> void) + Send) -> void ! SpawnError {
+    s.spawn(|| { callback() })?;
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .queue.enqueue_once
+fn main() -> void ! SpawnError {
+    var n = 0
+    scope s {
+        enqueue_once(s, || { n += 1 })?
+    }
+    assert(n == 1)
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/queue/lib.vro",
+        "s.spawn(|| { callback() })",
+        &["cannot be proven to survive this Scope registrar's drain"],
+    );
+    write(
+        root,
+        "src/queue/lib.vro",
+        r#"pub fn enqueue_share(s: Scope, callback: (() -> void) + Share) -> void ! SpawnError {
+    s.spawn(|| { callback() })?;
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .queue.enqueue_share
+fn main() -> void ! SpawnError {
+    let n = 1
+    scope s {
+        enqueue_share(s, || { assert(n == 1) })?
+    }
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/queue/lib.vro",
+        "s.spawn(|| { callback() })",
+        &["cannot be proven to survive this Scope registrar's drain"],
+    );
+}
+
+#[test]
+fn scoped_send_and_share_callables_survive_forwarding_modules() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'scoped_extract'\nentry = 'src'\n",
+    );
+    write(
+        root,
+        "src/lib/lib.vro",
+        r#"import std.sync.SpawnError
+
+pub fn both[A: Storable, B: Send + Storable](
+    left: once () -> A,
+    right: (once () -> B) + Send,
+) -> (A, B) ! SpawnError {
+    return scope jobs {
+        let other = jobs.spawn(|| right())?
+        let first = left()
+        (take first, (take other).join())
+    }
+}
+
+fn write_part(mut out: [int], start: int, score: ((int) -> int) + Share) {
+    var i = 0
+    for i < out.len() {
+        out[i] = score(start + i)
+        i += 1
+    }
+}
+
+pub fn fill(mut out: [int], score: ((int) -> int) + Share) {
+    let n = out.len()
+    if n < 2 {
+        write_part(mut out, 0, score)
+        return
+    }
+    let mid = n / 2
+    var (left, right) = mut out.split_at(mid)
+    scope jobs {
+        if let Err(_) = jobs.spawn(|| write_part(mut right, mid, score)) {
+            write_part(mut right, mid, score)
+        }
+        write_part(mut left, 0, score)
+    }
+}
+"#,
+    );
+    write(
+        root,
+        "src/fwd/lib.vro",
+        r#"import std.sync.SpawnError
+import ..lib.{both, fill}
+
+pub fn fwd_both[A: Storable, B: Send + Storable](
+    left: once () -> A,
+    right: (once () -> B) + Send,
+) -> (A, B) ! SpawnError {
+    return both(take left, take right)?
+}
+
+pub fn fwd_fill(mut out: [int], score: ((int) -> int) + Share) {
+    fill(mut out, score)
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import std.sync.{Shared, SpawnError}
+import .fwd.{fwd_both, fwd_fill}
+
+fn sum_slice(xs: [int]) -> int {
+    var total = 0
+    var i = 0
+    for i < xs.len() {
+        total += xs[i]
+        i += 1
+    }
+    return total
+}
+
+fn main() -> void ! SpawnError {
+    let a: Array[int, 4] = [1, 2, 3, 4]
+    let b: Array[int, 4] = [10, 20, 30, 40]
+    let local_only = Shared.new(7) catch _ => trap()
+
+    let (l, r) = fwd_both(
+        || {
+            var v = 0
+            with x = local_only.inspect() { v = x }
+            return sum_slice(a[..]) + v
+        },
+        || sum_slice(b[..]),
+    )?
+    assert(l == 17)
+    assert(r == 100)
+
+    let values: Array[int, 6] = [2, 3, 4, 5, 6, 7]
+    let weights: Array[int, 6] = [10, 20, 30, 40, 50, 60]
+    var scores: Array[int, 6] = [0; 6]
+    fwd_fill(mut scores[..], |i| values[i] * weights[i])
+    assert(scores[0] == 20)
+    assert(scores[1] == 60)
+    assert(scores[2] == 120)
+    assert(scores[3] == 200)
+    assert(scores[4] == 300)
+    assert(scores[5] == 420)
+}
+"#,
+    );
+    success(vero(root, &["run", "--no-cache", "src"]));
+
+    // Reject mutating a captured counter in a + Share callback.
+    write(
+        root,
+        "src/main.vro",
+        r#"import .fwd.fwd_fill
+fn main() {
+    var scores: Array[int, 2] = [0; 2]
+    var count = 0
+    fwd_fill(mut scores[..], |i| { count += 1; return i + count })
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/main.vro",
+        "|i| { count += 1; return i + count }",
+        &["does not implement Share"],
+    );
+
+    // Reject worker-local Shared on the + Send right branch.
+    write(
+        root,
+        "src/main.vro",
+        r#"import std.sync.{Shared, SpawnError}
+import .fwd.fwd_both
+fn main() -> void ! SpawnError {
+    let local_only = Shared.new(7) catch _ => trap()
+    let _ = fwd_both(|| 1, || { var v = 0; with x = local_only.inspect() { v = x }; return v })?
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/main.vro",
+        "|| { var v = 0; with x = local_only.inspect() { v = x }; return v }",
+        &["does not implement Send"],
+    );
+
+    // Reject aliasing the output slice through the callback.
+    write(
+        root,
+        "src/main.vro",
+        r#"import .fwd.fwd_fill
+fn main() {
+    var scores: Array[int, 2] = [1, 2]
+    fwd_fill(mut scores[..], |i| scores[i])
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/main.vro",
+        "scores[i]",
+        &["conflicts with a live loan"],
+    );
+
+    // Reject weakening a forwarding parameter by dropping + Share.
+    write(
+        root,
+        "src/fwd/lib.vro",
+        r#"import ..lib.fill
+pub fn fwd_fill(mut out: [int], score: (int) -> int) {
+    fill(mut out, score)
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .fwd.fwd_fill
+fn main() {
+    var scores: Array[int, 2] = [0; 2]
+    fwd_fill(mut scores[..], |i| i)
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/fwd/lib.vro",
+        "fill(mut out, score)",
+        &["does not implement Share"],
     );
 }
 

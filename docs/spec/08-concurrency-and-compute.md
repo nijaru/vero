@@ -240,8 +240,8 @@ and resumption respects it. Work stealing may move only fibers whose
 live state and cleanup permit migration.
 
 Freestanding profiles may run scoped work on direct OS threads or omit
-task support. A detached task requires an `own` callable with `Send`
-captures that can outlive the caller independently.
+task support. Long-lived work belongs to a named enclosing owner such as
+a service-level `Scope`, not an unowned detached task.
 
 ## Memory spaces and transfer
 
