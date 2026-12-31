@@ -18,7 +18,7 @@ mod summary;
 pub(crate) use summary::{function_owner_key, instance_type, signature_key};
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 9;
+const COMPILER_SCHEMA_VERSION: u32 = 10;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 const CGU_OBJECT_LIMIT: usize = 256;
 static DISABLED: AtomicBool = AtomicBool::new(false);

@@ -31,7 +31,6 @@ pub trait Output: Write {
 pub trait ProgressWrite {
     type Error: Storable
     fn write_some(mut self, input: [u8]) -> (int, Result[void, Self.Error])
-    fn write_progress(mut self, bytes: [u8]) -> int ! Self.Error
 }
 ```
 
@@ -98,11 +97,11 @@ this offer, on either outcome. Success can be short. Draining previous
 buffered output adds nothing to the count. Acceptance may mean buffering.
 The count must be in `0..=input.len()`.
 
-`write_progress` defaults to one `write_some` call. It returns the
-accepted count on success and propagates the writer error on failure.
-A successful count is in `0..=bytes.len()`.
-On either outcome a prefix may already have been accepted. Use
-`write_some` to recover the prefix length on failure.
+For one offer, use `let (accepted, outcome) = sink.write_some(bytes)`.
+Advance any retry cursor by `accepted` before handling `outcome`, even
+when the writer reports an error. For a complete write, use `write_all`
+if you can abandon the output on failure, or `write_all_progress` if you
+need to know how much was accepted.
 
 ```vero
 @derive(Debug)

@@ -148,6 +148,51 @@ impl Checker<'_> {
         id
     }
 
+    pub(super) fn register_writer_trait(
+        &mut self,
+        name: &str,
+        method: &str,
+        result: fn(Type) -> (Type, Option<Type>),
+    ) -> TraitId {
+        let span = builtin_span();
+        let id = TraitId(self.checked.traits.len());
+        let (return_ty, result_header_err) = result(error_projection(id));
+        self.checked.traits.push(CheckedTrait {
+            name: name.into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            defaults: vec![],
+            supertraits: vec![],
+            assoc_types: vec![CheckedAssocType {
+                name: "Error".into(),
+                bounds: vec![],
+                span,
+            }],
+            methods: vec![CheckedTraitMethod {
+                lending: Default::default(),
+                name: method.into(),
+                portable: false,
+                generics: GenericParams::default(),
+                params: params(&[
+                    ("self", Mut, Type::Param(0)),
+                    (
+                        "input",
+                        ParamIntent::RangeRead,
+                        Type::Span(Box::new(Type::U8)),
+                    ),
+                ]),
+                return_ty,
+                result_header_err,
+                from_sources: vec![],
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+        id
+    }
+
     pub(super) fn register_io(&mut self) {
         let span = builtin_span();
         let b = self.checked.builtins;

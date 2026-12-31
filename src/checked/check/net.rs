@@ -237,7 +237,6 @@ impl Checker<'_> {
                 write_some,
             );
         }
-        // ProgressWrite.write_progress uses its ordinary checked default.
         for resource in [listener, stream, udp] {
             let drop = self.primitive(
                 BuiltinOp::Net(Drop),

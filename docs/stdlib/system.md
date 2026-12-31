@@ -65,12 +65,10 @@ fn write_str(mut self, text: Str) -> void ! IoError
 fn write_all(mut self, input: [u8]) -> void ! IoError
 fn flush(mut self) -> void ! IoError
 fn write_some(mut self, input: [u8]) -> (int, Result[void, IoError])
-fn write_progress(mut self, bytes: [u8]) -> int ! IoError
 ```
 
-`write_all` retries the unwritten suffix;
-`write_some` reports the accepted prefix and outcome, and `write_progress`
-is the `ProgressWrite` default. There is no Vero-side TCP write buffer:
+`write_all` retries the unwritten suffix. `write_some` reports the accepted
+prefix and outcome of one offer. There is no Vero-side TCP write buffer:
 `flush` checks that the stream is open but does not wait for peer receipt.
 An accepted write means acceptance by the local OS, not by the peer.
 

@@ -94,7 +94,9 @@ fn receive(mut input: TcpReader) -> ! IoError {
 
 fn send(mut output: TcpWriter) -> ! IoError {
     let msg: Array[u8, 1] = [42]
-    assert(output.write_progress(msg[..])? == 1)
+    let (written, outcome) = output.write_some(msg[..])
+    outcome?
+    assert(written == 1)
     output.flush()?
 }
 
@@ -227,7 +229,7 @@ fn client(addr: SocketAddr, byte: u8) -> ! IoError {
     assert(socket.peer_addr()? == addr and socket.local_addr()?.port() != 0)
     sleep(Duration.ms(5)) catch _ => assert(false)
     let msg = [byte]
-    assert(socket.write_progress(msg[..])? == 1)
+    socket.write_all(msg[..])?
     var echo: Array[u8, 1] = [0]
     assert(socket.read(mut echo)? == 1 and echo[0] == byte)
     assert(socket.read(mut echo)? == 0)
@@ -508,7 +510,6 @@ fn socket_api_effects_and_affinity_rejections() {
     assert!(effect("TcpStream", "TextSink", "write_str"));
     assert!(!effect("TcpStream", "Output", "flush"));
     assert!(effect("TcpStream", "ProgressWrite", "write_some"));
-    assert!(effect("TcpStream", "ProgressWrite", "write_progress"));
     assert!(effect("SocketAddr", "Display", "display"));
 
     for (source, site, diagnostic) in [
@@ -837,7 +838,7 @@ fn connect_cancel_cycle() -> ! RunError {
     var listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
     var client = TcpStream.connect(listener.local_addr() catch cause => fail .Io(take cause)) catch cause => fail .Io(take cause)
     var (peer, _) = listener.accept() catch cause => fail .Io(take cause)
-    assert((client.write_progress("x".bytes()) catch cause => fail .Io(take cause)) == 1)
+    client.write_all("x".bytes()) catch cause => fail .Io(take cause)
     var buf: Array[u8, 1] = [0]
     assert((peer.read(mut buf) catch cause => fail .Io(take cause)) == 1 and buf[0] == b'x')
     client.close() catch cause => fail .Io(take cause)
@@ -945,8 +946,7 @@ fn mixed() -> ! RunError {
                 with counter = started_counter.inspect() { counter.fetch_add(1); }
                 sleep(Duration.ms(400)) catch _ => assert(false)
                 let msg = [byte]
-                let written = socket.write_progress(msg[..]) catch _ => 0
-                assert(written == 1)
+                socket.write_all(msg[..]) catch _ => assert(false)
                 var echo_buf: Array[u8, 1] = [0]
                 let got = socket.read(mut echo_buf) catch _ => 0
                 assert(got == 1 and echo_buf[0] == byte)

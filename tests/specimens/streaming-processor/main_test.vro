@@ -82,10 +82,16 @@ test "full and stalled writers refuse without progress" {
     }
 }
 
-test "default and inline ProgressWrite methods" -> ! RunError {
+test "a single write reports acceptance independently of failure" {
+    var failing = FailingSink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
+    let (count, outcome) = failing.write_some("NO".bytes())
+    assert(count == 1 and failing.bytes[0] == b'N')
+    let Err(.Interrupted) = outcome else {
+        assert(false)
+        return
+    }
     var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
-    let written = sink.write_progress("OK".bytes()) catch _ => fail .Delivery
-    assert(written == 2)
+    assert(deliver_via_some(mut sink, "OK".bytes()))
     assert(sink.bytes[0] == b'O' and sink.bytes[1] == b'K')
     assert(deliver_via_some(mut sink, "HI".bytes()))
     assert(sink.used == 4)
