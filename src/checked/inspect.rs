@@ -454,7 +454,11 @@ pub(crate) fn module_function_names(
 
 // Use the shortest checked identity that distinguishes homonyms, including
 // equal module paths in different packages. Recurse through generic arguments.
-fn nominal_display(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> String {
+pub(super) fn nominal_display(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> String {
     ty.display_with_generics(
         program,
         generics,
@@ -481,10 +485,16 @@ fn nominal_display(program: &CheckedProgram, generics: &GenericParams, ty: &Type
                 .filter_map(|(_, s)| module_for_file(program, s.file))
                 .peekable();
             others.peek()?;
+            // The root module is already a dot. Keep it explicit so its
+            // selector differs from the ambiguous unqualified spelling.
+            let module = match owner.module_id.as_str() {
+                "." => "",
+                path => path,
+            };
             let mut label = if others.any(|m| m.module_id == owner.module_id) {
-                format!("{}::{}.{name}", owner.package_id.display(), owner.module_id)
+                format!("{}::{module}.{name}", owner.package_id.display())
             } else {
-                format!("{}.{name}", owner.module_id)
+                format!("{module}.{name}")
             };
             if !args.is_empty() {
                 let args = args

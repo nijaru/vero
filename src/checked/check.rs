@@ -1779,13 +1779,15 @@ pub(super) fn expect_in(
             && actual_n != Type::Never
             && !expected_n.widens_pointer(&actual_n)
         {
+            let mut expected_name = expected_n.display_in(program, generics);
+            let mut actual_name = actual_n.display_in(program, generics);
+            if expected_name == actual_name {
+                expected_name = inspect::nominal_display(program, generics, &expected_n);
+                actual_name = inspect::nominal_display(program, generics, &actual_n);
+            }
             let mut error = invalid(
                 span,
-                format!(
-                    "expected {}, found {}",
-                    expected_n.display_in(program, generics),
-                    actual_n.display_in(program, generics)
-                ),
+                format!("expected {expected_name}, found {actual_name}"),
             );
             if expected_n == Type::Bool && matches!(actual_n, Type::Mask(_)) {
                 error = error.hint("Use `.any()` or `.all()` to reduce a SIMD mask to `bool`.");

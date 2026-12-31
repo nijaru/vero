@@ -1624,6 +1624,41 @@ fn invalid_views_mutability_and_fallibility() {
 }
 
 #[test]
+fn type_mismatches_qualify_ambiguous_nominal_names() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\nentry = 'src'\n",
+    );
+    put(root, "src/lib/lib.vro", "pub struct Item { pub n: int }\n");
+    for (source, target, message) in [
+        ("Item", "lib.Item", "expected lib.Item, found .Item"),
+        (
+            "List[Item]",
+            "List[lib.Item]",
+            "expected List[lib.Item], found List[.Item]",
+        ),
+        ("int", "lib.Item", "expected Item, found int"),
+    ] {
+        put(
+            root,
+            "src/main.vro",
+            &format!(
+                "import .lib\nstruct Item {{ n: int }}\nfn assign(x: {source}) {{\n    let y: {target} = x\n}}\nfn main() {{}}\n"
+            ),
+        );
+        let output = vero(root, "check", &["--message-format", "json"]);
+        assert!(!output.status.success());
+        let diag: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(diag["code"], "V1010", "{diag}");
+        assert_eq!(diag["message"], message);
+        assert_eq!(diag["primary"]["line"], 4);
+    }
+}
+
+#[test]
 fn module_resolution_shares_private_names_only_inside_the_module() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();
