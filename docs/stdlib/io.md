@@ -39,9 +39,8 @@ pub trait ProgressWrite {
 means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`,
 `TcpStream` and `TcpReader` implement `Read` with `Error = IoError`. Use the same
 `reader.read(mut buf)` call on a concrete reader or a generic `R: Read`.
-Implement `Read` on other sources to use `read_exact`. The owning
-[`buffer.Reader`](#stdbuffer) also requires `Storable`: it can own a
-`TcpStream`, but not a `TcpReader` borrowed from one.
+Implement `Read` on other sources to use `read_exact` or
+[`buffer.Reader`](#stdbuffer).
 
 `read_exact` retries positive short reads on the unfilled suffix. It
 skips empty requests, traps on invalid counts and returns `UnexpectedEof`
@@ -233,17 +232,28 @@ a partial winner or rewinds the cursor.
 
 ## `std.buffer`
 
+Both adapters take the inner value, including any dependencies it
+already carries. A `Reader[TcpStream]` owns the stream. A
+`Reader[TcpReader]` owns only the read direction and its buffer; the
+stream remains borrowed. The other direction can write concurrently.
+The same rule applies to `Writer[TcpWriter]`. Finish with both directions
+before closing or moving the stream.
+
+`Reader[R]` is `Storable` when `R` is, and `Writer[W]` when `W` is.
+Recovering or extracting the inner value preserves its dependencies,
+including on allocation or drain failure.
+
 ### Reader
 
 ```vero
-# Reader[R] for R: Read + Storable
-fn new(take inner: R, capacity: int) -> Self ! AllocationError
-fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R)
+# Reader[R] for R: Read
+fn new(take inner: R, capacity: int) -> Self ! AllocationError from value inner
+fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R) from value inner
 fn read(mut self, mut buf: [u8]) -> int ! R.Error
 fn read_line(mut self, mut buf: [u8]) -> int ! R.Error
 fn fill(mut self) -> view [u8] ! R.Error from self
 fn consume(mut self, n: int) -> void
-fn into_inner(take self) -> R
+fn into_inner(take self) -> R from value self
 ```
 
 `Reader` owns its input and an initialized byte buffer. It implements
@@ -276,7 +286,7 @@ error, leaving the input at its read-ahead position.
 
 ### Writer
 
-[Writer](../../stdlib/buffer.vro) owns a storage-eligible `W: Write` and a
+[Writer](../../stdlib/buffer.vro) owns a `W: Write` and a
 fixed-capacity byte buffer. It implements `Write` and `TextSink` with
 `Error = W.Error`; `write_str` forwards UTF-8 bytes to `write_all`.
 When `W: Output`, it also implements `Output`. When `W: ProgressWrite`,

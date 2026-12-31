@@ -1,7 +1,7 @@
 import std.io
 import std.io.{Output, ProgressWrite, Read, Write}
 
-pub struct Reader[R: Read] {
+pub view struct Reader[R: Read] {
     pending: R.Error?,
     inner: R,
     bytes: Bytes,
@@ -10,14 +10,14 @@ pub struct Reader[R: Read] {
 }
 
 impl[R: Read] Reader[R] {
-    pub fn new(take inner: R, capacity: int) -> Self ! AllocationError {
+    pub fn new(take inner: R, capacity: int) -> Self ! AllocationError from value inner {
         return Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
-    pub fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
+    pub fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R) from value inner {
         let bytes = Bytes.filled(capacity, 0) catch e => fail (e, take inner)
         return Self { pending: None, inner: take inner, bytes: take bytes, start: 0, end: 0 }
     }
-    pub fn into_inner(take self) -> R {
+    pub fn into_inner(take self) -> R from value self {
         return take self.inner
     }
     fn refill(mut self) -> ! R.Error {
@@ -119,17 +119,17 @@ pub fn stdout(capacity: int = 8192) -> Writer[io.Stdout] ! AllocationError {
     return Writer.new(io.stdout(), capacity)?
 }
 
-pub struct Writer[W] {
+pub view struct Writer[W] {
     inner: W,
     bytes: Bytes,
     capacity: int,
 }
 
 impl[W: Write] Writer[W] {
-    pub fn new(take inner: W, capacity: int) -> Self ! AllocationError {
+    pub fn new(take inner: W, capacity: int) -> Self ! AllocationError from value inner {
         return Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
-    pub fn new_recover(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
+    pub fn new_recover(take inner: W, capacity: int) -> Self ! (AllocationError, W) from value inner {
         let bytes = Bytes.with_capacity(capacity) catch err => fail (err, take inner)
         return Self { inner: take inner, bytes: take bytes, capacity }
     }
@@ -159,12 +159,12 @@ impl[W: Write] Writer[W] {
         }
         self.bytes.truncate(keep)
     }
-    pub fn into_inner(take self) -> W ! (W.Error, W) {
+    pub fn into_inner(take self) -> W ! (W.Error, W) from value self {
         var writer = take self
         writer.drain() catch err => fail (take err, take writer.inner)
         return take writer.inner
     }
-    pub fn discard(take self) -> W {
+    pub fn discard(take self) -> W from value self {
         return take self.inner
     }
 }

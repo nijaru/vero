@@ -281,6 +281,115 @@ fn main() {
 }
 
 #[test]
+fn buffering_tcp_directions_keeps_the_loan_through_recovery() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/port")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname='adapters'\nentry='src'\n",
+    )
+    .unwrap();
+    let port = r#"import std.io.Read
+import std.buffer.{Reader, Writer}
+import std.net.{TcpStream, TcpReader, TcpWriter}
+
+pub struct Parser[R: Read] { input: Reader[R] }
+pub fn store[R: Read](take r: R) -> Parser[R] {
+    return Parser { input: Reader.new(take r, 4) catch _ => trap() }
+}
+pub fn split(mut s: TcpStream) -> (Reader[TcpReader], Writer[TcpWriter]) from s {
+    let (input, output) = mut s.split()
+    let r = Reader.new(take input, 4) catch _ => trap()
+    let w = Writer.new(take output, 4) catch _ => trap()
+    return (take r, take w)
+}
+pub fn unwrap[R: Read](take r: Reader[R]) -> R from value r {
+    return (take r).into_inner()
+}
+pub fn switch[R: Read](mut input: Reader[R] <= value next, take next: Reader[R]) -> ! int {
+    input = take next
+    fail 1
+}
+"#;
+    let main = r#"import .port.{store, split, unwrap, switch}
+import std.io.{Read, Write, stdin, IoError}
+import std.net.{TcpStream, TcpListener, SocketAddr}
+import std.buffer.Reader
+
+fn main() -> ! IoError {
+    let _ = store(stdin())
+    let listener = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
+    var client = TcpStream.connect(listener.local_addr()?)?
+    var (server, _) = listener.accept()?
+    var client2 = TcpStream.connect(listener.local_addr()?)?
+    var (other, _) = listener.accept()?
+    let (next, _) = split(mut other)
+    var (r, w) = split(mut server)
+    var output = take w
+    output.write_all(b"b")?
+    let _ = (take output).into_inner() catch _ => trap()
+    var byte = [0u8; 1]
+    assert(client.read(mut byte)? == 1 and byte[0] == b'b')
+    let Err(1) = switch(mut r, take next) else { trap() }
+    client2.write_all(b"a")?
+    let input = unwrap(take r)
+    let Err((_, back)) = Reader.new_recover(take input, int.max) else { trap() }
+    var source = take back
+    assert(source.read(mut byte)? == 1 and byte[0] == b'a')
+    other.close()?
+    server.close()?
+}
+"#;
+    let module = root.join("src/port/lib.vro");
+    fs::write(&module, port).unwrap();
+    let path = root.join("src/main.vro");
+    fs::write(&path, main).unwrap();
+    for opt in ["0", "2"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .args(["run", "--opt", opt])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    for (before, line, code) in [
+        ("var output", "server.close()?", "V1004"),
+        ("let input", "other.close()?", "V1004"),
+        ("let Err((", "other.close()?", "V1004"),
+        ("var source", "other.close()?", "V1004"),
+        ("let input", "let _ = store(take r)", "V1010"),
+    ] {
+        fs::write(
+            &path,
+            main.replace(before, &format!("{line}\n    {before}")),
+        )
+        .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .arg("check")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains(code) && err.contains(line),
+            "{err}"
+        );
+    }
+    fs::write(&path, main).unwrap();
+    fs::write(&module, port.replace(" <= value next", "")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("V1005"),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn invalid_reader_progress_traps_before_advancing_the_buffer() {
     for count in [-1, 3] {
         let source = format!(

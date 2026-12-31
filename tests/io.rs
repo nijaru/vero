@@ -283,27 +283,42 @@ fn reject(root: &Path, args: &[&str], site: &str, message: &str) {
 }
 
 #[test]
-fn buffered_writer_forwards_errors_and_requires_an_independent_sink() {
+fn buffered_writer_forwards_errors_and_preserves_sink_backing() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     let source = root.join("main.vro");
     fs::write(&source, include_str!("fixtures/buffered_writer.vro")).unwrap();
     success(vero(root, &["test", "main.vro"]));
-    fs::write(
-        &source,
-        r#"
+    let borrowed = r#"
 import std.buffer.Writer
 import std.io.Write
 view struct Borrowed { data: Str }
 impl Write for Borrowed {
     type Error = int
-    fn write_all(mut self, input: [u8]) -> ! int {}
+    fn write_all(mut self, input: [u8]) -> ! int { fail 1 }
 }
-fn main() { let out = Writer.new(Borrowed { data: "test" }, 4)? }
-"#,
+fn main() {
+    let owner = text("test")?
+    var out = Writer.new(Borrowed { data: owner.str() }, 4)?
+    out.write_all(b"x") catch _ => trap()
+    let Err((1, sink)) = (take out).into_inner() else { trap() }
+    assert(sink.data == "test")
+}
+"#;
+    fs::write(&source, borrowed).unwrap();
+    success(vero(root, &["run", "main.vro"]));
+    fs::write(
+        &source,
+        borrowed.replace("    assert(sink", "    drop(take owner)\n    assert(sink"),
     )
     .unwrap();
-    reject(root, &["check", "main.vro"], "Writer.new", "Storable");
+    reject(root, &["check", "main.vro"], "take owner", "live loan");
+    fs::write(
+        &source,
+        format!("{borrowed}\nstruct Bad {{ out: Writer[Borrowed] }}"),
+    )
+    .unwrap();
+    reject(root, &["check", "main.vro"], "Writer[Borrowed]", "V1006");
 }
 
 #[test]
