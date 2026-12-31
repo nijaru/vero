@@ -2,6 +2,14 @@
 use std::io::Write;
 use std::sync::{Mutex, OnceLock, atomic::AtomicU64};
 pub static FAIL_AT: AtomicU64 = AtomicU64::new(0);
+pub static BLOCKING_REFUSALS: AtomicU64 = AtomicU64::new(0);
+
+pub fn refuse_blocking_start() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    BLOCKING_REFUSALS
+        .try_update(Relaxed, Relaxed, |n| n.checked_sub(1))
+        .is_ok()
+}
 
 #[derive(Clone, Copy)]
 pub enum Release {

@@ -40,6 +40,11 @@ pub extern "C" fn __vero_test_enable_faults() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     FAIL_AT.store(at, Ordering::Relaxed);
+    let starts = std::env::var("VERO_FAIL_BLOCKING_STARTS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    BLOCKING_REFUSALS.store(starts, Ordering::Relaxed);
     let Some(at) = std::env::var("VERO_HOLD_ENTRY_AT")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())

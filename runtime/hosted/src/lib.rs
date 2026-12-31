@@ -5,28 +5,31 @@ pub use runtime_hosted::os_status;
 mod args;
 pub mod qualification;
 pub static SLEEP: OnceLock<fn(u64) -> bool> = OnceLock::new();
-pub type BlockingRun = fn(run: unsafe fn(*mut u8), data: *mut u8, flags: u8) -> bool;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum BlockingMode {
+    Request,
+    Probe,
+    Retirement,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum BlockingError {
+    Cancelled,
+    Unavailable,
+}
+
+pub type BlockingRun = fn(unsafe fn(*mut u8), *mut u8, BlockingMode) -> Result<(), BlockingError>;
 pub static BLOCKING: OnceLock<BlockingRun> = OnceLock::new();
 
-const BLOCKING_CANCELLABLE: u8 = 1;
-const BLOCKING_RETIREMENT: u8 = 2;
-
-pub(crate) fn run_blocking<R, F: FnOnce() -> R>(retirement: bool, f: F) -> R {
-    let Some(runner) = BLOCKING.get() else {
-        return f();
-    };
-    let flags = if retirement { BLOCKING_RETIREMENT } else { 0 };
-    run_with_hook(*runner, flags, f).expect("non-cancellable blocking op must complete")
+fn retire<R>(f: impl FnOnce() -> R) -> R {
+    run_blocking(BlockingMode::Retirement, f).expect("mandatory cleanup must complete")
 }
 
-pub(crate) fn run_blocking_cancellable<R, F: FnOnce() -> R>(f: F) -> Option<R> {
+fn run_blocking<R, F: FnOnce() -> R>(mode: BlockingMode, f: F) -> Result<R, BlockingError> {
     let Some(runner) = BLOCKING.get() else {
-        return Some(f());
+        return Ok(f());
     };
-    run_with_hook(*runner, BLOCKING_CANCELLABLE, f)
-}
-
-fn run_with_hook<R, F: FnOnce() -> R>(runner: BlockingRun, flags: u8, f: F) -> Option<R> {
     struct Slot<R, F> {
         f: Option<F>,
         out: Option<R>,
@@ -41,8 +44,10 @@ fn run_with_hook<R, F: FnOnce() -> R>(runner: BlockingRun, flags: u8, f: F) -> O
         f: Some(f),
         out: None,
     };
-    let ran = runner(trampoline::<R, F>, (&raw mut slot).cast(), flags);
-    if ran { slot.out } else { None }
+    runner(trampoline::<R, F>, (&raw mut slot).cast(), mode)?;
+    Ok(slot
+        .out
+        .expect("completed blocking job must supply its result"))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_instant_now_ns() -> u64 {
@@ -66,6 +71,7 @@ extern "C" fn __vero_sleep_until_ns(deadline: u64) -> bool {
     true
 }
 mod file_io {
+    use super::runtime_hosted::{Error, status_blocking};
     use std::ffi::{c_int, c_void};
     use std::fs::File;
     use std::io::{self, Read, Write};
@@ -132,7 +138,7 @@ mod file_io {
         out: &mut i64,
     ) -> i32 {
         if handle <= 0 {
-            return 1;
+            return Error::Read as i32;
         }
         unsafe { read_into(Input::File(handle), buf, len, out) }
     }
@@ -142,58 +148,47 @@ mod file_io {
         unsafe { read_into(Input::Stdin, buf, len, out) }
     }
 
-    const CANCELLED_STATUS: i32 = 6;
-
-    // Reads return 0 with a byte count on success, 1 with `out` untouched on error,
-    // or 6 if cancelled while queued on a saturated blocking pool.
+    // Only success supplies a byte count.
     unsafe fn read_into(input: Input, buf: *mut u8, len: usize, out: &mut i64) -> i32 {
         if len == 0 {
             *out = 0;
             return 0;
         }
         let buf = unsafe { slice::from_raw_parts_mut(buf, len) };
-        match crate::run_blocking_cancellable(|| input.read(buf)) {
-            Some(Ok(n)) => {
-                *out = n as i64;
-                0
-            }
-            Some(Err(_)) => 1,
-            None => CANCELLED_STATUS,
-        }
+        status_blocking(|| {
+            *out = input.read(buf).map_err(|_| Error::Read)? as i64;
+            Ok(())
+        })
     }
 
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __vero_file_write(handle: i64, buf: *const u8, len: usize) -> i32 {
         if handle >= 0 {
-            return 1;
+            return Error::Write as i32;
         }
         if len == 0 {
             return 0;
         }
         let buf = unsafe { slice::from_raw_parts(buf, len) };
-        match crate::run_blocking_cancellable(|| {
+        status_blocking(|| {
             let mut file = unsafe { borrow_file(handle) };
             // Write::write_all retries EINTR and advances past each accepted prefix.
-            file.write_all(buf)
-        }) {
-            Some(Ok(())) => 0,
-            Some(Err(_)) => 1,
-            None => CANCELLED_STATUS,
-        }
+            file.write_all(buf).map_err(|_| Error::Write)
+        })
     }
 
     #[unsafe(no_mangle)]
     extern "C" fn __vero_file_flush(handle: i64) -> i32 {
         // Unbuffered output, no durability guarantee.
-        i32::from(handle >= 0)
+        if handle >= 0 { Error::Write as i32 } else { 0 }
     }
 
     #[unsafe(no_mangle)]
     extern "C" fn __vero_file_sync_all(handle: i64) -> i32 {
         if handle >= 0 {
-            return 1;
+            return Error::Sync as i32;
         }
-        match crate::run_blocking_cancellable(|| {
+        status_blocking(|| {
             retry(|| {
                 // SAFETY: the checked receiver keeps this writable descriptor live.
                 if unsafe { fsync(fd(handle)) } == 0 {
@@ -202,11 +197,8 @@ mod file_io {
                     Err(io::Error::last_os_error())
                 }
             })
-        }) {
-            Some(Ok(())) => 0,
-            Some(Err(_)) => 1,
-            None => CANCELLED_STATUS,
-        }
+            .map_err(|_| Error::Sync)
+        })
     }
 
     #[unsafe(no_mangle)]
@@ -215,8 +207,11 @@ mod file_io {
         if handle == 0 {
             return 0;
         }
-        let closed = crate::run_blocking(true, || unsafe { close_fd(fd(handle)) });
-        i32::from(!closed)
+        if crate::retire(|| unsafe { close_fd(fd(handle)) }) {
+            0
+        } else {
+            Error::Close as i32
+        }
     }
 
     // Takes ownership. Never retry close: the kernel may already have released
@@ -228,15 +223,6 @@ mod file_io {
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __vero_file_drop(handle: &mut i64) {
         let _ = unsafe { __vero_file_close(handle) };
-    }
-
-    #[derive(Clone, Copy)]
-    #[repr(i32)]
-    enum LineError {
-        Read = 1,
-        TooLarge = 2,
-        InvalidUtf8 = 3,
-        Cancelled = 4,
     }
 
     const REFILL: usize = 4096;
@@ -253,7 +239,7 @@ mod file_io {
     }
 
     impl LineCursor {
-        fn next_line(&mut self, limit: usize) -> Result<Option<&[u8]>, LineError> {
+        fn next_line(&mut self, limit: usize) -> Result<Option<&[u8]>, Error> {
             // Framing errors stop the stream. Decode only after consuming
             // the record so malformed UTF-8 does not poison the next one.
             let record = self.next_record(limit).inspect_err(|_| self.limit = None)?;
@@ -269,16 +255,13 @@ mod file_io {
                     Err(err) => range.start + err.valid_up_to(),
                 };
                 if range.end > self.valid_until {
-                    return Err(LineError::InvalidUtf8);
+                    return Err(Error::InvalidUtf8);
                 }
             }
             Ok(Some(&self.bytes[range]))
         }
 
-        fn next_record(
-            &mut self,
-            limit: usize,
-        ) -> Result<Option<std::ops::Range<usize>>, LineError> {
+        fn next_record(&mut self, limit: usize) -> Result<Option<std::ops::Range<usize>>, Error> {
             let mut scan = self.start;
             loop {
                 if let Some(i) = super::runtime_text::find_byte(&self.bytes[scan..], b'\n') {
@@ -296,7 +279,7 @@ mod file_io {
                 }
                 let pending = self.bytes.len() - self.start;
                 if pending > limit {
-                    return Err(LineError::TooLarge);
+                    return Err(Error::TooLarge);
                 }
 
                 // Only compact when refilling, and only scan newly read bytes
@@ -309,14 +292,12 @@ mod file_io {
                 }
                 scan = self.bytes.len();
                 let refill = (limit - pending).saturating_add(1).min(REFILL);
-                self.bytes
-                    .try_reserve(refill)
-                    .map_err(|_| LineError::Read)?;
+                self.bytes.try_reserve(refill).map_err(|_| Error::Read)?;
                 self.bytes.resize(scan + refill, 0);
                 let read = self
                     .input
                     .read(&mut self.bytes[scan..])
-                    .map_err(|_| LineError::Read)?;
+                    .map_err(|_| Error::Read)?;
                 self.bytes.truncate(scan + read);
                 if read == 0 {
                     self.limit = None;
@@ -360,23 +341,15 @@ mod file_io {
             *len = -1;
             return 0;
         };
-        match crate::run_blocking_cancellable(|| match cursor.next_line(limit) {
-            Ok(Some(line)) => Ok(Some((line.as_ptr(), line.len() as i64))),
-            Ok(None) => Ok(None),
-            Err(error) => Err(error),
-        }) {
-            Some(Ok(Some((p, n)))) => {
-                *ptr = p;
-                *len = n;
-                0
-            }
-            Some(Ok(None)) => {
+        status_blocking(|| {
+            if let Some(line) = cursor.next_line(limit)? {
+                *ptr = line.as_ptr();
+                *len = line.len() as i64;
+            } else {
                 *len = -1;
-                0
             }
-            Some(Err(error)) => error as i32,
-            None => LineError::Cancelled as i32,
-        }
+            Ok(())
+        })
     }
 
     #[unsafe(no_mangle)]

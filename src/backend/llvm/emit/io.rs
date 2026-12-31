@@ -27,9 +27,7 @@ impl Host<'_, '_> {
                     &[ptr, len, out.clone()],
                     &LlvmType::I32,
                 );
-                self.io_result(ty, &status, IoErrorTag::Read, |this| {
-                    Some(this.load(&out, &LlvmType::I64))
-                })
+                self.host_outcome(ty, &status, |this| Some(this.load(&out, &LlvmType::I64)))
             }
             IoOp::StdinLines => {
                 let limit = self.line_limit(&args[1].value)?;
@@ -42,7 +40,14 @@ impl Host<'_, '_> {
                 let (ptr, len) = self.view_parts(&buffer);
                 let fd = self.int(&LlvmType::I32, if stderr { 2 } else { 1 });
                 let status = self.call("__vero_standard_write", &[fd, ptr, len], &LlvmType::I32);
-                self.io_result(ty, &status, IoErrorTag::Write, |_| None)
+                self.io_outcome(
+                    ty,
+                    &status,
+                    |_| None,
+                    |this, err, id| {
+                        this.sum(err, VariantId::Enum(id, IoErrorTag::Write as usize), &[])
+                    },
+                )
             }
             // Like print, standard streams write straight to the descriptor.
             IoOp::StandardFlush => Some(self.sum(ty, VariantId::Ok, &[])),
@@ -83,31 +88,29 @@ impl Host<'_, '_> {
                     &[handle, ptr, len, out.clone()],
                     &LlvmType::I32,
                 );
-                self.io_result(ty, &status, IoErrorTag::Read, |this| {
-                    Some(this.load(&out, &LlvmType::I64))
-                })
+                self.host_outcome(ty, &status, |this| Some(this.load(&out, &LlvmType::I64)))
             }
             IoOp::Write => {
                 let handle = self.expr(receiver())?;
                 let buffer = self.expr(&args[1].value)?;
                 let (ptr, len) = self.view_parts(&buffer);
                 let status = self.call("__vero_file_write", &[handle, ptr, len], &LlvmType::I32);
-                self.io_result(ty, &status, IoErrorTag::Write, |_| None)
+                self.host_outcome(ty, &status, |_| None)
             }
             IoOp::Flush | IoOp::SyncAll => {
-                let (symbol, error) = if op == IoOp::Flush {
-                    ("__vero_file_flush", IoErrorTag::Write)
+                let symbol = if op == IoOp::Flush {
+                    "__vero_file_flush"
                 } else {
-                    ("__vero_file_sync_all", IoErrorTag::Sync)
+                    "__vero_file_sync_all"
                 };
                 let handle = self.expr(receiver())?;
                 let status = self.call(symbol, &[handle], &LlvmType::I32);
-                self.io_result(ty, &status, error, |_| None)
+                self.host_outcome(ty, &status, |_| None)
             }
             IoOp::Close => {
                 let slot = self.address(receiver())?;
                 let status = self.call("__vero_file_close", &[slot], &LlvmType::I32);
-                self.io_result(ty, &status, IoErrorTag::Close, |_| None)
+                self.host_outcome(ty, &status, |_| None)
             }
             IoOp::DropFile => {
                 let slot = self.address(receiver())?;
@@ -132,41 +135,21 @@ impl Host<'_, '_> {
                 let Type::Result { ok, .. } = ty else {
                     unreachable!()
                 };
-                self.io_outcome(
-                    ty,
-                    &status,
-                    |this| {
-                        let len = this.load(&len, &LlvmType::I64);
-                        let eof = this.int(&LlvmType::I64, -1);
-                        let present = this.icmp("ne", &len, &eof);
-                        this.choose(
-                            &present,
-                            &this.ty(ok),
-                            |this| {
-                                let ptr = this.load(&ptr, PTR);
-                                let line = this.view(&ptr, &len);
-                                Some(this.sum(ok, VariantId::Some, &[(0, line)]))
-                            },
-                            |this| Some(this.sum(ok, VariantId::None, &[])),
-                        )
-                    },
-                    |this, err, id| {
-                        let tag = |e: IoErrorTag| VariantId::Enum(id, e as usize);
-                        let read = this.sum(err, tag(IoErrorTag::Read), &[]);
-                        let mut cause = read;
-                        for (code, kind) in [
-                            (2, IoErrorTag::TooLarge),
-                            (3, IoErrorTag::InvalidUtf8),
-                            (4, IoErrorTag::Cancelled),
-                        ] {
-                            let code = this.int(&LlvmType::I32, code);
-                            let is_kind = this.icmp("eq", &status, &code);
-                            let value = this.sum(err, tag(kind), &[]);
-                            cause = this.select(&is_kind, &value, &cause);
-                        }
-                        cause
-                    },
-                )
+                self.host_outcome(ty, &status, |this| {
+                    let len = this.load(&len, &LlvmType::I64);
+                    let eof = this.int(&LlvmType::I64, -1);
+                    let present = this.icmp("ne", &len, &eof);
+                    this.choose(
+                        &present,
+                        &this.ty(ok),
+                        |this| {
+                            let ptr = this.load(&ptr, PTR);
+                            let line = this.view(&ptr, &len);
+                            Some(this.sum(ok, VariantId::Some, &[(0, line)]))
+                        },
+                        |this| Some(this.sum(ok, VariantId::None, &[])),
+                    )
+                })
             }
             IoOp::DropLines => {
                 let cursor = self.expr(receiver())?;
@@ -179,26 +162,6 @@ impl Host<'_, '_> {
         // Runtime out-parameters are passed as Rust mutable references.
         let zero = self.zero(ir);
         self.spill(&zero)
-    }
-
-    pub(super) fn io_result(
-        &mut self,
-        ty: &Type,
-        status: &Value,
-        error: IoErrorTag,
-        success: impl FnOnce(&mut Self) -> Option<Value>,
-    ) -> Option<Value> {
-        self.io_outcome(ty, status, success, |this, err, id| {
-            let default = this.sum(err, VariantId::Enum(id, error as usize), &[]);
-            let cancelled_code = this.int(&LlvmType::I32, IoErrorTag::Cancelled as i32 + 1);
-            let is_cancelled = this.icmp("eq", status, &cancelled_code);
-            let cancelled = this.sum(
-                err,
-                VariantId::Enum(id, IoErrorTag::Cancelled as usize),
-                &[],
-            );
-            this.select(&is_cancelled, &cancelled, &default)
-        })
     }
 
     pub(super) fn io_outcome(

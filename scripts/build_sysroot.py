@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "runtime"
-CONTRACT = {"format": 1, "runtime_abi": "1", "compiler_contract": "3"}
+CONTRACT = {"format": 1, "runtime_abi": "1", "compiler_contract": "4"}
 COMPONENTS = tomllib.loads((RUNTIME / "Cargo.toml").read_text())["workspace"]["members"]
 CRATES = {name: RUNTIME / name for name in COMPONENTS}
 CRATES["output"] = RUNTIME / "core/output"

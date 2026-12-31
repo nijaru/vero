@@ -98,10 +98,17 @@ and reports its actual result. Cancellation cannot interrupt a running
 read from a FIFO or undo earlier writes. A deadline therefore does not
 bound the wait for scope exit.
 
-File and directory requests that return `IoError` and standard input
-reads are cancellable while queued. Boolean filesystem probes and
-mandatory cleanup such as explicit or implicit close are not. Local operations
+Fallible file and directory requests and standard input reads are
+cancellable while queued. Boolean filesystem probes and mandatory
+cleanup such as explicit or implicit close are not. Local operations
 such as flushing an unbuffered file do not queue work.
+
+When all workers are busy at the pool limit, requests wait. If the pool
+tries to start a worker and the host refuses, the unstarted request
+returns `IoError.Allocation` or, for a boolean probe, `false`. A refused
+cursor step consumes no input. Mandatory cleanup instead runs on the
+calling thread if a worker cannot start. This can block that thread, but
+does not abandon an open file or child process.
 
 ### Exact write progress
 

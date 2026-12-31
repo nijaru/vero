@@ -86,5 +86,5 @@ unsafe extern "C" fn __vero_dir_entries_bytes_open(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_dir_entries_drop(cursor: *mut DirEntries) {
-    crate::run_blocking(true, || drop(unsafe { Box::from_raw(cursor) }));
+    crate::retire(|| drop(unsafe { Box::from_raw(cursor) }));
 }

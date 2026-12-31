@@ -1847,6 +1847,62 @@ fn full_streaming_processor_and_readme_controls() {
 }
 
 #[test]
+fn blocking_worker_refusal_preserves_inputs_and_allows_retry_and_close() {
+    let dir = temp();
+    let root = dir.path();
+    write(root, "data", "first\nsecond");
+    write(
+        root,
+        "main.vro",
+        r#"import std.fs
+import std.io.{IoError, Write}
+
+test "blocking startup" -> ! IoError {
+    var file = fs.File.open("data")?
+    var input = fs.File.open("data")?
+    var out = fs.File.create("result")?
+    out.write_all(b"before")?
+    scope group {
+        let job = group.spawn(|| {
+            scope cancelled {
+                cancelled.cancel()
+                let Err(.Cancelled) = fs.read("data") else { trap() }
+            }
+            let Err(.Allocation) = fs.write("data", "lost") else { trap() }
+            assert(not fs.exists("data"))
+            let Err(.Allocation) = out.write_all(b"lost") else { trap() }
+            let Err(.Allocation) = out.sync_all() else { trap() }
+            var lines = file.lines()
+            let Some(Err(.Allocation)) = lines.next() else { trap() }
+            var buf = [33u8; 2]
+            let Err(.Allocation) = input.read(mut buf) else { trap() }
+            assert(buf[..] == b"!!")
+            # The seventh refusal hits mandatory retirement, not ordinary I/O.
+            out.close() catch _ => trap()
+            let Err(.Write) = out.write_all(b"closed") else { trap() }
+            let Some(Ok("first")) = lines.next() else { trap() }
+            let Ok(2) = input.read(mut buf) else { trap() }
+            assert(buf[..] == b"fi" and fs.exists("data"))
+        }) catch _ => trap()
+        (take job).join()
+    }
+}
+"#,
+    );
+    success(
+        cli(root)
+            .args(["test", "main.vro"])
+            .env("VERO_WORKERS", "1")
+            .env("VERO_BLOCKING_THREADS", "1")
+            .env("VERO_FAIL_BLOCKING_STARTS", "7")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(fs::read(root.join("data")).unwrap(), b"first\nsecond");
+    assert_eq!(fs::read(root.join("result")).unwrap(), b"before");
+}
+
+#[test]
 fn cancellation_preserves_file_position_and_terminal_line_results() {
     let dir = temp();
     let root = dir.path();

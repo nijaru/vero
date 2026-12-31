@@ -232,9 +232,9 @@ impl Sysroot {
         for (field, valid) in [
             ("format", m.format == 1),
             ("runtime_abi", m.runtime_abi == "1"),
-            // Earlier runtimes lack cooperative checkpoints and allow only
-            // one readiness registration per socket, not one per direction.
-            ("compiler_contract", m.compiler_contract == "3"),
+            // File and line operations now return the same IoError status
+            // codes as other hosted calls, including worker startup refusal.
+            ("compiler_contract", m.compiler_contract == "4"),
             ("target", m.target == env!("VERO_TARGET")),
             ("llvm_version", m.llvm_version == 23),
             ("sanitize", m.sanitize == sanitize),

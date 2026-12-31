@@ -13,26 +13,41 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
-
-const FLAG_CANCELLABLE: u8 = 1;
-const FLAG_RETIREMENT: u8 = 2;
+use vero_hosted::{BlockingError, BlockingMode};
 
 const STATE_QUEUED: u8 = 0;
 const STATE_CLAIMED: u8 = 1;
-const STATE_CANCELLED: u8 = 2;
+const STATE_STOPPED: u8 = 2;
 
 struct Job {
     run: unsafe fn(*mut u8),
     data: *mut u8,
-    wait: Arc<Wait<bool>>,
+    wait: Arc<Wait<Result<(), BlockingError>>>,
     state: AtomicU8,
 }
 
-// SAFETY: The calling fiber stays parked on `wait` until either:
-// - `state` atomically transitions QUEUED -> CANCELLED (no worker touches `data`), or
+// SAFETY: The caller keeps its stack slot live until either:
+// - cancellation or refusal wins QUEUED -> STOPPED (no worker touches `data`), or
 // - a worker transitions QUEUED -> CLAIMED, executes `run(data)`, and completes `wait`.
 unsafe impl Send for Job {}
 unsafe impl Sync for Job {}
+
+impl Job {
+    fn stop(&self, error: BlockingError) {
+        if self
+            .state
+            .compare_exchange(
+                STATE_QUEUED,
+                STATE_STOPPED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+        {
+            self.wait.complete(Err(error));
+        }
+    }
+}
 
 struct PoolState {
     retirement_queue: VecDeque<Arc<Job>>,
@@ -101,18 +116,26 @@ impl BlockingPool {
         })
     }
 
-    fn spawn_normal(pool: &Arc<Self>) {
-        let pool = pool.clone();
-        let _ = thread::Builder::new()
-            .name("vero-blocking".into())
-            .spawn(move || pool.normal_worker_loop());
-    }
-
-    fn spawn_retirement(pool: &Arc<Self>) {
-        let pool = pool.clone();
-        let _ = thread::Builder::new()
-            .name("vero-blocking-retire".into())
-            .spawn(move || pool.retirement_worker_loop());
+    fn start(self: &Arc<Self>, worker: Worker, state: &mut PoolState) -> std::io::Result<()> {
+        if vero_hosted::qualification::refuse_blocking_start() {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+        let pool = self.clone();
+        match worker {
+            Worker::Normal => {
+                thread::Builder::new()
+                    .name("vero-blocking".into())
+                    .spawn(move || pool.normal_worker_loop())?;
+                state.normal_workers += 1;
+            }
+            Worker::Retirement => {
+                thread::Builder::new()
+                    .name("vero-blocking-retire".into())
+                    .spawn(move || pool.retirement_worker_loop())?;
+                state.retirement_worker_spawned = true;
+            }
+        }
+        Ok(())
     }
 
     fn normal_worker_loop(&self) {
@@ -156,22 +179,31 @@ impl BlockingPool {
         } else {
             state.normal_queue.push_back(job);
         }
+        if let Some(worker) = state.worker_to_start()
+            && self.start(worker, &mut state).is_err()
+        {
+            // No worker could claim this submission while we held the lock.
+            // Roll back only this caller, regardless of which lane needed help.
+            let job = if retirement {
+                state.retirement_queue.pop_back()
+            } else {
+                state.normal_queue.pop_back()
+            }
+            .unwrap();
+            drop(state);
+            if retirement {
+                // A consumed descriptor or child must still be retired exactly once.
+                execute_job(&job);
+            } else {
+                job.stop(BlockingError::Unavailable);
+            }
+            return;
+        }
         if state.idle_normal > 0 {
             self.normal_cv.notify_one();
         }
         if retirement && state.retirement_worker_spawned {
             self.retirement_cv.notify_one();
-        }
-        match state.worker_to_start() {
-            Some(Worker::Normal) => {
-                state.normal_workers += 1;
-                Self::spawn_normal(self);
-            }
-            Some(Worker::Retirement) => {
-                state.retirement_worker_spawned = true;
-                Self::spawn_retirement(self);
-            }
-            None => {}
         }
     }
 }
@@ -220,21 +252,22 @@ fn execute_job(job: &Job) {
         .is_ok()
     {
         unsafe { (job.run)(job.data) };
-        job.wait.complete(true);
+        job.wait.complete(Ok(()));
     }
 }
 
-pub(super) fn run_on_pool(run: unsafe fn(*mut u8), data: *mut u8, flags: u8) -> bool {
+pub(super) fn run_on_pool(
+    run: unsafe fn(*mut u8),
+    data: *mut u8,
+    mode: BlockingMode,
+) -> Result<(), BlockingError> {
     // Sequential calls outside a hosted fiber run inline with zero pool overhead.
     if !in_fiber() {
         unsafe { run(data) };
-        return true;
+        return Ok(());
     }
 
-    let cancellable = (flags & FLAG_CANCELLABLE) != 0;
-    let retirement = (flags & FLAG_RETIREMENT) != 0;
-
-    let cancel_ctx = if cancellable && !retirement {
+    let cancel_ctx = if mode == BlockingMode::Request {
         current_cancel_context()
     } else {
         None
@@ -243,7 +276,7 @@ pub(super) fn run_on_pool(run: unsafe fn(*mut u8), data: *mut u8, flags: u8) -> 
     if let Some(ctx) = &cancel_ctx
         && ctx.is_cancelled()
     {
-        return false;
+        return Err(BlockingError::Cancelled);
     }
 
     let wait = Wait::new();
@@ -258,30 +291,14 @@ pub(super) fn run_on_pool(run: unsafe fn(*mut u8), data: *mut u8, flags: u8) -> 
         let cancel_job = job.clone();
         register_cancel_waiter(
             ctx,
-            Box::new(move || {
-                if cancel_job
-                    .state
-                    .compare_exchange(
-                        STATE_QUEUED,
-                        STATE_CANCELLED,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    )
-                    .is_ok()
-                {
-                    cancel_job.wait.complete(false);
-                }
-            }),
+            Box::new(move || cancel_job.stop(BlockingError::Cancelled)),
         )
     });
 
-    // If cancellation fired synchronously during registration, skip queuing.
-    if job.state.load(Ordering::Acquire) == STATE_CANCELLED {
-        unregister_cancel_waiter(cancel_waiter);
-        return false;
+    // Cancellation during registration already completed the wait.
+    if job.state.load(Ordering::Acquire) != STATE_STOPPED {
+        BlockingPool::global().submit(job, mode == BlockingMode::Retirement);
     }
-
-    BlockingPool::global().submit(job, retirement);
     let ran = wait.wait();
     unregister_cancel_waiter(cancel_waiter);
     ran

@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 // The lowering decodes nonzero statuses as IoErrorTag + 1.
 #[derive(Clone, Copy)]
 #[repr(i32)]
-enum Error {
+pub(super) enum Error {
     Argument = 1,
     Open = 2,
     Read = 3,
@@ -75,8 +75,17 @@ fn status(result: Result<(), Error>) -> i32 {
     result.err().map_or(0, |error| error as i32)
 }
 
-fn status_blocking(f: impl FnOnce() -> Result<(), Error>) -> i32 {
-    status(crate::run_blocking_cancellable(f).unwrap_or(Err(Error::Cancelled)))
+pub(super) fn status_blocking(f: impl FnOnce() -> Result<(), Error>) -> i32 {
+    use crate::{BlockingError, BlockingMode};
+    status(match crate::run_blocking(BlockingMode::Request, f) {
+        Ok(result) => result,
+        Err(BlockingError::Cancelled) => Err(Error::Cancelled),
+        Err(BlockingError::Unavailable) => Err(Error::Allocation),
+    })
+}
+
+fn probe(f: impl FnOnce() -> bool) -> bool {
+    crate::run_blocking(crate::BlockingMode::Probe, f).unwrap_or(false)
 }
 
 fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
@@ -195,21 +204,17 @@ fn metadata(bytes: &[u8]) -> Result<fs::Metadata, Error> {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_exists(p: *const u8, n: usize) -> bool {
-    crate::run_blocking(false, || metadata(unsafe { bytes(p, n) }).is_ok())
+    probe(|| metadata(unsafe { bytes(p, n) }).is_ok())
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_is_file(p: *const u8, n: usize) -> bool {
-    crate::run_blocking(false, || {
-        metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_file())
-    })
+    probe(|| metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_file()))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_is_dir(p: *const u8, n: usize) -> bool {
-    crate::run_blocking(false, || {
-        metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_dir())
-    })
+    probe(|| metadata(unsafe { bytes(p, n) }).is_ok_and(|meta| meta.is_dir()))
 }
 
 macro_rules! fs_change {
@@ -1174,12 +1179,12 @@ unsafe extern "C" fn __vero_command_stream_finish(
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_command_stream_stop(stream: &mut ProcessStream<'_>) -> i32 {
-    status(crate::run_blocking(true, || stream.stop()))
+    status(crate::retire(|| stream.stop()))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_stream_drop(stream: *mut ProcessStream<'_>) {
-    crate::run_blocking(true, || drop(unsafe { Box::from_raw(stream) }));
+    crate::retire(|| drop(unsafe { Box::from_raw(stream) }));
 }
 
 #[unsafe(no_mangle)]
