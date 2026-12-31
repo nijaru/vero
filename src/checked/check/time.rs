@@ -42,10 +42,9 @@ impl Checker<'_> {
             .or_default()
             .insert("SystemTime".into(), Declaration::Struct(system));
         let wall = Type::Struct(system, vec![]);
-        let cancelled = self.register_sync_enum("Cancelled", &["Cancelled"]);
+        let cancelled = self.checked.builtins.cancelled_enum;
         self.checked.builtins.duration_struct = duration;
         self.checked.builtins.instant_struct = instant;
-        self.checked.builtins.cancelled_enum = cancelled;
         let d = Type::Struct(duration, vec![]);
         let i = Type::Struct(instant, vec![]);
         for (name, factor) in [
@@ -689,7 +688,10 @@ impl<'a> Calls<'a> {
                             BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
                             | BuiltinOp::TaskJoin
                             | BuiltinOp::Sync(SyncOp::Hosted(
-                                HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
+                                HostedSyncOp::Lock
+                                | HostedSyncOp::Send
+                                | HostedSyncOp::Recv
+                                | HostedSyncOp::Checkpoint,
                             )),
                         ) => {
                             self.parks.get_or_insert(site);

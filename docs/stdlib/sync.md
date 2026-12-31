@@ -201,6 +201,37 @@ a fresh cancellation context bounded by its own `Instant`, including
 from a `defer` in an already-cancelled scope.
 See [structured concurrency](../spec/08-concurrency-and-compute.md#structured-concurrency).
 
+## Cooperative progress
+
+`std.sync.checkpoint() -> void ! Cancelled` gives other tasks an opportunity
+to run and reports cancellation of the current context, including an expired
+deadline. If it suspends, it checks for cancellation on resumption. Success
+doesn't prevent a later cancellation. Outside a cancellation context it
+succeeds. It needs no timer or task admission.
+
+Put a checkpoint between bounded pieces of work in a traversal, not inside
+a pure predicate. For example, this scan can stop even when no byte matches:
+
+```vero
+import std.sync.{Cancelled, checkpoint}
+
+fn contains(data: [u8], target: u8) -> bool ! Cancelled {
+    var start = 0
+    for start < data.len() {
+        checkpoint()?
+        let end = start + (data.len() - start).min(4096)
+        for byte in data[start..end] {
+            if byte == target { return true }
+        }
+        start = end
+    }
+    return false
+}
+```
+
+A single call need not switch tasks. See the
+[hosted progress rule](../spec/08-concurrency-and-compute.md#suspension-and-worker-affinity).
+
 ## `std.time`
 
 ```vero

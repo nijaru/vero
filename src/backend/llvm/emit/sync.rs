@@ -221,6 +221,10 @@ impl Host<'_, '_> {
         ty: &Type,
     ) -> Option<Value> {
         use HostedSyncOp::*;
+        if op == Checkpoint {
+            let completed = self.call("__vero_checkpoint", &[], &LlvmType::I1);
+            return self.cancellable_result(ty, &completed);
+        }
         if op == AvailableParallelism {
             return Some(self.call("__vero_available_parallelism", &[], &LlvmType::I64));
         }
@@ -435,7 +439,7 @@ impl Host<'_, '_> {
                     },
                 )
             }
-            AvailableParallelism => unreachable!(),
+            AvailableParallelism | Checkpoint => unreachable!(),
         }
     }
 

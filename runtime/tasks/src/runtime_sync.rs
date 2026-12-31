@@ -2,7 +2,7 @@
 //! no native lock is held across a fiber park or a call to Vero drop glue.
 
 use super::runtime_sched::{
-    CancelContext, Wait, current_cancel_context, pin_current, register_cancel_waiter,
+    CancelContext, Wait, cooperate, current_cancel_context, pin_current, register_cancel_waiter,
     unpin_current, unregister_cancel_waiter,
 };
 use std::alloc::{Layout, alloc, dealloc};
@@ -127,6 +127,9 @@ unsafe extern "C" fn __vero_mutex_payload(base: *mut VeroMutex) -> *mut u8 {
 
 #[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn __vero_mutex_lock(base: *mut VeroMutex, try_only: bool) -> bool {
+    if !try_only {
+        cooperate();
+    }
     let mut state = unsafe { &*base }.state.lock().unwrap();
     if !state.busy {
         state.busy = true;
@@ -352,6 +355,9 @@ unsafe extern "C" fn __vero_channel_bounded(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8, try_only: bool) -> u8 {
+    if !try_only {
+        cooperate();
+    }
     let channel = unsafe { &*base };
     let mut queue = channel.state.lock().unwrap();
     if queue.closed() {
@@ -374,6 +380,9 @@ unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8, try_
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_channel_recv(base: *mut Channel, out: *mut u8, try_only: bool) -> u8 {
+    if !try_only {
+        cooperate();
+    }
     let channel = unsafe { &*base };
     let mut queue = channel.state.lock().unwrap();
     if queue.len != 0 {

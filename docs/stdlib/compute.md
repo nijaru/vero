@@ -293,6 +293,8 @@ spans using scoped worker tasks, falling back to serial execution if a task
 spawn is refused. Every callback must be `pure` and `+ Share`, so it cannot
 mutate captured state, park, block, or perform I/O. Each operation requires
 `chunk_size > 0` and completes every element before returning normally.
+The traversal cooperates between chunks even on serial fallback. Cancellation
+doesn't skip work. A callback must itself finish for the traversal to progress.
 
 - `fill` assigns `out[i] = compute(i)` for every `0 <= i < out.len()`.
 - `for_each_chunk` partitions `out` into fixed logical chunks of length

@@ -288,6 +288,7 @@ struct WorkerSlot {
     id: usize,
     saved: UnsafeCell<MaybeUninit<Registers>>,
     running: Cell<*const Fiber>,
+    budget: Cell<u32>,
 }
 
 thread_local! {
@@ -492,6 +493,7 @@ impl Scheduler {
             id,
             saved: UnsafeCell::new(MaybeUninit::uninit()),
             running: Cell::new(ptr::null()),
+            budget: Cell::new(0),
         };
         WORKER.with(|tls| tls.set(&slot));
         let worker = &self.workers[id];
@@ -530,6 +532,7 @@ impl Scheduler {
                 state.worker = id;
                 state.run = RunState::Running;
             }
+            slot.budget.set(32);
             slot.running.set(fiber.as_ptr());
             unsafe { switch(slot.saved.get().cast(), fiber.registers.get()) };
             slot.running.set(ptr::null());
@@ -562,6 +565,36 @@ extern "C" fn fiber_start() -> ! {
     drop(fiber); // This stack will never resume; release its reference.
     unsafe { switch(registers, (*worker_slot()).saved.get().cast()) };
     trap("resumed a finished fiber")
+}
+
+/// Charge a potentially parking operation before it takes any runtime lock
+/// or publishes a waiter. Share the budget across nested calls; only an
+/// actual trip through the scheduler earns another turn.
+pub fn cooperate() {
+    let Some(slot) = (unsafe { worker_slot().as_ref() }) else {
+        return;
+    };
+    let left = slot.budget.get();
+    if left > 1 {
+        slot.budget.set(left - 1);
+        return;
+    }
+    let Some(fiber) = current_fiber() else { return };
+    {
+        let mut state = fiber.state.lock().unwrap();
+        // No outstanding waiter here. A late notification from a previous
+        // wait is harmless. Publish the fiber only *after* saving its stack,
+        // using the same affinity-aware path as a wake racing with a park.
+        assert!(matches!(state.run, RunState::Running | RunState::Notified));
+        state.run = RunState::ParkingNotified;
+    }
+    unsafe { switch(fiber.registers.get(), slot.saved.get().cast()) };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_checkpoint() -> bool {
+    cooperate();
+    current_cancel_context().is_none_or(|ctx| !ctx.is_cancelled())
 }
 
 /// Park after publishing a waiter. Wakes may be early or spurious; callers
@@ -1024,6 +1057,7 @@ pub(super) fn fd_reactor() -> Option<&'static Readiness> {
 }
 
 pub(super) fn sleep_until(deadline: u64) -> bool {
+    cooperate();
     let context = current_cancel_context();
     let left = if let Some(ctx) = &context {
         ctx.refresh_deadline();
@@ -1205,6 +1239,7 @@ extern "C" fn __vero_scope_enter(deadline: u64) -> *mut ScopeFrame {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_scope_drain(frame: *mut ScopeFrame) {
+    cooperate();
     // Keep the registrar pointer valid until the last descendant is done.
     let scope = unsafe { &*frame }.scope.clone();
     loop {
@@ -1520,6 +1555,7 @@ unsafe fn task_ref(task: *const Task) -> Strong<Task> {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_task_join(task: *const Task, result: *mut u8) {
+    cooperate();
     let id = task.addr();
     let task = unsafe { task_ref(task) };
     let scope = task.scope.upgrade().unwrap();

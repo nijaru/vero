@@ -25,6 +25,7 @@ fn nonblocking<T>(
     interest: Interest,
     mut operation: impl FnMut() -> io::Result<T>,
 ) -> Result<T, i32> {
+    vero_tasks::cooperate();
     loop {
         match poll::retry(&mut operation) {
             Ok(value) => return Ok(value),

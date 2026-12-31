@@ -233,6 +233,7 @@ extern "C" fn __vero_net_bind(addr: &Addr, tcp: bool, out: &mut RawFd) -> i32 {
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_net_connect(addr: &Addr, out: &mut RawFd) -> i32 {
+    vero_tasks::cooperate();
     with_status(|| {
         let (addr, len, family) = RawAddr::encode(addr);
         let fd = retry(|| own(unsafe { socket(family, SOCK_STREAM | SOCK_FLAGS, 0) }))

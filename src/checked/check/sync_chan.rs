@@ -170,6 +170,24 @@ impl Checker<'_> {
             self.checked.functions[id.0].project_item(elem.clone(), true);
         }
 
+        let cancelled = self.register_sync_enum("Cancelled", &["Cancelled"]);
+        self.checked.builtins.cancelled_enum = cancelled;
+        let checkpoint = self.primitive(
+            BuiltinOp::Sync(SyncOp::Hosted(Checkpoint)),
+            None,
+            io::io_function(
+                "checkpoint",
+                vec![],
+                Type::Void,
+                Some(Type::Enum(cancelled, vec![])),
+            ),
+            None,
+        );
+        self.standard
+            .entry("sync")
+            .or_default()
+            .insert("checkpoint".into(), Declaration::Function(checkpoint));
+
         let parallelism = self.primitive(
             BuiltinOp::Sync(SyncOp::Hosted(AvailableParallelism)),
             None,

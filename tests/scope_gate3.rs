@@ -1517,6 +1517,94 @@ fn main() -> ! SpawnError {
 }
 
 #[test]
+fn ready_operations_and_checkpoints_give_peers_a_turn_on_one_worker() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+import std.sync.{Atomic, Cancelled, Channel, Shared, checkpoint}
+import std.time.{Duration, Instant}
+
+fn scan() -> ! Cancelled {
+    for _ in 0..8192 { checkpoint()? }
+}
+
+fn main() -> ! SpawnError {
+    # Without a host scheduler there is no peer to yield to.
+    checkpoint() catch _ => trap()
+    let done = Atomic.new(false)
+    let (tx, rx) = Channel.[int].bounded(1) catch _ => trap()
+    scope s {
+        s.spawn(|| {
+            let _ = s.spawn(|| { done.store(true) }) catch _ => trap()
+            for i in 0..8192 {
+                tx.send(i) catch _ => trap()
+                assert((rx.recv() catch _ => trap()) == Some(i))
+            }
+            assert(done.load())
+        })?;
+    }
+    scope request {
+        request.spawn(|| {
+            let local = Shared.new(7) catch _ => trap()
+            let _ = request.spawn(|| { request.cancel() }) catch _ => trap()
+            let Err(.Cancelled) = scan() else { trap() }
+            with x = local.inspect() { assert(x == 7) }
+            scope.cleanup(deadline: Instant.now().after(Duration.secs(2))) {
+                checkpoint() catch _ => trap()
+            }
+            let Err(.Cancelled) = checkpoint() else { trap() }
+        })?;
+    }
+    # A newly runnable pinned waiter must also get a turn.
+    let resumed = Atomic.new(false)
+    scope pair {
+        pair.spawn(|| {
+            let local = Shared.new(9) catch _ => trap()
+            let _ = pair.spawn(|| {
+                let pin = Shared.new(8) catch _ => trap()
+                tx.send(42) catch _ => trap()
+                scan() catch _ => trap()
+                with x = pin.inspect() { assert(x == 8) }
+                assert(resumed.load())
+            }) catch _ => trap()
+            assert((rx.recv() catch _ => trap()) == Some(42))
+            with x = local.inspect() { assert(x == 9) }
+            resumed.store(true)
+        })?;
+    }
+    scope expired(deadline: Instant.now()) {
+        let Err(.Cancelled) = checkpoint() else { trap() }
+    }
+}
+"#,
+    );
+    success(
+        cli(dir.path())
+            .env("VERO_WORKERS", "1")
+            .args(["run", "main.vro"])
+            .output()
+            .unwrap(),
+    );
+
+    reject_source(
+        dir.path(),
+        r#"
+import std.sync.checkpoint
+fn scan() { checkpoint() catch _ => {} }
+struct Owner { id: int }
+impl Drop for Owner {
+    fn drop(mut self) { scan() }
+}
+fn main() { let owner = Owner { id: 0 } }
+"#,
+        "fn drop",
+        &["must be non-suspending"],
+    );
+}
+
+#[test]
 fn single_worker_channel_ping_pong_does_not_starve_older_local_task() {
     let dir = temp();
     let root = dir.path();

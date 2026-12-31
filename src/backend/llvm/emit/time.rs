@@ -63,25 +63,29 @@ impl Host<'_, '_> {
                     "__vero_sleep_until_ns"
                 };
                 let completed = self.call(symbol, &[nanos], &LlvmType::I1);
-                return self.choose(
-                    &completed,
-                    &self.ty(ty),
-                    |this| Some(this.sum(ty, VariantId::Ok, &[])),
-                    |this| {
-                        let Type::Result { err, .. } = ty else {
-                            unreachable!()
-                        };
-                        let Type::Enum(id, _) = **err else {
-                            unreachable!()
-                        };
-                        let cancelled = this.sum(err, VariantId::Enum(id, 0), &[]);
-                        Some(this.sum(ty, VariantId::Err, &[(0, cancelled)]))
-                    },
-                );
+                return self.cancellable_result(ty, &completed);
             }
         };
         let value = self.zero(&self.ty(ty));
         Some(self.insert(&value, 0, &nanos))
+    }
+
+    pub(super) fn cancellable_result(&mut self, ty: &Type, completed: &Value) -> Option<Value> {
+        self.choose(
+            completed,
+            &self.ty(ty),
+            |this| Some(this.sum(ty, VariantId::Ok, &[])),
+            |this| {
+                let Type::Result { err, .. } = ty else {
+                    unreachable!()
+                };
+                let Type::Enum(id, _) = **err else {
+                    unreachable!()
+                };
+                let cancelled = this.sum(err, VariantId::Enum(id, 0), &[]);
+                Some(this.sum(ty, VariantId::Err, &[(0, cancelled)]))
+            },
+        )
     }
 
     fn instant_now(&mut self) -> Value {

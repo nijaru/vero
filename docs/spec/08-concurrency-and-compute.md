@@ -221,6 +221,16 @@ Network I/O can park the current fiber until the socket is ready, using
 `kqueue` on macOS and `epoll` on Linux. Ordinary calls can suspend without
 `async` or `await` annotations.
 
+With a bounded set of cooperative tasks and available workers for their
+affinities, repeated [checkpoints](../stdlib/sync.md#cooperative-progress)
+and participating waits give runnable peers opportunities to run, even
+if the waits are always ready. These include channel send and receive,
+mutex lock, sleep, task join, scope drain and nonempty socket transfers
+as well as connect and accept. A scheduling opportunity doesn't turn a
+committed result into cancellation. Nonblocking probes, cancellation
+queries and ordinary CPU loops don't provide this guarantee. There is no
+execution order, equal share or response-time bound.
+
 Module interfaces export a checked `may_suspend` fact. This effect
 covers transitive calls, scope drains, implicit destruction, and
 deferred cleanup. A direct generic call can resolve a trait method on a

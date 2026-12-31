@@ -1,3 +1,10 @@
+import std.sync.checkpoint
+
+# Cooperation does not turn a full-output operation into a partial one.
+fn begin_chunk() {
+    checkpoint() catch _ => {}
+}
+
 fn fill_range[T: Send](
     mut out: [T],
     base: int,
@@ -6,6 +13,7 @@ fn fill_range[T: Send](
 ) {
     let n = out.len()
     if n <= chunk_size {
+        begin_chunk()
         var i = 0
         for i < n {
             out[i] = compute(base + i)
@@ -40,6 +48,7 @@ fn for_each_chunk_range[T: Send](
 ) {
     let n = out.len()
     if n <= chunk_size {
+        begin_chunk()
         visit(base, mut out)
         return
     }
@@ -98,6 +107,7 @@ fn reduce_tree[T: Share, U: Send + Storable](
 ) -> U {
     let n = input.len()
     if n <= chunk_size {
+        begin_chunk()
         return reduce_tree_serial(input, map, combine)
     }
     let split = prev_power_of_two(n)
