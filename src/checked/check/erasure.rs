@@ -136,28 +136,14 @@ impl Checker<'_> {
         } = &elem.kind
         {
             self.dyn_type(bounds, env, elem.span)?
-        } else if let Some((inner, markers)) = match &elem.kind {
-            TypeKind::Callable {
-                mode: Some("own" | "own mut" | "own once" | "pure own"),
-                ..
-            } => Some((elem, &[][..])),
-            TypeKind::CallableResult(inner, markers)
-                if matches!(
-                    inner.kind,
-                    TypeKind::Callable {
-                        mode: Some("own" | "own mut" | "own once" | "pure own"),
-                        ..
-                    }
-                ) =>
-            {
-                Some((inner.as_ref(), markers.as_slice()))
+        } else if let Some((inner, markers)) = elem.callback_parts() {
+            let sig = self.callback_interface(inner, markers, env)?;
+            if !sig.owned {
+                return Err(invalid(
+                    elem.span,
+                    "a boxed callback must be owned; write `own` on its type",
+                ));
             }
-            _ => None,
-        } {
-            let mut sig = self.callable_signature(inner, env)?;
-            let (_, send, share) = self.callable_markers(markers, sig.mode, env)?;
-            sig.send = send;
-            sig.share = share;
             Type::Callable(Box::new(sig))
         } else {
             let ty = self.ty_in(elem, env)?;

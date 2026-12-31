@@ -258,6 +258,25 @@ pub struct Type {
     pub kind: TypeKind,
 }
 
+impl Type {
+    /// A callback interface, with any guarantees on the environment.
+    /// Function pointers have a different representation and no environment.
+    pub(crate) fn callback_parts(&self) -> Option<(&Type, &[Type])> {
+        let (inner, markers) = match &self.kind {
+            TypeKind::CallableResult(inner, markers) => (inner.as_ref(), markers.as_slice()),
+            _ => (self, &[][..]),
+        };
+        match inner.kind {
+            TypeKind::Callable {
+                mode:
+                    None | Some("pure" | "mut" | "once" | "own" | "own mut" | "own once" | "pure own"),
+                ..
+            } => Some((inner, markers)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum TypeKind {
     BorrowedRange(Box<Type>),

@@ -534,13 +534,13 @@ impl Checker<'_> {
             TypeKind::CallableResult(..) => {
                 return Err(invalid(
                     span,
-                    "a callable with + Send or + Share must be a direct function result, an owned parameter, or inside Box; put any factory error after the markers",
+                    "a callable with + Send or + Share must be a direct function result, a parameter, a closure literal annotation, or an owned callback inside Box; put any factory error after the markers",
                 ));
             }
             TypeKind::Callable { .. } => {
                 return Err(unsupported(
                     span,
-                    "write a callable as a parameter, a direct function result or an owned callback inside Box",
+                    "a callback type outside a parameter, direct result, closure literal annotation or owned callback inside Box",
                 ));
             }
             TypeKind::Bound { mode: "dyn", .. } => {
@@ -1213,6 +1213,17 @@ impl Checker<'_> {
             Some(ty) => Ok((self.ty_in(ty, env)?, None)),
             None => Ok((Type::Void, None)),
         }
+    }
+
+    pub(in crate::checked) fn callback_interface(
+        &mut self,
+        inner: &ast::Type,
+        markers: &[ast::Type],
+        env: &mut TypeEnv,
+    ) -> Result<CallableSignature> {
+        let mut sig = self.callable_signature(inner, env)?;
+        (_, sig.send, sig.share) = self.callable_markers(markers, sig.mode, env)?;
+        Ok(sig)
     }
 
     pub(super) fn callable_markers(

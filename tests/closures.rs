@@ -201,6 +201,47 @@ fn main() { exercise(true); exercise(false) }"#,
 }
 
 #[test]
+fn local_callback_annotations_constrain_the_literal_without_erasing_it() {
+    let source = r#"fn apply(f: (pure (int) -> int) + Share) -> int { return f(2) }
+fn exercise() {
+    let offset = 3
+    let add: (pure (int) -> int) + Share = |x| x + offset
+    let sub: (pure own (int) -> int) + Send = own |x| x - offset
+    let finish: once (int) -> int = once |x| x
+    assert(finish(sub(apply(add))) == 2)
+}
+fn main() { exercise() }"#;
+    inspect_and_run(source, "exercise");
+    reject(
+        &source.replace("finish(sub(apply(add)))", "finish(finish(sub(apply(add))))"),
+        "V1001",
+        "use of moved",
+    );
+    reject(
+        &source.replace("once |x|", "|x|"),
+        "V1010",
+        "invocation mode",
+    );
+    reject(
+        &source.replace("own |x|", "|x|"),
+        "V1005",
+        "expected owned callable",
+    );
+    for (annotation, reason) in [
+        ("pure (int) -> void", "cannot mutate a captured place"),
+        ("((int) -> void) + Share", "does not implement Share"),
+    ] {
+        reject(
+            &format!(
+                "fn main() {{ var n = 0; let count: {annotation} = |x| {{ n += x }}; count(2) }}"
+            ),
+            "V1010",
+            reason,
+        );
+    }
+}
+
+#[test]
 fn named_scoped_literals_prove_purity_only_when_required() {
     let source = r#"fn apply[R](f: pure (int) -> R) -> R { return f(2) }
 fn ordinary(f: (int) -> int) -> int { return f(2) }

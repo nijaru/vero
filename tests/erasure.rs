@@ -753,6 +753,10 @@ fn main() {
             "pure contract",
         ),
         (
+            "fn bad(f: Box[(pure (int) -> int) + Share]) {}",
+            "a boxed callback must be owned",
+        ),
+        (
             "fn bad(f: Box[(own mut (int) -> int) + Share]) {}",
             "Share on a callable requires shared serial invocation",
         ),

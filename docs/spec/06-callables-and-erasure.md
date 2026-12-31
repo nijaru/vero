@@ -272,7 +272,12 @@ call.
 A simple local binding can name a scoped closure literal. It forms one
 environment at the binding, not a fresh environment at each use. The
 binding can invoke the closure or pass it to compatible scoped parameters.
-Without an expected signature, write the argument types on the literal.
+Write the argument types on the literal or give the binding a callback
+signature. For example, `let add: (pure (int) -> int) + Share = |x| x + offset`
+checks purity and sharing at the binding, even before a call. This
+annotation constrains a fresh literal; it does not erase its environment
+or change how it captures. The invocation mode must match the literal:
+write `once` on both for a single-use binding.
 
 ```vero
 var total = 0

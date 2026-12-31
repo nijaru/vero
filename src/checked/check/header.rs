@@ -950,38 +950,7 @@ impl Checker<'_> {
                         ));
                     }
                     Type::Param(slot)
-                } else if let Some((inner, markers)) = match &ty.kind {
-                    TypeKind::Callable {
-                        mode:
-                            None
-                            | Some(
-                                "pure" | "pure own" | "mut" | "once" | "own" | "own mut"
-                                | "own once",
-                            ),
-                        ..
-                    } => Some((ty, &[][..])),
-                    TypeKind::CallableResult(inner, markers)
-                        if matches!(
-                            inner.kind,
-                            TypeKind::Callable {
-                                mode: None
-                                    | Some(
-                                        "pure"
-                                            | "pure own"
-                                            | "mut"
-                                            | "once"
-                                            | "own"
-                                            | "own mut"
-                                            | "own once",
-                                    ),
-                                ..
-                            }
-                        ) =>
-                    {
-                        Some((inner.as_ref(), markers.as_slice()))
-                    }
-                    _ => None,
-                } {
+                } else if let Some((inner, markers)) = ty.callback_parts() {
                     if !p.accesses.is_empty() {
                         return Err(invalid(
                             p.span,

@@ -43,19 +43,32 @@ impl Body<'_, '_> {
                     // the concrete environment stored in this binding.
                     let ty = ty
                         .as_ref()
-                        .map(|ty| match ty.kind {
-                            ast::TypeKind::Callable { mode: None, .. }
-                                if matches!(value.kind, E::Closure { .. }) =>
+                        .map(|ty| {
+                            if matches!(value.kind, E::Closure { .. })
+                                && let Some((inner, markers)) = ty.callback_parts()
                             {
-                                self.checker
-                                    .callable_signature(ty, &mut self.env)
-                                    .map(|sig| Type::Callable(Box::new(sig)))
+                                let sig = self.checker.callback_interface(
+                                    inner,
+                                    markers,
+                                    &mut self.env,
+                                )?;
+                                return Ok(Type::Callable(Box::new(sig)));
                             }
-                            _ => self.ty(ty),
+                            self.ty(ty)
                         })
                         .transpose()?;
                     let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
                     let value = self.pattern_value(value, ty.as_ref(), destructure)?;
+                    // A parameter can use a repeatable closure just once. A local
+                    // annotation must not promise consumption but allow reuse.
+                    if let (Some(Type::Callable(want)), Type::Closure(actual)) = (&ty, &value.ty)
+                        && want.mode != actual.signature.mode
+                    {
+                        return Err(invalid(
+                            value.span,
+                            "the invocation mode of a local callback must match its literal",
+                        ));
+                    }
                     if *mutable && value.is_scoped_closure_literal() {
                         return Err(invalid(
                             pattern.span,

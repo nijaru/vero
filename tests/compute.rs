@@ -582,9 +582,10 @@ fn main() -> ! compute.Error {
 
     # Empty slice never invokes visitor.
     var empty: Array[int, 0] = []
-    compute.for_each_chunk(mut empty[..], 4, |_base, mut chunk| {
+    let mark: (pure (int, mut [int]) -> void) + Share = |_base, mut chunk| {
         chunk[0] = 1
-    })
+    }
+    compute.for_each_chunk(mut empty[..], 4, mark)
 
     # 4. FixedTree bit-for-bit equivalence with map_reduce(.FixedTree) across tricky lengths.
     let lengths: Array[int, 19] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 15, 16, 17, 31, 33, 64, 100, 300]
