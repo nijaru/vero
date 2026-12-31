@@ -1698,20 +1698,6 @@ impl Body<'_, '_> {
         // arguments. The substituted contract is verified at the call.
         let hint = self.argument_hint(param, solved, source.span)?;
         let (inner, intent) = argument_intent(source);
-        // A local literal already has its own types and checked MIR. Require
-        // the same action proof as for an inline literal, even when the
-        // callback's result still has to solve a generic parameter.
-        if matches!(&param.ty, Type::Callable(sig) if sig.effects.pure && !sig.owned)
-            && let E::Name(name) = &inner.kind
-            && let Some(id) = self.find_local(name)
-            && let Type::Closure(shape) = &self.locals[id.0].ty
-            && shape.is_scoped_literal(self.program())
-        {
-            self.checker
-                .checked
-                .action_bounds
-                .insert(shape.function, ActionBound::Pure);
-        }
         if let Type::Callable(sig) = &param.ty
             && hint.is_none()
             && intent.map_or(param.intent.access() != ParamIntent::Mut, |written| {
@@ -1810,6 +1796,8 @@ impl Body<'_, '_> {
                     param_decl,
                 ));
             }
+            // The generic callback had no exact coercion target above.
+            self.require_callback_actions(&value.ty, sig);
             return self.callback_argument(value, param.local.0, param.intent);
         }
         let checked = self.argument_with_hint(

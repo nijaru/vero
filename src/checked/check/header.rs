@@ -264,15 +264,7 @@ impl Checker<'_> {
             let imp = &self.checked.impls[impl_id.0];
             let tr = &self.checked.traits[trait_id.0];
             let tm = &tr.methods[method_idx];
-            if tm.portable
-                && !matches!(
-                    f.flavor,
-                    ast::FunctionFlavor::Native {
-                        portable: Some(_),
-                        ..
-                    }
-                )
-            {
+            if tm.portable && !self.checked.portable_functions.contains(&pending.id) {
                 return Err(invalid(
                     pending.decl.span,
                     "trait requirement needs a portable fn implementation",

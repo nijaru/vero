@@ -812,7 +812,7 @@ impl<'a> Parser<'a> {
                     },
                     modifier @ ("pure" | "portable") => {
                         let pure = modifier == "pure";
-                        let portable = !pure || self.eat_after_lines("portable");
+                        let portable = modifier == "portable" || self.eat_after_lines("portable");
                         self.expect("fn")?;
                         FunctionFlavor::Native {
                             pure,

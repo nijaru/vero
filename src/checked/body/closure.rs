@@ -32,6 +32,22 @@ impl<'a> ClosureHints<'a> {
 }
 
 impl Body<'_, '_> {
+    /// Adapting a scoped literal to a pure parameter adds an obligation on
+    /// its existing checked body, not a new type for the binding.
+    pub(super) fn require_callback_actions(&mut self, actual: &Type, want: &CallableSignature) {
+        if want.effects.pure
+            && !want.owned
+            && let Type::Closure(shape) = actual
+            && !shape.signature.effects.pure
+            && shape.is_scoped_literal(self.program())
+        {
+            self.checker
+                .checked
+                .action_bounds
+                .insert(shape.function, ActionBound::Pure);
+        }
+    }
+
     pub(super) fn check_callable_access(
         &self,
         value: &CheckedExpr,

@@ -1,28 +1,6 @@
 use super::*;
 
 impl Body<'_, '_> {
-    pub(super) fn coerce_expr(
-        &mut self,
-        mut value: CheckedExpr,
-        expected: Option<&Type>,
-    ) -> Result<CheckedExpr> {
-        // In a void block a final call without a semicolon is a tail. Give
-        // the same actionable diagnostic as the discarded statement form.
-        if expected == Some(&Type::Void) && !matches!(value.ty, Type::Void | Type::Never) {
-            self.check_must_use(&value)?;
-        }
-        if let Some(expected) = expected
-            && expected.boxed_callable().is_some()
-        {
-            return self.erase_owner(value, expected);
-        }
-        if expected.is_some_and(|ty| self.normalize(ty) == Type::Str) {
-            value = self.borrow_str(value);
-        }
-        self.expect(value.span, &value.ty, expected)?;
-        Ok(value)
-    }
-
     pub(super) fn borrow_str(&mut self, value: CheckedExpr) -> CheckedExpr {
         let b = self.program().builtins;
         let function = match self.normalize(&value.ty) {

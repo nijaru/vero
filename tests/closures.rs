@@ -207,8 +207,9 @@ fn ordinary(f: (int) -> int) -> int { return f(2) }
 fn exercise() {
     let offset = 3
     let add = |x: int| x + offset
+    let before = ordinary(add)
     let result = apply(add)
-    assert(result == 5 and ordinary(add) == result)
+    assert(before == 5 and result == before and ordinary(add) == result)
     var total = 0
     let count = |x: int| { total += x; return total }
     assert(ordinary(count) == 2)
