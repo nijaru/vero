@@ -53,7 +53,7 @@ impl Checker<'_> {
             self.checked.structs[id.0].is_view = true;
         }
         let udp = self.net_struct("UdpSocket", false, &fd);
-        let split = self.primitive(
+        self.primitive(
             BuiltinOp::Net(Split),
             Some(Type::Struct(stream, vec![])),
             io_function(
@@ -74,7 +74,6 @@ impl Checker<'_> {
             reader,
             writer,
             udp,
-            split,
         });
         let [address, listener, stream, udp] =
             [address, listener, stream, udp].map(|id| Type::Struct(id, vec![]));

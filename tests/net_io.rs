@@ -98,8 +98,12 @@ fn send(mut output: TcpWriter) -> ! IoError {
     output.flush()?
 }
 
+fn directions(mut socket: TcpStream) -> (TcpReader, TcpWriter) from socket {
+    return mut socket.split()
+}
+
 fn exchange(mut socket: TcpStream) -> ! RunError {
-    var (input, output) = mut socket.split()
+    var (input, output) = directions(mut socket)
     scope s {
         s.spawn(|| { receive(mut input) catch _ => assert(false) }) catch cause => fail .Admission(take cause);
         send(mut output) catch cause => fail .Io(take cause)
@@ -121,6 +125,39 @@ fn main() -> ! RunError {
     );
     for single in [false, true] {
         execute(dir.path(), single);
+    }
+}
+
+#[test]
+fn indexed_tcp_directions_keep_their_owner_and_split_authority() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let source = r#"
+fn exchange(mut sockets: [TcpStream]) -> ! SpawnError {
+    var (first, rest) = mut sockets.split_at(1)
+    var (input, output) = mut first[0].split()
+    scope s {
+        s.spawn(|| { var bytes = [0u8; 1]; let _ = input.read(mut bytes) })?;
+        let _ = rest[0].close()
+        let _ = output.write_all(b"x")
+    }
+    let _ = first[0].close()
+}
+fn main() {}
+"#;
+    fs::write(root.join("main.vro"), format!("{IMPORTS}{source}")).unwrap();
+    success(cli(root).args(["check", "main.vro"]).output().unwrap());
+    for owner in ["first[0]", "sockets[0]"] {
+        let bad = source.replace("rest[0]", owner);
+        fs::write(root.join("main.vro"), format!("{IMPORTS}{bad}")).unwrap();
+        let out = cli(root).args(["check", "main.vro"]).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && err.contains("V1004")
+                && err.contains(&format!("{owner}.close()")),
+            "{err}"
+        );
     }
 }
 

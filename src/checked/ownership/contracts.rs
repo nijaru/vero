@@ -94,7 +94,12 @@ impl Contracts<'_> {
             path,
             acquisition,
             span,
-            carry: ty.may_carry_view(self.program, self.generics) || carry_backing,
+            // A stream lends its own storage, never a view stored inside it.
+            // Loading the enclosing span's origin as a second, stored view
+            // would discard the split authority of the indexed reborrow.
+            carry: ty.may_carry_view(self.program, self.generics)
+                || (carry_backing
+                    && !matches!(ty, Type::Struct(id, _) if self.program.builtins.net.is_some_and(|net| net.stream == *id))),
             descriptor: matches!(ty, Type::Table(TableKind::Shared | TableKind::Exclusive, _))
                 || (!column
                     && matches!(
@@ -904,12 +909,6 @@ impl Contracts<'_> {
                     deps.push(transfer);
                 }
             }
-        }
-        if matches!(target, CallTarget::Function(id, _) if self.program.builtins.net.is_some_and(|net| net.split == *id))
-        {
-            // Model the two directional rights as disjoint logical slots.
-            // Both retain the same exclusive loan on the owning stream.
-            return CallResult::Split(Operand::Expr(args[0].value.id), Some(1));
         }
         if matches!(
             target,

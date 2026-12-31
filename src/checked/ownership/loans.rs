@@ -405,6 +405,7 @@ pub(super) fn result_carriers(
     ty: &Type,
 ) -> Vec<(Path, bool)> {
     let is_exclusive = |ty: &Type| match ty {
+        Type::Struct(id, _) => program.builtins.net.is_some_and(|net| net.direction(*id)),
         Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => true,
         Type::Opaque(id, _) => matches!(
             program.opaques[id.0].collection,

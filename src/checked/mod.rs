@@ -153,7 +153,6 @@ pub(crate) struct NetBuiltins {
     pub stream: StructId,
     pub reader: StructId,
     pub writer: StructId,
-    pub split: FnId,
     pub udp: StructId,
 }
 
