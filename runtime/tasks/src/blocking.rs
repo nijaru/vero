@@ -43,6 +43,29 @@ struct PoolState {
     retirement_worker_spawned: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum Worker {
+    Normal,
+    Retirement,
+}
+
+impl PoolState {
+    fn worker_to_start(&self) -> Option<Worker> {
+        // A notified worker still counts as idle until it retakes the lock.
+        // It can serve only one queued job, and it takes retirement work first.
+        if self.normal_queue.len() + self.retirement_queue.len() <= self.idle_normal {
+            return None;
+        }
+        if !self.normal_queue.is_empty() && self.normal_workers < self.max_normal {
+            return Some(Worker::Normal);
+        }
+        if !self.retirement_queue.is_empty() && !self.retirement_worker_spawned {
+            return Some(Worker::Retirement);
+        }
+        None
+    }
+}
+
 struct BlockingPool {
     state: Mutex<PoolState>,
     normal_cv: Condvar,
@@ -130,25 +153,59 @@ impl BlockingPool {
         let mut state = self.state.lock().unwrap();
         if retirement {
             state.retirement_queue.push_back(job);
-            if state.idle_normal > 0 {
-                self.normal_cv.notify_one();
-            } else {
-                if !state.retirement_worker_spawned {
-                    state.retirement_worker_spawned = true;
-                    Self::spawn_retirement(self);
-                }
-                self.retirement_cv.notify_one();
-            }
-            return;
+        } else {
+            state.normal_queue.push_back(job);
         }
-        state.normal_queue.push_back(job);
         if state.idle_normal > 0 {
             self.normal_cv.notify_one();
-        } else if state.normal_workers < state.max_normal {
-            state.normal_workers += 1;
-            Self::spawn_normal(self);
+        }
+        if retirement && state.retirement_worker_spawned {
+            self.retirement_cv.notify_one();
+        }
+        match state.worker_to_start() {
+            Some(Worker::Normal) => {
+                state.normal_workers += 1;
+                Self::spawn_normal(self);
+            }
+            Some(Worker::Retirement) => {
+                state.retirement_worker_spawned = true;
+                Self::spawn_retirement(self);
+            }
+            None => {}
         }
     }
+}
+
+#[test]
+fn a_notified_worker_cannot_cover_two_pending_jobs() {
+    let job = Arc::new(Job {
+        run: |_| unreachable!(),
+        data: std::ptr::null_mut(),
+        wait: Wait::new(),
+        state: AtomicU8::new(STATE_QUEUED),
+    });
+    let mut state = PoolState {
+        normal_queue: VecDeque::new(),
+        retirement_queue: VecDeque::new(),
+        normal_workers: 1,
+        idle_normal: 1,
+        max_normal: 2,
+        retirement_worker_spawned: false,
+    };
+    // Two submissions before the sleeping worker can claim the first job.
+    state.normal_queue.push_back(job.clone());
+    assert_eq!(state.worker_to_start(), None);
+    state.normal_queue.push_back(job.clone());
+    assert_eq!(state.worker_to_start(), Some(Worker::Normal));
+    state.normal_workers += 1;
+    assert_eq!(state.worker_to_start(), None);
+
+    // At the cap, queued cleanup can still use the reserved worker.
+    state.normal_queue.pop_back();
+    state.retirement_queue.push_back(job);
+    assert_eq!(state.worker_to_start(), Some(Worker::Retirement));
+    state.retirement_worker_spawned = true;
+    assert_eq!(state.worker_to_start(), None);
 }
 
 fn execute_job(job: &Job) {
