@@ -93,7 +93,9 @@ when `crlf: true` removes it from the result. Exactly the limit is allowed;
 reads at most one byte beyond it and reports `IoError.TooLarge` without
 scanning for the next line. Read failure or allocation refusal during refill
 returns `IoError.Read`. The cursor reports either error once, then returns
-`None` on every subsequent call to `next()`.
+`None` on every subsequent call to `next()`. An exhausted cursor stays
+exhausted even in a cancelled scope. On a live cursor, `IoError.Cancelled`
+leaves the next record available for a later step.
 
 A malformed line within the byte limit returns `IoError.InvalidUtf8` and
 consumes that line without visiting it. Effects from earlier visits remain.
@@ -111,9 +113,10 @@ traversals or use `File.read` directly.
 
 `close` relinquishes the underlying handle and leaves the `File`
 closed on either outcome. Closing an already closed file succeeds.
-Read, write, and flush operations on a closed file report `IoError`. `Drop` silently
-performs best-effort OS close on any remaining handle without
-suspending. Call `file.close()?` when the caller needs to observe
+Read, write, and flush operations on a closed file report `IoError`.
+Dropping a live file performs a best-effort close and ignores errors.
+Both explicit and implicit close can suspend, even during cancellation.
+Call `file.close()?` when the caller needs to observe
 close errors, including any flush error the close operation reports.
 
 ```vero
@@ -135,7 +138,8 @@ including any BOM or line endings. Invalid UTF-8 returns
 `IoError.InvalidUtf8`. `read_bytes` returns the raw bytes without validation.
 Failure drops partial storage and releases the file.
 
-File operations are synchronous and can block the calling worker.
+See [blocking I/O](io.md#blocking-io) for when file and directory
+operations can return `IoError.Cancelled` without starting.
 
 ### Filesystem operations
 

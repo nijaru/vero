@@ -73,12 +73,6 @@ category (`Open`, `Read` or `Write`).
 when growing a child output capture. `Flush` is available to buffered
 implementations; unbuffered standard outputs retain their `Write` errors.
 
-Blocking filesystem operations (open, read, write, flush, sync, metadata,
-and directory calls) run synchronously and are not cancellation-aware.
-Scope cancellation and deadlines do not interrupt them. For example,
-reading a FIFO with no writer can block until the operation completes or
-fails.
-
 `Write.Error` and `ProgressWrite.Error` are independent storage-eligible
 types (carrying no scoped view dependency on the writer), so a `Write`
 can supply the error type for the `TextSink` used by `print` and
@@ -88,6 +82,26 @@ some or all of the input accepted. Input loans end with the call,
 including on failure. `flush` advances buffered output to the
 writer's declared completion boundary. A durability operation has
 its own explicit contract.
+
+### Blocking I/O
+
+In a hosted task, blocking file and directory operations and standard
+input reads park the calling fiber while a bounded pool of workers
+performs the I/O. Outside a fiber these calls run inline, even in the
+body of a scope on the main thread.
+
+For cancellable requests, scope cancellation or a deadline can win
+**before a worker claims the request**. The call then returns
+`IoError.Cancelled` without performing that request. A cancelled cursor
+step consumes no input. Once claimed, the operation runs to completion
+and reports its actual result. Cancellation cannot interrupt a running
+read from a FIFO or undo earlier writes. A deadline therefore does not
+bound the wait for scope exit.
+
+File and directory requests that return `IoError` and standard input
+reads are cancellable while queued. Boolean filesystem probes and
+mandatory cleanup such as explicit or implicit close are not. Local operations
+such as flushing an unbuffered file do not queue work.
 
 ### Exact write progress
 
@@ -170,8 +184,9 @@ These handles refer to the existing process streams; dropping them does
 not close the descriptors. Reads and line traversal have the same
 prefix, EOF, UTF-8, and read-ahead behavior as `File`. All `Stdin` handles
 read from the same descriptor: avoid other reads when a line cursor is
-holding unread buffered input. Standard stream I/O can block the calling
-worker; it does not park a fiber or report scope cancellation.
+holding unread buffered input. Standard input follows the
+[blocking I/O rules](#blocking-io). Standard output and error write
+directly on the calling thread and do not report scope cancellation.
 
 `Stdout` and `Stderr` implement `TextSink`, `Write` and `Output` with
 `IoError` as their error type. As with `print`, writes go directly to the OS

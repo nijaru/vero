@@ -218,8 +218,15 @@ the command while it is in use.
 With configured input all three write to a pipe and close it after the last
 byte, immediately for empty input. Input writes share the deadline and are
 polled alongside captured output so a full pipe cannot prevent draining
-another. Early pipe closure can return `BrokenPipe`. Subprocess I/O blocks
-the calling worker without fiber parking or cancellation.
+another. Early pipe closure can return `BrokenPipe`.
+
+A hosted task submits `run` or `capture` as one [blocking operation](io.md#blocking-io).
+Scope cancellation can prevent launch but cannot interrupt that operation
+once claimed. Use the command timeout to bound the child wait. For
+`stream`, launch, each request for more output and the final wait are
+separate operations. The visitor runs outside the blocking pool. If scope
+cancellation prevents the next operation, `stream` reports
+`IoError.Cancelled` after cleanup. Earlier visits still count.
 
 `capture` collects arbitrary bytes into two owned buffers. `max_bytes` limits
 their combined length: exactly the limit is allowed; one more byte returns
