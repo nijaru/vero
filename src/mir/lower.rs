@@ -1552,8 +1552,8 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 });
                 if !P::IS_SPECIALIZED {
                     let op = self.environment(captures);
-                    let dependent =
-                        task || matches!(&expr.ty, Type::Closure(shape) if shape.named_captures);
+                    let dependent = task
+                        || matches!(&expr.ty, Type::Closure(shape) if shape.named_captures && !shape.signature.owned);
                     let facts = self.body.semantics.ownership.as_mut().unwrap();
                     facts.environments.insert(
                         env_id,

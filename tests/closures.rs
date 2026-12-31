@@ -1538,6 +1538,37 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
         "owning capture requires program-long view backing",
     );
     reject(
+        r#"view struct Table { xs: view [int] }
+fn keep(f: own () -> int) -> () -> int { return f }
+fn dangle() -> () -> int {
+    let data: Array[int, 2] = [10, 20]
+    let t = Table { xs: data[..] }
+    return keep(take(t) || t.xs[0])
+}
+fn main() { let f = dangle(); let _ = f() }"#,
+        "V1005",
+        "owning capture requires program-long view backing",
+    );
+    reject(
+        r#"import std.sync.SpawnError
+view struct Table { xs: view [int] }
+fn enqueue(s: Scope, f: (own () -> void) + Send + Share) -> void ! SpawnError {
+    let _ = s.spawn(take(f) || f())?
+}
+fn bad() -> void ! SpawnError {
+    scope outer {
+        {
+            let data: Array[int, 2] = [10, 20]
+            let t = Table { xs: data[..] }
+            enqueue(outer, take(t) || { let _ = t.xs[0] })?
+        }
+    }
+}
+fn main() {}"#,
+        "V1005",
+        "owning capture requires program-long view backing",
+    );
+    reject(
         "fn main() { let n = 1; let ptr: fn() -> int = || n }",
         "V1010",
         "requires a capture-free closure",
