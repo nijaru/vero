@@ -124,6 +124,58 @@ fn main() -> ! RunError {
     }
 }
 
+#[test]
+fn stop_frame_interrupts_a_backpressured_write_on_the_same_socket() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(
+        dir.path(),
+        r#"
+fn main() -> ! RunError {
+    let listener = TcpListener.bind(loopback()) catch cause => fail .Io(take cause)
+    let addr = listener.local_addr() catch cause => fail .Io(take cause)
+    var client = TcpStream.connect(addr) catch cause => fail .Io(take cause)
+    var (server, _) = listener.accept() catch cause => fail .Io(take cause)
+    let payload = Bytes.filled(16 * 1024 * 1024, b'x') catch cause => fail .Storage(take cause)
+    let started = Atomic.new(false)
+    var accepted = 0
+    scope peers(deadline: Instant.now().after(Duration.secs(5))) {
+        peers.spawn(|| {
+            var (input, output) = mut server.split()
+            scope request {
+                let _ = request.spawn(|| {
+                    var frame = [0u8; 1]
+                    assert((input.read(mut frame) catch _ => trap()) == 1 and frame[0] == b'!')
+                    request.cancel()
+                }) catch _ => trap()
+                started.store(true)
+                match write_all_progress(mut output, payload[..]) {
+                    Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
+                    _ => trap(),
+                }
+            }
+            server.close() catch _ => trap()
+        }) catch cause => fail .Admission(take cause);
+        for not started.load() { sleep(Duration.ms(1)) catch _ => trap() }
+        sleep(Duration.ms(50)) catch _ => trap()
+        client.write_all(b"!") catch cause => fail .Io(take cause)
+    }
+    assert(accepted > 0 and accepted < payload.len())
+    var received = 0
+    var bytes = [0u8; 4096]
+    for {
+        let n = client.read(mut bytes) catch cause => fail .Io(take cause)
+        if n == 0 { break }
+        received += n
+    }
+    assert(received == accepted)
+}
+"#,
+    );
+    for single in [true, false] {
+        execute(dir.path(), single);
+    }
+}
+
 const TCP: &str = r#"
 fn echo(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
     assert(stream.peer_addr()? == addr)
