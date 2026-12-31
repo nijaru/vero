@@ -809,23 +809,6 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 Some(())
             }
             CheckedStmt::Assign { place, op, value } => {
-                if let Some((exit, owner)) = self
-                    .closure
-                    .and_then(|c| c.exit_moves.get(&place.root))
-                    .cloned()
-                {
-                    let place = self.lower_place(&owner)?;
-                    let origin = self.origin(owner.span);
-                    let site = self
-                        .body
-                        .semantics
-                        .exit_sites
-                        .push(ExitSite { exit, origin });
-                    self.emit_void(
-                        InstKind::Effect(ObligationOp::ProtectPlace { place, site }),
-                        owner.span,
-                    );
-                }
                 if op.is_none()
                     && let Some((src, lane, item)) = super::lane::lane_update(place, value)
                 {
@@ -1353,6 +1336,24 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 ))
             }
             Expr::Tuple(elems) => {
+                if elems.is_empty()
+                    && let Some((exit, owner)) = self
+                        .closure
+                        .and_then(|c| c.exit_moves.get(&expr.id))
+                        .cloned()
+                {
+                    let place = self.lower_place(&owner)?;
+                    let origin = self.origin(owner.span);
+                    let site = self
+                        .body
+                        .semantics
+                        .exit_sites
+                        .push(ExitSite { exit, origin });
+                    self.emit_void(
+                        InstKind::Effect(ObligationOp::ProtectPlace { place, site }),
+                        owner.span,
+                    );
+                }
                 let mut vals = Vec::with_capacity(elems.len());
                 for e in elems {
                     vals.push(self.lower_expr(e)?);

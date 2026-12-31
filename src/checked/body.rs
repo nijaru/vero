@@ -281,11 +281,17 @@ struct Visit {
     pending: Vec<PendingExit>,
 }
 
+struct ProtectedExit {
+    value: CheckedExpr,
+    owners: Vec<(ExprId, CheckedPlace)>,
+    snapshots: BTreeMap<ExprId, usize>,
+}
+
 struct PendingExit {
     // An outer place protected through the producer call can stay in its
-    // original storage until the selected exit takes it. Only the decision
-    // crosses the visitor boundary, never an unconditional owner copy.
-    protected: Option<CheckedExpr>,
+    // original storage until the selected exit takes it. Other components
+    // cross the visitor boundary in the ordinary pending payload.
+    protected: Option<ProtectedExit>,
     slot: LocalId,
     exit: Exit,
     payload: Type,

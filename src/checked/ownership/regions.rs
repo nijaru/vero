@@ -515,7 +515,7 @@ fn uses(
 pub(super) fn capture_profile<'a>(
     body: &crate::mir::Body<Type, crate::mir::Generic>,
     is_outer: impl Fn(LocalId) -> bool,
-    protected: impl Iterator<Item = &'a CheckedExpr>,
+    protected: impl Iterator<Item = &'a CheckedPlace>,
     named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, CaptureProfile>> {
     let mut groups: BTreeMap<CapturePlace, CaptureProfile> = BTreeMap::new();
@@ -581,8 +581,7 @@ pub(super) fn capture_profile<'a>(
     // Pin stable exit places until dispatch. Compare against ordinary uses
     // (including defers), not against mutually exclusive exit paths.
     let mut exits = Vec::new();
-    for value in protected {
-        let place = value.place().expect("protected exit place");
+    for place in protected {
         let capture = CapturePlace {
             root: place.root,
             fields: place
@@ -605,9 +604,9 @@ pub(super) fn capture_profile<'a>(
                 "V1002",
                 "a protected traversal exit place is also used by the visitor",
             )
-            .at(value.span));
+            .at(place.span));
         }
-        exits.push((capture, intent, value.span));
+        exits.push((capture, intent, place.span));
     }
     for (capture, intent, span) in exits {
         let path = capture.fields.iter().copied().map(Part::Field).collect();

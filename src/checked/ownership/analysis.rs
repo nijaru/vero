@@ -4107,7 +4107,7 @@ impl Analyzer<'_> {
         {
             let mut error = Diagnostic::invalid(
                 "V1002",
-                "cleanup cannot access a protected traversal exit place",
+                "cannot access a value already moved into a traversal exit",
             )
             .at(site);
             error.related.push((*exit, "value transferred here".into()));

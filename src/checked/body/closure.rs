@@ -415,21 +415,16 @@ impl Body<'_, '_> {
         };
         if let Some(visit) = &child.visit {
             for pending in &visit.pending {
-                if let Some(value) = &pending.protected {
-                    bindings.exit_moves.insert(
-                        pending.slot,
-                        (
-                            pending.exit,
-                            value.place().expect("protected exit place").clone(),
-                        ),
-                    );
+                if let Some(protected) = &pending.protected {
+                    for (marker, owner) in &protected.owners {
+                        bindings
+                            .exit_moves
+                            .insert(*marker, (pending.exit, owner.clone()));
+                    }
                 }
             }
         }
-        let protected = child
-            .visit
-            .iter()
-            .flat_map(|visit| visit.pending.iter().filter_map(|p| p.protected.as_ref()));
+        let protected = bindings.exit_moves.values().map(|(_, owner)| owner);
         let profiles = ownership::captures(
             child.program(),
             &child.env.generics,

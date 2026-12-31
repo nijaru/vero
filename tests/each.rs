@@ -582,6 +582,93 @@ fn main() {{
 }
 
 #[test]
+fn traversal_snapshots_a_view_and_a_local_owner_beside_an_enclosing_move() {
+    let source = r#"fn find(take item: Text, a: Str, b: Str, n: int) -> (Text, Text, Str)? from (value a, value b) {
+    var v = a
+    for i in [1, 2] {
+        defer { v = b }
+        let local = text("L") catch _ => trap()
+        if i == n { return Some((item, local, v)) }
+    }
+    return None
+}
+fn main() {
+    let a = text("a")?
+    let b = text("b")?
+    for i in 0..3 {
+        if let Some((owner, local, held)) = find(text("x")?, a.str(), b.str(), i) {
+            print(owner.str(), local.str(), held)?
+        }
+    }
+}
+"#;
+    assert_eq!(run(source), "x L a\nx L b\n");
+    reject(
+        &source.replace("(value a, value b)", "value a"),
+        "returned view would escape",
+    );
+}
+
+#[test]
+fn traversal_exit_acquires_constructor_operands_in_written_order() {
+    let source = r#"
+struct Item { id: int, name: Text }
+fn pick(take item: Item) -> (int, Item)? {
+    for _ in [1] { return Some((item.id, item)) }
+    return None
+}
+fn main() {
+    if let Some((id, it)) = pick(Item { id: 42, name: text("kept")? }) {
+        print(id, it.name.str())?
+    }
+}
+"#;
+    assert_eq!(run(source), "42 kept\n");
+    reject(
+        &source
+            .replace("(int, Item)", "(Item, int)")
+            .replace("(item.id, item)", "(item, item.id)")
+            .replace("((id, it))", "((it, id))"),
+        "already moved into a traversal exit",
+    );
+}
+
+#[test]
+fn constructor_exit_protects_each_moved_field_only_on_the_selected_path() {
+    let source = r#"
+struct Entry { name: Text, note: Text }
+fn select(take entry: Entry, n: int) -> (Text, Text)? {
+    for i in [1, 2] {
+        if i == n { return Some((entry.note, entry.name)) }
+    }
+    print(entry.name.str()) catch _ => trap()
+    return None
+}
+fn main() {
+    for n in 0..3 {
+        let entry = Entry { name: text("name")?, note: text("note")? }
+        if let Some((a, b)) = select(take entry, n) { print(a.str(), b.str())? }
+    }
+}
+"#;
+    assert_eq!(run(source), "name\nnote name\nnote name\n");
+    for field in ["name", "note"] {
+        let cleanup = format!("defer {{ assert(entry.{field}.len() == 4) }}; if i == n");
+        reject(&source.replace("if i == n", &cleanup), "V1002");
+    }
+    reject(
+        &source.replace("entry.note, entry.name", "entry.note, entry.note"),
+        "V1002",
+    );
+    reject(
+        &source
+            .replace("take entry:", "entry:")
+            .replace("select(take entry", "select(entry"),
+        "cannot move out of a borrowed parameter",
+    );
+}
+
+#[test]
 fn visitor_snapshots_copied_views_before_cleanup() {
     run(r#"
 fn choose() -> Str {

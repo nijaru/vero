@@ -1,5 +1,63 @@
 use super::*;
 
+// A traversal visitor may be called repeatedly. Keep enclosing owners in
+// their original places until dispatch, but snapshot other components
+// before cleanup. Split only inert constructors, never calls or indexing.
+fn exit_leaves<'a>(value: &'a CheckedExpr, leaves: &mut Vec<&'a CheckedExpr>) -> bool {
+    match &value.kind {
+        C::Place(place)
+            if place
+                .projections
+                .iter()
+                .all(|p| matches!(p, Projection::Field(_))) =>
+        {
+            leaves.push(value);
+            true
+        }
+        C::Variant(_, fields) | C::Record(_, fields) => {
+            fields.iter().all(|(_, field)| exit_leaves(field, leaves))
+        }
+        C::Tuple(items) | C::Array(items) => items.iter().all(|item| exit_leaves(item, leaves)),
+        C::Literal(_) | C::Const(_) | C::ConstParam(_) | C::ConstValue(_) => true,
+        _ => false,
+    }
+}
+
+impl ProtectedExit {
+    fn resume(mut self, payload: LocalId, next: &mut usize) -> CheckedExpr {
+        struct Restore<'a> {
+            next: &'a mut usize,
+            payload: LocalId,
+            fields: BTreeMap<ExprId, usize>,
+        }
+        impl walk::Visitor for Restore<'_> {
+            fn expression(&mut self, expr: &mut CheckedExpr) {
+                if let Some(&field) = self.fields.get(&expr.id) {
+                    expr.id = ExprId(*self.next);
+                    *self.next += 1;
+                    expr.kind = C::Place(CheckedPlace {
+                        root: self.payload,
+                        projections: vec![Projection::Field(field)],
+                        ty: expr.ty.clone(),
+                        span: expr.span,
+                    });
+                }
+            }
+        }
+        if !self.snapshots.is_empty() {
+            walk::walk_expr(
+                &mut self.value,
+                &mut Restore {
+                    payload,
+                    fields: self.snapshots,
+                    next,
+                },
+            );
+        }
+        self.value
+    }
+}
+
 impl Body<'_, '_> {
     pub(super) fn method_result(&self, method: &CheckedTraitMethod, args: &[Type]) -> Type {
         let subst =
@@ -444,8 +502,8 @@ impl Body<'_, '_> {
                     vec![(0, self.slot_pattern(payload, pending_span))],
                 ),
             };
-            let value = if let Some(value) = pending.protected {
-                value
+            let value = if let Some(protected) = pending.protected {
+                protected.resume(payload, &mut self.checker.next_expr)
             } else {
                 let value = self.slot_expr(payload, pending_span);
                 self.own(value)?
@@ -529,6 +587,50 @@ impl Body<'_, '_> {
         }
     }
 
+    fn stage_exit(
+        &mut self,
+        value: CheckedExpr,
+        outer: usize,
+    ) -> (CheckedExpr, Option<ProtectedExit>) {
+        let mut leaves = Vec::new();
+        let moved = |leaf: &CheckedExpr| {
+            leaf.acquisition == Some(Acquisition::Move)
+                && leaf.place().is_some_and(|p| p.root.0 < outer)
+        };
+        if !exit_leaves(&value, &mut leaves) || !leaves.iter().any(|leaf| moved(leaf)) {
+            return (value, None);
+        }
+        let mut owners = Vec::new();
+        let mut snapshots = BTreeMap::new();
+        let mut fields = Vec::new();
+        for leaf in leaves {
+            if moved(leaf) {
+                // Protect at the written operand, not at the start of the
+                // assignment: (item.id, item) is legal, (item, item.id) isn't.
+                let marker = self.node(leaf.span, Type::Void, C::Tuple(vec![]));
+                owners.push((marker.id, leaf.place().unwrap().clone()));
+                fields.push(marker);
+            } else {
+                snapshots.insert(leaf.id, fields.len());
+                fields.push(leaf.clone());
+            }
+        }
+        let staged = if fields.len() == 1 {
+            fields.pop().unwrap()
+        } else {
+            let ty = Type::Tuple(fields.iter().map(|field| field.ty.clone()).collect());
+            self.node(value.span, ty, C::Tuple(fields))
+        };
+        (
+            staged,
+            Some(ProtectedExit {
+                value,
+                owners,
+                snapshots,
+            }),
+        )
+    }
+
     pub(super) fn route_exit(
         &mut self,
         span: Span,
@@ -569,20 +671,7 @@ impl Body<'_, '_> {
             return value;
         }
         let outer = self.outer_count.expect("visit has an enclosing frame");
-        // Move stable owners only after the visitor releases its captures.
-        // Snapshot copied descriptors in the pending slot before any defer
-        // can reassign their source; the slot keeps their backing live.
-        let protect = value.place().is_some_and(|p| {
-            p.root.0 < outer
-                && p.projections
-                    .iter()
-                    .all(|part| matches!(part, Projection::Field(_)))
-        }) && value.acquisition == Some(Acquisition::Move);
-        let (value, protected) = if protect {
-            (self.node(span, Type::Void, C::Tuple(vec![])), Some(value))
-        } else {
-            (value, None)
-        };
+        let (value, protected) = self.stage_exit(value, outer);
         let payload = value.ty.clone();
         let ty = Type::Option(Box::new(payload.clone()));
         let slot = self.local("$pending_exit", ty.clone(), true, span);

@@ -642,8 +642,8 @@ pub(super) struct CaptureBindings {
     pub exit_slots: BTreeSet<LocalId>,
     /// Actual capture footprints, excluding the item and exit slots.
     pub exit_inputs: BTreeMap<usize, Vec<CaptureAccess>>,
-    /// Original pending slot -> stable outer place selected by this exit.
-    pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
+    /// Unit marker at the point an enclosing owner is transferred.
+    pub exit_moves: BTreeMap<ExprId, (Exit, CheckedPlace)>,
 }
 
 #[derive(Clone, Debug)]
@@ -652,7 +652,7 @@ pub(crate) struct ClosureContext {
     pub task: Option<TaskInputs>,
     pub is_visitor: bool,
     pub capture_count: usize,
-    pub exit_moves: BTreeMap<LocalId, (Exit, CheckedPlace)>,
+    pub exit_moves: BTreeMap<ExprId, (Exit, CheckedPlace)>,
 }
 impl walk::Visitor for CaptureBindings {
     fn place(&mut self, place: &mut CheckedPlace) {
@@ -674,22 +674,16 @@ impl CaptureBindings {
         owner: Option<super::DefinitionOwner>,
     ) -> ClosureContext {
         walk::walk_block(block, self);
-        for (mut slot, (exit, mut owner)) in std::mem::take(&mut self.exit_moves) {
-            walk::Visitor::place(self, &mut owner);
-            if let Some(local) = self.locals.get(&CapturePlace {
-                root: slot,
-                fields: vec![],
-            }) {
-                slot = *local;
-            }
-            self.exit_moves.insert(slot, (exit, owner));
+        let mut exit_moves = std::mem::take(&mut self.exit_moves);
+        for (_, place) in exit_moves.values_mut() {
+            walk::Visitor::place(self, place);
         }
         ClosureContext {
             owner,
             task,
             is_visitor: self.is_visitor,
             capture_count: self.params.len(),
-            exit_moves: self.exit_moves.clone(),
+            exit_moves,
         }
     }
 }
@@ -701,7 +695,7 @@ pub(super) fn captures<'a>(
     locals: &[CheckedLocal],
     block: &mut CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
-    protected: impl Iterator<Item = &'a CheckedExpr>,
+    protected: impl Iterator<Item = &'a CheckedPlace>,
     named: impl Iterator<Item = (LocalId, Span)>,
 ) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
     let mut body = crate::mir::lower::capture_body(program, generics, locals, block);
