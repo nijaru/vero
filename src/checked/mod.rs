@@ -105,8 +105,6 @@ pub struct Builtins {
     pub io_error_enum: EnumId,
     pub utf8_error: EnumId,
     pub parse_int_error: EnumId,
-    pub read_bytes: FnId,
-    pub read_text: FnId,
     pub text_view: FnId,
     pub builder_view: FnId,
     pub env_args: FnId,
@@ -1449,6 +1447,7 @@ impl IoOp {
 
 #[derive(Clone, Copy, Debug)]
 pub enum HostedOp {
+    ReadFile { text: bool },
     WriteFile,
     Probe(FsProbe),
     Change(FsChange),
@@ -1481,7 +1480,8 @@ impl HostedOp {
     pub(crate) fn may_block(self) -> bool {
         matches!(
             self,
-            Self::WriteFile
+            Self::ReadFile { .. }
+                | Self::WriteFile
                 | Self::Probe(_)
                 | Self::Change(_)
                 | Self::ReadDir
@@ -1693,8 +1693,6 @@ pub enum SetOp {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextOp {
-    ReadFile,
-    ReadText,
     FormatRadix,
     AsciiCase,
     Replace,

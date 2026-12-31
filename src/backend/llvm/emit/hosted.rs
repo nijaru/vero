@@ -64,9 +64,22 @@ impl Host<'_, '_> {
                 let args = self.host_view_arg(args, 0)?;
                 Some(self.call(symbol, &args, &LlvmType::I1))
             }
-            ReadDir | FileSize | Metadata | CurrentDir | TempDir | CommandOutput
-            | CommandStreamStart | CommandStreamFinish => {
+            ReadFile { .. }
+            | ReadDir
+            | FileSize
+            | Metadata
+            | CurrentDir
+            | TempDir
+            | CommandOutput
+            | CommandStreamStart
+            | CommandStreamFinish => {
                 let (symbol, mut operands) = match op {
+                    ReadFile { text } => {
+                        let [p, n] = self.host_view_arg(args, 0)?;
+                        let max = self.expr(&args[1].value)?;
+                        let text = self.int(&LlvmType::I1, i32::from(text));
+                        ("__vero_fs_read", vec![p, n, max, text])
+                    }
                     ReadDir => {
                         let [p, n] = self.host_view_arg(args, 0)?;
                         let max_entries = self.expr(&args[1].value)?;

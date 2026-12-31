@@ -18,6 +18,24 @@ impl Checker<'_> {
                 kind: ConstExprKind::Bool(false),
             }))
         };
+        for (name, result) in [
+            ("read", Type::Text),
+            ("read_bytes", Type::List(Box::new(Type::U8))),
+        ] {
+            let text = result == Type::Text;
+            let id = self.host_function(
+                "fs",
+                io_function(
+                    name,
+                    params(&[path.clone(), ("max_bytes", Read, Type::Int)]),
+                    result,
+                    fallible.clone(),
+                ),
+                ReadFile { text },
+                None,
+            );
+            self.host_int_defaults(id, &[None, Some(67_108_864)]);
+        }
         for (name, input) in [
             ("write", ("text", Read, Type::Str)),
             ("write_bytes", ("data", ParamIntent::RangeRead, byte_span)),

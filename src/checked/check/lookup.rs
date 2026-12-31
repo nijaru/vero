@@ -103,14 +103,7 @@ impl Checker<'_> {
         use Declaration::*;
         let b = self.checked.builtins;
         self.namespace("prelude", prelude(b));
-        self.namespace(
-            "fs",
-            [
-                ("File", File),
-                ("read_bytes", Function(b.read_bytes)),
-                ("read", Function(b.read_text)),
-            ],
-        );
+        self.namespace("fs", [("File", File)]);
         for &(name, members) in MIXED_MODULES {
             self.namespace(
                 name,

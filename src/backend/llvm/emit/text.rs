@@ -331,20 +331,6 @@ impl Host<'_, '_> {
                 }
                 value(self)?
             }
-            ReadFile | ReadText => {
-                let io_path = self.expr(arg(0))?;
-                let (ptr, len) = self.view_parts(&io_path);
-                let max = self.expr(arg(1))?;
-                let ir = if op == ReadFile { &list_ty() } else { PTR };
-                let text = self.int(&LlvmType::I1, i32::from(op == ReadText));
-                let slot = self.slot(ir);
-                let status = self.call(
-                    "__vero_fs_read",
-                    &[ptr, len, max, text, slot.clone()],
-                    &LlvmType::I32,
-                );
-                return self.host_outcome(ty, &status, |this| Some(this.load(&slot, ir)));
-            }
             FormatRadix => {
                 let number = self.expr(arg(0))?;
                 let radix = self.expr(arg(1))?;

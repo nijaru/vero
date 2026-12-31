@@ -684,6 +684,24 @@ pub portable fn wrap(a: u32, b: u32) -> u32 { return A.step(a, b) }
 }
 
 #[test]
+fn recovering_a_whole_file_read_still_invalidates_drop() {
+    let dep = r#"import std.fs
+fn load() -> int { return 25 }
+pub fn page_size() -> int { return load() }
+"#;
+    for read in ["read", "read_bytes"] {
+        let edit =
+            format!("let data = fs.{read}(\"page\", 64) catch _ => return 25; return data.len()");
+        dependency_edit(
+            "import lib.page_size\nstruct Token {}\nimpl Drop for Token { fn drop(mut self) { let _ = page_size() } }\nfn main() {}\n",
+            dep,
+            &dep.replace("return 25", &edit),
+            Some("Drop.drop must be non-suspending"),
+        );
+    }
+}
+
+#[test]
 fn shadowing_a_private_function_with_a_callback_changes_drop_safety() {
     let dep = r#"import std.time.{Duration, sleep}
 fn tick() {}

@@ -334,24 +334,6 @@ impl Checker<'_> {
                 from,
             )
         };
-        let read_bytes = make(
-            "read_bytes",
-            ReadFile,
-            None,
-            &[("path", Read, str.clone()), ("max_bytes", Read, Type::Int)],
-            bytes.clone(),
-            Some(Type::Enum(b.io_error_enum, vec![])),
-            None,
-        );
-        let read_text_file = make(
-            "read",
-            ReadText,
-            None,
-            &[("path", Read, str.clone()), ("max_bytes", Read, Type::Int)],
-            text.clone(),
-            Some(Type::Enum(b.io_error_enum, vec![])),
-            None,
-        );
         make(
             "try_from_bytes",
             Validate,
@@ -586,19 +568,8 @@ impl Checker<'_> {
             );
         }
         let env_args = make("args", Args, None, &[], args.clone(), None, None);
-        self.checked.builtins.read_bytes = read_bytes;
-        self.checked.builtins.read_text = read_text_file;
         self.checked.builtins.text_view = text_view;
         self.checked.builtins.builder_view = builder_view;
-        let Type::Const(limit) = Type::const_integer(67_108_864) else {
-            unreachable!()
-        };
-        for id in [read_bytes, read_text_file] {
-            self.checked.parameter_defaults.insert(
-                id,
-                vec![None, Some(ParameterDefault::Scalar((*limit).clone()))],
-            );
-        }
         self.checked.builtins.env_args = env_args;
         self.register_join();
         self.io_impl(text.clone(), trait_ref(b.clone_trait), vec![], clone);
