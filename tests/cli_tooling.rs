@@ -107,6 +107,178 @@ test "exposed test" { assert(shown() == 1) }
 }
 
 #[test]
+fn readable_enum_inspection_distinguishes_dependency_routes() {
+    let temp = temp();
+    let root = temp.path();
+    for dep in ["left", "right"] {
+        put(
+            root,
+            &format!("{dep}/vero.toml"),
+            "[package]\nname = 'model'\n",
+        );
+        put(root, &format!("{dep}/src/lib.vro"), "pub struct Id {}\n");
+    }
+    let app = root.join("app");
+    put(
+        &app,
+        "src/history/lib.vro",
+        "pub struct Id {}\npub enum Change { Added(Id) }\n",
+    );
+    put(
+        &app,
+        "vero.toml",
+        "\
+[package]
+name = 'app'
+[dependencies]
+left = { path = '../left' }
+right = { path = '../right' }
+",
+    );
+    put(
+        &app,
+        "src/lib.vro",
+        "\
+pub import .history.Change as Revision
+import left.Id as A
+import right.Id as B
+pub enum Event[T] { Idle, Ready(), Pair(A, B), Data { id: B, value: T } }
+pub fn emit(a: A) -> Event[int] { return .Idle }
+",
+    );
+    let inspect =
+        |args: &[&str]| String::from_utf8(expect(&mut vero(&app, args), 0).stdout).unwrap();
+    let expected = "\
+pub enum Event[T] where T: Storable {
+    Idle,
+    Ready(),
+    Pair(app/left::Id, app/right::Id),
+    Data { id: app/right::Id, value: T },
+}";
+    let public = inspect(&["inspect", "--public"]);
+    assert!(public.contains(expected), "{public}");
+    assert!(public.contains("emit(a: app/left::Id)"), "{public}");
+    assert!(!public.contains("vero.toml"));
+    assert_eq!(
+        inspect(&["inspect", "--public", "--decl", "Revision"]).trim(),
+        "pub enum Revision [Transfer + Zeroable] {\n    Added(app::history::Id),\n}"
+    );
+    assert_eq!(inspect(&["inspect", "--decl", "Event"]).trim(), expected);
+    let api: Value =
+        serde_json::from_str(&inspect(&["inspect", "--api", "--decl", "Event"])).unwrap();
+    let pair = &api["declarations"][0]["variants"][2]["payload"]["types"];
+    for (i, dep) in ["left", "right"].iter().enumerate() {
+        let manifest = root.join(dep).join("vero.toml").canonicalize().unwrap();
+        assert_eq!(pair[i], format!("{}::Id", json!([manifest, "."])));
+    }
+}
+
+#[test]
+fn readable_enum_inspection_tracks_checked_edits_and_exhaustive_callers() {
+    use vero::checked::inspect::{self, Format, Selection};
+    use vero::db::{CompilerHost, SelectionMode};
+
+    let temp = temp();
+    let root = temp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\nentry = 'src'\n",
+    );
+    let provider = "src/events/lib.vro";
+    let original = "pub enum Event { Stop, Start(int) }\nfn private_code() -> int { return 1 }\n";
+    put(root, provider, original);
+    let caller = "\
+import .events.Event
+fn code(e: Event) -> int {
+    return match e {
+        .Stop => 0,
+        .Start(n) => n,
+    }
+}
+fn decode(tag: u8) -> Event {
+    if tag == 1 { return .Start(7) }
+    return .Stop
+}
+fn main() { assert(code(decode(0)) == 0 and code(decode(1)) == 7) }
+";
+    put(root, "src/main.vro", caller);
+    let inspect = |expected: &str| {
+        for flags in [
+            vec!["--public"],
+            vec!["--decl", "Event"],
+            vec!["--public", "--decl", "Event"],
+        ] {
+            for extra in [None, None, Some("--no-cache")] {
+                let mut cmd = vero(root, &["inspect", provider]);
+                cmd.args(&flags).args(extra);
+                let text = String::from_utf8(expect(&mut cmd, 0).stdout).unwrap();
+                assert_eq!(text.trim(), expected);
+            }
+        }
+    };
+    let initial = "pub enum Event {\n    Stop,\n    Start(int),\n}";
+    inspect(initial);
+    expect(&mut vero(root, &["run"]), 0);
+    put(root, provider, &original.replace("return 1", "return 2"));
+    inspect(initial);
+
+    // The unsaved provider must win over disk, even after warming inspection.
+    let added = original.replace("Start(int)", "Start(int), Pause");
+    let expanded = "pub enum Event {\n    Stop,\n    Start(int),\n    Pause,\n}";
+    let file = root.join(provider).canonicalize().unwrap();
+    let host = CompilerHost::default();
+    let mut db = host.database(SelectionMode::Compile);
+    db.set_overlay(file.clone(), added.clone(), Some(1));
+    let checked = db.verified_selection(&file);
+    for format in [Format::Public, Format::Human] {
+        let text = inspect::render(
+            checked.checked.as_ref().unwrap(),
+            file.parent().unwrap(),
+            &checked.sources,
+            Selection::Declaration("Event"),
+            format,
+        )
+        .unwrap();
+        assert_eq!(text, expanded);
+    }
+
+    put(root, provider, &added);
+    inspect(expanded);
+    let error = diagnostic(root, &["check"]);
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("non-exhaustive"),
+        "{error}"
+    );
+    assert_eq!(error, diagnostic(root, &["check", "--no-cache"]));
+    assert_eq!(error["primary"]["line"], 3);
+    let repaired = caller
+        .replace(".Stop => 0,", ".Stop => 0,\n        .Pause => 2,")
+        .replace(
+            "return .Stop",
+            "if tag == 2 { return .Pause }\n    return .Stop",
+        )
+        .replace(
+            "code(decode(0)) == 0",
+            "code(decode(0)) == 0 and code(decode(2)) == 2",
+        );
+    put(root, "src/main.vro", &repaired);
+    expect(&mut vero(root, &["run"]), 0);
+
+    put(root, provider, &added.replace("Stop, ", ""));
+    inspect("pub enum Event {\n    Start(int),\n    Pause,\n}");
+    put(
+        root,
+        provider,
+        &original.replace("Start(int)", "Start { n: u8 }"),
+    );
+    inspect("pub enum Event {\n    Stop,\n    Start { n: u8 },\n}");
+}
+
+#[test]
 fn public_inspection_distinguishes_dispatch_default_and_override() {
     let dir = temp();
     put(

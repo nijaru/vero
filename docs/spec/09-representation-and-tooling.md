@@ -394,7 +394,31 @@ Changing a guarantee can invalidate callers even when the value types
 stay the same.
 
 `vero inspect --public` renders only the public interface as readable
-text. A `[may suspend]` annotation marks a call that may suspend, even
+text. Both this view and `vero inspect --decl Event` list enum cases in
+declaration order, including positional types and named fields. For
+example:
+
+```text
+pub enum Event {
+    Stop,
+    Ready(),
+    Start(int),
+    Move { from_id: app/left::Id, to_id: app/right::Id },
+}
+```
+
+Match `.Stop` without parentheses and `.Ready()` with them. The labels
+`app/left::Id` and `app/right::Id` distinguish two types named `Id` by
+their dependency routes from package `app`. Non-root modules add a module
+path before the type name. These are display labels, not import syntax:
+in `app`, use `import left.Id as LeftId` to name the first type. Use
+`--api` for resolved package and module identities.
+
+Adding a case can break an exhaustive match. Inspection doesn't enumerate
+callers or specify wire tags or rollback behavior. Test those contracts
+separately, for example by decoding a byte and checking the outcome.
+
+A `[may suspend]` annotation marks a call that may suspend, even
 when the body handles every error. On a trait method this describes
 the dispatch contract; `[default may suspend]` describes the default
 body separately. An implementation lists its possibly suspending

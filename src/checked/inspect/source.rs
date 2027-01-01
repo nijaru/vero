@@ -127,57 +127,28 @@ impl SourceTarget {
     }
 
     pub fn details(&self, program: &CheckedProgram, at: FileId) -> Option<Value> {
-        let module = |file| program.modules.iter().find(|m| m.files.contains(&file));
+        let local = |file| {
+            module_for_file(program, file).or_else(|| module_for_file(program, at))?;
+            Some(Names::local(program))
+        };
         match self {
             Self::Test(index) => {
                 Some(json!({"signature":format!("test {:?}", program.tests[*index].name)}))
             }
             Self::Declaration(decl) => {
                 let (name, span) = self.site(program)?;
-                Some(declaration(
-                    program,
-                    module(span.file).or_else(|| module(at))?,
-                    name,
-                    *decl,
-                    false,
-                ))
+                Some(declaration(local(span.file)?, name, *decl))
             }
             Self::TraitMethod(id, index) => {
                 let tr = &program.traits[id.0];
-                let entry = declaration(
-                    program,
-                    module(tr.span.file).or_else(|| module(at))?,
-                    &tr.name,
-                    Declaration::Trait(*id),
-                    false,
-                );
+                let entry = declaration(local(tr.span.file)?, &tr.name, Declaration::Trait(*id));
                 Some(entry["methods"][index].clone())
             }
             Self::EnumVariant(id, index) => {
                 let item = &program.enums[id.0];
-                let variant = &item.variants[*index];
-                let sig = match &variant.payload {
-                    VariantPayload::Unit => format!("{}.{}", item.name, variant.name),
-                    VariantPayload::Tuple(types) => {
-                        let args = types
-                            .iter()
-                            .map(|ty| ty.display_in(program, &item.generics))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        format!("{}.{}({args})", item.name, variant.name)
-                    }
-                    VariantPayload::Record(fields) => {
-                        let args = fields
-                            .iter()
-                            .map(|f| {
-                                format!("{}: {}", f.name, f.ty.display_in(program, &item.generics))
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        format!("{}.{} {{ {args} }}", item.name, variant.name)
-                    }
-                };
-                Some(json!({"signature": sig}))
+                let case =
+                    Names::local(program).variant_signature(&item.generics, &item.variants[*index]);
+                Some(json!({"signature": format!("{}.{case}", item.name)}))
             }
             Self::StructField(id, index) => {
                 let item = &program.structs[id.0];
@@ -366,7 +337,7 @@ pub(crate) fn symbols(program: &CheckedProgram, file: FileId) -> Vec<Symbol> {
             .iter()
             .filter(|i| i.span.file == file)
             .map(|i| Symbol {
-                name: render_impl(program, i, None, None)["signature"]
+                name: render_impl(Names::local(program), i, None)["signature"]
                     .as_str()
                     .unwrap()
                     .into(),

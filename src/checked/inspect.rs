@@ -88,6 +88,12 @@ pub fn render(
     let api = matches!(format, Format::Api);
     let public = api || matches!(format, Format::Public);
     let human = matches!(format, Format::Human | Format::Public);
+    let names = Names {
+        program,
+        qualify: (public || human).then_some(module),
+        public,
+        human,
+    };
     let mut entries = if public {
         module.exports.clone()
     } else {
@@ -120,7 +126,7 @@ pub fn render(
     let entries: Vec<_> = entries
         .iter()
         .map(|(name, decl)| {
-            let mut entry = declaration(program, module, name, *decl, public);
+            let mut entry = declaration(names, name, *decl);
             if api
                 && let Some((name, span)) = source::declaration_site(program, *decl)
                 && let Some(owner) = module_for_file(program, span.file)
@@ -139,7 +145,7 @@ pub fn render(
                 return None;
             }
             if module.files.contains(&imp.span.file) {
-                return Some(render_impl(program, imp, None, public.then_some(module)));
+                return Some(render_impl(names, imp, None));
             }
             // Builtin socket impls belong to the public surface of a net type
             // re-export, not to the re-exporting source file's declarations.
@@ -149,7 +155,7 @@ pub fn render(
             {
                 return module.exports.iter().find_map(|(name, decl)| {
                     matches!(decl, Declaration::Struct(exported) if *exported == id)
-                        .then(|| render_impl(program, imp, Some(name), Some(module)))
+                        .then(|| render_impl(names, imp, Some(name)))
                 });
             }
             None
@@ -234,6 +240,15 @@ pub fn render(
                         zeroable: entry["zeroable"] == true,
                     },
                 );
+                if let Some(variants) = entry["variants"].as_array() {
+                    text.push_str(" {");
+                    for variant in variants {
+                        text.push_str("\n    ");
+                        text.push_str(variant.as_str().unwrap());
+                        text.push(',');
+                    }
+                    text.push_str("\n}");
+                }
                 text
             })
             .collect::<Vec<_>>()
@@ -270,18 +285,13 @@ fn impl_is_public(program: &CheckedProgram, imp: &CheckedImpl) -> bool {
     trait_pub && target_pub
 }
 
-fn render_impl(
-    program: &CheckedProgram,
-    imp: &CheckedImpl,
-    exported_name: Option<&str>,
-    api: Option<&CheckedModule>,
-) -> Value {
-    let names = Names { program, api };
+fn render_impl(names: Names<'_>, imp: &CheckedImpl, exported_name: Option<&str>) -> Value {
+    let program = names.program;
     let gen_str = format_generics(&names, &imp.generics, 0);
     let tr = names.bound(&imp.generics, &imp.trait_ref);
     let target = exported_name.map_or_else(
         || {
-            if api.is_some() {
+            if names.qualify.is_some() {
                 names.ty(&imp.generics, &imp.target_ty)
             } else {
                 nominal_display(program, &imp.generics, &imp.target_ty)
@@ -623,17 +633,37 @@ fn module_for_file(program: &CheckedProgram, file: FileId) -> Option<&CheckedMod
 
 // Identically spelled public types from different modules must not collapse
 // to the same API. The qualified form contains no session-local IDs or spans.
+#[derive(Clone, Copy)]
 struct Names<'a> {
     program: &'a CheckedProgram,
-    api: Option<&'a CheckedModule>,
+    qualify: Option<&'a CheckedModule>,
+    public: bool,
+    human: bool,
 }
 
-impl Names<'_> {
+impl<'a> Names<'a> {
+    fn local(program: &'a CheckedProgram) -> Self {
+        Self {
+            program,
+            qualify: None,
+            public: false,
+            human: false,
+        }
+    }
+
     fn qualified(&self, module: &CheckedModule, span: Span, name: &str) -> String {
         if let Some(owner) = module_for_file(self.program, span.file)
             && owner.path != module.path
         {
-            format!("{}::{name}", json!([owner.package_id, owner.module_id]))
+            if self.human {
+                let route = owner
+                    .stable_path
+                    .strip_suffix("::.")
+                    .unwrap_or(&owner.stable_path);
+                format!("{route}::{name}")
+            } else {
+                format!("{}::{name}", json!([owner.package_id, owner.module_id]))
+            }
         } else {
             name.into()
         }
@@ -641,8 +671,8 @@ impl Names<'_> {
 
     fn trait_name(&self, id: TraitId) -> String {
         let tr = &self.program.traits[id.0];
-        match self.api {
-            Some(module) if tr.is_pub => self.qualified(module, tr.span, &tr.name),
+        match self.qualify {
+            Some(module) if tr.is_pub || !self.public => self.qualified(module, tr.span, &tr.name),
             Some(_) if !tr.is_builtin => "opaque".into(),
             _ => tr.name.clone(),
         }
@@ -652,9 +682,9 @@ impl Names<'_> {
         ty.display_with_generics(
             self.program,
             generics,
-            self.api.is_some(),
+            self.public,
             &|ty| {
-                let module = self.api?;
+                let module = self.qualify?;
                 let (name, public, span, args) = match ty {
                     Type::Struct(id, args) => {
                         let item = &self.program.structs[id.0];
@@ -666,7 +696,7 @@ impl Names<'_> {
                     }
                     _ => return None,
                 };
-                if !public {
+                if self.public && !public {
                     return Some("opaque".into());
                 }
                 let mut name = self.qualified(module, span, name);
@@ -682,6 +712,30 @@ impl Names<'_> {
             },
             &|id| self.trait_name(id),
         )
+    }
+
+    fn variant_signature(&self, g: &GenericParams, variant: &CheckedVariant) -> String {
+        let name = &variant.name;
+        match &variant.payload {
+            VariantPayload::Unit => name.clone(),
+            VariantPayload::Tuple(types) => {
+                let args = types
+                    .iter()
+                    .map(|ty| self.ty(g, ty))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{name}({args})")
+            }
+            VariantPayload::Record(fields) => {
+                let args = fields
+                    .iter()
+                    .filter(|f| !self.public || f.is_pub)
+                    .map(|f| format!("{}: {}", f.name, self.ty(g, &f.ty)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{name} {{ {args} }}")
+            }
+        }
     }
 
     fn bound(&self, generics: &GenericParams, bound: &TraitRef) -> String {
@@ -729,7 +783,7 @@ fn result_signature(
     types::ResultDisplay {
         program: names.program,
         generics: g,
-        public: names.api.is_some(),
+        public: names.public,
         sources,
         needs_bound: &|ty| !params.is_empty() && ty.admits_dependencies(names.program, g),
         name: &|ty| names.ty(g, ty),
@@ -751,7 +805,7 @@ fn result_sources_json(
     let root = wrapped.as_ref().unwrap_or(ret);
     sources.iter().map(|s| {
         let mut component = s.component.clone();
-        if names.api.is_some() {
+        if names.public {
             for (i, step) in s.component.iter().enumerate() {
                 let Field(index) = step else { continue };
                 if i > 0 && matches!(s.component[i - 1], Variant(_)) { continue; }
@@ -770,17 +824,9 @@ fn result_sources_json(
     }).collect()
 }
 
-fn declaration(
-    program: &CheckedProgram,
-    module: &CheckedModule,
-    name: &str,
-    decl: Declaration,
-    api: bool,
-) -> Value {
-    let names = Names {
-        program,
-        api: api.then_some(module),
-    };
+fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
+    let program = names.program;
+    let api = names.public;
     let display_with = |generics: &GenericParams, ty: &Type| names.ty(generics, ty);
     let fields = |generics: &GenericParams, fields: &[CheckedField]| -> Vec<Value> {
         fields
@@ -1143,6 +1189,9 @@ fn declaration(
                 .variants
                 .iter()
                 .map(|variant| {
+                    if names.human {
+                        return json!(names.variant_signature(g, variant));
+                    }
                     let payload = match &variant.payload {
                         VariantPayload::Unit => json!({"kind": "unit"}),
                         VariantPayload::Tuple(types) => json!({"kind": "tuple", "types": types.iter().map(|ty| display_with(g, ty)).collect::<Vec<_>>()}),
