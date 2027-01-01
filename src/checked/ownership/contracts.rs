@@ -266,12 +266,12 @@ impl Contracts<'_> {
                 .effects
                 .from
                 .iter()
-                .any(|s| s.param == arg.parameter),
+                .any(|s| s.references(arg.parameter)),
             CallTarget::Erase(_) => arg.parameter == 0,
             CallTarget::Function(id, _) => self.program.functions[id.0]
                 .from_sources
                 .iter()
-                .any(|s| s.param == arg.parameter),
+                .any(|s| s.references(arg.parameter)),
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,
@@ -284,7 +284,7 @@ impl Contracts<'_> {
             } => self.program.traits[trait_id.0].methods[*method_index]
                 .from_sources
                 .iter()
-                .any(|s| s.param == arg.parameter),
+                .any(|s| s.references(arg.parameter)),
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
                 super::super::gpu::GpuOp::Span
                 | super::super::gpu::GpuOp::SpanMut
@@ -320,71 +320,17 @@ impl Contracts<'_> {
             && matches!(arg.value.ty, Type::Array { .. } | Type::List(_))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn source_transfers(
+    fn result_transfers(
         &self,
         target: &CallTarget,
-        arg: &CheckedArgument,
-        slot: Operand,
-        place: Option<Footprint>,
-        slice_window: Option<(Option<i128>, Option<i128>)>,
+        args: &[CheckedArgument],
         result: &Type,
-    ) -> Vec<Transfer> {
-        let window = match target {
-            // `from` identifies possible sources, never an identity mapping.
-            // Only builtins with a specified mapping may preserve coordinates.
-            CallTarget::Function(..)
-            | CallTarget::Callable { .. }
-            | CallTarget::TraitMethod { .. }
-            | CallTarget::DynMethod { .. }
-            | CallTarget::Builtin(BuiltinOp::Raw(RawOp::FromRawParts)) => Some((None, None)),
-            CallTarget::Builtin(BuiltinOp::Slice { .. }) => Some(slice_window.unwrap_or_default()),
-            _ => None,
-        };
-        let coerced = Self::coerced_view(arg);
-        let make = |mode: TransferMode| Transfer {
-            slot,
-            component: Vec::new(),
-            mode,
-            place: place.clone(),
-            window,
-            coerced,
-        };
-        let declared = |source: &DependencySource| {
-            let mut mode = Self::mode_for_source(source);
-            if source.param == 0 {
-                if !matches!(target, CallTarget::Callable { .. })
-                    && let Some(key) = lending::Key::call(self.program, target, &source.component)
-                {
-                    mode = TransferMode::Project(key, Box::new(mode));
-                }
-                if let Some(p) = regions::call_parameter(self.program, target, arg.parameter)
-                    && matches!(p.ty, Type::Dyn(_))
-                    && lending::call_bounds(self.program, target, Some(arg.parameter)).is_empty()
-                    && !source.operation.is_empty()
-                {
-                    mode = TransferMode::Whole;
-                }
-            }
-            Transfer {
-                component: source.component.clone(),
-                ..make(mode)
-            }
-        };
-        match target {
-            CallTarget::Callable { signature, .. } => signature
-                .effects
-                .from
-                .iter()
-                .filter(|source| source.param == arg.parameter)
-                .map(declared)
-                .collect(),
-            CallTarget::Function(id, _) => self.program.functions[id.0]
-                .from_sources
-                .iter()
-                .filter(|source| source.param == arg.parameter)
-                .map(declared)
-                .collect(),
+        deps: &mut Vec<Transfer>,
+    ) {
+        let mut expanded;
+        let sources: &[DependencySource] = match target {
+            CallTarget::Callable { signature, .. } => &signature.effects.from,
+            CallTarget::Function(id, _) => &self.program.functions[id.0].from_sources,
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,
@@ -399,62 +345,92 @@ impl Contracts<'_> {
                 // Substitution can reveal new alternatives inside a generic
                 // result (notably Cursor[Result[T, E]]). Resolve their lending
                 // keys separately so a publication for Ok cannot cover Err.
-                let mut sources = method.from_sources.clone();
+                expanded = method.from_sources.clone();
                 super::super::check::lending::receiver_sources(
                     &method.params,
                     result,
-                    &mut sources,
+                    &mut expanded,
                 );
-                sources
-                    .iter()
-                    .filter(|s| s.param == arg.parameter)
-                    .map(declared)
-                    .collect()
+                &expanded
             }
+            CallTarget::Builtin(_) | CallTarget::Erase(_) => {
+                for arg in args.iter().filter(|arg| self.arg_backs(target, arg)) {
+                    deps.push(self.builtin_transfer(target, args, arg));
+                }
+                return;
+            }
+        };
+        // Expand each result source once. A substitution can contribute
+        // loans from several arguments to the same result component.
+        for source in sources {
+            let mut add = |arg: &CheckedArgument, mut mode: TransferMode| {
+                if arg.parameter == 0 {
+                    if !matches!(target, CallTarget::Callable { .. })
+                        && let Some(key) =
+                            lending::Key::call(self.program, target, &source.component)
+                    {
+                        mode = TransferMode::Project(key, Box::new(mode));
+                    }
+                    if let Some(p) = regions::call_parameter(self.program, target, 0)
+                        && matches!(p.ty, Type::Dyn(_))
+                        && lending::call_bounds(self.program, target, Some(0)).is_empty()
+                        && !source.operation.is_empty()
+                    {
+                        mode = TransferMode::Whole;
+                    }
+                }
+                let mut transfer = Transfer {
+                    slot: Operand::Expr(arg.value.id),
+                    component: source.component.clone(),
+                    mode,
+                    place: self.place(Self::receiver_value(&arg.value)),
+                    // `from` does not promise an identity mapping.
+                    window: Some((None, None)),
+                    coerced: Self::coerced_view(arg),
+                };
+                self.record_application(target, args, arg, &mut transfer);
+                deps.push(transfer);
+            };
+            if source.bindings.is_empty() {
+                if let Some(arg) = args.iter().find(|a| a.parameter == source.param) {
+                    add(arg, Self::mode_for_source(source));
+                }
+            } else {
+                self.substitute(args, source, lending::Use::Result, &mut add);
+            }
+        }
+    }
+
+    fn builtin_transfer(
+        &self,
+        target: &CallTarget,
+        args: &[CheckedArgument],
+        arg: &CheckedArgument,
+    ) -> Transfer {
+        let mode = match target {
             CallTarget::Builtin(BuiltinOp::Span | BuiltinOp::SpanMut | BuiltinOp::Slice { .. })
-                if arg.parameter == 0
-                    && matches!(arg.value.ty, Type::Array { .. } | Type::List(_)) =>
+                if matches!(arg.value.ty, Type::Array { .. } | Type::List(_)) =>
             {
-                vec![make(TransferMode::SequenceStorage)]
+                TransferMode::SequenceStorage
             }
-            CallTarget::Builtin(BuiltinOp::Get) if arg.parameter == 0 => {
-                vec![make(TransferMode::Selector(vec![Part::Index(None)]))]
+            CallTarget::Builtin(BuiltinOp::Get) => TransferMode::Selector(vec![Part::Index(None)]),
+            CallTarget::Erase(_) => TransferMode::EraseBorrow,
+            _ => TransferMode::Whole,
+        };
+        let window = match target {
+            CallTarget::Builtin(BuiltinOp::Raw(RawOp::FromRawParts)) => Some((None, None)),
+            CallTarget::Builtin(BuiltinOp::Slice { .. }) => {
+                Some(self.slice_window(args).unwrap_or_default())
             }
-            CallTarget::Erase(_) if arg.parameter == 0 => vec![make(TransferMode::EraseBorrow)],
-            CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
-                super::super::gpu::GpuOp::Span
-                | super::super::gpu::GpuOp::SpanMut
-                | super::super::gpu::GpuOp::AsSpan
-                | super::super::gpu::GpuOp::Tabulate(_)
-                    if arg.parameter == 0 =>
-                {
-                    vec![make(TransferMode::Whole)]
-                }
-                super::super::gpu::GpuOp::Partition if arg.parameter == 1 => {
-                    vec![make(TransferMode::Whole)]
-                }
-                _ => vec![],
-            },
-            CallTarget::Builtin(op) => {
-                if arg.parameter == 0
-                    && matches!(
-                        op,
-                        BuiltinOp::Span
-                            | BuiltinOp::SpanMut
-                            | BuiltinOp::MutView
-                            | BuiltinOp::Slice { .. }
-                            | BuiltinOp::SplitAt
-                            | BuiltinOp::BytesView
-                            | BuiltinOp::Raw(RawOp::FromRawParts)
-                            | BuiltinOp::Table(TableOp::Span | TableOp::SpanMut | TableOp::SplitAt)
-                    )
-                {
-                    vec![make(TransferMode::Whole)]
-                } else {
-                    vec![]
-                }
-            }
-            _ => vec![],
+            _ => None,
+        };
+        Transfer {
+            slot: Operand::Expr(arg.value.id),
+            component: Vec::new(),
+            mode,
+            place: self.place(Self::receiver_value(&arg.value)),
+            window,
+            coerced: Self::coerced_view(arg),
         }
     }
 
@@ -900,18 +876,8 @@ impl Contracts<'_> {
                 });
             }
         }
-        let slice_window = self.slice_window(args);
-        for arg in args.iter() {
-            if !carriers.is_empty() && self.arg_backs(target, arg) {
-                let slot = Operand::Expr(arg.value.id);
-                let place = self.place(Self::receiver_value(&arg.value));
-                let transfers =
-                    self.source_transfers(target, arg, slot, place, slice_window, result);
-                for mut transfer in transfers {
-                    self.record_application(target, args, arg, &mut transfer);
-                    deps.push(transfer);
-                }
-            }
+        if !carriers.is_empty() {
+            self.result_transfers(target, args, result, &mut deps);
         }
         if matches!(
             target,

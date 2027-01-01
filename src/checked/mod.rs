@@ -562,14 +562,6 @@ pub struct LendingContract(pub std::collections::BTreeMap<Option<usize>, Vec<Len
 impl LendingContract {
     // Closure bodies have hidden capture parameters before invocation inputs.
     pub(crate) fn after_captures(&self, count: usize) -> Self {
-        fn shift(src: &mut DependencySource, n: usize) {
-            src.param += n;
-            for LendingInput { terms, .. } in &mut src.bindings {
-                for term in terms {
-                    shift(term, n);
-                }
-            }
-        }
         Self(
             self.0
                 .iter()
@@ -577,7 +569,7 @@ impl LendingContract {
                     let mut bounds = bounds.clone();
                     for b in &mut bounds {
                         for src in &mut b.sources {
-                            shift(src, count);
+                            src.shift_params(count);
                         }
                     }
                     (i.map(|i| i + count), bounds)
@@ -619,10 +611,7 @@ impl LendingContract {
             narrow.operation == broad.operation
                 && narrow.path == broad.path
                 && narrow.growth == broad.growth
-                && narrow
-                    .sources
-                    .iter()
-                    .all(|s| broad.sources.iter().any(|maximum| maximum.covers(s)))
+                && narrow.sources.iter().all(|s| s.covered_by(&broad.sources))
         }
         // The implementation may require less and grow less. The caller
         // may rely on every result guarantee, but not on extra ones.
@@ -732,14 +721,40 @@ pub struct DependencySource {
 }
 
 impl DependencySource {
-    pub(crate) fn covers(&self, source: &Self) -> bool {
-        self.param == source.param
-            && (self.operation.is_empty()
-                || (source.operation.starts_with(&self.operation)
-                    && self.bindings == source.bindings))
-            && source.component.starts_with(&self.component)
-            && (!self.inherited
-                || (source.inherited && source.selector.starts_with(&self.selector)))
+    pub(crate) fn shift_params(&mut self, count: usize) {
+        self.param += count;
+        for term in self.bindings.iter_mut().flat_map(|b| &mut b.terms) {
+            term.shift_params(count);
+        }
+    }
+
+    pub(crate) fn references(&self, param: usize) -> bool {
+        self.param == param || self.inputs().any(|term| term.references(param))
+    }
+
+    fn inputs(&self) -> impl Iterator<Item = &Self> {
+        self.bindings.iter().flat_map(|b| &b.terms)
+    }
+
+    /// Widening an application to its receiver alone would erase its inputs.
+    pub(crate) fn covered_by(&self, allowed: &[Self]) -> bool {
+        self.covered_at(allowed, &self.component)
+    }
+
+    fn covered_at(&self, allowed: &[Self], component: &[LoanProjection]) -> bool {
+        allowed.iter().any(|maximum| {
+            maximum.param == self.param
+                && component.starts_with(&maximum.component)
+                && (!maximum.inherited
+                    || (self.inherited && self.selector.starts_with(&maximum.selector)))
+                && if maximum.operation.is_empty() {
+                    self.inputs()
+                        .all(|term| term.covered_at(allowed, component))
+                } else {
+                    self.operation.starts_with(&maximum.operation)
+                        && self.bindings == maximum.bindings
+                }
+        })
     }
 
     pub fn broad(param: usize) -> Self {

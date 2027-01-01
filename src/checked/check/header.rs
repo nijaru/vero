@@ -1127,17 +1127,7 @@ impl Checker<'_> {
         if let Some((_, _, _, exp_from, _)) = expected_trait {
             if !explicit {
                 from = exp_from.clone();
-            } else if !from.iter().all(|actual| {
-                exp_from.iter().any(|maximum| {
-                    actual.param == maximum.param
-                        && (maximum.operation.is_empty()
-                            || (actual.operation.starts_with(&maximum.operation)
-                                && actual.bindings == maximum.bindings))
-                        && actual.component.starts_with(&maximum.component)
-                        && (!maximum.inherited
-                            || (actual.inherited && actual.selector.starts_with(&maximum.selector)))
-                })
-            }) {
+            } else if !from.iter().all(|actual| actual.covered_by(exp_from)) {
                 return Err(invalid(
                     decl_span,
                     format!(
@@ -1160,7 +1150,7 @@ impl Checker<'_> {
             && from
                 .iter()
                 .chain(params.iter().flat_map(CheckedParam::writeback_sources))
-                .any(|s| s.param == index)
+                .any(|s| s.references(index))
         {
             return Err(invalid(
                 params[index].span,

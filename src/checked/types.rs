@@ -216,16 +216,13 @@ impl CallableEffects {
     }
 
     pub(crate) fn covers(&self, actual: &Self) -> bool {
-        let covers = |allowed: &[DependencySource], source: &DependencySource| {
-            allowed.iter().any(|a| a.covers(source))
-        };
         self.lending.accepts(&actual.lending)
             && (!self.pure || actual.pure)
-            && actual.from.iter().all(|s| covers(&self.from, s))
+            && actual.from.iter().all(|s| s.covered_by(&self.from))
             && actual.writes.iter().all(|(i, terms)| {
                 self.writes
                     .get(i)
-                    .is_some_and(|allowed| terms.iter().all(|s| covers(allowed, s)))
+                    .is_some_and(|allowed| terms.iter().all(|s| s.covered_by(allowed)))
             })
     }
 }

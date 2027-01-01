@@ -133,6 +133,23 @@ pub(super) fn seed(
     }
 }
 
+pub(super) fn application_depth(program: &CheckedProgram, from: &[DependencySource]) -> usize {
+    program
+        .provider_invariants
+        .iter()
+        .map(|i| i.depth)
+        .fold(depth(from), usize::max)
+}
+
+pub(super) fn depth(sources: &[DependencySource]) -> usize {
+    sources
+        .iter()
+        .flat_map(|s| &s.bindings)
+        .map(|input| 1 + depth(&input.terms))
+        .max()
+        .unwrap_or(0)
+}
+
 pub(super) fn covers(source: &DependencySource, dep: &Dependency, local: LocalId) -> bool {
     source.operation.is_empty()
         || dep
@@ -146,55 +163,89 @@ pub(super) fn covers(source: &DependencySource, dep: &Dependency, local: LocalId
             })
 }
 
-// A binding is itself an operation application, not just a receiver
-// projection. Resolve every level against the same actual argument list.
-fn substitution<'a>(
-    program: &CheckedProgram,
-    args: &'a [CheckedArgument],
-    src: &DependencySource,
-    add: &mut impl FnMut(&'a CheckedArgument, TransferMode),
-) {
-    let Some(arg) = args.iter().find(|a| a.parameter == src.param) else {
-        return;
-    };
-    let Some(op) = src.operation.first() else {
-        return add(arg, Contracts::mode_for_source(src));
-    };
-    let project = |fallback| TransferMode::Project(Key::source(src), Box::new(fallback));
-    let step = || TransferMode::Step(Key::source(src));
-    if let Some(fun) = src
-        .resolved
-        .and_then(|op| implementation(program, &arg.value.ty, op))
-    {
-        for input in &fun.from_sources {
+// Results borrow the receiver now. A publication instead carries a marker
+// for the address that a later step will acquire on its own receiver.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Use {
+    Result,
+    Publication,
+}
+
+impl Contracts<'_> {
+    pub(super) fn substitute<'a>(
+        &self,
+        args: &'a [CheckedArgument],
+        src: &DependencySource,
+        usage: Use,
+        add: &mut dyn FnMut(&'a CheckedArgument, TransferMode),
+    ) {
+        let Some(arg) = args.iter().find(|a| a.parameter == src.param) else {
+            return;
+        };
+        let Some(op) = src.operation.first() else {
+            return add(arg, Self::mode_for_source(src));
+        };
+        let operation = Key::source(src);
+        let project = |fallback| TransferMode::Project(operation.clone(), Box::new(fallback));
+        let receiver = || match usage {
+            Use::Result => TransferMode::Whole,
+            Use::Publication => TransferMode::Step(operation.clone()),
+        };
+        // An unknown implementation may use the receiver and every input.
+        // A checked, concrete interface can eliminate unused alternatives.
+        let implementation = src
+            .resolved
+            .and_then(|op| implementation(self.program, &arg.value.ty, op))
+            .filter(|fun| fun.from_sources.iter().all(|s| s.bindings.is_empty()));
+        let selects = |input: &&DependencySource| {
             let path = key(op, &input.component);
-            if !(path.starts_with(&src.operation) || src.operation.starts_with(&path)) {
-                continue;
-            }
-            if input.param == 0 {
+            path.starts_with(&src.operation) || src.operation.starts_with(&path)
+        };
+        if let Some(fun) = implementation {
+            for input in fun
+                .from_sources
+                .iter()
+                .filter(selects)
+                .filter(|s| s.param == 0)
+            {
                 add(
                     arg,
                     project(if input.inherited {
-                        Contracts::mode_for_source(input)
+                        Self::mode_for_source(input)
                     } else {
-                        step()
+                        receiver()
                     }),
                 );
-            } else {
-                let binding = src
-                    .bindings
-                    .iter()
-                    .find(|b| b.param_index == input.param)
-                    .expect("every operation input has a checked substitution");
-                for term in &binding.terms {
-                    substitution(program, args, term, add);
-                }
             }
+        } else {
+            add(arg, project(receiver()));
         }
-    } else {
-        add(arg, project(step()));
-        for term in src.bindings.iter().flat_map(|b| &b.terms) {
-            substitution(program, args, term, add);
+        for binding in &src.bindings {
+            if implementation.is_some_and(|fun| {
+                !fun.from_sources
+                    .iter()
+                    .filter(selects)
+                    .any(|s| s.param == binding.param_index)
+            }) {
+                continue;
+            }
+            for term in &binding.terms {
+                self.substitute(args, term, usage, &mut |input, mut mode| {
+                    if usage == Use::Result
+                        && let Some(place) = self.place(&arg.value)
+                    {
+                        mode = TransferMode::Apply(
+                            Application {
+                                receiver: place,
+                                operation: operation.clone(),
+                                input: binding.param_index,
+                            },
+                            Box::new(mode),
+                        );
+                    }
+                    add(input, mode);
+                });
+            }
         }
     }
 }
@@ -214,21 +265,18 @@ fn implementation<'a>(
                 return None;
             };
             let name = &program.traits[tr.0].methods[slot].name;
-            let mut matches = program.impls_for_trait(tr).iter().filter_map(|id| {
-                let imp = &program.impls[id.0];
-                if !matches!(imp.target_ty,Type::Struct(id,_) if id==*owner) {
-                    return None;
-                }
-                imp.methods
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .map(|(_, id)| *id)
-            });
+            // Count candidates before looking up the method. An impl using
+            // the trait default must also prevent an ambiguous refinement.
+            let mut matches = program
+                .impls_for_trait(tr)
+                .iter()
+                .map(|id| &program.impls[id.0])
+                .filter(|imp| matches!(imp.target_ty, Type::Struct(id, _) if id == *owner));
             let first = matches.next()?;
             if matches.next().is_some() {
                 return None;
             }
-            first
+            first.methods.iter().find(|(n, _)| n == name)?.1
         }
     };
     Some(&program.functions[id.0])
@@ -241,6 +289,20 @@ pub(crate) struct Application {
     pub receiver: Footprint,
     pub operation: Key,
     pub input: usize,
+}
+
+impl Application {
+    pub(super) fn inputs<'a>(
+        &self,
+        term: &'a DependencySource,
+    ) -> impl Iterator<Item = &'a DependencySource> {
+        term.bindings
+            .iter()
+            .filter(move |b| {
+                b.param_index == self.input && self.operation.starts_with(&Key::source(term))
+            })
+            .flat_map(|b| &b.terms)
+    }
 }
 
 pub(super) fn call_bounds<'b>(
@@ -382,7 +444,7 @@ impl Contracts<'_> {
                 add(arg, TransferMode::Empty);
             }
             for src in &bound.sources {
-                substitution(self.program, args, src, &mut add);
+                self.substitute(args, src, Use::Publication, &mut add);
             }
         }
         result

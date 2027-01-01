@@ -38,15 +38,6 @@ fn admits(sources: &[DependencySource], index: usize, dep: &Dependency) -> bool 
                 .any(|input| admits(&input.terms, index, dep))
     })
 }
-fn depth(s: &DependencySource) -> usize {
-    s.bindings
-        .iter()
-        .flat_map(|input| &input.terms)
-        .map(|t| 1 + depth(t))
-        .max()
-        .unwrap_or(0)
-}
-
 impl ProviderChecks {
     pub(in crate::checked) fn publishes_default(&self, tr: TraitId, slot: usize) -> bool {
         self.invariants
@@ -166,14 +157,9 @@ impl Invariant {
         outer.receiver.root == receiver
             && outer.receiver.path.len() == 1
             && field(&outer.receiver.path).is_some_and(supplies)
-            && outer.operation.starts_with(&lending::Key::source(term))
-            && term.bindings.iter().any(|input| {
-                input.param_index == outer.input
-                    && input
-                        .terms
-                        .iter()
-                        .any(|inner| self.proves(inner, receiver, field_index, loan, rest))
-            })
+            && outer
+                .inputs(term)
+                .any(|inner| self.proves(inner, receiver, field_index, loan, rest))
     }
 
     fn covers_origin(&self, prefix: &[Part], dep: &Dependency, capture: &[usize]) -> bool {
@@ -385,7 +371,7 @@ pub(super) fn establish(
                     inputs,
                     projected,
                     sources: bound.sources.clone(),
-                    depth: bound.sources.iter().map(depth).max().unwrap_or(0),
+                    depth: lending::depth(&bound.sources),
                     excluded,
                 });
             }

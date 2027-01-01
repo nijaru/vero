@@ -391,6 +391,7 @@ pub(super) fn check(
         params,
         locals,
         from,
+        application_depth: lending::application_depth(program, from),
         task_inputs: task_inputs.as_ref(),
         captures: capture_bindings,
         is_drop,
@@ -954,6 +955,7 @@ impl ProviderChecks {
                     params: &body.params,
                     locals: &body.locals,
                     from: &body.from,
+                    application_depth: lending::application_depth(program, &body.from),
                     captures: &body.captures,
                     task_inputs: body.task_inputs.as_ref(),
                     is_drop: body.is_drop,
@@ -995,6 +997,7 @@ struct Analyzer<'a> {
     params: &'a [CheckedParam],
     locals: &'a [CheckedLocal],
     from: &'a [DependencySource],
+    application_depth: usize,
     task_inputs: Option<&'a TaskInputs>,
     is_drop: bool,
 }

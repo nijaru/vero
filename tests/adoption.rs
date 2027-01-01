@@ -509,6 +509,118 @@ impl Mapper for Trim { fn call(mut self, take item: Str) -> Str from value item 
 }
 
 #[test]
+fn result_projection_tracks_mapper_and_cursor_independently() {
+    let helper = r#"trait Mapper { fn call(mut self, take x: Str) -> Str from (self, value x) }
+struct Trim {}
+impl Mapper for Trim {
+    fn call(mut self, take item: Str) -> Str from value item { return item.trim() }
+}
+view struct Label { data: Str }
+impl Mapper for Label {
+    fn call(mut self, take item: Str) -> Str from self { return self.data }
+}
+fn label(s: Str) -> Label from value s lends(call from value s) { return Label { data: s } }
+fn apply[F: Mapper](mut f: F, take row: Str) -> Str from f.call(value x from value row) {
+    return f.call(take row)
+}
+fn pick[Q: Feed, F: Mapper](mut q: Q, mut f: F) -> Str from f.call(value x from q.next.Some.Ok) {
+    let Some(Ok(row)) = q.next() else { trap() }
+    return apply(mut f, take row)
+}
+"#;
+    let nested = r#"fn compose[F: Mapper, G: Mapper](mut f: F, mut g: G, take s: Str) -> Str
+    from f.call(value x from g.call(value x from value s)) {
+    let inner = apply(mut g, take s)
+    return apply(mut f, take inner)
+}
+"#;
+    let composition = format!("{WORDS}{helper}{nested}fn main() {{}}");
+    check(&composition);
+    reject(&composition.replace("apply(mut g, take s)", "s"), "V1005");
+    let caller = r#"fn main() {
+    var q = words("stable", "")
+    var f = Trim {}
+    let saved = pick(mut q, mut f)
+    let _ = q.next()
+    assert(saved == "inline")
+}"#;
+    let source = format!("{WORDS}{MAKE}{helper}{caller}");
+    reject(&source, "V1004");
+    check(&source.replace("    let _ = q.next()\n", ""));
+    let stable = source
+        .replace("Some.Ok", "Some.Err")
+        .replace("Some(Ok(row))", "Some(Err(row))")
+        .replace(r#"words("stable", "")"#, r#"words("stable", "err")"#)
+        .replace(r#"saved == "inline""#, r#"saved == "stable""#);
+    success(invoke(&stable, &["run"]));
+    let captured = source
+        .replace("var f = Trim {}", "var f = label(\"tag\")")
+        .replace("saved == \"inline\"", "saved == \"tag\"");
+    success(invoke(&captured, &["run"]));
+    // The unchanged body cannot narrow a widened public contract.
+    reject(
+        &captured.replace(
+            "from self { return self.data }",
+            "from (self, value item) { return self.data }",
+        ),
+        "V1004",
+    );
+    reject(
+        &captured.replace("return f.call(take row)", "return row"),
+        "V1005",
+    );
+    reject(
+        &captured.replace("q.next.Some.Ok", "q.next.Some.Err"),
+        "V1005",
+    );
+    let escape = captured.replace(
+        "var f = label(\"tag\")\n    let saved = pick(mut q, mut f)",
+        r#"var saved: Str = ""
+    {
+        let tag = text("tag") catch _ => trap()
+        var f = label(tag.str())
+        saved = pick(mut q, mut f)
+    }"#,
+    );
+    reject(&escape, "V1004");
+}
+
+#[test]
+fn result_substitutions_require_the_declared_receiver_and_slot() {
+    let source = r#"trait Pick {
+    fn call(mut self, take x: Str, take y: Str) -> Str from (value x, value y)
+}
+fn choose[F: Pick](mut f: F, mut g: F, a: Str, b: Str) -> Str
+    from f.call(value x from value a, value y from value b) {
+    return f.call(a, b)
+}
+fn main() {}"#;
+    check(source);
+    for wrong in ["g.call(a, b)", "f.call(b, a)", "a"] {
+        reject(
+            &source.replace("return f.call(a, b)", &format!("return {wrong}")),
+            "V1005",
+        );
+    }
+}
+
+#[test]
+fn callback_widening_must_cover_substituted_inputs() {
+    let source = r#"struct Trim {}
+impl Trim { fn call(mut self, take row: Str) -> Str from value row { return row.trim() } }
+fn apply(mut f: Trim, take row: Str) -> Str from f.call(value row from value row) {
+    return f.call(take row)
+}
+fn invoke(cb: (mut m: Trim, take s: Str) -> Str from m) {
+    var f = Trim {}
+    let _ = cb(mut f, "x")
+}
+fn main() { invoke(apply) }"#;
+    reject(source, "erase a return backing dependency");
+    check(&source.replace("from m)", "from (m, value s))"));
+}
+
+#[test]
 fn nested_mapper_preserves_transitive_inputs() {
     let adapter = r#"trait Mapper { fn call(mut self, take x: Str) -> Str from (self, value x) }
 view struct Label { label: Str }

@@ -544,7 +544,7 @@ impl Analyzer<'_> {
                                 && loan.backing.path.contains(&Part::Referent)
                                 && matches!(loan.backing.path.first(), Some(Part::Field(f)) if region.fields.contains(f))
                         }),
-                    _ => self.source_covers(&grant.writeback_from, dep),
+                    _ => self.source_covers(&grant.writeback_from, dep, &[]),
                 };
                 if !allowed {
                     let mut error = Diagnostic::invalid(
@@ -574,23 +574,48 @@ impl Analyzer<'_> {
         Ok(())
     }
 
-    /// Whether a declared source covers a dependency fact: broad sources
-    /// cover any fact from their parameter; inherited sources cover facts
-    /// loaded through a selector at or below the declared selector.
-    fn source_covers(&self, sources: &[DependencySource], dep: &Dependency) -> bool {
+    fn source_covers(
+        &self,
+        sources: &[DependencySource],
+        dep: &Dependency,
+        applications: &[lending::Application],
+    ) -> bool {
         let BackingOrigin::Known(Origin::Param(param)) = dep.origin else {
             return false;
         };
-        sources.iter().any(|source| {
-            source.param == param
-                && lending::covers(source, dep, self.params[param].local)
-                && starts_with(&dep.component, &source.component)
-                && (!source.inherited
-                    || dep
-                        .via
-                        .as_ref()
-                        .is_some_and(|via| starts_with(via, &source.selector)))
+        sources.iter().any(|s| {
+            starts_with(&dep.component, &s.component)
+                && self.proves_term(s, param, dep, applications)
         })
+    }
+
+    // A nested source is conditional: the loan must have passed through
+    // the declared operation on this receiver, in the specified input slot.
+    fn proves_term(
+        &self,
+        term: &DependencySource,
+        param: usize,
+        dep: &Dependency,
+        apps: &[lending::Application],
+    ) -> bool {
+        if term.param == param
+            && lending::covers(term, dep, self.params[param].local)
+            && (!term.inherited
+                || dep
+                    .via
+                    .as_ref()
+                    .is_some_and(|via| starts_with(via, &term.selector)))
+        {
+            return true;
+        }
+        let Some((outer, rest)) = apps.split_last() else {
+            return false;
+        };
+        outer.receiver.root == self.params[term.param].local
+            && outer.receiver.path == term.selector
+            && outer
+                .inputs(term)
+                .any(|inner| self.proves_term(inner, param, dep, rest))
     }
 
     fn incoming_carrier<'a>(&self, dep: &'a Dependency) -> Option<&'a [Part]> {
@@ -2019,7 +2044,11 @@ impl Analyzer<'_> {
             for dep in &payload_deps {
                 // A descriptor and a view copied through it can share a loan
                 // without sharing a selector. Check each path independently.
-                let covered = self.source_covers(self.from, dep);
+                let applications = dep
+                    .loan
+                    .as_ref()
+                    .map_or(&[][..], |loan| loan.applications.as_slice());
+                let covered = self.source_covers(self.from, dep, applications);
                 if covered {
                     self.verify_lent_result(dep, *span)?;
                 }
@@ -2046,7 +2075,7 @@ impl Analyzer<'_> {
                             format!(
                                 "the storage of taken parameter '{name}' cannot back a returned view"
                             )
-                        } else if self.from.iter().any(|s| s.param == index) {
+                        } else if self.from.iter().any(|s| s.references(index)) {
                             format!(
                                 "the declared dependency on '{name}' does not cover this returned view"
                             )
@@ -3599,18 +3628,11 @@ impl Analyzer<'_> {
             TransferMode::Apply(app, mode) => {
                 // Retain one level beyond any contract so loop joins converge
                 // without a truncated chain ever satisfying a shorter proof.
-                let depth = self
-                    .program
-                    .provider_invariants
-                    .iter()
-                    .map(|i| i.depth)
-                    .max()
-                    .unwrap_or(0);
                 return nested(mode)
                     .into_iter()
                     .map(|mut d| {
                         if let Some(l) = &mut d.loan
-                            && l.applications.len() <= depth
+                            && l.applications.len() <= self.application_depth
                         {
                             l.applications.push(app.clone());
                         }

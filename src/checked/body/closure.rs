@@ -649,7 +649,7 @@ impl Body<'_, '_> {
             if let Some(writes) = signature.effects.writes.get(&i) {
                 param.writeback_from = writes.clone();
                 for source in &mut param.writeback_from {
-                    source.param += env_len;
+                    source.shift_params(env_len);
                 }
             }
             params.push(param);
@@ -692,7 +692,7 @@ impl Body<'_, '_> {
                 .filter(|s| s.param < signature.params.len())
                 .cloned()
                 .map(|mut source| {
-                    source.param += env_len;
+                    source.shift_params(env_len);
                     source
                 }),
         );
