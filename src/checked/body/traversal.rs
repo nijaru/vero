@@ -66,36 +66,30 @@ impl Body<'_, '_> {
             )
         };
         let ty = self.normalize(&receiver.ty);
-        let mut missing = None;
-        let hint = call::CallHint::Exact(None);
+        // A loop selects the protocol, not a dot call named "next".
         let (result, kind) = if matches!(ty, Type::Dyn(_)) || ty.is_erased_box() {
-            self.dyn_method(receiver, "next", None, &[], span)?
-        } else if let Some((id, subst)) = self.inherent(&ty, "next", span, &mut missing, true)? {
-            self.check_dot_collision(&ty, "next", Some(id), false, span)?;
-            self.function_call_with_impl_subst(id, subst, Some(receiver), None, &[], hint, span)?
+            self.dyn_method(receiver, erasure::DynLookup::Cursor, None, &[], span)?
         } else {
-            self.dot_trait_method(receiver, missing, "next", None, &[], hint, span)?
-        };
-        let step = self.node(span, result, kind);
-        if !matches!(&step.kind, C::Call(_, args) if matches!(args.as_slice(), [arg] if arg.acquisition == Acquisition::Mut))
-        {
-            return Err(invalid(span, "cursor loop requires next(mut self)"));
-        }
-        let value = match &step.ty {
-            Type::Option(_) => step,
-            Type::Result { .. } => {
+            let mut witnesses = self.cursor_witnesses(&ty).into_iter();
+            let Some(cursor) = witnesses.next() else {
+                return Err(self.missing_cursor(&ty, span));
+            };
+            if witnesses.next().is_some() {
                 return Err(invalid(
                     span,
-                    "cursor next must return Option[Item]; put fallibility in Item as Option[Result[T, E]] or handle a fallible step with `for let Some(x) = cursor.next() catch e => ...`",
+                    "ambiguous cursor loop: multiple Cursor[Item] implementations",
                 ));
             }
-            _ => {
-                return Err(invalid(
-                    span,
-                    "cursor loop requires next(mut self) returning an optional item",
-                ));
-            }
+            self.resolved_trait_method(
+                receiver,
+                (cursor, 0),
+                None,
+                &[],
+                call::CallHint::Exact(None),
+                span,
+            )?
         };
+        let value = self.node(span, result, kind);
         let value = self.acquire_pattern_value(value, true)?;
         let Type::Option(item) = &value.ty else {
             unreachable!()
@@ -115,11 +109,19 @@ impl Body<'_, '_> {
         Ok((CheckedCondition::Let(some, value), binding))
     }
 
-    pub(super) fn cursor_witnesses(
-        &self,
-        receiver: &Type,
-        trait_id: TraitId,
-    ) -> BTreeSet<TraitRef> {
+    pub(super) fn missing_cursor(&self, ty: &Type, span: Span) -> Diagnostic {
+        invalid(
+            span,
+            format!(
+                "cursor loop requires Cursor[Item] for {}",
+                ty.display_in(self.program(), &self.env.generics)
+            ),
+        )
+        .hint("implement Cursor[Item] or call a custom step explicitly with `for let Some(x) = source.next() { ... }`")
+    }
+
+    pub(super) fn cursor_witnesses(&self, receiver: &Type) -> BTreeSet<TraitRef> {
+        let trait_id = self.program().builtins.cursor_trait;
         let mut witnesses: Vec<_> =
             collect_bound_traits(self.program(), &self.env.generics, receiver);
         witnesses.extend(self.program().impls.iter().filter_map(|imp| {

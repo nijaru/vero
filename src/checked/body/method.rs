@@ -480,7 +480,7 @@ impl Body<'_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dot_trait_method(
         &mut self,
-        mut base: CheckedExpr,
+        base: CheckedExpr,
         missing_bound: Option<Diagnostic>,
         name: &str,
         explicit_fn_args: Option<&[TypeArgument]>,
@@ -565,7 +565,26 @@ impl Body<'_, '_> {
                 steps.join("; ")
             }));
         }
-        let (trait_ref, method_index) = candidates.pop().unwrap();
+        self.resolved_trait_method(
+            base,
+            candidates.pop().unwrap(),
+            explicit_fn_args,
+            args,
+            context,
+            span,
+        )
+    }
+
+    pub(super) fn resolved_trait_method(
+        &mut self,
+        mut base: CheckedExpr,
+        (trait_ref, method_index): (TraitRef, usize),
+        explicit_fn_args: Option<&[TypeArgument]>,
+        args: &[ast::Argument],
+        context: CallHint<'_>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let recv_ty = self.normalize(&base.ty);
         if trait_ref.trait_id == self.program().builtins.drop_trait {
             return Err(Diagnostic::invalid(
                 "V1011",

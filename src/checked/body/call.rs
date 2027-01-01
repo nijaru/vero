@@ -532,8 +532,13 @@ impl Body<'_, '_> {
                                 return self.or_trap_value(base, expected, span);
                             }
                             if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
-                                let (ty, kind) =
-                                    self.dyn_method(base, name, explicit_presence, args, span)?;
+                                let (ty, kind) = self.dyn_method(
+                                    base,
+                                    erasure::DynLookup::Named(name),
+                                    explicit_presence,
+                                    args,
+                                    span,
+                                )?;
                                 self.note_callee(inner_callee, &kind);
                                 return self.finish_expr(span, ty, kind, expected);
                             }
@@ -1573,20 +1578,20 @@ impl Body<'_, '_> {
                 {
                     continue;
                 }
-                let mut candidates = self
-                    .cursor_witnesses(source, bound.trait_id)
-                    .into_iter()
-                    .filter_map(|witness| {
-                        let mut candidate = solved.to_vec();
-                        bound
-                            .args
-                            .iter()
-                            .zip(&witness.args)
-                            .all(|(template, actual)| {
-                                self.unify_pattern(template, actual, &mut candidate)
-                            })
-                            .then_some(candidate)
-                    });
+                let mut candidates =
+                    self.cursor_witnesses(source)
+                        .into_iter()
+                        .filter_map(|witness| {
+                            let mut candidate = solved.to_vec();
+                            bound
+                                .args
+                                .iter()
+                                .zip(&witness.args)
+                                .all(|(template, actual)| {
+                                    self.unify_pattern(template, actual, &mut candidate)
+                                })
+                                .then_some(candidate)
+                        });
                 if let Some(candidate) = candidates.next()
                     && candidates.next().is_none()
                 {

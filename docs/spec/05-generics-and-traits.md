@@ -266,10 +266,13 @@ pub trait Cursor[Item] {
 }
 ```
 
-A concrete source can expose a compatible inherent `next`; generic and
-`dyn Cursor[Item]` consumers use the declared requirement. A visitor
-method is an ordinary call, not a traversal implementation. Built-in
-storage and range traversal need no cursor implementation.
+For a user-defined source, `for item in …` requires a unique
+`Cursor[Item]` implementation or bound. The loop calls that trait's
+`next` on concrete, generic and erased sources. An inherent method or
+another trait's `next` neither enables traversal nor changes which step
+the loop calls. For a custom step, write
+`for let Some(item) = source.next() { ... }` instead. Built-in storage
+and ranges use direct traversal and need no cursor implementation.
 
 Advance once per step until `None`. `Some(item)` enters the body. With
 `Cursor[Result[T, E]]`, even `Some(Err(e))` is an item. Use

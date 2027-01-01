@@ -101,7 +101,7 @@ fn owned_sources_are_evaluated_once_and_dropped_on_every_exit() {
         run(r#"
 import std.sync.{Arc, Mutex}
 struct Count { n: int, log: Arc[Mutex[TextBuilder]] }
-impl Count {
+impl Cursor[int] for Count {
     fn next(mut self) -> int? {
         if self.n == 3 { return None }
         self.n += 1
@@ -189,28 +189,65 @@ fn only_one_builtin_protocol_and_one_item_parameter() {
 }
 
 #[test]
-fn invalid_steps_and_patterns_have_specific_diagnostics() {
-    for (signature, pattern, message) in [
-        (
-            "next(mut self) -> Result[int?, int]",
-            "n",
-            "Option[Result[T, E]]",
-        ),
-        ("next(mut self) -> int? ! int", "n", "for let Some(x)"),
-        ("next(self) -> int?", "n", "next(mut self)"),
-        (
-            "next(mut self) -> Option[Option[int]]",
-            "Some(n)",
-            "irrefutable",
-        ),
+fn cursor_loops_require_declared_evidence_even_for_matching_steps() {
+    let source = r#"
+struct S { n: int }
+impl S {
+    fn next(mut self) -> int? {
+        self.n += 1
+        if self.n > 1 { return None }
+        return Some(self.n)
+    }
+}
+fn main() {
+    var scan = S { n: 0 }
+    for n in mut scan { assert(n == 1) }
+    assert(scan.n == 2)
+}
+"#;
+    reject(source, "requires Cursor[Item]");
+    run(&source.replace("n in mut scan", "let Some(n) = scan.next()"));
+
+    for signature in [
+        "read(mut scan: S)",
+        "read[C: Step](mut scan: C)",
+        "read(mut scan: dyn Step)",
+        "read(mut scan: Box[dyn Step])",
     ] {
         reject(
             &format!(
-                "struct S {{}}\nimpl S {{ fn {signature} {{ trap() }} }}\nfn main() {{ var scan = S {{}}; for {pattern} in mut scan {{}} }}"
+                r#"
+trait Step {{ fn next(mut self) -> int? }}
+struct S {{}}
+impl Step for S {{ fn next(mut self) -> int? {{ return None }} }}
+fn {signature} {{ for n in mut scan {{}} }}
+fn main() {{}}
+"#
             ),
-            message,
+            "requires Cursor[Item]",
         );
     }
+}
+
+#[test]
+fn invalid_steps_and_patterns_have_specific_diagnostics() {
+    reject(
+        r#"
+struct S {}
+impl Cursor[int] for S { fn next(mut self) -> int? { return None } }
+impl Cursor[bool] for S { fn next(mut self) -> bool? { return None } }
+fn main() { var scan = S {}; for n in mut scan {} }
+"#,
+        "ambiguous cursor loop",
+    );
+    reject(
+        r#"
+struct S {}
+impl Cursor[int?] for S { fn next(mut self) -> Option[Option[int]] { trap() } }
+fn main() { var scan = S {}; for Some(n) in mut scan {} }
+"#,
+        "irrefutable",
+    );
     reject(
         &format!("{FEED}fn main() {{ var scan = feed(); for bytes in scan {{}} }}"),
         "in mut cursor",
@@ -271,7 +308,7 @@ fn main() {
     run(source);
     reject(
         &source.replace("assert(count == 3)", "for n in mut bag {}"),
-        "unknown method next",
+        "requires Cursor[Item]",
     );
 }
 
@@ -820,8 +857,10 @@ fn main() {}
 fn cursor_index_pins_the_owner_but_preserves_disjoint_elements() {
     let types = r#"
 struct Counter { n: Array[int, 1] }
-impl Counter {
+impl Cursor[int] for Counter {
     fn next(mut self) -> int? { return None }
+}
+impl Counter {
     fn peek(self) -> view [int] from self { return self.n[..] }
 }
 struct Owner { cells: Array[Counter, 1] }
@@ -854,7 +893,7 @@ fn main() {{
 fn indexed_mutable_cursor_source_evaluates_index_once() {
     run(r#"
 struct Counter { n: int }
-impl Counter {
+impl Cursor[int] for Counter {
     fn next(mut self) -> int? {
         if self.n == 2 { return None }
         self.n += 1

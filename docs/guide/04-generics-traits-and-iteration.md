@@ -93,6 +93,8 @@ next 3
 ```
 
 `break` stops asking for items. You can also call `ids.next()` yourself.
+If your type has a `next` method but doesn't implement `Cursor`, use
+`for let Some(id) = ids.next() { ... }` to call it explicitly.
 For `for step in file.lines()`, `let line = step?` checks each read.
 End of input is `None`, not an error. A file cursor may reuse its bytes on the
 next step. Finish with a borrowed line before advancing or copy what must

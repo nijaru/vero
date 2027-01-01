@@ -10,6 +10,11 @@ pub struct DynTrait {
     pub share: bool,
 }
 
+pub(super) enum DynLookup<'a> {
+    Named(&'a str),
+    Cursor,
+}
+
 impl DynTrait {
     pub(crate) fn types(&self) -> impl Iterator<Item = &Type> {
         self.primary
@@ -780,7 +785,7 @@ impl Body<'_, '_> {
     pub(super) fn dyn_method(
         &mut self,
         base: CheckedExpr,
-        name: &str,
+        lookup: DynLookup<'_>,
         explicit: Option<&[Type]>,
         args: &[ast::Argument],
         span: Span,
@@ -790,11 +795,18 @@ impl Body<'_, '_> {
             Type::Dyn(interface) => (interface.as_ref(), false),
             receiver => (erased_box(receiver).expect("erased receiver"), true),
         };
-        let mut methods = interface
-            .methods(self.program())
-            .enumerate()
-            .filter(|(_, (_, _, m))| m.name == name);
+        let mut methods =
+            interface
+                .methods(self.program())
+                .enumerate()
+                .filter(|(_, (tr, _, m))| match lookup {
+                    DynLookup::Named(name) => m.name == name,
+                    DynLookup::Cursor => tr.trait_id == self.program().builtins.cursor_trait,
+                });
         let Some((slot, (tr, method_index, method))) = methods.next() else {
+            let DynLookup::Named(name) = lookup else {
+                return Err(self.missing_cursor(&receiver, span));
+            };
             return Err(invalid(
                 span,
                 format!(
@@ -803,7 +815,10 @@ impl Body<'_, '_> {
             ));
         };
         if methods.next().is_some() {
-            return Err(invalid(span, format!("ambiguous erased method {name}")));
+            return Err(invalid(
+                span,
+                format!("ambiguous erased method {}", method.name),
+            ));
         }
         let method = method.clone();
         drop(methods);

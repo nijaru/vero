@@ -491,6 +491,57 @@ fn main() {}
 }
 
 #[test]
+fn loops_select_cursor_even_with_unrelated_next_methods() {
+    let dir = project(
+        r#"import .consumer.first
+struct Scan { pos: int }
+impl Scan { fn next(mut self) -> int? { trap() } }
+impl Cursor[Result[int, int]] for Scan {
+    fn next(mut self) -> Result[int, int]? {
+        self.pos += 1
+        if self.pos == 2 { return Some(Err(2)) }
+        return Some(Ok(self.pos))
+    }
+}
+trait Stream: Cursor[Result[int, int]] { fn next(mut self) -> int? }
+impl Stream for Scan { fn next(mut self) -> int? { trap() } }
+fn erased(mut scan: dyn Stream) -> int {
+    for item in mut scan { return item catch _ => trap() }
+    trap()
+}
+fn main() {
+    var scan = Scan { pos: 0 }
+    for item in mut scan {
+        let Ok(n) = item else { trap() }
+        assert(n == 1)
+        break
+    }
+    let Err(e) = first(mut scan) else { trap() }
+    assert(e == 2)
+    assert(erased(mut scan) == 3)
+    assert(scan.pos == 3)
+}
+"#,
+    );
+    fs::write(
+        dir.path().join("vero.toml"),
+        "[package]\nname = 'steps'\nroot = '.'\nentry = '.'\n",
+    )
+    .unwrap();
+    fs::create_dir(dir.path().join("consumer")).unwrap();
+    fs::write(
+        dir.path().join("consumer/lib.vro"),
+        r#"pub fn first[C: Cursor[Result[int, int]]](mut scan: C) -> Result[int, int] {
+    for item in mut scan { return item }
+    trap()
+}
+"#,
+    )
+    .unwrap();
+    run(&dir);
+}
+
+#[test]
 fn stop_precedes_producer_failure_and_mapped_owners_live_through_visits() {
     run(&project(
         r#"
