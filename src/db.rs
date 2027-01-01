@@ -139,12 +139,15 @@ impl VerifiedSelection {
     }
 
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.syntax_errors.iter().chain(
-            self.checked
-                .as_ref()
-                .err()
-                .filter(|_| self.syntax_errors.is_empty()),
-        )
+        self.syntax_errors
+            .iter()
+            .chain(
+                self.checked
+                    .as_ref()
+                    .err()
+                    .filter(|_| self.syntax_errors.is_empty()),
+            )
+            .chain(self.checked.iter().flat_map(|program| &program.warnings))
     }
 }
 

@@ -115,6 +115,7 @@ pub(super) fn check(
         visit: None,
         visit_places: BTreeMap::new(),
         widen_index_at: None,
+        propagated_call: None,
     };
     for p in params {
         let local = body.bind_local(
@@ -236,6 +237,7 @@ fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'
         visit: None,
         visit_places: BTreeMap::new(),
         widen_index_at: None,
+        propagated_call: None,
     }
 }
 
@@ -406,6 +408,8 @@ struct Body<'a, 'h> {
     visit: Option<Visit>,
     visit_places: BTreeMap<LocalId, CheckedPlace>,
     widen_index_at: Option<Span>,
+    // Diagnostic context only; never used to solve a type variable.
+    propagated_call: Option<Span>,
 }
 
 impl Body<'_, '_> {

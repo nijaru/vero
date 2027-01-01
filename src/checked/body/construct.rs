@@ -560,6 +560,77 @@ impl Body<'_, '_> {
         self.own(value)
     }
 
+    // Only recommend a spelling we can resolve at this use site. A payload
+    // match alone is not evidence for choosing an enum.
+    pub(super) fn error_constructor(&self, span: Span, name: &str, input: &Type) -> Option<String> {
+        let Type::Enum(id, args) = self.error_target()? else {
+            return None;
+        };
+        let e = &self.program().enums[id.0];
+        let variant = e.variants.iter().find(|v| v.name == name)?;
+        let VariantPayload::Tuple(fields) =
+            substitute_payload(self.program(), &self.env.generics, &variant.payload, &args)
+        else {
+            return None;
+        };
+        if fields.as_slice() != std::slice::from_ref(input) {
+            return None;
+        }
+        let path = self.constructor_type(span, &Type::Enum(id, args), true)?;
+        Some(format!("{path}.{name}"))
+    }
+
+    fn constructor_type(&self, span: Span, ty: &Type, head: bool) -> Option<String> {
+        let (name, args) = match ty {
+            Type::Enum(id, args) => (&self.program().enums[id.0].name, args),
+            Type::Struct(id, args) => (&self.program().structs[id.0].name, args),
+            Type::Param(i) if !self.env.generics.params[*i].implicit => {
+                return Some(self.env.generics.params[*i].name.clone());
+            }
+            Type::Bool
+            | Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::F32
+            | Type::F64
+            | Type::Str
+            | Type::Text
+            | Type::Never
+            | Type::Void => {
+                return Some(ty.display_in(self.program(), &self.env.generics));
+            }
+            _ => return None,
+        };
+        let mut path = self
+            .checker
+            .visible_path(span, name, |decl| match (ty, decl) {
+                (Type::Enum(id, _), Declaration::Enum(found)) => *id == found,
+                (Type::Struct(id, _), Declaration::Struct(found)) => *id == found,
+                _ => false,
+            })?;
+        if self.find_local(path.split('.').next()?).is_some() {
+            return None;
+        }
+        if !args.is_empty() {
+            let types = args
+                .iter()
+                .map(|t| self.constructor_type(span, t, false))
+                .collect::<Option<Vec<_>>>()?;
+            if head {
+                path.push('.');
+            }
+            path.push_str(&format!("[{}]", types.join(", ")));
+        }
+        Some(path)
+    }
+
     /// A bare tuple variant is a capture-free callable, not a call with
     /// zero arguments. Resolve its enum before checking the callable body.
     pub(super) fn variant_value(

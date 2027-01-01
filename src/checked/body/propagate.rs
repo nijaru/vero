@@ -2,7 +2,7 @@ use super::call::CallHint;
 use super::*;
 
 impl Body<'_, '_> {
-    fn reportable(&self, ty: &Type) -> bool {
+    pub(super) fn reportable(&self, ty: &Type) -> bool {
         ty.implements_trait(
             self.program(),
             &self.env.generics,
@@ -87,7 +87,14 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<CheckedExpr> {
         self.ensure_transfer(span)?;
-        let value = self.result_operand(inner, context)?;
+        let mut operand = inner;
+        while let E::Group(expr) = &operand.kind {
+            operand = expr;
+        }
+        let previous = self.propagated_call.replace(operand.span);
+        let value = self.result_operand(inner, context);
+        self.propagated_call = previous;
+        let value = value?;
         let value = self.acquire_sum_value(value)?;
         self.propagate_value(value, context.exact(), span)
     }

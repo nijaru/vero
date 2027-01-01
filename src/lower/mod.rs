@@ -139,6 +139,7 @@ fn specialize_with_layouts(
         out: CheckedProgram {
             mir: MirModule::default(),
             provider_invariants: vec![],
+            warnings: vec![],
             modules: program.modules.clone(),
             aliases: Default::default(),
             structs: Vec::new(),

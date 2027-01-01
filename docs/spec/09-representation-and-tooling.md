@@ -351,6 +351,7 @@ insufficient guarantees, identify the interface and the missing guarantee.
 
 | Class | Meaning |
 |---|---|
+| Warning | Advice on a valid program, such as an [unread result](04-control-and-errors.md#discarding-values) (V1012). Does not change exit status. |
 | Invalid source | The program violates a language or declared API rule. |
 | Unsupported | The requested construct or target capability is outside the implementation's supported subset. |
 | Implementation limit | Checking or required compile-time evaluation exceeds a documented bound. |
@@ -358,7 +359,7 @@ insufficient guarantees, identify the interface and the missing guarantee.
 
 `--message-format json` writes compiler diagnostics to stderr as JSONL
 during compilation. Each object has `schema_version` (integer `1`), `class`
-(`invalid_source`, `unsupported`, `implementation_limit`, or
+(`warning`, `invalid_source`, `unsupported`, `implementation_limit`, or
 `toolchain_target_failure`), a stable string `code`, and a string `message`.
 Optional `primary` is a span with `file`, `line`, `col`, `byte_start`,
 and `byte_end`. Lines and Unicode-scalar columns are one-based. Byte

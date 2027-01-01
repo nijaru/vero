@@ -377,6 +377,99 @@ impl Body {
     }
 }
 
+// Ownership liveness includes destruction. For the advisory, follow only
+// actual accesses, stopping at a whole replacement (including a loop rebind).
+pub(super) fn warn_unread(
+    body: &Body,
+    live: &Liveness<'_>,
+    locals: &[CheckedLocal],
+    bindings: &BTreeMap<Span, Span>,
+    warnings: &mut Vec<Diagnostic>,
+) {
+    if !locals
+        .iter()
+        .any(|local| bindings.contains_key(&local.span))
+    {
+        return;
+    }
+    let facts = body.facts();
+    let mut unread = BTreeSet::new();
+    let mut read = BTreeSet::new();
+    for &(bb, context) in live.edges.keys() {
+        for (i, inst) in body.blocks[bb].instructions.iter().enumerate() {
+            if !matches!(inst.kind, InstKind::Store(_)) || facts.stores.contains_key(&inst.id) {
+                continue;
+            }
+            let Some(Slot::Local(id)) = body.defined_slot(inst) else {
+                continue;
+            };
+            if !bindings.contains_key(&locals[id.0].span) || read.contains(&id) {
+                continue;
+            }
+            unread.insert(id);
+            if live.initial_read(body, id, (bb, context, i + 1)) {
+                read.insert(id);
+            }
+        }
+    }
+    for id in unread.difference(&read) {
+        let local = &locals[id.0];
+        let kind = if matches!(local.ty, Type::Result { .. }) {
+            "Result"
+        } else {
+            "@must_use value"
+        };
+        let mut warning = Diagnostic::new("V1012", crate::diag::DiagClass::Warning,
+            format!("initial {kind} bound to `{}` is never read", local.name))
+            .at(local.span)
+            .hint("Ordinary destruction still runs at replacement or scope exit. Discarding earlier can change cleanup timing.");
+        warning
+            .related
+            .push((bindings[&local.span], format!("{kind} produced here")));
+        warnings.push(warning);
+    }
+}
+
+impl Liveness<'_> {
+    fn initial_read(&self, body: &Body, id: LocalId, start: (BlockId, usize, usize)) -> bool {
+        let facts = body.facts();
+        let slot = Slot::Local(id);
+        let mut pending = vec![start];
+        let mut seen = BTreeSet::new();
+        'paths: while let Some((bb, context, start)) = pending.pop() {
+            if !self.points[context][&(bb, start)].contains_key(&slot)
+                || !seen.insert((bb, context, start))
+            {
+                continue;
+            }
+            let code = &body.blocks[bb];
+            for inst in &code.instructions[start..] {
+                if let Some(access) = inst.result.and_then(|v| facts.accesses.get(&v))
+                    && body.local(access.root) == id
+                {
+                    return true;
+                }
+                if let Some(store) = facts.stores.get(&inst.id)
+                    && body.local(store.root) == id
+                {
+                    if store.observes_root() || !store.path.is_empty() {
+                        return true;
+                    }
+                    continue 'paths;
+                }
+                if body.defined_slot(inst) == Some(slot) {
+                    continue 'paths;
+                }
+            }
+            let edges = code.terminator.edges(&body.semantics);
+            for &(edge, target) in &self.edges[&(bb, context)] {
+                pending.push((edges[edge].target, target, 0));
+            }
+        }
+        false
+    }
+}
+
 pub(super) fn liveness<'a>(
     body: &'a Body,
     program: &CheckedProgram,

@@ -254,6 +254,7 @@ impl BuiltinContext {
             hir: &self.empty,
             checked: CheckedProgram::default(),
             reporting_entry: None,
+            must_use_bindings: BTreeMap::new(),
             lending_resolved: false,
             provider_checks: Default::default(),
             declarations: BTreeMap::new(),
@@ -1494,6 +1495,15 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             t_post.elapsed().as_secs_f64() * 1000.0,
         )
     });
+    // Only advise on the selected package, not a dependency's implementation.
+    checker.checked.warnings.retain(|warning| {
+        warning
+            .primary
+            .and_then(|span| hir.files.get(&span.file))
+            .is_some_and(|file| hir.modules[&file.module].package == graph.root)
+    });
+    checker.checked.warnings.sort_by_key(|w| w.primary);
+    checker.checked.warnings.dedup_by_key(|w| w.primary);
     Ok(checker.checked)
 }
 
@@ -1725,6 +1735,7 @@ pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
     pub(super) reporting_entry: Option<FnId>,
+    pub(super) must_use_bindings: BTreeMap<Span, Span>,
     lending_resolved: bool,
     pub(super) provider_checks: ownership::ProviderChecks,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,

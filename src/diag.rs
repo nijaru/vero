@@ -167,6 +167,7 @@ impl SourceMap {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagClass {
+    Warning,
     InvalidSource,
     Unsupported,
     ImplementationLimit,

@@ -436,7 +436,7 @@ impl Checker<'_> {
         });
     }
 
-    fn visible_path(
+    pub(in crate::checked) fn visible_path(
         &self,
         span: Span,
         name: &str,

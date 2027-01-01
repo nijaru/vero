@@ -358,6 +358,13 @@ pub(super) fn check(
     let facts = body.facts();
     let mut exprs = facts.templates.clone();
     let liveness = liveness(body, program, capture_bindings);
+    dataflow::warn_unread(
+        body,
+        &liveness,
+        locals,
+        &checker.must_use_bindings,
+        &mut program.warnings,
+    );
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
         let dependencies = incoming_views(

@@ -212,6 +212,12 @@ because an error payload cannot exist.
 
 There is no conversion search. For different error types, write the
 mapping at the call, for example `int.parse(s) catch e => fail .Number(e)`.
+Postfix `?` checks propagation but does not supply an error type to a
+constructor passed to `map_err`. For a destination `BatchError[E]` with
+case `Input(E)`, write `(take step).map_err(BatchError.[E].Input)?`.
+A typed binding supplies the missing context directly:
+`let mapped: Result[int, BatchError[E]] = (take step).map_err(.Input)`.
+
 Group nested recovery explicitly: `a() catch _ => (b() catch _ => 0)` or
 `(a() catch _ => b()) catch _ => 0` places the second handler at a
 different boundary. A block can also delimit a handler.
@@ -278,6 +284,17 @@ A semicolon does not acknowledge a result. To discard it deliberately,
 write `let _ = int.parse(input)` rather than `int.parse(input);`.
 Ordinary ownership and cleanup still apply. Some operations require more
 than an explicit discard: `let _ =` cannot ignore a task admission result or a [non-void task handle](08-concurrency-and-compute.md#structured-concurrency).
+
+On a successful check, `vero check` and the editor warn when a named
+local is initialized directly with a `Result` or `@must_use` value and
+its initial value is never read before replacement or scope exit.
+Returning, forwarding or explicitly discarding the value counts as a read.
+A read on one branch suffices. This check does not track individual fields
+or decide whether a handler should have propagated a failure.
+
+The warning does not change destruction. A binding can deliberately keep
+an owner alive. Replacing it with `let _` can destroy the value sooner,
+and adding `?` can skip later work.
 
 ## Named arguments
 

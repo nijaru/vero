@@ -35,6 +35,7 @@ struct Record<T> {
 
 #[derive(Serialize, Deserialize)]
 struct Check {
+    has_warnings: bool,
     key: String,
     root_context: String,
     root_modules: BTreeMap<PathBuf, Hashes>,
@@ -299,6 +300,10 @@ impl<'a> Cache<'a> {
         let Some(record) = self.matching_check() else {
             return false;
         };
+        // A success marker cannot replay source diagnostics.
+        if record.has_warnings {
+            return false;
+        }
         // The successful check already covers this exact snapshot, even if
         // a later dependency-only recheck replaced dependencies.json.
         if record.dependency_sources == self.dependency_sources {
@@ -424,6 +429,7 @@ impl<'a> Cache<'a> {
             "check.json",
             &Check {
                 key: self.check_key(&deps),
+                has_warnings: !checked.warnings.is_empty(),
                 root_context: self.root_context(),
                 root_modules,
                 inspection,

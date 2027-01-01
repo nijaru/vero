@@ -915,7 +915,24 @@ impl Body<'_, '_> {
                 continue;
             }
             if matches!(p.ty, Type::Callable(_)) {
-                let callback = self.trait_argument(p, &arg.value, &mut solved)?;
+                let callback = self.trait_argument(p, &arg.value, &mut solved).map_err(|error| {
+                    if self.propagated_call == Some(span)
+                        && explicit_type_args.is_none()
+                        && f.name == "map_err"
+                        && matches!(f.inherent_on, Some(Type::Result { .. }))
+                        && let E::Case(name) = &arg.value.kind
+                        && error.primary == Some(arg.value.span)
+                        && let Some(Type::Result { err, .. }) = checked.first().map(|a| self.normalize(&a.value.ty))
+                    {
+                        let repair = self.error_constructor(arg.value.span, name, &err);
+                        let advice = repair.map_or_else(
+                            || "Qualify the constructor with its enum and any generic arguments, or bind the call to a typed Result.".to_owned(),
+                            |path| format!("Use `{path}` or bind the call to a typed Result."),
+                        );
+                        return error.hint(format!("`?` checks propagation but does not supply constructor context. {advice}"));
+                    }
+                    error
+                })?;
                 if let Some(ParameterBinder::Owned { slot, .. }) =
                     self.program().parameter_binder(p.span)
                 {
@@ -1714,7 +1731,7 @@ impl Body<'_, '_> {
                         && let E::Case(name) = &inner.kind
                     {
                         return Err(invalid(inner.span, format!("cannot infer the result enum for '.{name}'"))
-                            .hint(format!("Qualify the constructor as `EnumName.{name}` or specify the result type.")));
+                            .hint("Qualify the constructor with its enum and any generic arguments, or specify the result type with a typed binding."));
                     }
                     self.variant_value(inner, None, result.as_ref())?
                 }

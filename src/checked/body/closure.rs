@@ -249,6 +249,7 @@ impl Body<'_, '_> {
             visit: None,
             visit_places: self.visit_places.clone(),
             widen_index_at: None,
+            propagated_call: None,
         };
         let mut selected = BTreeSet::new();
         if let Some(names) = captures {

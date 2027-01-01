@@ -101,6 +101,14 @@ impl Body<'_, '_> {
                     if value.ty == Type::Never {
                         block.ty = Type::Never;
                     }
+                    if let Pat::Bind(local) = pattern.kind
+                        && self.locals[local.0].name != "_"
+                        && self.must_use(&value)
+                    {
+                        self.checker
+                            .must_use_bindings
+                            .insert(pattern.span, value.span);
+                    }
                     if !*mutable {
                         self.record_index_binding(&pattern, &value);
                     }
@@ -208,14 +216,14 @@ impl Body<'_, '_> {
         Ok(block)
     }
 
-    pub(super) fn check_must_use(&self, expr: &CheckedExpr) -> Result<()> {
+    fn must_use(&self, expr: &CheckedExpr) -> bool {
         let program = self.program();
-        let required = match &expr.ty {
+        (match &expr.ty {
             Type::Result { .. } => true,
             Type::Struct(id, _) => program.must_use_structs.contains(id),
             Type::Enum(id, _) => program.must_use_enums.contains(id),
             _ => false,
-        } || match &expr.kind {
+        }) || match &expr.kind {
             C::Call(CallTarget::Function(id, _), _) => program.must_use_functions.contains(id),
             C::Call(CallTarget::Callable { callee, .. }, _) => {
                 matches!(callee.kind, C::FunctionAddress(id, _) if program.must_use_functions.contains(&id))
@@ -258,19 +266,29 @@ impl Body<'_, '_> {
                     })
             }
             _ => false,
-        };
-        if required {
-            return Err(invalid(
-                expr.span,
-                if matches!(expr.ty, Type::Result { .. }) {
-                    "Result must be used; handle it with ?, catch or match"
-                } else {
-                    "@must_use value must be used"
-                },
-            )
-            .hint("Use `let _ = ...` to explicitly discard the value."));
         }
-        Ok(())
+    }
+
+    pub(super) fn check_must_use(&self, expr: &CheckedExpr) -> Result<()> {
+        if !self.must_use(expr) {
+            return Ok(());
+        }
+        let message = if let Type::Result { err, .. } = &expr.ty {
+            if !self.in_defer
+                && (**err == Type::Never
+                    || self.error_target().as_ref() == Some(err)
+                    || (self.reporting && self.reportable(err)))
+            {
+                "Result must be used; propagate with `?` or handle it with `catch` or `match`"
+            } else {
+                "Result must be used; handle it with `catch` or `match`"
+            }
+        } else {
+            "@must_use value must be used"
+        };
+        Err(invalid(expr.span, message).hint(
+            "Bind the value for later use. Only use `let _ = ...` if you intend to discard it.",
+        ))
     }
 
     pub(super) fn finish_block(

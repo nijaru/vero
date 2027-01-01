@@ -448,7 +448,7 @@ impl Server<'_> {
         }).collect();
         (
             uri,
-            json!({"range": range, "severity": 1, "source": "vero", "code": error.code, "message": error.message,
+            json!({"range": range, "severity": if error.class == crate::diag::DiagClass::Warning { 2 } else { 1 }, "source": "vero", "code": error.code, "message": error.message,
             "relatedInformation": related, "data": {"class": error.class, "hint": error.hint}}),
         )
     }

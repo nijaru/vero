@@ -928,6 +928,122 @@ fn rename_edits_only_exact_local_identifiers_in_the_open_revision() {
 }
 
 #[test]
+fn result_diagnostics_agree_after_edits_and_fresh_checks() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(root, "vero.toml", "[package]\nname='repair'\nentry='src'\n");
+    write(
+        root,
+        "src/api/lib.vro",
+        "pub enum BatchError[E] { Input(E), Other(int) }\n",
+    );
+    let broken = r#"import .api.BatchError
+fn wrap[E](take step: Result[int, E]) -> int ! BatchError[E] {
+    return (take step).map_err(.Input)?
+}
+fn main() {}
+"#;
+    let file = write(root, "src/main.vro", broken);
+    let uri = uri(&file);
+    let check = |text: &str| {
+        fs::write(&file, text).unwrap();
+        let out = vero(root, &["check", "--message-format", "json"]);
+        let fresh = vero(root, &["check", "--message-format", "json", "--no-cache"]);
+        assert_eq!(out.status, fresh.status);
+        assert_eq!(out.stderr, fresh.stderr);
+        if out.stderr.is_empty() {
+            success(out);
+            return Value::Null;
+        }
+        let report: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(
+            out.status.success(),
+            report["class"] == "warning",
+            "{report}"
+        );
+        report
+    };
+    let error = check(broken);
+    assert_eq!(error["code"], "V1010", "{error}");
+    let hint = error["hint"].as_str().unwrap();
+    assert!(hint.contains("`?` checks propagation"), "{hint}");
+    let human = vero(root, &["check"]);
+    assert!(String::from_utf8_lossy(&human.stderr).contains(hint));
+    let repair = hint.split('`').nth(3).unwrap();
+    assert_eq!(repair, "BatchError.[E].Input");
+    let fixed = broken.replace(".Input", repair);
+    let stored = broken.replace(
+        "return (take step).map_err(.Input)?",
+        "let mapped: Result[int, BatchError[E]] = (take step).map_err(.Input)\n    return (take mapped)?",
+    );
+    for valid in [&fixed, &stored] {
+        assert_eq!(check(valid), Value::Null);
+    }
+    let qualified = broken
+        .replace("import .api.BatchError", "import .api")
+        .replace("BatchError[E]", "api.BatchError[E]");
+    assert!(
+        check(&qualified)["hint"]
+            .as_str()
+            .unwrap()
+            .contains("api.BatchError.[E].Input")
+    );
+    assert_eq!(
+        check(&qualified.replace(".Input", "api.BatchError.[E].Input")),
+        Value::Null
+    );
+    for invalid in [
+        broken.replace(
+            "return (take step)",
+            "let BatchError = 0; return (take step)",
+        ),
+        broken.replace(".Input", ".Other"),
+        broken.replace("BatchError[E]", "ParseIntError"),
+        "fn main() { let _ = int.parse(\"1\").map_err(.Input)? }".to_owned(),
+    ] {
+        let report = check(&invalid);
+        assert_eq!(report["code"], "V1010", "{report}");
+        let hint = report["hint"].as_str().unwrap();
+        assert!(
+            hint.contains("generic arguments") && hint.contains("typed Result"),
+            "{hint}"
+        );
+        assert!(!hint.contains("BatchError"), "{hint}");
+    }
+    let unread = fixed.replace(
+        "fn main() {}",
+        "fn main() { let pending = int.parse(\"1\") }",
+    );
+    let warning = check(&unread);
+    assert_eq!(warning["code"], "V1012");
+    let mut client = Client::launch(root);
+    client.open(&uri, &unread);
+    let initial = client.diagnostics(&uri)["diagnostics"].clone();
+    assert_eq!(initial[0]["severity"], 2, "{initial}");
+    assert_eq!(initial[0]["message"], warning["message"]);
+    assert_eq!(initial[0]["data"]["hint"], warning["hint"]);
+    assert_eq!(initial[0]["range"], range(4, 16, 23));
+    assert_eq!(
+        initial[0]["relatedInformation"][0]["location"]["range"],
+        range(4, 26, 40)
+    );
+    client.change(&uri, 2, broken);
+    let edited = client.diagnostics(&uri)["diagnostics"].clone();
+    assert_eq!(edited[0]["severity"], 1);
+    assert_eq!(edited[0]["data"]["hint"], error["hint"]);
+    assert_eq!(edited[0]["range"], range(2, 31, 37));
+    client.change(&uri, 3, &fixed);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
+    client.change(&uri, 4, &unread);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], initial);
+    client.finish();
+    let mut fresh = Client::launch(root);
+    fresh.open(&uri, broken);
+    assert_eq!(fresh.diagnostics(&uri)["diagnostics"], edited);
+    fresh.finish();
+}
+
+#[test]
 fn stdio_lsp_queries_and_live_utf16_diagnostics() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let text = concat!(

@@ -308,6 +308,7 @@ impl Body<'_, '_> {
                 }),
                 visit_places: self.visit_places.clone(),
                 widen_index_at: None,
+                propagated_call: None,
             };
             child.scopes.push(BTreeMap::new());
             child.loops.push(LoopContext {

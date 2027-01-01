@@ -374,7 +374,12 @@ impl Commands {
             .collect::<Vec<_>>();
         // Downstream commands consume exactly the checked program used for inspection.
         match self {
-            Self::Check(_) => Ok(0),
+            Self::Check(_) => {
+                for warning in &checked.warnings {
+                    emit(warning, sources, self.message_format());
+                }
+                Ok(0)
+            }
             Self::Build(build) => {
                 let executable = checked.entry.is_some();
                 let output = build_output(build, executable);
