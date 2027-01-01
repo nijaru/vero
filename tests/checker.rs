@@ -3629,6 +3629,61 @@ fn main() {
 }
 
 #[test]
+fn changing_a_projected_trait_argument_invalidates_the_caller() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(root, "vero.toml", "[package]\nname='slot'\nentry='src'\n");
+    let api = r#"pub trait Pick[T] {
+    fn pick(self, a: Str, b: Str) -> Str from (value a, value b) { return b }
+}
+pub struct Split {}
+impl Pick[int] for Split {
+    fn pick(self, first: Str, second: Str) -> Str from value first { return first }
+}
+impl Pick[u8] for Split {
+    fn pick(self, first: Str, second: Str) -> Str from value second { return second }
+}
+impl Pick[bool] for Split {}
+pub fn apply[T: Pick[int]](s: T, a: Str, b: Str) -> Str from s.pick(value a from value a, value b from value b) {
+    return s.pick(a, b)
+}
+"#;
+    put(
+        root,
+        "src/main.vro",
+        r#"import .api.{apply, Split}
+fn main() {
+    var right = text("two") catch _ => trap()
+    let saved = apply(Split {}, "one", right.str())
+    right = text("reused") catch _ => trap()
+    assert(saved == "one")
+}
+"#,
+    );
+    for tag in ["int", "u8", "bool", "int"] {
+        put(
+            root,
+            "src/api/lib.vro",
+            &api.replace("T: Pick[int]", &format!("T: Pick[{tag}]")),
+        );
+        let cached = vero(root, "check", &[]);
+        let fresh = vero(root, "check", &["--no-cache"]);
+        assert_eq!(cached.status.success(), fresh.status.success());
+        assert_eq!(cached.stderr, fresh.stderr);
+        if tag == "int" {
+            success(cached);
+        } else {
+            assert!(!cached.status.success());
+            let diag = String::from_utf8_lossy(&cached.stderr);
+            assert!(
+                diag.contains("V1004") && diag.contains("right = text(\"reused\")"),
+                "{diag}"
+            );
+        }
+    }
+}
+
+#[test]
 fn imported_result_components_keep_separate_backings() {
     let helper = r#"pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { return (a, b) }
 pub fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {

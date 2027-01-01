@@ -635,14 +635,31 @@ impl LendingContract {
 
 // Keep the checked declaration for transfer and compatibility. The path
 // spelling is also needed for diagnostics and dispatch through erasure.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum LendingOperation {
     Function(FnId),
-    Method(TraitId, usize),
+    Method(TraitRef, usize),
     Invocation,
 }
 
 impl LendingOperation {
+    fn map_types(&mut self, map: &mut impl FnMut(&Type) -> Type) {
+        if let Self::Method(tr, _) = self {
+            for arg in &mut tr.args {
+                *arg = map(arg);
+            }
+        }
+    }
+
+    // Provider bodies are checked once for the whole declaration. Their
+    // binders need not be in the constructor's parameter coordinates.
+    fn same_slot(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Method(a, i), Self::Method(b, j)) => a.trait_id == b.trait_id && i == j,
+            _ => self == other,
+        }
+    }
+
     // Calling an implementation directly or through its trait projects
     // the same checked operation, regardless of parameter names.
     fn function(program: &CheckedProgram, id: FnId) -> Self {
@@ -650,13 +667,13 @@ impl LendingOperation {
         let Some(imp) = f.impl_trait else {
             return Self::Function(id);
         };
-        let tr = program.impls[imp.0].trait_ref.trait_id;
-        let slot = program.traits[tr.0]
+        let tr = &program.impls[imp.0].trait_ref;
+        let slot = program.traits[tr.trait_id.0]
             .methods
             .iter()
             .position(|m| m.name == f.name)
             .expect("checked trait method");
-        Self::Method(tr, slot)
+        Self::Method(tr.clone(), slot)
     }
 }
 
@@ -671,15 +688,24 @@ pub struct LendingBound {
 
 // Source locations are diagnostic metadata, not part of a callable type.
 impl LendingBound {
+    fn map_types(&mut self, map: &mut impl FnMut(&Type) -> Type) {
+        if let Some(op) = &mut self.operation {
+            op.map_types(map);
+        }
+        for source in &mut self.sources {
+            source.map_types(map);
+        }
+    }
+
     fn key(
         &self,
     ) -> (
-        Option<LendingOperation>,
+        &Option<LendingOperation>,
         &[String],
         bool,
         &[DependencySource],
     ) {
-        (self.operation, &self.path, self.growth, &self.sources)
+        (&self.operation, &self.path, self.growth, &self.sources)
     }
 }
 impl PartialEq for LendingBound {
@@ -721,6 +747,15 @@ pub struct DependencySource {
 }
 
 impl DependencySource {
+    fn map_types(&mut self, map: &mut impl FnMut(&Type) -> Type) {
+        if let Some(op) = &mut self.resolved {
+            op.map_types(map);
+        }
+        for term in self.bindings.iter_mut().flat_map(|b| &mut b.terms) {
+            term.map_types(map);
+        }
+    }
+
     pub(crate) fn shift_params(&mut self, count: usize) {
         self.param += count;
         for term in self.bindings.iter_mut().flat_map(|b| &mut b.terms) {
@@ -752,6 +787,7 @@ impl DependencySource {
                         .all(|term| term.covered_at(allowed, component))
                 } else {
                     self.operation.starts_with(&maximum.operation)
+                        && self.resolved == maximum.resolved
                         && self.bindings == maximum.bindings
                 }
         })
@@ -826,6 +862,7 @@ impl PartialEq for DependencySource {
     fn eq(&self, other: &Self) -> bool {
         self.param == other.param
             && self.operation == other.operation
+            && self.resolved == other.resolved
             && self.bindings == other.bindings
             && self.component == other.component
             && self.inherited == other.inherited
@@ -839,6 +876,7 @@ impl Ord for DependencySource {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         (
             &self.operation,
+            &self.resolved,
             &self.bindings,
             &self.component,
             self.param,
@@ -847,6 +885,7 @@ impl Ord for DependencySource {
         )
             .cmp(&(
                 &other.operation,
+                &other.resolved,
                 &other.bindings,
                 &other.component,
                 other.param,
@@ -1359,6 +1398,7 @@ pub enum CallTarget {
     },
     DynMethod {
         trait_id: TraitId,
+        trait_args: Vec<Type>,
         method_index: usize,
         slot: usize,
         params: Vec<CheckedParam>,

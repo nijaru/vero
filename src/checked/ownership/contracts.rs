@@ -1,6 +1,40 @@
 //! Contract queries shared by checked operations and MIR lowering.
 use super::*;
 use crate::mir::semantics::{ElementWrite, SpawnPlan};
+use std::borrow::Cow;
+
+#[derive(Default)]
+struct ResultContract<'a> {
+    sources: Cow<'a, [DependencySource]>,
+    bounds: Cow<'a, [LendingBound]>,
+}
+
+fn declared_args(target: &CallTarget) -> Cow<'_, [Type]> {
+    match target {
+        CallTarget::Function(_, args) => Cow::Borrowed(args),
+        CallTarget::TraitMethod {
+            receiver_ty,
+            trait_args,
+            fn_args,
+            ..
+        } => Cow::Owned(
+            std::iter::once(receiver_ty)
+                .chain(trait_args)
+                .chain(fn_args)
+                .cloned()
+                .collect(),
+        ),
+        CallTarget::DynMethod {
+            params, trait_args, ..
+        } => Cow::Owned(
+            std::iter::once(&params[0].ty)
+                .chain(trait_args)
+                .cloned()
+                .collect(),
+        ),
+        _ => Cow::Borrowed(&[]),
+    }
+}
 
 pub(crate) fn part(program: &CheckedProgram, p: &Projection) -> Part {
     match p {
@@ -260,46 +294,90 @@ impl Contracts<'_> {
         }
     }
 
-    // Keep the dispatch slot (and its input permissions) intact. Only a
-    // statically selected implementation can refine what the result borrows.
-    fn result_contract<'a>(
-        &'a self,
-        target: &'a CallTarget,
-    ) -> (&'a [DependencySource], &'a [LendingBound]) {
-        let declared = |id: TraitId, slot: usize| {
-            let method = &self.program.traits[id.0].methods[slot];
-            (method.from_sources.as_slice(), method.lending.bounds(None))
-        };
-        let f = match target {
-            CallTarget::Function(id, _) => &self.program.functions[id.0],
+    // Preserve the binder coordinates of the header chosen for the result.
+    // Trait declarations use [Self, trait arguments..., method arguments...];
+    // overrides use [impl arguments..., method arguments...].
+    fn result_contract<'a>(&'a self, target: &'a CallTarget) -> ResultContract<'a> {
+        let mut impl_args = None;
+        let (sources, lending) = match target {
+            CallTarget::Function(id, _) => {
+                let f = &self.program.functions[id.0];
+                (&f.from_sources, &f.lending)
+            }
             CallTarget::Callable { signature, .. } => {
-                return (
-                    &signature.effects.from,
-                    signature.effects.lending.bounds(None),
-                );
+                (&signature.effects.from, &signature.effects.lending)
             }
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,
-                receiver_ty,
-                trait_args,
                 ..
-            } => {
-                let Some(f) =
-                    self.method_override(receiver_ty, *trait_id, *method_index, Some(trait_args))
-                else {
-                    return declared(*trait_id, *method_index);
-                };
-                f
             }
-            CallTarget::DynMethod {
+            | CallTarget::DynMethod {
                 trait_id,
                 method_index,
                 ..
-            } => return declared(*trait_id, *method_index),
-            CallTarget::Builtin(_) | CallTarget::Erase(_) => return (&[], &[]),
+            } => {
+                if let CallTarget::TraitMethod {
+                    receiver_ty,
+                    trait_args,
+                    fn_args,
+                    ..
+                } = target
+                    && let Some((f, mut subst)) =
+                        self.method_override(receiver_ty, *trait_id, *method_index, trait_args)
+                {
+                    subst.extend_from_slice(fn_args);
+                    impl_args = Some(subst);
+                    (&f.from_sources, &f.lending)
+                } else {
+                    let method = &self.program.traits[trait_id.0].methods[*method_index];
+                    (&method.from_sources, &method.lending)
+                }
+            }
+            CallTarget::Builtin(_) | CallTarget::Erase(_) => return ResultContract::default(),
         };
-        (&f.from_sources, f.lending.bounds(None))
+        let mut result = ResultContract {
+            sources: Cow::Borrowed(sources),
+            bounds: Cow::Borrowed(lending.bounds(None)),
+        };
+        let projected = sources.iter().any(|s| s.resolved.is_some());
+        if projected || !result.bounds.is_empty() {
+            let args = impl_args
+                .map(Cow::Owned)
+                .unwrap_or_else(|| declared_args(target));
+            if !args.is_empty() {
+                let mut map =
+                    |t: &Type| t.substitute_and_normalize(self.program, self.generics, &args);
+                if projected {
+                    for source in result.sources.to_mut() {
+                        source.map_types(&mut map);
+                    }
+                }
+                if !result.bounds.is_empty() {
+                    for bound in result.bounds.to_mut() {
+                        bound.map_types(&mut map);
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    fn input_bounds<'a>(&'a self, target: &'a CallTarget, input: usize) -> Cow<'a, [LendingBound]> {
+        let bounds = lending::input_bounds(self.program, target, input);
+        if bounds.is_empty() {
+            return Cow::Borrowed(bounds);
+        }
+        let args = declared_args(target);
+        if args.is_empty() {
+            return Cow::Borrowed(bounds);
+        }
+        let mut bounds = bounds.to_vec();
+        for bound in &mut bounds {
+            bound
+                .map_types(&mut |t| t.substitute_and_normalize(self.program, self.generics, &args));
+        }
+        Cow::Owned(bounds)
     }
 
     fn arg_backs(&self, target: &CallTarget, arg: &CheckedArgument) -> bool {
@@ -310,7 +388,7 @@ impl Contracts<'_> {
             | CallTarget::TraitMethod { .. }
             | CallTarget::DynMethod { .. } => self
                 .result_contract(target)
-                .0
+                .sources
                 .iter()
                 .any(|s| s.references(arg.parameter)),
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
@@ -353,11 +431,10 @@ impl Contracts<'_> {
         target: &CallTarget,
         args: &[CheckedArgument],
         result: &Type,
-        sources: &[DependencySource],
+        mut sources: Cow<'_, [DependencySource]>,
         deps: &mut Vec<Transfer>,
     ) {
-        let mut expanded;
-        let sources = match target {
+        match target {
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,
@@ -371,14 +448,12 @@ impl Contracts<'_> {
                 // Substitution can reveal new alternatives inside a generic
                 // result (notably Cursor[Result[T, E]]). Resolve their lending
                 // keys separately so a publication for Ok cannot cover Err.
-                expanded = sources.to_vec();
                 let method = &self.program.traits[trait_id.0].methods[*method_index];
                 super::super::check::lending::receiver_sources(
                     &method.params,
                     result,
-                    &mut expanded,
+                    sources.to_mut(),
                 );
-                expanded.as_slice()
             }
             CallTarget::Builtin(_) | CallTarget::Erase(_) => {
                 for arg in args.iter().filter(|arg| self.arg_backs(target, arg)) {
@@ -386,11 +461,11 @@ impl Contracts<'_> {
                 }
                 return;
             }
-            _ => sources,
-        };
+            _ => {}
+        }
         // Expand each result source once. A substitution can contribute
         // loans from several arguments to the same result component.
-        for source in sources {
+        for source in sources.iter() {
             let mut add = |arg: &CheckedArgument, mut mode: TransferMode| {
                 if arg.parameter == 0 {
                     if !matches!(target, CallTarget::Callable { .. })
@@ -419,13 +494,7 @@ impl Contracts<'_> {
                 self.record_application(target, args, arg, &mut transfer);
                 deps.push(transfer);
             };
-            if source.bindings.is_empty() {
-                if let Some(arg) = args.iter().find(|a| a.parameter == source.param) {
-                    add(arg, Self::mode_for_source(source));
-                }
-            } else {
-                self.substitute(args, source, lending::Use::Result, &mut add);
-            }
+            self.substitute(args, source, lending::Use::Result, &mut add);
         }
     }
 
@@ -501,7 +570,8 @@ impl Contracts<'_> {
         let mut requirements = vec![];
         let projection = matches!(target, CallTarget::Function(f, _) if self.program.functions[f.0].accessor.is_some());
         for arg in args {
-            for bound in lending::input_bounds(self.program, target, arg.parameter)
+            for bound in self
+                .input_bounds(target, arg.parameter)
                 .iter()
                 .filter(|b| !b.growth)
             {
@@ -540,7 +610,7 @@ impl Contracts<'_> {
             let mut incoming = self.writeback_transfers(args, sources);
             incoming.extend(self.publications(
                 args,
-                lending::input_bounds(self.program, target, arg.parameter),
+                &self.input_bounds(target, arg.parameter),
                 true,
             ));
             incoming
@@ -904,9 +974,9 @@ impl Contracts<'_> {
                 });
             }
         }
-        let (sources, bounds) = self.result_contract(target);
+        let contract = self.result_contract(target);
         if !carriers.is_empty() {
-            self.result_transfers(target, args, result, sources, &mut deps);
+            self.result_transfers(target, args, result, contract.sources, &mut deps);
         }
         if matches!(
             target,
@@ -919,7 +989,7 @@ impl Contracts<'_> {
                 .and_then(|a| self.const_int(&a.value));
             return CallResult::Split(source.slot, at);
         }
-        deps.extend(self.publications(args, bounds, false));
+        deps.extend(self.publications(args, &contract.bounds, false));
         CallResult::Transfer(deps, carriers)
     }
     pub(crate) fn release(

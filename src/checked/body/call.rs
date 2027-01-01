@@ -2271,20 +2271,16 @@ pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> 
     }
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => {
-            let signature = Box::new(CallableSignature {
-                effects: sig.effects.clone(),
-                abi: sig.abi,
-                owned: sig.owned,
-                send: sig.send,
-                share: sig.share,
-                mode: sig.mode,
-                params: sig
-                    .params
-                    .iter()
-                    .map(|(intent, ty)| Some((*intent, partial_subst(ty, solved)?)))
-                    .collect::<Option<_>>()?,
-                result: partial_subst(&sig.result, solved)?,
-            });
+            let mut complete = true;
+            let signature = Box::new(sig.map_types(|t| {
+                partial_subst(t, solved).unwrap_or_else(|| {
+                    complete = false;
+                    t.clone()
+                })
+            }));
+            if !complete {
+                return None;
+            }
             Some(if matches!(ty, Type::Callable(_)) {
                 Type::Callable(signature)
             } else {

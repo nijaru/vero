@@ -151,19 +151,22 @@ impl Facts<'_> {
         digest(&(self.declaration(tr.span, &tr.name), args))
     }
 
-    fn operation(&self, op: LendingOperation) -> String {
+    fn operation(&self, op: &LendingOperation) -> String {
         match op {
             LendingOperation::Invocation => "invocation".into(),
             LendingOperation::Function(id) => {
                 let f = &self.0.functions[id.0];
                 digest(&(
                     self.declaration(f.span, &f.name),
-                    function_owner_key(self.0, id),
+                    function_owner_key(self.0, *id),
                 ))
             }
-            LendingOperation::Method(id, slot) => {
-                let t = &self.0.traits[id.0];
-                digest(&(self.declaration(t.span, &t.name), &t.methods[slot].name))
+            LendingOperation::Method(tr, slot) => {
+                let t = &self.0.traits[tr.trait_id.0];
+                digest(&(
+                    self.trait_ref(tr, &GenericParams::default()),
+                    &t.methods[*slot].name,
+                ))
             }
         }
     }
@@ -198,7 +201,7 @@ impl Facts<'_> {
                     .map(|i| (&i.name, i.param_index, self.sources(&i.terms)))
                     .collect::<Vec<_>>();
                 digest(&(
-                    s.resolved.map(|op| self.operation(op)),
+                    s.resolved.as_ref().map(|op| self.operation(op)),
                     &s.operation,
                     inputs,
                     self.path(&s.component),
@@ -222,7 +225,7 @@ impl Facts<'_> {
                             .iter()
                             .map(|b| {
                                 (
-                                    b.operation.map(|op| self.operation(op)),
+                                    b.operation.as_ref().map(|op| self.operation(op)),
                                     &b.path,
                                     b.growth,
                                     self.sources(&b.sources),
@@ -337,7 +340,7 @@ impl Facts<'_> {
             Exact(child) => digest(&("exact", expr(child))),
             If(cond, yes, no) => digest(&("if", expr(cond), expr(yes), expr(no))),
             Call(id, args, operands) => digest(&(
-                self.operation(LendingOperation::Function(*id)),
+                self.operation(&LendingOperation::Function(*id)),
                 args.iter().map(|t| self.ty(t, env)).collect::<Vec<_>>(),
                 operands
                     .iter()
@@ -623,7 +626,7 @@ pub(super) fn module_hash(p: &CheckedProgram, module: &CheckedModule) -> String 
             }
             if let Some(id) = method.default_body {
                 defaults.push((
-                    facts.operation(LendingOperation::Method(TraitId(i), slot)),
+                    (facts.declaration(tr.span, &tr.name), &method.name),
                     facts.body(id),
                 ));
             }

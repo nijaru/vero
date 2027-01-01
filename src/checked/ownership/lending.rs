@@ -26,13 +26,13 @@ impl Dependency {
 impl Key {
     pub fn bound(b: &LendingBound) -> Self {
         Self {
-            operation: b.operation.expect("resolved publication"),
+            operation: b.operation.clone().expect("resolved publication"),
             path: b.path.clone(),
         }
     }
     pub fn source(s: &DependencySource) -> Self {
         Self {
-            operation: s.resolved.expect("resolved projection"),
+            operation: s.resolved.clone().expect("resolved projection"),
             path: s.operation.clone(),
         }
     }
@@ -47,25 +47,35 @@ impl Key {
     }
     pub fn call(program: &CheckedProgram, target: &CallTarget, component: &[Part]) -> Option<Self> {
         match target {
-            CallTarget::Function(id, _)
+            CallTarget::Function(id, args)
                 if program.functions[id.0]
                     .params
                     .first()
                     .is_some_and(|p| p.name == "self") =>
             {
-                Some(Self::method(program, *id, component))
+                let mut key = Self::method(program, *id, component);
+                key.operation.map_types(&mut |ty| ty.substitute(args));
+                Some(key)
             }
             CallTarget::TraitMethod {
                 trait_id,
+                trait_args,
                 method_index,
                 ..
             }
             | CallTarget::DynMethod {
                 trait_id,
+                trait_args,
                 method_index,
                 ..
             } => Some(Self {
-                operation: LendingOperation::Method(*trait_id, *method_index),
+                operation: LendingOperation::Method(
+                    TraitRef {
+                        trait_id: *trait_id,
+                        args: trait_args.clone(),
+                    },
+                    *method_index,
+                ),
                 path: key(
                     &program.traits[trait_id.0].methods[*method_index].name,
                     component,
@@ -172,57 +182,27 @@ pub(super) enum Use {
 }
 
 impl<'p> Contracts<'p> {
-    // Direct calls know the trait arguments. A projected operation records
-    // only the trait slot, so never pick between possible implementations.
+    // Both direct and projected calls use the exact checked trait reference.
+    // Never look through an abstract receiver or inspect a default's body.
     pub(super) fn method_override(
         &self,
         receiver: &Type,
         tr: TraitId,
         slot: usize,
-        args: Option<&[Type]>,
-    ) -> Option<&'p CheckedFunction> {
+        args: &[Type],
+    ) -> Option<(&'p CheckedFunction, Vec<Type>)> {
         if matches!(
             receiver,
             Type::Param(_) | Type::Opaque(..) | Type::AssocProj { .. } | Type::Dyn(_)
         ) {
             return None;
         }
-        let trait_def = &self.program.traits[tr.0];
-        let imp = if args.is_some() || trait_def.generics.params.is_empty() {
-            let (id, _) = types::find_matching_impl(
-                self.program,
-                self.generics,
-                tr,
-                receiver,
-                args.unwrap_or_default(),
-            )?;
-            &self.program.impls[id.0]
-        } else {
-            // Without trait arguments only a unique nominal implementation
-            // can refine the slot. Count inherited defaults as candidates.
-            if !matches!(receiver, Type::Struct(..) | Type::Enum(..)) {
-                return None;
-            }
-            let mut candidates = self
-                .program
-                .impls_for_trait(tr)
-                .iter()
-                .map(|id| &self.program.impls[id.0])
-                .filter(|imp| match (&imp.target_ty, receiver) {
-                    (Type::Struct(a, _), Type::Struct(b, _)) => a == b,
-                    (Type::Enum(a, _), Type::Enum(b, _)) => a == b,
-                    (Type::Param(_), _) => true,
-                    _ => false,
-                });
-            let first = candidates.next()?;
-            if candidates.next().is_some() {
-                return None;
-            }
-            first
-        };
-        let name = &trait_def.methods[slot].name;
+        let (id, subst) =
+            types::find_matching_impl(self.program, self.generics, tr, receiver, args)?;
+        let imp = &self.program.impls[id.0];
+        let name = &self.program.traits[tr.0].methods[slot].name;
         let (_, id) = imp.methods.iter().find(|(n, _)| n == name)?;
-        Some(&self.program.functions[id.0])
+        Some((&self.program.functions[id.0], subst))
     }
 
     pub(super) fn substitute<'a>(
@@ -244,29 +224,27 @@ impl<'p> Contracts<'p> {
             Use::Result => TransferMode::Whole,
             Use::Publication => TransferMode::Step(operation.clone()),
         };
-        // An unknown implementation may use the receiver and every input.
-        // A checked, concrete interface can eliminate unused alternatives.
-        let implementation = src
-            .resolved
-            .and_then(|op| match op {
-                LendingOperation::Function(id) => Some(&self.program.functions[id.0]),
-                LendingOperation::Invocation => None,
-                LendingOperation::Method(tr, slot) => {
-                    self.method_override(&arg.value.ty, tr, slot, None)
-                }
-            })
-            .filter(|fun| fun.from_sources.iter().all(|s| s.bindings.is_empty()));
+        // An inherited or abstract method still has the trait's maximum.
+        // A nested application needs its own proof; keep all inputs if the
+        // selected header itself projects another call with bindings.
+        let sources = match &operation.operation {
+            LendingOperation::Function(id) => Some(&self.program.functions[id.0].from_sources),
+            LendingOperation::Invocation => None,
+            LendingOperation::Method(tr, slot) => {
+                let declared = &self.program.traits[tr.trait_id.0].methods[*slot];
+                Some(
+                    self.method_override(&arg.value.ty, tr.trait_id, *slot, &tr.args)
+                        .map_or(&declared.from_sources, |(f, _)| &f.from_sources),
+                )
+            }
+        }
+        .filter(|sources| sources.iter().all(|s| s.bindings.is_empty()));
         let selects = |input: &&DependencySource| {
             let path = key(op, &input.component);
             path.starts_with(&src.operation) || src.operation.starts_with(&path)
         };
-        if let Some(fun) = implementation {
-            for input in fun
-                .from_sources
-                .iter()
-                .filter(selects)
-                .filter(|s| s.param == 0)
-            {
+        if let Some(sources) = sources {
+            for input in sources.iter().filter(selects).filter(|s| s.param == 0) {
                 add(
                     arg,
                     project(if input.inherited {
@@ -280,8 +258,8 @@ impl<'p> Contracts<'p> {
             add(arg, project(receiver()));
         }
         for binding in &src.bindings {
-            if implementation.is_some_and(|fun| {
-                !fun.from_sources
+            if sources.is_some_and(|sources| {
+                !sources
                     .iter()
                     .filter(selects)
                     .any(|s| s.param == binding.param_index)

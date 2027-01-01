@@ -467,6 +467,13 @@ for the **formal name** `x` in the callable contract. A trait implementation
 can rename that parameter without changing its slot. Substitutions compose;
 keep any independent receiver dependencies in the result.
 
+A projected trait operation includes the trait arguments selected by the
+bound. For example, if `T: Pick[int]`, a projection of `s.pick` on `s: T`
+cannot be proved by calling `Pick.[u8].pick`, even if that call is legal.
+At a call to the wrapper, substitute the actual types and use the
+[same result guarantees as a direct call](05-generics-and-traits.md#coherent-traits-and-associated-members).
+An ambiguous projection is an error.
+
 A mutable parameter can permit growth, for example
 `mut q: Words <= value label lends(next.Some.Err <= value label)`.
 The first bound covers storage writes; the second allows the specified

@@ -603,6 +603,28 @@ fn choose(s: Split, a: Str, b: Str) -> Str from value a {
 }
 fn main() { assert(choose(Split {}, "1", "2") == "1") }"#;
     success(invoke(source, &["run"]));
+    let projected = source
+        .replace(
+            "fn choose(",
+            r#"fn apply[K, T: Pick[K]](s: T, a: Str, b: Str) -> Str
+    from s.pick(value a from value a, value b from value b) {
+    return s.pick(a, b)
+}
+fn relay[T: Pick[K], K](s: T, a: Str, b: Str) -> Str
+    from s.pick(value a from value a, value b from value b) {
+    return apply.[K, T](s, a, b)
+}
+fn choose("#,
+        )
+        .replace("Pick.[int].pick", "relay.[Split, int]");
+    success(invoke(&projected, &["run"]));
+    let other = projected.replace("Split, int]", "Split, u8]");
+    reject(&other, "V1005");
+    check(&other.replace("-> Str from value a {", "-> Str from value b {"));
+    let inherited = projected.replace("Split, int]", "Split, bool]");
+    reject(&inherited, "V1005");
+    check(&inherited.replace("-> Str from value a {", "-> Str from (value a, value b) {"));
+
     let second = source.replace("Pick.[int]", "Pick.[u8]");
     reject(&second, "V1005");
     check(&second.replace("-> Str from value a {", "-> Str from value b {"));
@@ -612,6 +634,80 @@ fn main() { assert(choose(Split {}, "1", "2") == "1") }"#;
     reject(
         &default.replace("-> Str from value a {", "-> Str from value b {"),
         "V1005",
+    );
+}
+
+#[test]
+fn a_blanket_impl_cannot_prove_a_different_trait_application() {
+    let source = r#"trait Pick[K] {
+    fn pick(self, a: Str, b: Str) -> Str from (value a, value b)
+}
+impl[T] Pick[u8] for T {
+    fn pick(self, a: Str, b: Str) -> Str from value b { return b }
+}
+fn via[T: Pick[u8]](s: T, a: Str, b: Str) -> Str
+    from s.pick(value a from value a, value b from value b) {
+    return s.pick(a, b)
+}
+fn apply[T: Pick[int]](s: T, a: Str, b: Str) -> Str
+    from s.pick(value a from value a, value b from value b) {
+    return Pick.[int].pick(s, a, b)
+}
+fn main() {}"#;
+    // Both calls are well typed. Only the int call proves the result
+    // projection, even before there is a concrete caller to specialize.
+    check(source);
+    for wrong in ["Pick.[u8].pick(s, a, b)", "via(s, a, b)"] {
+        reject(&source.replace("Pick.[int].pick(s, a, b)", wrong), "V1005");
+    }
+}
+
+#[test]
+fn a_published_operation_cannot_discharge_another_trait_instantiation() {
+    let source = r#"trait Feed[K] { fn get(self) -> Str from self }
+impl[T] Feed[u8] for T { fn get(self) -> Str from self { return "other" } }
+fn read[T: Feed[int]](s: T lends(get from value s)) -> Str from value s {
+    return Feed.[int].get(s)
+}
+fn main() {}"#;
+    check(source);
+    reject(&source.replace("Feed.[int]", "Feed.[u8]"), "V1005");
+}
+
+#[test]
+fn generic_publications_follow_the_receiver_and_factory_binders() {
+    let source = r#"pub trait Feed[K] {
+    fn get(self) -> Str from self
+}
+pub view struct Label[K, J] { data: Str }
+impl[J, K] Feed[K] for Label[K, J] {
+    fn get(self) -> Str from self { return self.data }
+}
+pub fn make[K](data: Str) -> Label[K, u8] from value data lends(get from value data) {
+    return Label { data }
+}
+pub trait Factory[K] {
+    fn make_it(self, data: Str) -> Label[K, u8] from value data lends(get from value data)
+}
+pub struct Maker {}
+impl Factory[int] for Maker {
+    fn make_it(self, data: Str) -> Label[int, u8] from value data lends(get from value data) {
+        return make.[int](data)
+    }
+}
+pub fn read[K](s: Label[K, u8] lends(get from value s)) -> Str from value s { return s.get() }
+fn choose(a: Str) -> Str from value a {
+    let s = Maker {}.make_it(a)
+    return read(s)
+}
+fn main() { assert(choose("yes") == "yes") }"#;
+    success(invoke(source, &["run"]));
+    reject(
+        &source.replace(
+            "lends(get from value data) {\n        return make",
+            "{\n        return make",
+        ),
+        "V1010",
     );
 }
 

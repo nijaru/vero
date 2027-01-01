@@ -381,8 +381,19 @@ impl ResultDisplay<'_> {
 
 impl CallableSignature {
     pub fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
+        let mut effects = self.effects.clone();
+        for source in effects
+            .from
+            .iter_mut()
+            .chain(effects.writes.values_mut().flatten())
+        {
+            source.map_types(&mut map);
+        }
+        for bound in effects.lending.0.values_mut().flatten() {
+            bound.map_types(&mut map);
+        }
         Self {
-            effects: self.effects.clone(),
+            effects,
             abi: self.abi,
             owned: self.owned,
             send: self.send,

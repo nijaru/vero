@@ -871,6 +871,7 @@ impl Body<'_, '_> {
             C::Call(
                 CallTarget::DynMethod {
                     trait_id: tr.trait_id,
+                    trait_args: tr.args.clone(),
                     method_index,
                     slot: slot + 1,
                     params,

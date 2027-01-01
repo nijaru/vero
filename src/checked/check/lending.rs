@@ -18,6 +18,19 @@ fn operation(
     let name = &path[0];
     let ty = ty.normalize(program, env);
     let mut candidates = Vec::new();
+    // An impl's binders can be reordered or nested in its receiver. An
+    // operation path supplies no extra arguments to solve the rest.
+    let impl_args = |imp: &CheckedImpl| -> Result<Option<Vec<Type>>> {
+        let mut slots = vec![None; imp.generics.params.len()];
+        if !types::unify_pattern(program, env, &imp.target_ty, &ty, &mut slots) {
+            return Ok(None);
+        }
+        let args = slots
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid(span, format!("ambiguous lending operation {name}")))?;
+        Ok(Some(args))
+    };
     if let Type::Struct(owner, args) = &ty {
         for (index, f) in program.functions.iter().enumerate().filter(|(_, f)| {
             f.name == *name
@@ -29,8 +42,20 @@ fn operation(
                 || f.return_ty.clone(),
                 |e| Type::result(f.return_ty.clone(), e.clone()),
             );
+            let subst;
+            let args = if let Some(id) = f.impl_trait {
+                let Some(bindings) = impl_args(&program.impls[id.0])? else {
+                    continue;
+                };
+                subst = bindings;
+                &subst
+            } else {
+                args
+            };
+            let mut id = LendingOperation::function(program, FnId(index));
+            id.map_types(&mut |t| t.substitute_and_normalize(program, env, args));
             candidates.push(Operation {
-                id: LendingOperation::function(program, FnId(index)),
+                id,
                 result: result.substitute(args),
                 inputs: f.params.iter().skip(1).map(|p| p.name.clone()).collect(),
             });
@@ -49,7 +74,7 @@ fn operation(
     let mut bounds = types::collect_bound_traits(program, env, &ty);
     // Inherited methods have a generic Self receiver and therefore do not
     // appear in the concrete function scan above.
-    if let Type::Struct(owner, args) = &ty {
+    if let Type::Struct(owner, _) = &ty {
         for imp in &program.impls {
             if matches!(&imp.target_ty, Type::Struct(id, _) if id == owner)
                 && !imp.methods.iter().any(|(n, _)| n == name)
@@ -57,8 +82,9 @@ fn operation(
                     .methods
                     .iter()
                     .any(|m| m.name == *name && m.default_body.is_some())
+                && let Some(args) = impl_args(imp)?
             {
-                bounds.push(imp.trait_ref.substitute(args));
+                bounds.push(imp.trait_ref.substitute_and_normalize(program, env, &args));
             }
         }
     }
@@ -67,7 +93,7 @@ fn operation(
     }
     for tr in bounds {
         let mut sub = vec![ty.clone()];
-        sub.extend(tr.args);
+        sub.extend_from_slice(&tr.args);
         for (index, method) in program.traits[tr.trait_id.0].methods.iter().enumerate() {
             if method.name != *name || method.params.first().is_none_or(|p| p.name != "self") {
                 continue;
@@ -77,7 +103,7 @@ fn operation(
                 |e| Type::result(method.return_ty.clone(), e.clone()),
             );
             candidates.push(Operation {
-                id: LendingOperation::Method(tr.trait_id, index),
+                id: LendingOperation::Method(tr.clone(), index),
                 result: result.substitute(&sub),
                 inputs: method
                     .params
@@ -122,9 +148,9 @@ fn source(
         return Ok(());
     }
     let op = operation(program, env, params[s.param], &s.operation, span)?;
-    s.resolved = Some(op.id);
     // Methods reserve slot zero for self; callable inputs start at zero.
     let offset = usize::from(op.id != LendingOperation::Invocation);
+    s.resolved = Some(op.id);
     for input in &mut s.bindings {
         input.param_index = offset
             + op.inputs
@@ -477,12 +503,33 @@ pub(super) fn validate(checker: &mut Checker<'_>) -> Result<()> {
     for imp in &program.impls {
         for (name, id) in &imp.methods {
             let f = &program.functions[id.0];
-            if let Some(m) = program.traits[imp.trait_ref.trait_id.0]
+            let Some(m) = program.traits[imp.trait_ref.trait_id.0]
                 .methods
                 .iter()
                 .find(|m| &m.name == name)
-                && !m.lending.accepts(&f.lending)
-            {
+            else {
+                continue;
+            };
+            if m.lending.0.is_empty() && f.lending.0.is_empty() {
+                continue;
+            }
+            // Compare the resolved operations in the implementation's binders,
+            // just as for the parameter and result types in the header.
+            let mut sub = vec![imp.target_ty.clone()];
+            sub.extend_from_slice(&imp.trait_ref.args);
+            sub.extend(
+                f.generics
+                    .params
+                    .iter()
+                    .enumerate()
+                    .skip(imp.generics.params.len())
+                    .map(|(i, p)| p.argument(i)),
+            );
+            let mut expected = m.lending.clone();
+            for bound in expected.0.values_mut().flatten() {
+                bound.map_types(&mut |t| t.substitute_and_normalize(program, &f.generics, &sub));
+            }
+            if !expected.accepts(&f.lending) {
                 return Err(invalid(
                     f.span,
                     format!("impl method {name} lending contract does not match trait requirement"),

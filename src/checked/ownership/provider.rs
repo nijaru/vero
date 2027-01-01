@@ -42,7 +42,7 @@ impl ProviderChecks {
     pub(in crate::checked) fn publishes_default(&self, tr: TraitId, slot: usize) -> bool {
         self.invariants
             .iter()
-            .any(|inv| inv.operation.operation == LendingOperation::Method(tr, slot))
+            .any(|inv| matches!(&inv.operation.operation, LendingOperation::Method(r, i) if r.trait_id == tr && *i == slot))
     }
 }
 
@@ -54,10 +54,10 @@ impl Invariant {
     /// Publication and exclusion sites are diagnostic evidence, not obligations.
     pub(crate) fn contract(
         &self,
-        operation: impl Fn(LendingOperation) -> String,
+        operation: impl Fn(&LendingOperation) -> String,
         sources: impl Fn(&[DependencySource]) -> Vec<String>,
     ) -> impl serde::Serialize {
-        let key = |k: &lending::Key| (operation(k.operation), k.path.clone());
+        let key = |k: &lending::Key| (operation(&k.operation), k.path.clone());
         (
             key(&self.operation),
             self.delegates.iter().map(key).collect::<BTreeSet<_>>(),
@@ -98,10 +98,11 @@ impl Invariant {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            let LendingOperation::Method(tr, slot) = key.operation else {
+            let LendingOperation::Method(tr, slot) = &key.operation else {
                 continue;
             };
-            let method = &program.traits[tr.0].methods[slot];
+            let tr = tr.trait_id;
+            let method = &program.traits[tr.0].methods[*slot];
             let Some(default) = method.default_body else {
                 continue;
             };
@@ -684,14 +685,18 @@ impl Analyzer<'_> {
             if inv.owner != owner {
                 continue;
             }
+            let implements = |key: &lending::Key| {
+                method.operation.same_slot(&key.operation) && method.path.starts_with(&key.path)
+            };
             let implementation = index == 0
                 && p.name == "self"
-                && (method.starts_with(&inv.operation)
-                    || inv.delegates.iter().any(|key| method.starts_with(key)));
+                && (implements(&inv.operation) || inv.delegates.iter().any(implements));
             let declared = self.from.iter().any(|s| {
                 s.param == index
                     && starts_with(&dep.component, &s.component)
-                    && s.resolved == Some(inv.operation.operation)
+                    && s.resolved
+                        .as_ref()
+                        .is_some_and(|op| op.same_slot(&inv.operation.operation))
                     && s.operation.starts_with(&inv.operation.path)
             });
             if !implementation && !declared {
