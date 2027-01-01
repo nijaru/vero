@@ -2231,10 +2231,14 @@ impl Body<'_, '_> {
         let acquisition = match intent {
             ParamIntent::Read | ParamIntent::RangeRead => coercion.unwrap_or(Acquisition::Read),
             ParamIntent::Mut | ParamIntent::RangeMut => {
-                if written.is_some() && !self.is_exclusive_projection(&value) {
+                // Only a range parameter lends elements without also lending
+                // a slot. Even an exclusive slice is a fresh descriptor.
+                if !range || (written.is_some() && !self.is_exclusive_projection(&value)) {
                     let place = value.place().ok_or_else(|| {
                         attach_param(
-                            invalid(value.span, "mut argument requires a writable place"),
+                            Diagnostic::invalid("V1003", "mut argument requires a writable place")
+                                .at(value.span)
+                                .hint("A replacement would be lost. Pass `mut` with the destination to update."),
                             param_decl,
                         )
                     })?;

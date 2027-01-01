@@ -611,7 +611,8 @@ kernel[gpu] fn change(grid: gpu.Grid[1, 4], mut data: DeviceMutSpan[int])
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var data = d.upload.[int]([-13, -13, -13, -13])?
-    d.submit(change, gpu.tiled.[1, 4]((1, 1)), mut data.span())?.wait()?
+    var xs = mut data.span()
+    d.submit(change, gpu.tiled.[1, 4]((1, 1)), mut xs)?.wait()?
     var result = [0; 4]
     d.download_async(data.span(), mut result)?.wait()?
     assert(result[0] == -13 and result[1] == -3 and result[2] == -1 and result[3] == -1)
@@ -653,7 +654,8 @@ fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var a = d.allocate_filled.[u32](15, 4294967295u32)?
     var b = d.allocate_zeroed.[u32](15)?
-    d.submit(sample, gpu.tiled.[2, 2]((3, 2)), a.span(), mut b.span())?.wait()?
+    var dst = mut b.span()
+    d.submit(sample, gpu.tiled.[2, 2]((3, 2)), a.span(), mut dst)?.wait()?
     var result = [0u32; 15]
     d.download_async(b.span(), mut result)?.wait()?
     for i in 0..15 {

@@ -210,7 +210,7 @@ fn main() {
 }
 
 #[test]
-fn fresh_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
+fn scoped_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     fs::write(
         dir.path().join("main.vro"),
@@ -242,12 +242,21 @@ fn replace(mut t: Token, n: int) -> ! int {
     t = Token { id: 2, log: take log }
     if n == 0 { fail 8 }
 }
-fn interrupted(log: Arc[Mutex[TextBuilder]]) -> ! int { replace(make(log), later(log)?)? }
+fn interrupted(log: Arc[Mutex[TextBuilder]]) -> ! int {
+    var t = make(log)
+    replace(mut t, later(log)?)?
+}
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
     {
-        let Ok(_) = replace(make(log), 1) else { assert(false); return }
-        let Err(8) = replace(make(log), 0) else { assert(false); return }
+        {
+            var t = make(log)
+            let Ok(_) = replace(mut t, 1) else { assert(false); return }
+        }
+        {
+            var t = make(log)
+            replace(mut t, 0) catch e => { assert(e == 8); log_str(log, "caught") }
+        }
         let Err(7) = interrupted(log) else { assert(false); return }
         log_str(log, "done")
     }
@@ -264,7 +273,7 @@ fn main() {
     let out = vero(dir.path(), &["run", "main.vro"]);
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "make\n1\n2\nmake\n1\n2\nmake\nlater\n1\ndone\n",
+        "make\n1\n2\nmake\n1\ncaught\n2\nmake\nlater\n1\ndone\n",
         "{out:?}"
     );
     success(out);

@@ -35,6 +35,33 @@ fn symbols(client: &mut Client, file: &str) -> Value {
 }
 
 #[test]
+fn a_new_mut_parameter_points_back_to_the_provider() {
+    let temp = project();
+    let root = temp.path();
+    let api = "pub fn update(x: int) {}\n";
+    let source = "import .counter.update\nfn main() { update(42) }\n";
+    let provider = uri(&write(root, "src/counter/lib.vro", api));
+    let file = uri(&write(root, "src/main.vro", source));
+    let mut client = Client::launch(root);
+    client.open(&file, source);
+    client.open(&provider, api);
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    client.change(&provider, 2, "pub fn update(mut x: int) { x += 1 }\n");
+    let report = reports(&mut client, &provider);
+    let fault = &report[&file][0];
+    assert_eq!(fault["code"], "V1003", "{report:?}");
+    assert_eq!(fault["range"], range(1, 19, 21));
+    assert_eq!(fault["relatedInformation"][0]["location"]["uri"], provider);
+    client.change(
+        &file,
+        2,
+        &source.replace("update(42)", "var x = 42; update(mut x)"),
+    );
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    client.finish();
+}
+
+#[test]
 fn cursor_steps_require_exact_errors_after_a_provider_edit() {
     let temp = project();
     let root = temp.path();

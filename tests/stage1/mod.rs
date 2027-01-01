@@ -147,7 +147,7 @@ fn main() {
 }
 "#;
 
-pub const FRESH_MUT: &str = r#"import std.sync.{Arc, Mutex}
+pub const SCOPED_MUT: &str = r#"import std.sync.{Arc, Mutex}
 struct Token { n: int, log: Arc[Mutex[TextBuilder]] }
 impl Drop for Token {
     fn drop(mut self) {
@@ -163,7 +163,10 @@ fn make(log: Arc[Mutex[TextBuilder]]) -> Token { return Token { n: 1, log: log.s
 fn replace(mut t: Token) { let log = t.log.share(); t = Token { n: 2, log: take log } }
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
-    replace(make(log))
+    {
+        var token = make(log)
+        replace(mut token)
+    }
     with m = log.inspect() {
         if let Some(lk) = m.try_lock() {
             var guard = take lk

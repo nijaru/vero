@@ -506,9 +506,9 @@ fn first(mut input: Input) -> int ! int {
     for item in mut input { let n = item?; if n > 1 { return n + 4 } }
     return 0
 }
-fn sum(mut input: Input) -> int ! int {
+fn sum(take input: Input) -> int ! int {
     var total = 0
-    for item in mut input { total += item? * 2 }
+    for item in take input { total += item? * 2 }
     return total
 }
 fn main() {

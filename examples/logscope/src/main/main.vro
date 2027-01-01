@@ -113,11 +113,11 @@ impl Batch {
     }
 }
 
-fn analyze[S: Cursor[Result[Str, IoError]]](path: Str, mut input: S, command: Query) -> Scan ! CliError {
+fn analyze[S: Cursor[Result[Str, IoError]]](path: Str, take input: S, command: Query) -> Scan ! CliError {
     var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
-    for step in mut input {
+    for step in take input {
         let line = step catch e => fail .Input(text(path) catch cause => fail .Storage(take cause), take e)
         number += 1
         let record = LogRecord.parse(line) catch e => fail .Line(text(path) catch cause => fail .Storage(take cause), number, take e)

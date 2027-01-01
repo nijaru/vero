@@ -11,7 +11,8 @@ enum CliError {
     Line(int, interpreter.Error),
 }
 
-fn run[S: Cursor[Result[Str, IoError]]](mut input: S, interactive: bool) -> ! CliError {
+fn run[S: Cursor[Result[Str, IoError]]](take lines: S, interactive: bool) -> ! CliError {
+    var input = take lines
     var session = interpreter.Session.new()
     var err = stderr()
     var number = 0

@@ -860,9 +860,9 @@ fn main() {
 }
 
 #[test]
-fn fresh_mutable_argument() {
+fn scoped_mutable_argument() {
     qualify(
-        stage1::check(stage1::FRESH_MUT),
+        stage1::check(stage1::SCOPED_MUT),
         Case::Output(b"1\n2\ndone\n"),
     );
 }

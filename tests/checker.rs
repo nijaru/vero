@@ -1356,7 +1356,7 @@ fn acquired_values_no_longer_designate_the_source_place() {
 }
 
 #[test]
-fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
+fn mutable_arguments_need_destinations_and_read_temporaries_cannot_escape() {
     for expr in ["n", "a[0]", "p.n", "Point { n: 0 }.n", "take n"] {
         reject(
             expr,
@@ -1377,6 +1377,18 @@ fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
         2,
         Some(1),
     );
+    for expr in ["42", "(42)", "Point { n: 1 }", "make()", "mut make()"] {
+        reject(
+            expr,
+            &format!(
+                "struct Point {{ n: int }}\nfn make() -> int {{ return 1 }}\nfn edit[T](mut x: T) {{}}\nfn main() {{ edit({expr}) }}"
+            ),
+            "V1003",
+            "mut argument requires a writable place",
+            4,
+            Some(3),
+        );
+    }
     for signature in [
         "Str from x { return x.str() }",
         "Str ! Str from x { fail x.str() }",
@@ -1384,7 +1396,7 @@ fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
         reject(
             signature,
             &format!(
-                "fn peek(mut x: Text) -> {signature}\nfn main() {{ let result = peek(text(\"abc\")?) }}"
+                "fn peek(x: Text) -> {signature}\nfn main() {{ let result = peek(text(\"abc\")?) }}"
             ),
             "V1005",
             "view of temporary storage",
@@ -1394,7 +1406,7 @@ fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
     }
     reject(
         "writeback from temporary",
-        r#"fn save(mut dst: Str <= src, mut src: Text) -> ! int { dst = src.str(); fail 1 }
+        r#"fn save(mut dst: Str <= src, src: Text) -> ! int { dst = src.str(); fail 1 }
 fn main() {
     var dst: Str = ""
     let _ = save(mut dst, text("abc")?)
@@ -1420,6 +1432,42 @@ fn main() {
         6,
         Some(5),
     );
+}
+
+#[test]
+fn indirect_calls_preserve_the_mutable_destination_requirement() {
+    let source = r#"trait Edit { fn apply(self, mut x: int) }
+struct Increment {}
+impl Edit for Increment { fn apply(self, mut x: int) { x += 1 } }
+fn bump(mut x: int) { x += 1 }
+fn use_edit(e: dyn Edit, f: (mut int) -> void, mut x: int) {
+    e.apply(mut x)
+    f(mut x)
+}
+fn main() {
+    var n = 0
+    let ptr: fn(mut int) -> void = bump
+    ptr(mut n)
+    use_edit(Increment {}, bump, mut n)
+    assert(n == 3)
+}"#;
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(temp.path(), "main.vro", source);
+    success(vero(temp.path(), "run", &["main.vro"]));
+    for (call, invalid) in [
+        ("e.apply(mut x)", "e.apply(0)"),
+        ("f(mut x)", "f(0)"),
+        ("ptr(mut n)", "ptr(0)"),
+    ] {
+        reject(
+            invalid,
+            &source.replace(call, invalid),
+            "V1003",
+            "mut argument requires a writable place",
+            line(source, call),
+            None,
+        );
+    }
 }
 
 #[test]
@@ -3418,18 +3466,26 @@ fn main() -> ! int {
     );
 
     // Lending the decoded packet exclusively still forwards its payload,
-    // but cannot lend its own header beyond the full expression.
+    // but cannot lend its own header beyond the local packet's scope.
     let exclusive = api
         .replace("payload(p:", "payload(mut p:")
         .replace("header(p:", "header(mut p:");
     put(root, "src/packet/lib.vro", &exclusive);
-    let fresh = caller.replace("(decode(buf)?, 1).0", "decode(buf)?");
-    put(root, "src/main.vro", &fresh);
+    let named = caller
+        .replace(
+            "return payload(decode(bytes)?)",
+            "var p = decode(bytes)?; return payload(mut p)",
+        )
+        .replace(
+            "let projected = payload((decode(buf)?, 1).0)",
+            "var p = decode(buf)?; let projected = payload(mut p)",
+        );
+    put(root, "src/main.vro", &named);
     success(vero(root, "run", &[]));
     put(
         root,
         "src/main.vro",
-        &fresh.replace("payload(decode(bytes)?)", "header(decode(bytes)?)"),
+        &named.replace("return payload(mut p)", "return header(mut p)"),
     );
     let out = vero(root, "check", &["--message-format", "json"]);
     assert!(!out.status.success());

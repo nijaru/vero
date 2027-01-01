@@ -411,9 +411,9 @@ fn span_and_call_abi() {
 }
 
 #[test]
-fn fresh_mutable_argument() {
+fn scoped_mutable_argument() {
     use vero::mir::{InstKind, MirCallTarget, MirTy, ObligationOp};
-    let p = check_and_specialize(stage1::FRESH_MUT);
+    let p = check_and_specialize(stage1::SCOPED_MUT);
     let m = verify_module(&p);
     let b = &m.functions[&m.entry.unwrap()].0;
     let arg = b.semantics.calls.iter().find(|c| matches!(c.target, MirCallTarget::Function { id, .. } if p.checked.functions[id.0].name == "replace")).unwrap().args[0].value;

@@ -41,7 +41,8 @@ fn advance(mut bytes: view mut [u8]) {
     bytes[0] = b'G'
 }
 fn checked_tail(mut page: [u8], start: int) -> ! SliceError {
-    advance(mut page.try_slice(start..)?)
+    var tail = mut page.try_slice(start..)?
+    advance(mut tail)
 }
 fn bound(mut calls: int, n: int) -> int {
     assert(calls == n)
@@ -90,7 +91,9 @@ fn main() {
     direct[1] = b'F'
     assert(page[3] == b'F' and calls == 3)
     var whole = mut page[..]
-    advance(mut whole[2..])
+    var child = mut whole[2..]
+    advance(mut child)
+    assert(child.len() == 5)
     assert(whole.len() == 8 and whole[3] == b'G')
     let part = counted(mut whole, mut calls)[bound(mut calls, 4)..bound(mut calls, 5)]
     assert(part.len() == 1 and calls == 6)
@@ -247,6 +250,13 @@ fn page_projections_share_validation_not_write_access() {
         let line = source.lines().position(|s| s.contains(at)).unwrap() + 1;
         assert_eq!(diag["primary"]["line"], line, "{diag}");
     };
+    for (valid, invalid) in [
+        ("advance(mut child)", "advance(mut whole[2..])"),
+        ("advance(mut tail)", "advance(mut page.try_slice(start..)?)"),
+    ] {
+        let source = MAIN.replace(valid, invalid);
+        reject(source, "V1003", invalid);
+    }
     reject(
         MAIN.replace(
             "    assert(body.len()",

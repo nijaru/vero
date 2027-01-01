@@ -304,9 +304,10 @@ impl Cursor[Result[Str, IoError]] for Single {
 }
 
 fn main() -> ! QueryError {
-    let Some(empty) = max_by(Single { done: false }, |_| -1)? else { assert(false); return }
+    var single = Single { done: false }
+    let Some(empty) = max_by(mut single, |_| -1)? else { assert(false); return }
     assert(empty.is_empty())
-    assert(max_by(Single { done: true }, |_| 0)?.is_none())
+    assert(max_by(mut single, |_| 0)?.is_none())
 
     var lines = stdin().lines()
     let Err(.Read(.InvalidUtf8)) = max_by(mut lines, |s| s.len()) else { assert(false); return }
@@ -643,13 +644,14 @@ pub fn best(mut lines: some Cursor[Result[Str, IoError]], prefix: Str = "WARN ")
     let inline = r#"import std.io.stdin
 import std.query.max_by
 fn main() {
-    let winner = max_by(stdin().lines(), |s| s.len(), where: |s| s.starts_with("WARN "))?
+    var lines = stdin().lines()
+    let winner = max_by(mut lines, |s| s.len(), where: |s| s.starts_with("WARN "))?
     if let Some(line) = winner { print(line.str())? }
 }
 "#;
     let imported = inline.replace("std.query.max_by", ".policy.best").replace(
-        r#"max_by(stdin().lines(), |s| s.len(), where: |s| s.starts_with("WARN "))"#,
-        "best(stdin().lines())",
+        r#"max_by(mut lines, |s| s.len(), where: |s| s.starts_with("WARN "))"#,
+        "best(mut lines)",
     );
     for source in [inline, &imported] {
         fs::write(root.join("src/main.vro"), source).unwrap();

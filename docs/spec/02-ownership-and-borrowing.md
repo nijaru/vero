@@ -31,7 +31,7 @@ integer. Use `increment(mut x)` or `x = 2` to change the original.
 | Declaration | Access in the body | Call syntax |
 | --- | --- | --- |
 | `x: T` | Read-only borrow for the call, extended by a dependent result if needed | `f(x)` |
-| `mut x: T` | Exclusive access to writable storage | `f(mut x)` for a place or `f(make())` for a fresh value |
+| `mut x: T` | Exclusive access to writable storage | `f(mut x)` for a writable place |
 | `take x: T` | Ownership of the value | `f(take x)` for a named affine place, or `f(x)` for a fresh expression or proved `Copy` value |
 
 A read borrows without a semantic copy, clone, retain, or transfer. The
@@ -55,13 +55,28 @@ fn example() -> int {
 }
 ```
 
-A fresh value of the parameter type can supply its own temporary
-storage for exclusive access. The argument is evaluated once. If the
-callee replaces the value, the caller cleans up the replacement at the
-end of the full expression, including on failure. A result, error or
-writeback cannot keep a loan of that storage beyond its lifetime.
-Dependencies already carried by the value still follow the declared
-[`from` rules](#return-dependencies).
+A parameter that can replace its argument needs a destination for
+the replacement. A literal, constructor, call result or newly formed
+view is not a writable place. This rule follows the parameter declaration,
+including through generic and indirect calls. It does not depend on
+whether the current implementation actually replaces the argument.
+
+For example, to advance a trimmed cursor, first store the trimmed text
+in the cursor that should keep the change. Passing `rest.trim()` directly
+would leave `rest` unchanged.
+
+```vero,run
+fn advance(mut rest: Str) {
+    let (_, tail) = rest.split_once(" ").or_trap()
+    rest = tail
+}
+fn main() {
+    var rest: Str = "  api 503"
+    rest = rest.trim()
+    advance(mut rest)
+    assert(rest == "503")
+}
+```
 
 A name, field or index never gets an implicit mutable copy. Write
 `mut` to lend a writable place, including when converting an array or
@@ -75,8 +90,9 @@ leaves its new value in the original place.
 
 `reader.read(mut buf[n..])` lends an exclusive subrange directly. Check
 bounds once and preserve the original backing dependency. Replacing a
-stored descriptor is a different operation: it needs a writable slot
-and an explicit view type.
+stored descriptor is a different operation: for `mut dst: view mut [u8]`,
+bind `var tail = mut buf[n..]` and pass `mut tail`. Replacing `tail`
+changes that view, not the length of `buf`.
 
 For built-in operations that lend either shared or exclusive access,
 the expression selects the loan. `xs.split_at(i)` lends shared halves;

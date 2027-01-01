@@ -104,7 +104,8 @@ fn main() {
     assert(out.count == 2)
     let saved = text.build(|mut b| receipt(mut b, "total", 42))?
     assert(saved.str() == "total: 42\n")
-    receipt(stdout(), "total", 42)?
+    var sink = stdout()
+    receipt(mut sink, "total", 42)?
 }
 "#;
     assert_eq!(run(&project(library, main)), "total: 42\n");

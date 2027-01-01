@@ -198,6 +198,39 @@ fn main() {
 }
 
 #[test]
+fn changing_a_read_to_mutation_requires_a_real_destination() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(root, "vero.toml", "[package]\nname='fields'\nentry='src'\n");
+    let api = "pub fn field(rest: Str) -> Str from value rest { return rest.split_once(\" \").or_trap().0 }";
+    let provider = write(root, "src/fields/lib.vro", api);
+    let source = r#"import .fields.field
+fn main() {
+    var rest: Str = "  200 503 12 ok"
+    let service = field(rest.trim())
+    assert(service == "200")
+}"#;
+    let caller = write(root, "src/main.vro", source);
+    success(root, &["check"]);
+    fs::write(
+        provider,
+        r#"pub fn field(mut rest: Str) -> Str from value rest {
+    let (head, tail) = rest.split_once(" ").or_trap()
+    rest = tail
+    return head
+}"#,
+    )
+    .unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1003");
+    let repair = source.replace(
+        "let service = field(rest.trim())",
+        "rest = rest.trim()\n    let service = field(mut rest)\n    assert(rest == \"503 12 ok\")",
+    );
+    fs::write(caller, repair).unwrap();
+    success(root, &["run"]);
+}
+
+#[test]
 fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

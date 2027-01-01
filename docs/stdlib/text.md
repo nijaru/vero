@@ -346,7 +346,8 @@ fn main() {
     var saved = TextBuilder.new()
     balance(mut saved, 775)?
     assert(saved.str() == "balance: 775 cents\n")
-    balance(stdout(), 775)?
+    var out = stdout()
+    balance(mut out, 775)?
 }
 ```
 
