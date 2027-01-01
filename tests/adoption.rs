@@ -70,7 +70,7 @@ fn main() {
     fill(mut arr, 1)
     fill(mut arr[1..], 2)
     assert(arr[0] == 1 and arr[2] == 2)
-    var list = List.of(0u8)?
+    var list = List.from([0u8])?
     fill(mut list, 3)
     assert(list[0] == 3)
     var a = Frame { slot: Slot { bytes: mut arr[..] } }
@@ -80,7 +80,7 @@ fn main() {
     fill(mut a.slot.bytes, 5)
     assert(arr[0] == 4 and list[0] == 5)
     var ints = [1, 2, 3]
-    let numbers = List.of(6)?
+    let numbers = List.from([6])?
     let head = ints[..2]
     assert(sum(ints) == 6 and sum(numbers) == 6 and sum(head) == 3 and sum(ints[..2]) == 3)
     var tail = mut ints[1..]
@@ -168,12 +168,12 @@ fn list_spans_lend_slots_but_element_copies_keep_only_their_backing() {
     let source = r#"fn put(mut rows: [Str] <= value next, next: Str) { rows[0] = next }
 fn main() {
     let owner = text("kept")?
-    var xs = List.of("", "")?
+    var xs = List.from(["", ""])?
     var (left, right) = mut xs.split_at(1)
     put(mut left, owner.str())
     right.fill("literal")
     let saved = xs[0]
-    xs = List.of("new")?
+    xs = List.from(["new"])?
     assert(saved == "kept" and xs[0] == "new")
     drop(take owner)
     assert(xs[0] == "new")
@@ -202,7 +202,7 @@ fn dependent_lists_cannot_hide_self_borrows_or_escape_in_owned_closures() {
 fn add(mut s: Store <= value item, item: Str) -> ! AllocationError { s.rows.push(item)? }
 fn main() {
     let owner = text("hi")?
-    let xs = List.of("hi")?
+    let xs = List.from(["hi"])?
     let f = own || xs[0].len()
     assert(f() == 2)
 }
@@ -210,7 +210,7 @@ fn main() {
     check(source);
     reject(&source.replace("push(item)", "push(s.data.str())"), "V1005");
     reject(
-        &source.replace("List.of(\"hi\")", "List.of(owner.str())"),
+        &source.replace("List.from([\"hi\"])", "List.from([owner.str()])"),
         "V1005",
     );
 }
@@ -1445,7 +1445,7 @@ fn main() {{}}"#
     }
     let source = r#"fn main() {
     let owner = text("hi")?
-    let xs = List.of("", owner.str())?
+    let xs = List.from(["", owner.str()])?
     let v = xs[1..][0]
     drop(take xs)
     assert(v == "hi")

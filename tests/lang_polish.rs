@@ -417,7 +417,9 @@ fn main() {
     assert(apply(positives(xs), |x| x + 2) == 18)
     assert(apply(positives([-2, 3]), |x| x + 2) == 8)
     assert(apply(positives([-2]), |x| x + 2) == 0)
-    let words = List.of(text("four")?, text("two")?)?
+    var words = List.[Text].new()
+    words.push(text("four")?)?
+    words.push(text("two")?)?
     assert(consume(sizes(words[..])) == 7)
     assert(apply(sizes(words[..]), |x| x + 1) == 9)
     let lengths = own || consume(sizes(words[..]))
@@ -567,7 +569,10 @@ fn main() {
     let Ok(6) = first(mut input) else { assert(false); return }
     assert(input.n == 2)
     let Err(77) = sum(Input { n: 0 }) else { assert(false); return }
-    for s in take List.of(text("a")?, text("bbb")?)? { if s.len() > 1 { assert(s.str() == "bbb") } }
+    var words = List.[Text].new()
+    words.push(text("a")?)?
+    words.push(text("bbb")?)?
+    for s in take words { if s.len() > 1 { assert(s.str() == "bbb") } }
 }
 "#,
     ));
@@ -594,18 +599,18 @@ fn main() {
         "owned closure cannot capture a scoped callable",
     );
     reject(
-        "fn main() { var xs = List.of(1)?; let p = xs[..].chunks(1); xs.push(2)?; for x in take p {} }",
+        "fn main() { var xs = List.from([1])?; let p = xs[..].chunks(1); xs.push(2)?; for x in take p {} }",
         "live loan",
     );
     reject(
-        "fn main() { var xs = List.of(1)?; let p = take xs; xs.clear(); for n in p {} }",
+        "fn main() { var xs = List.from([1])?; let p = take xs; xs.clear(); for n in p {} }",
         "moved or partially moved",
     );
     reject(
         r#"fn forward(take xs: some Cursor[view [int]]) -> opaque Cursor[view [int]] from value xs {
     return take xs
 }
-fn main() { var xs = List.of(1)?; let p = forward(xs[..].chunks(1)); xs.clear(); for n in take p {} }"#,
+fn main() { var xs = List.from([1])?; let p = forward(xs[..].chunks(1)); xs.clear(); for n in take p {} }"#,
         "live loan",
     );
     reject(

@@ -23,7 +23,7 @@ fn total(xs: [int]) -> int ! NumericError {
 }
 
 fn main() {
-    var samples = List.of(10, 12, 20)?
+    var samples = List.from([10, 12, 20])?
     for n in mut samples {
         n += 1
     }

@@ -341,28 +341,30 @@ at most O(log n) stack and O(n log n) worst-case comparisons.
 All reordering operations exclusively borrow the receiver and relocate elements
 without copying or dropping them, including affine elements.
 
-### List and map constructors
+### Building collections
 
 `List.from[T: Copy](items: [T]) -> List[T] ! AllocationError`
 copies a span or array in order. It takes linear time and leaves the
 input intact on refusal. For a fixed batch of `Copy` values, prefer
-`List.from([1, 2, 3])?`: it knows the length before allocating. `List.of`
-can grow several times, but accepts affine elements too.
+`List.from([1, 2, 3])?`: it knows the length before allocating. The
+whole array is evaluated before the call.
 
-`List.of(a, b)?`, `Bytes.of(1, 2)?`, `Map.of((k1, v1), (k2, v2))?` and
-`Set.of(a, b)?` consume one item or pair at a time, in argument order.
-Each insertion finishes before the next argument runs. The last equal
-key or set item wins, and the displaced entry is dropped.
+For owners or conditional work, start with `new()` and use `push` on
+a list or byte buffer, or `insert` on a map or set.
 
-On refusal the constructor drops the rejected item and the partial
-collection, skips later arguments and returns `Err(AllocationError.Refused)`.
-Earlier argument effects stand. Use separate `push_recover` or
-`insert_recover` calls to keep a rejected input or a partial collection.
+```vero,check
+fn names() -> List[Text] ! AllocationError {
+    var result = List.[Text].new()
+    result.push(text("build")?)?
+    result.push(text("test")?)?
+    return take result
+}
+```
 
-The argument types or expected collection type supply the element types.
-You can also write `List.[T].of(...)`, `Map.[K, V].of(...)` or
-`Set.[T].of(...)`. With zero arguments and known types, `of()` always
-succeeds. Prefer `new()` for an empty collection.
+If the first push fails, it drops the rejected name and `?` skips the
+second acquisition. On either failure the partial list drops before the
+caller handles the error. Handle refusal inside the function to keep the
+prefix. Use `push_recover` or `insert_recover` to keep the rejected input too.
 
 ### Traversal search
 

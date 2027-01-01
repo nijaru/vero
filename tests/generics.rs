@@ -85,9 +85,11 @@ pub fn has_copy[T: Copy + Equal](items: List[T], needle: T) -> bool {
         "src/main.vro",
         r#"import .storage.{Token, has, has_copy}
 fn main() {
-    assert(List.of("hi")?.contains("hi"))
-    assert(has_copy(List.of("hi")?, "hi"))
-    assert(List.of(text("hi")?)?.contains(text("hi")?))
+    assert(List.from(["hi"])?.contains("hi"))
+    assert(has_copy(List.from(["hi"])?, "hi"))
+    var words = List.[Text].new()
+    words.push(text("hi")?)?
+    assert(words.contains(text("hi")?))
     let target = Token { name: text("hit")? }
     var xs = [Token { name: text("miss")? }, Token { name: text("hit")? }, Token { name: text("stop")? }]
     assert(xs.contains(target))
@@ -2015,7 +2017,7 @@ fn relay[P: Relay](p: P) -> ! AllocationError {
     let qualified: u8 = Relay.pass(p, 8)
     let bound: u8 = P.send(9)
     let empty: Option[u8] = Relay.pass(p, None)
-    let xs: List[u8] = P.send(List.of()?)
+    let xs: List[u8] = P.send(List.new())
     let mapped: u8 = Relay.map(p, |x| x + 1, 9)
     assert(mapped.widen.[int]() == 10)
     let None = empty else { assert(false); return }

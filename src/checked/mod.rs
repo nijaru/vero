@@ -88,8 +88,6 @@ pub struct Builtins {
     pub hash_trait: TraitId,
     pub hasher_trait: TraitId,
     pub allocation_error_enum: EnumId,
-    pub(crate) map_insert: FnId,
-    pub(crate) list_push: FnId,
     pub(crate) replace: FnId,
     pub order_trait: TraitId,
     pub partial_order_trait: TraitId,

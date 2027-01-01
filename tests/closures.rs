@@ -620,7 +620,7 @@ fn empty_bounds_are_checked_not_elided() {
         "fn bad[T: Copy](s: Str, control: T) -> Str { return s }",
         "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { return s } }",
         "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { return f(s) }\nfn bad(s: Str) -> Str from () { return apply(\"\", |x| s) }",
-        "fn prefix(xs: List[int], n: int) -> view [int] { return xs[..n] }\nfn bad() -> view [int] { let list = List.of(1, 2) catch _ => trap(); return prefix(list, 1) }",
+        "fn prefix(xs: List[int], n: int) -> view [int] { return xs[..n] }\nfn bad() -> view [int] { let list = List.from([1, 2]) catch _ => trap(); return prefix(list, 1) }",
     ] {
         reject(
             &format!("{source}\nfn main() {{}}"),
@@ -1415,7 +1415,7 @@ fn main() {
 fn borrowing_another_capture_does_not_extend_owned_temporary_storage() {
     reject(
         r#"fn main() {
-    let item = List.of(1) catch _ => trap()
+    let item = List.from([1]) catch _ => trap()
     let n = 1
     let data = (take(item) || { assert(n == 1); return item[..] })()
     assert(data[0] == 1)

@@ -245,44 +245,7 @@ impl Body<'_, '_> {
                 match &inner_callee.kind {
                     E::Field(base, name) => {
                         if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
-                            let (decl, head_type_args) = if name == "of"
-                                && matches!(decl, Declaration::Text(TextType::Bytes))
-                            {
-                                if head_type_args.is_some() {
-                                    return Err(invalid(
-                                        span,
-                                        "Bytes does not take type arguments",
-                                    ));
-                                }
-                                (Declaration::List, Some(vec![Type::U8]))
-                            } else {
-                                (decl, head_type_args)
-                            };
                             match decl {
-                                decl if name == "of"
-                                    && (matches!(decl, Declaration::List | Declaration::Map)
-                                        || matches!(decl, Declaration::Struct(id) if id == self.program().builtins.set_struct)) =>
-                                {
-                                    if written.is_some() {
-                                        return Err(invalid(
-                                            span,
-                                            "type arguments belong on the collection type",
-                                        ));
-                                    }
-                                    self.collection_of(
-                                        decl,
-                                        head_type_args,
-                                        &positional()?,
-                                        match context {
-                                            CallHint::Success(ty) => Some(ty),
-                                            CallHint::Exact(Some(Type::Result { ok, .. })) => {
-                                                Some(ok)
-                                            }
-                                            _ => None,
-                                        },
-                                        span,
-                                    )?
-                                }
                                 Declaration::Index | Declaration::Simd | Declaration::Mask => {
                                     if written.is_some() {
                                         return Err(invalid(

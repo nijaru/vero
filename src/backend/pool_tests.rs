@@ -84,7 +84,9 @@ impl Drop for Owner {
     }
 }
 fn owner(n: int) -> Owner {
-    return Owner { n: n, stamp: Map.of((0, n)) catch _ => trap() }
+    var stamp = Map.[int, int].new()
+    stamp.insert(0, n) catch _ => trap()
+    return Owner { n: n, stamp: take stamp }
 }
 fn main() -> ! PoolError {
     var pool = Pool.[Owner].new()

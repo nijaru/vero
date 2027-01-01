@@ -147,7 +147,7 @@ fn main() {
     let d = text("dddd")?
     let e = text("eeeee")?
     let f = text("ffffff")?
-    var xs = List.of(c.str())?
+    var xs = List.from([c.str()])?
     var tail = List.filled(1, b.str())?
     xs.append(mut tail)?
     assert(tail.is_empty())

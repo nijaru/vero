@@ -596,8 +596,10 @@ struct Cell { x: int }
 impl Read for Cell { fn get(self) -> int { return self.x } }
 fn read(x: dyn Read) -> int { return x.get() }
 fn main() {
-    let words = List.of(text("answer")?)?
-    let counts = Map.of((1, int.parse("40")?))?
+    var words = List.[Text].new()
+    words.push(text("answer")?)?
+    var counts = Map.[int, int].new()
+    counts.insert(1, int.parse("40")?)?
     let Some(n) = counts.get(1) else { trap() }
     let owner: Box[dyn Read] = Box.new(Cell { x: n })?
     let base = read(owner)

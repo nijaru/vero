@@ -55,7 +55,8 @@ fn main() {
     if let Some(_) = s.remove(key) { assert(false) }
     m.insert(text("")?, 7)?
     assert(m.get("") == Some(7))
-    var words = Map.of((text(key)?, text("value")?))?
+    var words = Map.[Text, Text].new()
+    words.insert(text(key)?, text("value")?)?
     if let v = words.inspect(key) { assert(v.str() == "value") } else { assert(false) }
     let Some(v) = words.remove(key) else { assert(false); return }
     assert(v.str() == "value" and words.is_empty())
@@ -239,7 +240,7 @@ fn main() {
     xs.insert(2, 7)?
     xs.insert(2, 5)?
     xs.insert(4, 9)?
-    assert(xs == List.of(1, 3, 5, 7, 9)?)
+    assert(xs == List.from([1, 3, 5, 7, 9])?)
     assert(xs.remove(2) == 5 and xs.remove(3) == 9 and xs.remove(0) == 1)
     xs.reverse()
     assert(xs.first() == Some(7) and xs.last() == Some(3))
@@ -260,8 +261,10 @@ fn main() {
     let Ok(0) = span.binary_search(2) else { assert(false); return }
     var (left, right) = mut xs.split_at(1)
     left.copy_from(right[..])
-    assert(xs == List.of(6, 6)?)
-    let words = List.of(text("cat")?, text("dog")?)?
+    assert(xs == List.from([6, 6])?)
+    var words = List.[Text].new()
+    words.push(text("cat")?)?
+    words.push(text("dog")?)?
     let Ok(1) = search(words, text("dog")?) else { assert(false); return }
     assert(words[..].position(|s| s.str() == "owl") == None)
     var empty = List.[int].new()
@@ -398,7 +401,9 @@ fn main() {
     drop(take m)
     with d = keys.inspect() { assert(d.load() == 49) }
     with d = vals.inspect() { assert(d.load() == 17) }
-    var s = Set.of(make(1, keys), make(2, keys))?
+    var s = Set.[Key].new()
+    assert(s.insert(make(1, keys))?)
+    assert(s.insert(make(2, keys))?)
     assert(s.is_subset(s))
     s.clear()
     assert(s.is_empty())
@@ -453,11 +458,17 @@ fn main() {
         ids.clear()
         assert(ids.len() == 0 and ids.remove(id) == None)
     }
-    let x = Set.of(1, 2)?
-    let y = Set.of(2, 3)?
+    var x = Set.[int].new()
+    assert(x.insert(1)? and x.insert(2)?)
+    var y = Set.[int].new()
+    assert(y.insert(2)? and y.insert(3)?)
     assert(not x.is_subset(y) and Set.[int].new().is_subset(x))
-    assert(x.union(y)? == Set.of(1, 2, 3)?)
-    assert(x.intersection(y)? == Set.of(2)? and x.difference(y)? == Set.of(1)?)
+    let union = x.union(y)?
+    assert(union.len() == 3 and x.is_subset(union) and y.is_subset(union))
+    let common = x.intersection(y)?
+    let only_x = x.difference(y)?
+    assert(common.len() == 1 and common.contains(2))
+    assert(only_x.len() == 1 and only_x.contains(1))
 }
 "#,
     );
@@ -490,7 +501,7 @@ fn first_failure(mut stream: some Cursor[int], seed: Str, step: (a: Str, n: int)
     return Ok(result)
 }
 fn main() {
-    let steps = List.of(1, 2)?
+    let steps = List.from([1, 2])?
     let word = text("xxseed")?
     assert(keep(steps, word.str()) == "xxseed")
     assert(fold(steps, word.str(), |a, n| a.strip_prefix("x") ?? a) == "seed")
@@ -568,9 +579,11 @@ fn collect(step: (take List[int], int) -> Result[List[int], int]) -> List[int] !
     for { values = step(take values, n)?; n += 1 }
 }
 fn main() {
-    let xs = List.of(1, 2, 3, 4)?
+    let xs = List.from([1, 2, 3, 4])?
     assert(total(xs) == 10 and total(xs[..]) == 10 and range_sum(1, 5, 0) == 10)
-    assert(count(List.of(text("x")?)?) == 1)
+    var words = List.[Text].new()
+    words.push(text("x")?)?
+    assert(count(words) == 1)
     assert(range_sum(0, 0, 7) == 7)
     var built = List.[int].new()
     for n in xs { built.push(n)? }
@@ -600,10 +613,10 @@ fn main() {
 fn invalid_edits_trap_before_access() {
     let dir = project(
         r#"
-test "negative insertion" -> ! AllocationError { var x = List.of(1)?; x.insert(-1, 2)? }
-test "past end insertion" -> ! AllocationError { var x = List.of(1)?; x.insert(2, 2)? }
-test "negative removal" -> ! AllocationError { var x = List.of(1)?; let _ = x.remove(-1) }
-test "end removal" -> ! AllocationError { var x = List.of(1)?; let _ = x.remove(1) }
+test "negative insertion" -> ! AllocationError { var x = List.from([1])?; x.insert(-1, 2)? }
+test "past end insertion" -> ! AllocationError { var x = List.from([1])?; x.insert(2, 2)? }
+test "negative removal" -> ! AllocationError { var x = List.from([1])?; let _ = x.remove(-1) }
+test "end removal" -> ! AllocationError { var x = List.from([1])?; let _ = x.remove(1) }
 test "unequal lengths" { var x = [0, 0]; var s = mut x[..]; s.copy_from([1]) }
 "#,
     );

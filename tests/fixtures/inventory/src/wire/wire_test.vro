@@ -1,10 +1,20 @@
 import ..entries.{Entry, MAX_ROWS}
 
+fn add_row(mut rows: List[Entry], name: Str, size: int) -> ! WireError {
+    let owned = text(name) catch cause => fail .Allocation(take cause)
+    rows.push(Entry { name: take owned, size }) catch cause => fail .Allocation(take cause)
+}
+
+fn encode_one(name: Str, size: int) -> Bytes ! WireError {
+    var rows = List.[Entry].new()
+    add_row(mut rows, name, size)?
+    return encode(rows)?
+}
+
 test "binary wire roundtrips with the documented layout" -> ! WireError {
-    let rows = List.of(
-        Entry { name: text("a.txt") catch cause => fail .Allocation(take cause), size: 3 },
-        Entry { name: text("b") catch cause => fail .Allocation(take cause), size: 0 },
-    ) catch cause => fail .Allocation(take cause)
+    var rows = List.[Entry].new()
+    add_row(mut rows, "a.txt", 3)?
+    add_row(mut rows, "b", 0)?
     var bytes = encode(rows)?
     # count u32le, then (len u16le, name, size i64le) per row.
     assert(bytes.len() == 4 + (2 + 5 + 8) + (2 + 1 + 8))
@@ -13,14 +23,15 @@ test "binary wire roundtrips with the documented layout" -> ! WireError {
     assert(back.len() == 2)
     assert(back[0].name.str() == "a.txt" and back[0].size == 3)
     assert(back[1].name.str() == "b" and back[1].size == 0)
-    bytes = encode(List.of(Entry { name: text("big") catch cause => fail .Allocation(take cause), size: 1099511627776 }) catch cause => fail .Allocation(take cause))?
+    bytes = encode_one("big", 1099511627776)?
     assert(bytes[13] == 0 and bytes[14] == 1)
     let big = decode(bytes[..])?
     assert(big[0].size == 1099511627776)
 }
 
 test "binary wire refuses truncation trailing and invalid fields" -> ! WireError {
-    let one = List.of(Entry { name: text("a.txt") catch cause => fail .Allocation(take cause), size: 3 }) catch cause => fail .Allocation(take cause)
+    var one = List.[Entry].new()
+    add_row(mut one, "a.txt", 3)?
     var bytes = encode(one)?
     for cut in 0..bytes.len() {
         let Err(.Truncated(_)) = decode(bytes[..cut]) else {
@@ -48,7 +59,7 @@ test "binary wire refuses truncation trailing and invalid fields" -> ! WireError
         assert(false);
         return
     }
-    var bad_name = encode(List.of(Entry { name: text("a") catch cause => fail .Allocation(take cause), size: 1 }) catch cause => fail .Allocation(take cause))?
+    var bad_name = encode_one("a", 1)?
     bad_name[6] = b'/'
     let Err(.InvalidName(6)) = decode(bad_name[..]) else {
         assert(false);
@@ -62,16 +73,15 @@ test "binary wire refuses truncation trailing and invalid fields" -> ! WireError
     }
     var too_many = List.[Entry].new()
     for _ in 0..=MAX_ROWS {
-        too_many.push(Entry { name: text("a") catch cause => fail .Allocation(take cause), size: 0 }) catch cause => fail .Allocation(take cause)
+        add_row(mut too_many, "a", 0)?
     }
     let Err(.TooManyRows) = encode(too_many) else {
         assert(false);
         return
     }
-    let dup = List.of(
-        Entry { name: text("a") catch cause => fail .Allocation(take cause), size: 1 },
-        Entry { name: text("a") catch cause => fail .Allocation(take cause), size: 2 },
-    ) catch cause => fail .Allocation(take cause)
+    var dup = List.[Entry].new()
+    add_row(mut dup, "a", 1)?
+    add_row(mut dup, "a", 2)?
     let Err(.DuplicateName(_)) = decode(encode(dup)?[..]) else {
         assert(false);
         return

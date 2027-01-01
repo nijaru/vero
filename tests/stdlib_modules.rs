@@ -984,11 +984,11 @@ fn main() {
             "Result must be used",
         ),
         (
-            "var xs = List.of(1)?; let saved = xs[..]; xs.extend(saved)?",
+            "var xs = List.from([1])?; let saved = xs[..]; xs.extend(saved)?",
             "V1004",
         ),
         (
-            "var xs = List.of(1)?; let saved = xs[..]; xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
+            "var xs = List.from([1])?; let saved = xs[..]; xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
             "V1004",
         ),
     ] {
@@ -1025,8 +1025,14 @@ fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item ! AllocationError {
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
     {
-        var left = List.of(item(log, 1)?, item(log, 2)?, item(log, 3)?)?
-        var right = List.of(item(log, 4)?, item(log, 5)?, item(log, 6)?)?
+        var left = List.[Item].new()
+        left.push(item(log, 1)?)?
+        left.push(item(log, 2)?)?
+        left.push(item(log, 3)?)?
+        var right = List.[Item].new()
+        right.push(item(log, 4)?)?
+        right.push(item(log, 5)?)?
+        right.push(item(log, 6)?)?
         left.append(mut right)?
         assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
         left.append(mut right)?
@@ -1061,7 +1067,7 @@ fn main() {
 
     fs::write(
         root.join("bad.vro"),
-        "fn main() { var list = List.of(1)?; list.append(mut list)? }\n",
+        "fn main() { var list = List.from([1])?; list.append(mut list)? }\n",
     )
     .unwrap();
     let bad = cli(root).args(["check", "bad.vro"]).output().unwrap();
@@ -1074,10 +1080,10 @@ fn main() {
     fs::write(
         root.join("trap.vro"),
         r#"
-test "negative length" -> ! AllocationError { var list = List.of(1)?; list.truncate(int.min) }
-test "negative reserve" -> ! AllocationError { var list = List.of(1)?; let _ = list.reserve(-1) }
+test "negative length" -> ! AllocationError { var list = List.from([1])?; list.truncate(int.min) }
+test "negative reserve" -> ! AllocationError { var list = List.from([1])?; let _ = list.reserve(-1) }
 test "exceed reservation" { var bytes = Bytes.new(); bytes.extend_reserved(b"x") }
-test "invalid removal" -> ! AllocationError { var list = List.of(1)?; let end = list.len(); let _ = list.swap_remove(end) }
+test "invalid removal" -> ! AllocationError { var list = List.from([1])?; let end = list.len(); let _ = list.swap_remove(end) }
 "#,
     )
     .unwrap();

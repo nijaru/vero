@@ -41,8 +41,10 @@ fn link(mut graph: Pool[Node], parent: Id[Node], first: Id[Node], second: Id[Nod
 }
 
 fn breadth_first(graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! RequestError {
-    var seen = Set.of(start) catch err => fail .Storage(err)
-    var queue = List.of(start) catch err => fail .Storage(err)
+    var seen = Set.[Id[Node]].new()
+    let _ = seen.insert(start) catch err => fail .Storage(err)
+    var queue = List.[Id[Node]].new()
+    queue.push(start) catch err => fail .Storage(err)
     var head = 0
     for head < queue.len() {
         let id = queue[head]

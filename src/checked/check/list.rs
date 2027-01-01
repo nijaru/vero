@@ -148,17 +148,14 @@ impl Checker<'_> {
                 BuiltinOp::Deque(DequeOp::PushBackRecover),
             ),
         ] {
-            let id = self.register_item_insertion(
-                owner.clone(),
+            self.register_item_insertion(
+                owner,
                 name,
                 param,
                 Type::Void,
                 self.checked.builtins.allocation_error_enum,
                 op,
             );
-            if matches!(owner, Type::List(_)) {
-                self.checked.builtins.list_push = id;
-            }
         }
     }
 
@@ -170,7 +167,7 @@ impl Checker<'_> {
         result: Type,
         error: EnumId,
         op: BuiltinOp,
-    ) -> FnId {
+    ) {
         let item = Type::Param(0);
         let error = Type::Enum(error, vec![]);
         let recover = format!("{name}_recover");
@@ -212,7 +209,7 @@ impl Checker<'_> {
             &format!(
                 "fn body() {{ return self.{recover}(take {param}) catch (err, _) => fail err }}"
             ),
-        )
+        );
     }
 
     pub(super) fn collection_body(
@@ -220,12 +217,12 @@ impl Checker<'_> {
         mut f: CheckedFunction,
         generics: GenericParams,
         source: &str,
-    ) -> FnId {
+    ) {
         f.inherent_on = Some(f.params[0].ty.clone());
         f.impl_generic_count = generics.params.len();
         f.generics = generics;
         self.check_io_body(&mut f, source);
-        self.push_io_function(f)
+        self.push_io_function(f);
     }
 
     fn register_sequence_methods(&mut self, owner: &Type) {

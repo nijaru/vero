@@ -136,7 +136,9 @@ impl Drop for Marker {
     }
 }
 fn marker(id: int) -> Marker {
-    return Marker { id, owner: Map.of((0, id)) catch _ => trap() }
+    var owner = Map.[int, int].new()
+    owner.insert(0, id) catch _ => trap()
+    return Marker { id, owner: take owner }
 }
 struct Row { first: Marker, last: Marker }
 fn row(id: int) -> Row { return Row { first: marker(id), last: marker(id + 1) } }

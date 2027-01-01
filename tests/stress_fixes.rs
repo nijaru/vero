@@ -307,7 +307,7 @@ fn main() {
 }
 
 #[test]
-fn collection_of_owns_arguments_and_drops_overwrites() {
+fn incremental_insertion_owns_inputs_and_drops_overwrites() {
     let f = Fixture::new();
     f.source(
         r#"
@@ -329,48 +329,57 @@ impl Equal for Key { fn eq(self, other: Self) -> bool { return self.id / 10 == o
 impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { (self.id / 10).hash(mut h) } }
 fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item { log_pair(log, "make", id); return Item { id, log: log.share() } }
 fn stop() -> Item ! int { fail 99 }
-fn partial(log: Arc[Mutex[TextBuilder]]) -> void ! int { let xs = List.of(item(log, 30), stop()?) catch _ => fail 98 }
+fn partial(log: Arc[Mutex[TextBuilder]]) -> void ! int {
+    var xs = List.[Item].new()
+    xs.push(item(log, 30)) catch _ => fail 98
+    xs.push(stop()?) catch _ => fail 98
+}
 fn partial_map(log: Arc[Mutex[TextBuilder]]) -> void ! int {
-    let entries = Map.of((Key { id: 40, log: log.share() }, item(log, 40)), (Key { id: 50, log: log.share() }, stop()?)) catch _ => fail 98
+    var entries = Map.[Key, Item].new()
+    entries.insert(Key { id: 40, log: log.share() }, item(log, 40)) catch _ => fail 98
+    entries.insert(Key { id: 50, log: log.share() }, stop()?) catch _ => fail 98
 }
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
     {
-        let pending: Result[List[u8], AllocationError] = List.of(1, 2, 255)
+        let pending: Result[List[u8], AllocationError] = List.from([1, 2, 255])
         let nums = (take pending)?
         let exit = for {
-            let _ = List.of(1, if nums[0] == 1 { break 7 } else { 2 })?
+            var prefix = List.[int].new()
+            prefix.push(1)?
+            prefix.push(if nums[0] == 1 { break 7 } else { 2 })?
             break 8
         }
         assert(exit == 7)
-        assert(nums[2] == 255 and List.[int].of()?.is_empty())
-        let empty: List[int] = List.of()?
-        assert(empty.is_empty())
-        let m = Map.of((1, 2), (1, 3))?
+        assert(nums[2] == 255)
+        var m = Map.[int, int].new()
+        m.insert(1, 2)?
+        m.insert(1, 3)?
         assert(m.len() == 1 and m.get(1) == Some(3))
-        let typed: Map[u8, u8] = Map.of((1, 2))?
-        assert(typed.get(1) == Some(2) and Map.[int, int].of()?.len() == 0)
-        let empty_map: Map[int, int] = Map.of()?
-        assert(empty_map.len() == 0)
-        let s = Set.of(1, 2, 1)?
-        assert(s.len() == 2 and s.contains(2) and Set.[int].of()?.len() == 0)
-        let empty_set: Set[int] = Set.of()?
-        assert(empty_set.len() == 0)
-        let typed_set: Set[u8] = Set.of(255)?
-        assert(typed_set.contains(255))
+        var s = Set.[int].new()
+        assert(s.insert(1)? and s.insert(2)? and not s.insert(1)?)
+        assert(s.len() == 2 and s.contains(2))
         let owned = item(log, 1)
-        let xs = List.of(take owned, item(log, 2))?
+        var xs = List.[Item].new()
+        xs.push(take owned)?
+        xs.push(item(log, 2))?
         assert(xs[0].id == 1 and xs[1].id == 2)
         drop(take xs)
         let pair = (Key { id: 10, log: log.share() }, item(log, 3))
-        let entries = Map.[Key, Item].of(take pair, (Key { id: 11, log: log.share() }, item(log, 4)), (Key { id: 20, log: log.share() }, item(log, 5)))?
+        var entries = Map.[Key, Item].new()
+        let (key, value) = take pair
+        entries.insert(take key, take value)?
+        entries.insert(Key { id: 11, log: log.share() }, item(log, 4))?
+        entries.insert(Key { id: 20, log: log.share() }, item(log, 5))?
         assert(entries.len() == 2)
         let query = Key { id: 12, log: log.share() }
         if let v = entries.inspect(query) { assert(v.id == 4) } else { assert(false) }
         drop(take query)
         drop(take entries)
         let k = Key { id: 30, log: log.share() }
-        let keys = Set.[Key].of(take k, Key { id: 31, log: log.share() })?
+        var keys = Set.[Key].new()
+        assert(keys.insert(take k)?)
+        assert(not keys.insert(Key { id: 31, log: log.share() })?)
         assert(keys.len() == 1)
         drop(take keys)
         partial(log) catch e => { assert(e == 99) }
@@ -404,14 +413,25 @@ fn main() {
         ]
     );
     f.reject(
-        "fn f() { let x = List.of() }",
-        "cannot infer collection item type",
-    );
-    f.reject("fn f() { let x = Map.of(1) }", "requires key-value pairs");
-    f.reject(
-        "fn f() { var a = [1]; let r = mut a[..]; let x = List.of(take r) }",
+        "fn f() { let x = List.[view mut [int]].new() }",
         "dependent view",
     );
+}
+
+#[test]
+fn collections_have_no_staged_constructors() {
+    let f = Fixture::new();
+    for call in [
+        "List.of(1)",
+        "List.[int].of()",
+        "Bytes.of(1)",
+        "Map.of((1, 2))",
+        "Map.[int, int].of()",
+        "Set.of(1)",
+        "Set.[int].of()",
+    ] {
+        f.reject(&format!("fn f() {{ let x = {call} }}"), "V1010");
+    }
 }
 
 #[test]
@@ -482,7 +502,10 @@ fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item { return Item { id, log: 
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
     {
-        var xs = List.of(item(log, 1), item(log, 2), item(log, 3))?
+        var xs = List.[Item].new()
+        xs.push(item(log, 1))?
+        xs.push(item(log, 2))?
+        xs.push(item(log, 3))?
         xs.swap(0, 2)
         assert(xs[0].id == 3 and xs[2].id == 1)
         xs.swap(1, 1)
@@ -507,7 +530,7 @@ fn main() {
     );
     assert_eq!(f.run(), "1\n3\n2\n4\n5\n");
     for body in [
-        "var a = List.of(1)?; a.swap(0, -1)",
+        "var a = List.from([1])?; a.swap(0, -1)",
         "var a = [1]; var s = mut a[..]; s.swap(1, 1)",
         "var a = [1]; a.swap(-1, 0)",
     ] {

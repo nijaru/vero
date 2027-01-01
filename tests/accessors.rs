@@ -257,11 +257,15 @@ fn late(mut records: List[Counter], mut maps: List[Map[int, int]], log: Arc[Mute
 }
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => trap()
-    var records = List.[Counter].of(Counter.new(), Counter.new())?
+    var records = List.[Counter].new()
+    records.push(Counter.new())?
+    records.push(Counter.new())?
     var count = 0
     let Err(7) = update(mut records, mut count, log) else { assert(false); return }
     assert(count == 1)
-    var maps = List.[Map[int, int]].of(Map.[int, int].new(), Map.[int, int].new())?
+    var maps = List.[Map[int, int]].new()
+    maps.push(Map.[int, int].new())?
+    maps.push(Map.[int, int].new())?
     late(mut records, mut maps, log)
     with n = records[0].read_value() { assert(n == 23456) }
     with n = records[1].read_value() { assert(n == 1445) }
@@ -710,7 +714,8 @@ fn read_accessor_through_a_pattern_keeps_the_original_list_borrowed() {
 pub fn make() -> Item ! AllocationError { return .Saved(Shared.new(text("abc")?)?) }"#;
     let caller = r#"import .storage.{Item, make}
 fn main() {
-    var items = List.of(make()?)?
+    var items = List.[Item].new()
+    items.push(make()?)?
     let .Saved(owner) = items[0] else { trap() }
     var saved: Str = ""
     with s = owner.inspect() {
@@ -1548,7 +1553,9 @@ fn read_len(sp: [Text], i: int) -> int {
 }
 
 fn main() {
-    var xs = List.[Text].of(text("alpha")?, text("beta")?)?
+    var xs = List.[Text].new()
+    xs.push(text("alpha")?)?
+    xs.push(text("beta")?)?
     let sp = xs[..]
     assert(read_len(sp, 0) == 5)
     assert(read_len(sp, 1) == 4)
@@ -1578,7 +1585,9 @@ fn main() {
     }
     assert(xs[0].str() == "alpha")
 
-    let units = List.[Unit].of(Unit {}, Unit {})?
+    var units = List.[Unit].new()
+    units.push(Unit {})?
+    units.push(Unit {})?
     let usp = units[..]
     var hits = 0
     if let _u = usp.inspect(1) { hits += 1 }

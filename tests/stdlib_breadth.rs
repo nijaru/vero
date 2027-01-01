@@ -716,7 +716,10 @@ fn main() {
     assert(covered == 5)
     for _ in xs.windows(int.max) { assert(false) }
     for _ in xs[..0].chunks(1) { assert(false) }
-    let words = List.of(text("one")?, text("two")?, text("three")?)?
+    var words = List.[Text].new()
+    words.push(text("one")?)?
+    words.push(text("two")?)?
+    words.push(text("three")?)?
     assert(count(words[..]) == 3)
     for group in words[..].windows(2) { assert(group[0].str() == "one"); break }
 }
@@ -725,7 +728,7 @@ fn main() {
     run(&dir);
     for method in ["chunks", "windows"] {
         let src = format!(
-            "fn main() {{\n var xs = List.of(1, 2)?\n let groups = xs[..].{method}(1)\n xs.clear()\n for x in take groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
+            "fn main() {{\n var xs = List.from([1, 2])?\n let groups = xs[..].{method}(1)\n xs.clear()\n for x in take groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
         );
         let rejection = vero(&project(&src), "check");
         assert!(!rejection.status.success());

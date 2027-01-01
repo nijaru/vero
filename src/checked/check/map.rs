@@ -158,9 +158,7 @@ impl Checker<'_> {
             f.params[0]
                 .writeback_from
                 .push(DependencySource::inherited(2, vec![]));
-            if op == Insert {
-                self.checked.builtins.map_insert = id;
-            } else if op == InsertRecover {
+            if op == InsertRecover {
                 f.from_sources.push(DependencySource::inherited(2, vec![]));
             }
         }
@@ -359,17 +357,6 @@ impl Checker<'_> {
             ),
         )
         .at(span))
-    }
-
-    pub(in crate::checked) fn check_map_arguments(
-        &self,
-        key: &Type,
-        value: &Type,
-        generics: &GenericParams,
-        span: Span,
-    ) -> Result<()> {
-        self.check_map_storage(key, value, generics, span)?;
-        self.check_map_key_traits(key, generics, span)
     }
 
     pub(super) fn check_map_key_traits(

@@ -220,7 +220,9 @@ impl Slot {
 pub struct Index { counts: Map[int, int] }
 impl Index {
     pub fn new() -> Index ! AllocationError {
-        return Index { counts: Map.of((0, 1))? }
+        var counts = Map.[int, int].new()
+        counts.insert(0, 1)?
+        return Index { counts: take counts }
     }
     pub accessor entry(mut self, key: int) -> mut int {
         if let mut v = self.counts.entry(key) {
@@ -335,7 +337,8 @@ fn exercise() -> ! AllocationError {
     trace = 0
     caught = false
     let hit = Key { code: 1, stamp: 999 }
-    var seen = Set.of(Key { code: 1, stamp: 1 })?
+    var seen = Set.[Key].new()
+    assert(seen.insert(Key { code: 1, stamp: 1 })?)
     assert(not seen.insert(Key { code: 1, stamp: 999 })?)
     let Some(stored) = seen.remove(hit) else { assert(false); return }
     assert(stored.stamp == 999)
@@ -613,7 +616,10 @@ fn main() {
     let west = resolve(routes, "west") ?? return
     assert(resolve(routes, "east") == None and routes.len() == 1)
     assert(not routes.is_empty())
-    assert(same(routes, Map.of((text("west")?, west))?))
+    var expected = Map.[Text, Str].new()
+    expected.insert(text("west")?, west)?
+    assert(same(routes, expected))
+    drop(take expected)
     drop(take routes)
     print(old, current, west)?
     config = text("")?
@@ -860,8 +866,8 @@ fn checker_rejects_map_loan_and_storage_violations() {
         assert!(hint.contains(operation), "{error}");
     }
     reject(
-        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    return Map.of((1, config.str())) catch _ => trap()\n}",
-        "Map.of",
+        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    var map = Map.[int, Str].new()\n    map.insert(1, config.str()) catch _ => trap()\n    return take map\n}",
+        "take map",
         "returned view would escape",
     );
     reject(

@@ -91,7 +91,7 @@ fn nested_range_reads_preserve_only_the_declared_backing() {
 fn main() {
     let owner = text("kept")?
     var words = [owner.str()]
-    let rows = List.of(words[..], words[..])?
+    let rows = List.from([words[..], words[..]])?
     let copy = read(rows)
     drop(take rows)
     words = ["new"]

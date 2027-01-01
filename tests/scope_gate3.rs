@@ -872,7 +872,7 @@ pub fn transfer[T: Send + Storable](take item: T, cancel: bool) -> T ! (SpawnErr
         r#"
 import .jobs.transfer
 fn main() {
-    let Err((.Refused, pending)) = transfer(List.of(7)?, true) else { assert(false); return }
+    let Err((.Refused, pending)) = transfer(List.from([7])?, true) else { assert(false); return }
     let Ok(done) = transfer(take pending, false) else { assert(false); return }
     assert(done[0] == 7)
     let Err((.Refused, (left, right))) = transfer((take done, text("right")?), true) else {
@@ -906,7 +906,7 @@ fn spawn_input_keeps_writebacks_from_every_ordinary_capture() {
         dir.path(),
         &source.replace(
             "0, |x| { v = backing[..]",
-            "List.of(1) catch _ => trap(), |x| { v = x[..]",
+            "List.from([1]) catch _ => trap(), |x| { v = x[..]",
         ),
         "v = x[..]",
         &["view dependency"],
@@ -921,7 +921,7 @@ fn named_task_captures_keep_unlisted_places_borrowed() {
     let empty: Array[int, 0] = []
     var v = empty[..]
     var backing = [1, 2]
-    let item = List.of(1) catch _ => trap()
+    let item = List.from([1]) catch _ => trap()
     scope s {
         s.spawn(take(item) || { assert(item.len() == 1); v = backing[..] })?;
     }
@@ -968,7 +968,7 @@ fn spawn_checks_input_and_preserves_other_admissions() {
         reject_source(
             dir.path(),
             &format!(
-                "fn bad() {{\n let item = List.of(1) catch _ => trap()\n scope s {{\n  {body} catch _ => return;\n }}\n}}"
+                "fn bad() {{\n let item = List.from([1]) catch _ => trap()\n scope s {{\n  {body} catch _ => return;\n }}\n}}"
             ),
             body,
             &[message],

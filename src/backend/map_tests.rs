@@ -107,11 +107,29 @@ fn observe(id: int) { assert(id > 0) }
 impl Drop for Item { fn drop(mut self) { observe(self.id) } }
 fn item(id: int) -> Item { return Item { id } }
 fn later() -> int { trap() }
+fn build_list() -> List[Item] ! AllocationError {
+    var items = List.[Item].new()
+    for id in 11..16 { items.push(item(id))? }
+    items.push(item(later()))?
+    return take items
+}
+fn build_map() -> Map[int, Item] ! AllocationError {
+    var items = Map.[int, Item].new()
+    items.insert(1, item(21))?
+    items.insert(2, item(later()))?
+    return take items
+}
+fn build_set() -> Set[int] ! AllocationError {
+    var items = Set.[int].new()
+    let _ = items.insert(1)?
+    let _ = items.insert(later())?
+    return take items
+}
 fn main() {
-    let Err(.Refused) = List.of(item(11), item(12), item(13), item(14), item(15), item(later())) else { trap() }
+    let Err(.Refused) = build_list() else { trap() }
     print(20)?
-    let Err(.Refused) = Map.of((1, item(21)), (2, item(later()))) else { trap() }
-    let Err(.Refused) = Set.of(1, later()) else { trap() }
+    let Err(.Refused) = build_map() else { trap() }
+    let Err(.Refused) = build_set() else { trap() }
     let input = [31, 32]
     let Err(.Refused) = List.from(input) else { trap() }
     let copy = List.from(input)?
@@ -120,6 +138,12 @@ fn main() {
     let Err(.Refused) = List.filled(8, 42) else { trap() }
 }
 "#;
+    // Refuse the first push: item 11 drops before the caller prints 20,
+    // and no later item is acquired.
+    assert_eq!(
+        allocation_ledger(source, &[1, 2, 3, 4, 6, 7]),
+        [11, 20, 21, 5]
+    );
     // Refuse list growth after four items, then each initial allocation.
     assert_eq!(
         allocation_ledger(source, &[2, 3, 4, 5, 7, 8]),
@@ -172,10 +196,11 @@ fn refused_label_growth_leaves_the_original_patch_target_ready_for_retry() {
     let source = decoder.to_owned()
         + r#"
 fn main() -> ! PatchError {
-    var config = BoardConfig {
-        title: Some(text("Sprint board") catch e => fail .Storage(e)),
-        labels: Some(List.of(text("triage") catch e => fail .Storage(e), text("planned") catch e => fail .Storage(e)) catch e => fail .Storage(e)),
-    }
+    let title = text("Sprint board") catch e => fail .Storage(e)
+    var labels = List.[Text].new()
+    labels.push(text("triage") catch e => fail .Storage(e)) catch e => fail .Storage(e)
+    labels.push(text("planned") catch e => fail .Storage(e)) catch e => fail .Storage(e)
+    var config = BoardConfig { title: Some(take title), labels: Some(take labels) }
     let input = "{\"labels\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}"
     let Err(.Storage(.Refused)) = update(mut config, input) else { assert(false); return }
     expect_original(config)
@@ -196,10 +221,9 @@ fn inventory_wire_retries_buffer_row_and_sort_refusal() {
 import .wire.{WireError, encode, decode}
 import .entries.Entry
 fn main() -> ! WireError {
-    let rows = List.of(
-        Entry { name: text("z") catch e => fail .Allocation(e), size: 2 },
-        Entry { name: text("a") catch e => fail .Allocation(e), size: 1 },
-    ) catch e => fail .Allocation(e)
+    var rows = List.[Entry].new()
+    rows.push(Entry { name: text("z") catch e => fail .Allocation(e), size: 2 }) catch e => fail .Allocation(e)
+    rows.push(Entry { name: text("a") catch e => fail .Allocation(e), size: 1 }) catch e => fail .Allocation(e)
     let Err(.Allocation(.Refused)) = encode(rows) else { assert(false); return }
     let bytes = encode(rows)?
     for _ in 0..3 {
@@ -322,8 +346,10 @@ fn main() {
     assert(items.is_empty() and pending.marker.get(0) == Some(2))
     assert(items.insert(take pending)?)
     assert(not items.insert(key(2))?)
-    let a = Set.of(1, 2, 3, 4)?
-    let b = Set.of(5)?
+    var a = Set.[int].new()
+    for n in 1..5 { assert(a.insert(n)?) }
+    var b = Set.[int].new()
+    assert(b.insert(5)?)
     let Err(.Refused) = a.union(b) else { assert(false); return }
     assert(a.len() == 4 and b.contains(5))
     assert(a.union(b)?.len() == 5)
@@ -530,13 +556,13 @@ fn add(mut rows: List[List[int]], take row: List[int]) -> ! (AllocationError, Li
 fn main() {
     var groups = Map.[Text, List[List[int]]].new()
     var rows = List.[List[int]].with_capacity(1)?  # 1
-    rows.push(List.of(10)?) catch _ => assert(false)  # 2
+    rows.push(List.from([10])?) catch _ => assert(false)  # 2
     let Err((.Refused, key, pending)) = groups.insert_recover(text("north")?, take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
     groups.insert(take key, take pending)?  # 4
 
     if let mut batch = groups.entry("north") {
-        let Err((.Refused, row)) = add(mut batch, List.of(20)?) else { assert(false); return }  # 5, 6
+        let Err((.Refused, row)) = add(mut batch, List.from([20])?) else { assert(false); return }  # 5, 6
         assert(batch.len() == 1 and batch[0][0] == 10 and row[0] == 20)
         add(mut batch, take row) catch _ => { assert(false) }  # 7
     } else { assert(false) }

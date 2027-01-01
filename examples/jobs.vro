@@ -4,12 +4,11 @@ enum Job {
 }
 
 fn main() {
-    let jobs = List.of(
-        Job.Run { name: text("build")? },
-        .Run { name: text("test")? },
-        .Stop,
-        .Run { name: text("deploy")? },
-    )?
+    var jobs = List.[Job].new()
+    jobs.push(.Run { name: text("build")? })?
+    jobs.push(.Run { name: text("test")? })?
+    jobs.push(.Stop)?
+    jobs.push(.Run { name: text("deploy")? })?
     for job in take jobs {
         match take job {
             .Run { name } => print(name.str())?,

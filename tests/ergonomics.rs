@@ -44,7 +44,7 @@ fn failure(out: Output, diagnostic: &str) {
 }
 
 #[test]
-fn generic_record_variants_infer_collection_items_and_move_selected_fields() {
+fn generic_record_variants_infer_payloads_and_move_selected_fields() {
     let dir = fixture();
     let root = dir.path();
     fs::create_dir_all(root.join("src/model")).unwrap();
@@ -79,19 +79,18 @@ impl Drop for Item {
 fn item(log: Arc[Mutex[TextBuilder]], id: int) -> Item { return Item { id, log: log.share() } }
 fn stop() -> Item ! int { fail 7 }
 fn interrupted(log: Arc[Mutex[TextBuilder]]) -> void ! int {
-    let entries = List.of(
-        Entry.Pair { first: item(log, 4), second: item(log, 5) },
-        .Pair { second: item(log, 6), first: stop()? },
-        .Single(item(log, 8)),
-    ) catch _ => fail 99
+    var entries = List.[Entry[Item]].new()
+    entries.push(.Pair { first: item(log, 4), second: item(log, 5) }) catch _ => fail 99
+    entries.push(.Pair { second: item(log, 6), first: stop()? }) catch _ => fail 99
+    entries.push(.Single(item(log, 8))) catch _ => fail 99
 }
 fn main() {
     let log = Arc.new(Mutex.new(TextBuilder.new()) catch _ => trap()) catch _ => { assert(false); return }
     {
-        let entries = List.of(
-            Entry.Pair { second: item(log, 2), first: item(log, 1) },
-            .Single(item(log, 3)),
-        )?
+        var entries = List.[Entry[Item]].new()
+        let pair = Entry.Pair { second: item(log, 2), first: item(log, 1) }
+        entries.push(take pair)?
+        entries.push(.Single(item(log, 3)))?
         for entry in take entries {
             match take entry {
                 .Pair { first, .. } => assert(first.id == 1),

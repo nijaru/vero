@@ -153,11 +153,10 @@ Wrapping a view in an option, result, or tuple does not make it
 `Storable`. The [collection rule](#independent-storage) preserves
 the dependency rather than turning a borrow into independent storage.
 
-`List.of`, `Bytes.of`, `Map.of` and `Set.of` evaluate and insert each
-argument before evaluating the next. On refusal they destroy the rejected
-input and partial collection and return `AllocationError` without evaluating
-later arguments. An exit from an argument still targets its enclosing
-function or traversal. See [constructor contracts](../stdlib/collections.md#list-and-map-constructors).
+Use [bulk conversion](../stdlib/collections.md#building-collections) for
+prepared data. When later work depends on successful insertion, use
+separate statements with `?` or `catch`. The partial collection is an
+ordinary local: a handler in its scope can still use it.
 
 ## Scoped `Arena`
 

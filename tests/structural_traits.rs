@@ -46,10 +46,11 @@ fn main() {
     var left = mut a[..]
     var right = mut b[..]
     ordered(left, right)
-    ordered(List.of(1, 2)?, List.of(1, 2, 0)?)
-    let by_row = Map.of((List.of(1, 2)?, 42))?
-    assert(by_row.get(List.of(1, 2)?) == Some(42))
-    assert(by_row.get(List.of(1, 3)?) == None)
+    ordered(List.from([1, 2])?, List.from([1, 2, 0])?)
+    var by_row = Map.[List[int], int].new()
+    by_row.insert(List.from([1, 2])?, 42)?
+    assert(by_row.get(List.from([1, 2])?) == Some(42))
+    assert(by_row.get(List.from([1, 3])?) == None)
     ordered((1, 2), (1, 3))
     let empty: int? = None
     ordered(empty, Some(9))
@@ -57,32 +58,50 @@ fn main() {
     let err: Result[int, int] = Err(1)
     ordered(ok, err)
     ordered(Box.new(1)?, Box.new(2)?)
-    var rows = List.of([2, 1], [1, 3], [1, 2])?
+    var rows = List.from([[2, 1], [1, 3], [1, 2]])?
     rows.sort()?
     assert(rows[0] == [1, 2] and rows[2] == [2, 1])
-    var nested = [List.of(2)?, List.of(1, 9)?, List.[int].new()]
+    var nested = [List.from([2])?, List.from([1, 9])?, List.[int].new()]
     nested.sort()?
-    assert(nested[0].is_empty() and nested[1] == List.of(1, 9)?)
+    assert(nested[0].is_empty() and nested[1] == List.from([1, 9])?)
     let nan = 0.0 / 0.0
     assert([1.0, nan].partial_cmp([1.0, 2.0]) == None)
     assert([1.0, nan] < [2.0, 0.0])
     let source = text("first")?
-    let left_map = Map.of((1, source.str()), (2, "second"))?
-    var right_map = Map.of((2, "second"), (1, "first"))?
+    var left_map = Map.[int, Str].new()
+    left_map.insert(1, source.str())?
+    left_map.insert(2, "second")?
+    var right_map = Map.[int, Str].new()
+    right_map.insert(2, "second")?
+    right_map.insert(1, "first")?
     assert(left_map == right_map)
     right_map.insert(1, "changed")?
     assert(left_map != right_map)
     right_map.remove(1)
     right_map.insert(3, "first")?
     assert(left_map != right_map)
-    let m = Map.of((1, text("a")?), (2, text("b")?))?
-    assert(m == Map.of((2, text("b")?), (1, text("a")?))?)
-    assert(m != Map.of((2, text("c")?), (1, text("a")?))?)
-    assert(Set.of(1, 2)? == Set.of(2, 1)?)
+    var m = Map.[int, Text].new()
+    m.insert(1, text("a")?)?
+    m.insert(2, text("b")?)?
+    var reversed = Map.[int, Text].new()
+    reversed.insert(2, text("b")?)?
+    reversed.insert(1, text("a")?)?
+    assert(m == reversed)
+    reversed.insert(2, text("c")?)?
+    assert(m != reversed)
+    var ascending = Set.[int].new()
+    assert(ascending.insert(1)? and ascending.insert(2)?)
+    var descending = Set.[int].new()
+    assert(descending.insert(2)? and descending.insert(1)?)
+    assert(ascending == descending)
     var sink = TextBuilder.new()
     42.debug(mut sink) catch _ => { assert(false) }
-    Map.of((1, text("café\n")?))?.debug(mut sink) catch _ => { assert(false) }
-    Set.of(9)?.debug(mut sink) catch _ => { assert(false) }
+    var labels = Map.[int, Text].new()
+    labels.insert(1, text("café\n")?)?
+    labels.debug(mut sink) catch _ => { assert(false) }
+    var ids = Set.[int].new()
+    assert(ids.insert(9)?)
+    ids.debug(mut sink) catch _ => { assert(false) }
     assert(sink.str() == "42{1: \"café\\n\"}{9}")
 }
 "#,
@@ -158,7 +177,8 @@ impl TryClone for Refusing {
     }
 }
 fn main() {
-    let tokens = List.of(Token { value: 99 })?
+    var tokens = List.[Token].new()
+    tokens.push(Token { value: 99 })?
     let duplicate = copy_items(tokens)?
     assert(duplicate[0].value == 99)
     let x: int = 42.try_clone()?
@@ -168,25 +188,31 @@ fn main() {
     storage.debug(mut sink)?
     assert(sink.str() == "Storage(Refused)")
     let drops = Arc.new(Atomic.new(0))?
-    let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })?
+    var items = List.[Refusing].new()
+    items.push(Refusing { id: 1, drops: drops.share() })?
+    items.push(Refusing { id: 2, drops: drops.share() })?
     let Err(.Item(.Refused)) = items.try_clone() else { assert(false); return }
     assert(items.len() == 2 and items[0].id == 1)
     with n = drops.inspect() { assert(n.load() == 1) }
     drop(take items)
     with n = drops.inspect() { assert(n.load() == 3) }
-    let bytes = Bytes.of(1u8, 2u8)?
+    let bytes = List.from([1u8, 2u8])?
     var other = bytes.try_clone()?
     other.push(3)?
     assert(bytes.len() == 2 and other.len() == 3)
-    let words = List.of(text("yes")?, text("no")?)?
+    var words = List.[Text].new()
+    words.push(text("yes")?)?
+    words.push(text("no")?)?
     let explicit = Explicit { code: 81 }
     let Err(81) = copy(explicit) else { trap() }
-    let rejected = List.of(take explicit)?
+    var rejected = List.[Explicit].new()
+    rejected.push(take explicit)?
     let Err(.Item(81)) = snapshot(rejected) else { trap() }
     let nested = Box.new(take rejected)?
     let Err(.Item(.Item(81))) = copy(nested) else { trap() }
     with rows = nested.inspect() { assert(rows[0].code == 81) }
-    let rows = List.of(Row { label: text("row")? })?
+    var rows = List.[Row].new()
+    rows.push(Row { label: text("row")? })?
     let duplicate_rows = copy_rows(rows)?
     assert(duplicate_rows[0].label.str() == "row")
     var owners = words.try_clone()?
