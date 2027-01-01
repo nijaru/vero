@@ -171,7 +171,60 @@ pub(super) enum Use {
     Publication,
 }
 
-impl Contracts<'_> {
+impl<'p> Contracts<'p> {
+    // Direct calls know the trait arguments. A projected operation records
+    // only the trait slot, so never pick between possible implementations.
+    pub(super) fn method_override(
+        &self,
+        receiver: &Type,
+        tr: TraitId,
+        slot: usize,
+        args: Option<&[Type]>,
+    ) -> Option<&'p CheckedFunction> {
+        if matches!(
+            receiver,
+            Type::Param(_) | Type::Opaque(..) | Type::AssocProj { .. } | Type::Dyn(_)
+        ) {
+            return None;
+        }
+        let trait_def = &self.program.traits[tr.0];
+        let imp = if args.is_some() || trait_def.generics.params.is_empty() {
+            let (id, _) = types::find_matching_impl(
+                self.program,
+                self.generics,
+                tr,
+                receiver,
+                args.unwrap_or_default(),
+            )?;
+            &self.program.impls[id.0]
+        } else {
+            // Without trait arguments only a unique nominal implementation
+            // can refine the slot. Count inherited defaults as candidates.
+            if !matches!(receiver, Type::Struct(..) | Type::Enum(..)) {
+                return None;
+            }
+            let mut candidates = self
+                .program
+                .impls_for_trait(tr)
+                .iter()
+                .map(|id| &self.program.impls[id.0])
+                .filter(|imp| match (&imp.target_ty, receiver) {
+                    (Type::Struct(a, _), Type::Struct(b, _)) => a == b,
+                    (Type::Enum(a, _), Type::Enum(b, _)) => a == b,
+                    (Type::Param(_), _) => true,
+                    _ => false,
+                });
+            let first = candidates.next()?;
+            if candidates.next().is_some() {
+                return None;
+            }
+            first
+        };
+        let name = &trait_def.methods[slot].name;
+        let (_, id) = imp.methods.iter().find(|(n, _)| n == name)?;
+        Some(&self.program.functions[id.0])
+    }
+
     pub(super) fn substitute<'a>(
         &self,
         args: &'a [CheckedArgument],
@@ -195,7 +248,13 @@ impl Contracts<'_> {
         // A checked, concrete interface can eliminate unused alternatives.
         let implementation = src
             .resolved
-            .and_then(|op| implementation(self.program, &arg.value.ty, op))
+            .and_then(|op| match op {
+                LendingOperation::Function(id) => Some(&self.program.functions[id.0]),
+                LendingOperation::Invocation => None,
+                LendingOperation::Method(tr, slot) => {
+                    self.method_override(&arg.value.ty, tr, slot, None)
+                }
+            })
             .filter(|fun| fun.from_sources.iter().all(|s| s.bindings.is_empty()));
         let selects = |input: &&DependencySource| {
             let path = key(op, &input.component);
@@ -250,38 +309,6 @@ impl Contracts<'_> {
     }
 }
 
-// Specialize only the operation's checked interface. A generic argument
-// may now have a unique concrete implementation of the resolved trait slot.
-fn implementation<'a>(
-    program: &'a CheckedProgram,
-    ty: &Type,
-    operation: LendingOperation,
-) -> Option<&'a CheckedFunction> {
-    let id = match operation {
-        LendingOperation::Function(id) => id,
-        LendingOperation::Invocation => return None,
-        LendingOperation::Method(tr, slot) => {
-            let Type::Struct(owner, _) = ty else {
-                return None;
-            };
-            let name = &program.traits[tr.0].methods[slot].name;
-            // Count candidates before looking up the method. An impl using
-            // the trait default must also prevent an ambiguous refinement.
-            let mut matches = program
-                .impls_for_trait(tr)
-                .iter()
-                .map(|id| &program.impls[id.0])
-                .filter(|imp| matches!(imp.target_ty, Type::Struct(id, _) if id == *owner));
-            let first = matches.next()?;
-            if matches.next().is_some() {
-                return None;
-            }
-            first.methods.iter().find(|(n, _)| n == name)?.1
-        }
-    };
-    Some(&program.functions[id.0])
-}
-
 // A result forwarded from an input is conditional on the receiver's
 // operation actually selecting that input. Keep that proof on the loan.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -305,10 +332,10 @@ impl Application {
     }
 }
 
-pub(super) fn call_bounds<'b>(
+pub(super) fn input_bounds<'b>(
     program: &'b CheckedProgram,
     target: &'b CallTarget,
-    input: Option<usize>,
+    input: usize,
 ) -> &'b [LendingBound] {
     let contract = match target {
         CallTarget::Function(id, _) => &program.functions[id.0].lending,
@@ -325,7 +352,7 @@ pub(super) fn call_bounds<'b>(
         CallTarget::Callable { signature, .. } => &signature.effects.lending,
         _ => return &[],
     };
-    contract.bounds(input)
+    contract.bounds(Some(input))
 }
 
 impl Analyzer<'_> {

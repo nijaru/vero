@@ -386,7 +386,12 @@ from the source being inspected.
 Both `vero inspect --public` and `vero inspect --api` preserve public
 `lends(...)` requirements and guarantees, including trait and implementation
 methods, operation projections, formal substitutions and `<=` growth.
-Changing one can invalidate callers even when the value types stay the same.
+An implementation shows method signatures that refine the trait's
+result sources or declare lending contracts. In JSON these appear as
+`signature` and `from_sources` on the corresponding `method_effects`
+entries. Without a refinement, read the result sources from the trait.
+Changing a guarantee can invalidate callers even when the value types
+stay the same.
 
 `vero inspect --public` renders only the public interface as readable
 text. A `[may suspend]` annotation marks a call that may suspend, even

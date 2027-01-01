@@ -586,6 +586,64 @@ fn pick[Q: Feed, F: Mapper](mut q: Q, mut f: F) -> Str from f.call(value x from 
 }
 
 #[test]
+fn result_refinement_uses_the_selected_trait_arguments() {
+    let source = r#"pub trait Pick[T] {
+    fn pick(self, a: Str, b: Str) -> Str from (value a, value b) { return b }
+}
+pub struct Split {}
+impl Pick[int] for Split {
+    fn pick(self, first: Str, second: Str) -> Str from value first { return first }
+}
+impl Pick[u8] for Split {
+    fn pick(self, first: Str, second: Str) -> Str from value second { return second }
+}
+impl Pick[bool] for Split {}
+fn choose(s: Split, a: Str, b: Str) -> Str from value a {
+    return Pick.[int].pick(s, a, b)
+}
+fn main() { assert(choose(Split {}, "1", "2") == "1") }"#;
+    success(invoke(source, &["run"]));
+    let second = source.replace("Pick.[int]", "Pick.[u8]");
+    reject(&second, "V1005");
+    check(&second.replace("-> Str from value a {", "-> Str from value b {"));
+    // A default body returning b still promises only the trait's maximum.
+    let default = source.replace("Pick.[int]", "Pick.[bool]");
+    reject(&default, "V1005");
+    reject(
+        &default.replace("-> Str from value a {", "-> Str from value b {"),
+        "V1005",
+    );
+}
+
+#[test]
+fn projected_and_direct_calls_select_the_same_enum_method() {
+    let source = r#"trait Pick {
+    fn pick(self, take a: Str, take b: Str) -> Str from (value a, value b)
+}
+enum Side { First }
+impl Pick for Side {
+    fn pick(self, take left: Str, take right: Str) -> Str from value left { return left }
+}
+fn apply[T: Pick](s: T, a: Str, b: Str) -> Str from s.pick(value a from value a, value b from value b) {
+    return s.pick(a, b)
+}
+fn choose(s: Side, a: Str, b: Str) -> Str from value a {
+    return apply(s, a, b)
+}
+fn main() { assert(choose(Side.First, "1", "2") == "1") }"#;
+    for caller in [
+        source.to_owned(),
+        source.replace("apply(s, a, b)", "s.pick(a, b)"),
+    ] {
+        check(&caller);
+        reject(
+            &caller.replace("from value left {", "from (value left, value right) {"),
+            "V1005",
+        );
+    }
+}
+
+#[test]
 fn result_substitutions_require_the_declared_receiver_and_slot() {
     let source = r#"trait Pick {
     fn call(mut self, take x: Str, take y: Str) -> Str from (value x, value y)
@@ -1008,6 +1066,11 @@ fn main() {{}}"#
             .any(|l| l.contains("fn use_it") && l.contains("lends(next.Some.Err from value q)")),
         "{public}"
     );
+    assert!(
+        public.contains("impl Use for User {")
+            && public.contains("lends(next.Some.Err from value r)"),
+        "{public}"
+    );
     let impls = |s: &str| {
         let api = success(invoke(s, &["inspect", "--api"]));
         serde_json::from_str::<serde_json::Value>(&api).unwrap()["impls"].to_string()
@@ -1019,6 +1082,21 @@ fn main() {{}}"#
         "{api}"
     );
     assert_ne!(api, impls(&source.replace(guarantee, "")));
+
+    let lookup = source.replace(
+        "fn main() {}",
+        r#"fn lookup(m: User, r: Str, k: Str) -> Str from value r {
+    var q = m.make(r, k)
+    let Some(Err(saved)) = q.next() else { trap() }
+    return saved
+}
+fn main() { assert(lookup(User {}, "a", "b") == "a") }"#,
+    );
+    success(invoke(&lookup, &["run"]));
+    reject(&lookup.replace(guarantee, ""), "V1005");
+    for abstract_receiver in ["[T: Use](m: T", "(m: dyn Use"] {
+        reject(&lookup.replace("(m: User", abstract_receiver), "V1005");
+    }
     let swapped = source.replace(
         "fn make(self, r: Str, k: Str) -> Words from (value r, value k)\n        lends",
         "fn make(self, k: Str, r: Str) -> Words from (value k, value r)\n        lends",

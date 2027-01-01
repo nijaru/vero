@@ -3547,6 +3547,88 @@ fn main() {
 }
 
 #[test]
+fn concrete_method_result_is_a_public_dependency() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname='dispatch'\nentry='src'\n",
+    );
+    let api = r#"pub trait Mapper {
+    fn call(mut self, take x: view [u8]) -> view [u8] from (self, value x)
+}
+pub view struct Label { data: view [u8] }
+pub fn label(data: [u8]) -> Label from data lends(call from data) {
+    return Label { data }
+}
+impl Mapper for Label {
+    fn call(mut self, take row: view [u8]) -> view [u8] from self { return self.data }
+}
+pub fn apply[F: Mapper](mut f: F, take row: view [u8]) -> view [u8] from f.call(value x from value row) {
+    return f.call(take row)
+}
+"#;
+    let main = r#"import .api.{Mapper, label, apply}
+fn main() {
+    var tags = [9u8]
+    var f = label(tags)
+    var scratch = [3u8]
+    let row = scratch[..]
+    let saved = f.call(take row)
+    scratch[0] = 5
+    assert(saved[0] == 9)
+}
+"#;
+    let dep = "src/api/lib.vro";
+    let entry = "src/main.vro";
+    put(root, dep, api);
+    let inspect = |flag| success(vero(root, "inspect", &[flag, "src/api"]));
+    let interface = || serde_json::from_str::<Value>(&inspect("--api")).unwrap()["impls"].clone();
+    let narrow = interface();
+    let signature = "fn call(mut self: Label, take row: view [u8]) -> view [u8] from self";
+    assert!(inspect("--public").contains(signature));
+    let method = &narrow[0]["method_effects"][0];
+    assert_eq!(method["signature"], signature);
+    assert_eq!(method["from_sources"][0]["param"], 0);
+    let conflict = || {
+        let cached = vero(root, "check", &[]);
+        let fresh = vero(root, "check", &["--no-cache"]);
+        assert!(!cached.status.success() && !fresh.status.success());
+        assert_eq!(cached.stderr, fresh.stderr);
+        assert!(String::from_utf8_lossy(&cached.stderr).contains("V1004"));
+    };
+    for call in [
+        "f.call(take row)",
+        "Mapper.call(mut f, take row)",
+        "apply(mut f, take row)",
+    ] {
+        let caller = main.replace("f.call(take row)", call);
+        put(root, entry, &caller);
+        success(vero(root, "check", &[]));
+        put(
+            root,
+            dep,
+            &api.replace("from self {", "from (self, value row) {"),
+        );
+        conflict();
+        assert_ne!(interface(), narrow);
+        put(root, dep, api);
+        success(vero(root, "check", &[]));
+        put(root, entry, &caller.replace("scratch[0]", "tags[0]"));
+        conflict();
+    }
+    // Preserving the receiver's publication doesn't reveal the hidden method.
+    put(root, entry, main);
+    put(
+        root,
+        dep,
+        &api.replace("-> Label from data", "-> opaque Mapper from data"),
+    );
+    conflict();
+}
+
+#[test]
 fn imported_result_components_keep_separate_backings() {
     let helper = r#"pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { return (a, b) }
 pub fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {

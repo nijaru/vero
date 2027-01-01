@@ -260,29 +260,57 @@ impl Contracts<'_> {
         }
     }
 
-    fn arg_backs(&self, target: &CallTarget, arg: &CheckedArgument) -> bool {
-        match target {
-            CallTarget::Callable { signature, .. } => signature
-                .effects
-                .from
-                .iter()
-                .any(|s| s.references(arg.parameter)),
-            CallTarget::Erase(_) => arg.parameter == 0,
-            CallTarget::Function(id, _) => self.program.functions[id.0]
-                .from_sources
-                .iter()
-                .any(|s| s.references(arg.parameter)),
+    // Keep the dispatch slot (and its input permissions) intact. Only a
+    // statically selected implementation can refine what the result borrows.
+    fn result_contract<'a>(
+        &'a self,
+        target: &'a CallTarget,
+    ) -> (&'a [DependencySource], &'a [LendingBound]) {
+        let declared = |id: TraitId, slot: usize| {
+            let method = &self.program.traits[id.0].methods[slot];
+            (method.from_sources.as_slice(), method.lending.bounds(None))
+        };
+        let f = match target {
+            CallTarget::Function(id, _) => &self.program.functions[id.0],
+            CallTarget::Callable { signature, .. } => {
+                return (
+                    &signature.effects.from,
+                    signature.effects.lending.bounds(None),
+                );
+            }
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,
+                receiver_ty,
+                trait_args,
                 ..
+            } => {
+                let Some(f) =
+                    self.method_override(receiver_ty, *trait_id, *method_index, Some(trait_args))
+                else {
+                    return declared(*trait_id, *method_index);
+                };
+                f
             }
-            | CallTarget::DynMethod {
+            CallTarget::DynMethod {
                 trait_id,
                 method_index,
                 ..
-            } => self.program.traits[trait_id.0].methods[*method_index]
-                .from_sources
+            } => return declared(*trait_id, *method_index),
+            CallTarget::Builtin(_) | CallTarget::Erase(_) => return (&[], &[]),
+        };
+        (&f.from_sources, f.lending.bounds(None))
+    }
+
+    fn arg_backs(&self, target: &CallTarget, arg: &CheckedArgument) -> bool {
+        match target {
+            CallTarget::Erase(_) => arg.parameter == 0,
+            CallTarget::Callable { .. }
+            | CallTarget::Function(..)
+            | CallTarget::TraitMethod { .. }
+            | CallTarget::DynMethod { .. } => self
+                .result_contract(target)
+                .0
                 .iter()
                 .any(|s| s.references(arg.parameter)),
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
@@ -325,12 +353,11 @@ impl Contracts<'_> {
         target: &CallTarget,
         args: &[CheckedArgument],
         result: &Type,
+        sources: &[DependencySource],
         deps: &mut Vec<Transfer>,
     ) {
         let mut expanded;
-        let sources: &[DependencySource] = match target {
-            CallTarget::Callable { signature, .. } => &signature.effects.from,
-            CallTarget::Function(id, _) => &self.program.functions[id.0].from_sources,
+        let sources = match target {
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,
@@ -341,17 +368,17 @@ impl Contracts<'_> {
                 method_index,
                 ..
             } => {
-                let method = &self.program.traits[trait_id.0].methods[*method_index];
                 // Substitution can reveal new alternatives inside a generic
                 // result (notably Cursor[Result[T, E]]). Resolve their lending
                 // keys separately so a publication for Ok cannot cover Err.
-                expanded = method.from_sources.clone();
+                expanded = sources.to_vec();
+                let method = &self.program.traits[trait_id.0].methods[*method_index];
                 super::super::check::lending::receiver_sources(
                     &method.params,
                     result,
                     &mut expanded,
                 );
-                &expanded
+                expanded.as_slice()
             }
             CallTarget::Builtin(_) | CallTarget::Erase(_) => {
                 for arg in args.iter().filter(|arg| self.arg_backs(target, arg)) {
@@ -359,6 +386,7 @@ impl Contracts<'_> {
                 }
                 return;
             }
+            _ => sources,
         };
         // Expand each result source once. A substitution can contribute
         // loans from several arguments to the same result component.
@@ -373,7 +401,7 @@ impl Contracts<'_> {
                     }
                     if let Some(p) = regions::call_parameter(self.program, target, 0)
                         && matches!(p.ty, Type::Dyn(_))
-                        && lending::call_bounds(self.program, target, Some(0)).is_empty()
+                        && lending::input_bounds(self.program, target, 0).is_empty()
                         && !source.operation.is_empty()
                     {
                         mode = TransferMode::Whole;
@@ -473,7 +501,7 @@ impl Contracts<'_> {
         let mut requirements = vec![];
         let projection = matches!(target, CallTarget::Function(f, _) if self.program.functions[f.0].accessor.is_some());
         for arg in args {
-            for bound in lending::call_bounds(self.program, target, Some(arg.parameter))
+            for bound in lending::input_bounds(self.program, target, arg.parameter)
                 .iter()
                 .filter(|b| !b.growth)
             {
@@ -512,7 +540,7 @@ impl Contracts<'_> {
             let mut incoming = self.writeback_transfers(args, sources);
             incoming.extend(self.publications(
                 args,
-                lending::call_bounds(self.program, target, Some(arg.parameter)),
+                lending::input_bounds(self.program, target, arg.parameter),
                 true,
             ));
             incoming
@@ -830,8 +858,8 @@ impl Contracts<'_> {
         }
         // A by-value input forwards its payload; only a mutable acquisition
         // needs the substituted result or a writeback to borrow its storage.
-        (self.arg_backs(target, arg)
-            && !loans::result_carriers(self.program, self.generics, result).is_empty())
+        (!loans::result_carriers(self.program, self.generics, result).is_empty()
+            && self.arg_backs(target, arg))
             || args.iter().any(|other| {
                 let (common, grants, _) =
                     regions::call_writebacks(self.program, target, other.parameter);
@@ -876,8 +904,9 @@ impl Contracts<'_> {
                 });
             }
         }
+        let (sources, bounds) = self.result_contract(target);
         if !carriers.is_empty() {
-            self.result_transfers(target, args, result, &mut deps);
+            self.result_transfers(target, args, result, sources, &mut deps);
         }
         if matches!(
             target,
@@ -890,11 +919,7 @@ impl Contracts<'_> {
                 .and_then(|a| self.const_int(&a.value));
             return CallResult::Split(source.slot, at);
         }
-        deps.extend(self.publications(
-            args,
-            lending::call_bounds(self.program, target, None),
-            false,
-        ));
+        deps.extend(self.publications(args, bounds, false));
         CallResult::Transfer(deps, carriers)
     }
     pub(crate) fn release(

@@ -202,14 +202,24 @@ pub fn render(
                     .or_else(|| entry["name"].as_str())
                     .unwrap()
                     .to_owned();
-                if entry["kind"] == "trait"
-                    && let Some(methods) = entry["methods"].as_array()
+                let methods = if entry["kind"] == "impl" {
+                    &entry["method_effects"]
+                } else {
+                    &entry["methods"]
+                };
+                if let Some(methods) = methods.as_array()
+                    && (entry["kind"] == "trait"
+                        || methods.iter().any(|m| m["signature"].is_string()))
                 {
                     text.push_str(" {");
                     for method in methods {
-                        text.push_str("\n    ");
-                        text.push_str(method["signature"].as_str().unwrap());
-                        show_suspension(&mut text, method);
+                        if let Some(signature) = method["signature"].as_str() {
+                            text.push_str("\n    ");
+                            text.push_str(signature);
+                            if entry["kind"] == "trait" {
+                                show_suspension(&mut text, method);
+                            }
+                        }
                     }
                     text.push_str("\n}");
                 }
@@ -292,11 +302,36 @@ fn render_impl(
             let id = imp
                 .methods
                 .iter()
-                .find_map(|(n, id)| (n == &method.name).then_some(*id))
-                .or(method.default_body)?;
+                .find_map(|(n, id)| (n == &method.name).then_some(*id));
+            let inherited = id.is_none();
+            let id = id.or(method.default_body)?;
             let f = &program.functions[id.0];
             let mut effects = json!({"name": method.name, "may_suspend": f.may_suspend,
                 "portable": program.portable_functions.contains(&id)});
+            // Inherited methods already appear on the trait. Show an override
+            // when it publishes a more specific result or a lending contract.
+            if !inherited && (f.from_sources != method.from_sources || !f.lending.0.is_empty()) {
+                let g = &f.generics;
+                let generics = format_generics(&names, g, imp.generics.params.len());
+                let params = method_params(&names, g, &f.params, &f.lending);
+                let err = f.result_header_err.as_ref();
+                let result =
+                    result_signature(&names, g, &f.return_ty, err, &f.params, &f.from_sources)
+                        + &f.lending.display(None, &f.params);
+                let flavor = if method.portable { "portable fn" } else { "fn" };
+                effects["signature"] = json!(format!(
+                    "{flavor} {}{generics}({params}) -> {result}",
+                    method.name
+                ));
+                effects["from_sources"] = json!(result_sources_json(
+                    &names,
+                    g,
+                    &f.return_ty,
+                    err,
+                    &f.params,
+                    &f.from_sources
+                ));
+            }
             if !f.lending.0.is_empty() {
                 effects["parameters"] = json!(f.params.iter().map(|p| &p.name).collect::<Vec<_>>());
                 effects["lending"] = json!(f.lending.0.keys().map(|&input| json!({
@@ -652,6 +687,35 @@ impl Names<'_> {
     fn bound(&self, generics: &GenericParams, bound: &TraitRef) -> String {
         bound.display_with(&|id| self.trait_name(id), &|ty| self.ty(generics, ty))
     }
+}
+
+fn method_params(
+    names: &Names<'_>,
+    g: &GenericParams,
+    params: &[CheckedParam],
+    lending: &LendingContract,
+) -> String {
+    params
+        .iter()
+        .map(|p| {
+            let intent = match p.intent {
+                ParamIntent::Read | ParamIntent::RangeRead => "",
+                ParamIntent::Mut | ParamIntent::RangeMut => "mut ",
+                ParamIntent::Take => "take ",
+            };
+            let ty = p.intent.parameter_type(&p.ty, |ty| names.ty(g, ty));
+            let mut text = format!("{intent}{}: {ty}", p.name);
+            let writebacks: Vec<_> = p.writeback_from.iter().map(|s| s.display(params)).collect();
+            match writebacks.as_slice() {
+                [] => {}
+                [name] => text.push_str(&format!(" <= {name}")),
+                names => text.push_str(&format!(" <= ({})", names.join(", "))),
+            }
+            text.push_str(&lending.display(Some(p.local.0), params));
+            text
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn result_signature(
@@ -1136,18 +1200,7 @@ fn declaration(
                 .map(|m| {
                     let mut mscope = scope.clone();
                     mscope.params.extend(m.generics.params.iter().cloned());
-                    let params = m.params.iter().map(|p| {
-                        let intent = match p.intent { ParamIntent::Read | ParamIntent::RangeRead => "", ParamIntent::Mut | ParamIntent::RangeMut => "mut ", ParamIntent::Take => "take " };
-                        let mut text = format!("{intent}{}: {}", p.name, p.intent.parameter_type(&p.ty, |ty| display_with(&mscope, ty)));
-                        let writebacks: Vec<String> = p.writeback_from.iter().map(|s| s.display(&m.params)).collect();
-                        match writebacks.as_slice() {
-                            [] => {},
-                            [name] => text.push_str(&format!(" <= {name}")),
-                            names => text.push_str(&format!(" <= ({})", names.join(", "))),
-                        }
-                        text.push_str(&m.lending.display(Some(p.local.0),&m.params));
-                        text
-                    }).collect::<Vec<_>>().join(", ");
+                    let params = method_params(&names, &mscope, &m.params, &m.lending);
                     let generics = format_generics(&names, &mscope, scope.params.len());
                     let result = result_signature(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources) + &m.lending.display(None,&m.params);
                     let flavor = if m.portable { "portable fn" } else { "fn" };

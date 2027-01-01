@@ -195,11 +195,46 @@ type. Aliases do not change ownership of an implementation. Implementations
 must be disjoint for all allowed substitutions, and their binders must be
 determined by the trait and implementing type. An implementation method can
 inherit omitted parameters, binders, and result annotations from the
-substituted trait signature. Any explicit annotations must agree, including
-call permissions, result dependencies, and the error type. Compare `from`
-and `<=` sources as sets for each result component or writeback destination.
-Reordering sources is harmless; dropping one changes the contract. A call
-to a trait method uses the trait's contract even on a concrete receiver.
+substituted trait signature. Types, call permissions, and `<=` sources for
+each writeback destination must agree. Source order does not matter.
+
+The trait sets a maximum on the possible sources of each result component.
+An implementation can narrow that set with `from` and can publish stronger
+result [lending guarantees](02-ownership-and-borrowing.md#lending-clauses).
+Omitting the `from` clauses inherits the trait's sources. Write `from ()`
+to promise independence.
+
+When the receiver type and trait arguments select an implementation at
+the call site, both dot and qualified calls use its declared result
+guarantees. Widening them can break callers even if the body stays the
+same. Calls through a type parameter's bound, an opaque type, or `dyn`
+use the exposed contract. An inherited default supplies the trait's
+guarantees. Neither inspecting a body nor specializing a generic caller
+can strengthen these promises.
+
+```vero,run
+trait Select {
+    fn choose(self, a: Str, b: Str) -> Str from (value a, value b)
+}
+struct First {}
+impl Select for First {
+    fn choose(self, a: Str, b: Str) -> Str from value a { return a }
+}
+fn keep(a: Str, scratch: Str) -> Str from value a {
+    return First {}.choose(a, scratch)
+}
+fn main() {
+    var scratch = text("temporary") catch _ => trap()
+    let saved = keep("stable", scratch.str())
+    scratch = text("reused") catch _ => trap()
+    assert(saved == "stable")
+}
+```
+
+Here `keep` can promise that its result never borrows `scratch`. Changing
+the receiver to a parameter `s: S` with `S: Select` would require covering
+both inputs, since another implementation could return `scratch`.
+
 If the method's error type resolves to `never` at the call, the method
 returns its success type directly. A generic body where the error is
 still abstract checks the fallible call once; specialization preserves
