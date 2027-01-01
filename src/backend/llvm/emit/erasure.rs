@@ -83,13 +83,13 @@ impl ModuleEmitter<'_> {
             for (i, entry) in table.methods.iter().enumerate() {
                 let symbol = format!("{name}_method_{i}");
                 let result = match entry {
-                    VtableEntry::Method(_, t) => t,
+                    VtableEntry::Method(id) => &program.functions[id.0].call_type(),
                     VtableEntry::Invoke { signature, .. } => &signature.result,
                 };
                 let ret = layout_of(program, result).ty;
                 let mut f = thunk(&symbol, ret.clone());
                 let value = match entry {
-                    VtableEntry::Method(id, _) => {
+                    VtableEntry::Method(id) => {
                         let callee = &program.functions[id.0];
                         let receiver = &callee.params[0];
                         let recv = if indirect(receiver) {
@@ -108,24 +108,7 @@ impl ModuleEmitter<'_> {
                                 .iter()
                                 .map(|p| parameter(&mut f, param_abi_ty(program, p))),
                         );
-                        let actual = callee.call_type();
-                        let v = f.call(
-                            0,
-                            &self.symbol(id.0),
-                            &operands,
-                            layout_of(program, &actual).ty,
-                        );
-                        if actual != *result && ret.has_abi_slot() {
-                            let tmp = f.alloca(&v.ty);
-                            f.store(0, &v, &tmp);
-                            let p =
-                                payload_ptr(program, &mut f, 0, &tmp, &actual, VariantId::Ok, 0);
-                            f.load(0, &p, ret)
-                        } else if actual != *result {
-                            LlvmVal::zero(ret)
-                        } else {
-                            v
-                        }
+                        f.call(0, &self.symbol(id.0), &operands, ret)
                     }
                     VtableEntry::Invoke { direct, signature } => {
                         let (target, mut operands) = if let Some(id) = direct {
@@ -221,7 +204,6 @@ impl FnEmitter<'_, '_> {
         plan: &CallPlan<Type>,
         index: usize,
         params: &[(ParamIntent, Type)],
-        strip: bool,
     ) -> LlvmVal {
         let mut args = plan.args.iter().collect::<Vec<_>>();
         args.sort_by_key(|a| a.parameter);
@@ -232,20 +214,11 @@ impl FnEmitter<'_, '_> {
             let (intent, ty) = &params[a.parameter];
             argv.push(self.prepare_arg(bb, a.value, indirect_input(*intent, ty)));
         }
-        let ret = match &plan.return_ty {
-            Type::Result { ok, err } if strip && **err == Type::Never => ok.as_ref(),
-            t => t,
-        };
-        let value = self.func.call(
+        self.func.call(
             bb,
             &target.repr,
             &argv,
-            layout_of(self.module.program, ret).ty,
-        );
-        if ret != &plan.return_ty {
-            self.emit_sum(bb, &plan.return_ty, VariantId::Ok, &[value])
-        } else {
-            value
-        }
+            layout_of(self.module.program, &plan.return_ty).ty,
+        )
     }
 }

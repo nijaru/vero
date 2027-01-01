@@ -993,7 +993,6 @@ pub enum MirCallTarget<Ty> {
     DynMethod {
         slot: usize,
         params: Box<[(crate::checked::ParamIntent, Ty)]>,
-        strip_never_error: bool,
     },
     Function {
         id: FnId,

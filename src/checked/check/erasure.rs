@@ -815,10 +815,6 @@ impl Body<'_, '_> {
             .chain(tr.args.iter().cloned())
             .collect::<Vec<_>>();
         let result = self.method_result(&method, &subst);
-        let strip_never_error = method.result_header_err.as_ref().is_some_and(|error| {
-            error.substitute_and_normalize(self.program(), &self.env.generics, &subst)
-                != Type::Never
-        });
         let mut params = method.params;
         params[0].ty = receiver;
         let mut base = base;
@@ -875,7 +871,6 @@ impl Body<'_, '_> {
                     method_index,
                     slot: slot + 1,
                     params,
-                    strip_never_error,
                 },
                 checked,
             ),

@@ -409,16 +409,13 @@ impl Checker<'_> {
             param.ty = param.ty.substitute(&subst);
         }
         let b = self.checked.builtins;
-        let bindings = if trait_id == b.infallible_try_clone() {
-            vec![("Error".into(), Type::Never)]
-        } else {
-            vec![]
-        };
+        let err = (trait_id == b.infallible_try_clone()).then_some(Type::Never);
+        let bindings = err.iter().map(|e| ("Error".into(), e.clone())).collect();
         let mut f = io_function(
             &method.name,
             inputs,
             method.return_ty.substitute(&subst),
-            None,
+            err,
         );
         f.impl_generic_count = generics.params.len();
         f.generics = all;

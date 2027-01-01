@@ -645,7 +645,8 @@ fn main() {
     assert(items[0] == 7 and items[1] == 9)
     drop(take owner)
     let counter: Box[dyn Counter[Error = never]] = Box.new(14)?
-    assert(counter.count() == 14)
+    let result: Result[int, never] = counter.count()
+    assert(result? == 14)
     assert(forward.[never](counter)? == 14)
 }
 "#,

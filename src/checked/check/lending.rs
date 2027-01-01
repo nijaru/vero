@@ -38,10 +38,7 @@ fn operation(
                     p.name == "self" && matches!(&p.ty,Type::Struct(id,_) if id==owner)
                 })
         }) {
-            let result = f.result_header_err.as_ref().map_or_else(
-                || f.return_ty.clone(),
-                |e| Type::result(f.return_ty.clone(), e.clone()),
-            );
+            let result = f.call_type();
             let subst;
             let args = if let Some(id) = f.impl_trait {
                 let Some(bindings) = impl_args(&program.impls[id.0])? else {
@@ -98,10 +95,7 @@ fn operation(
             if method.name != *name || method.params.first().is_none_or(|p| p.name != "self") {
                 continue;
             }
-            let result = method.result_header_err.as_ref().map_or_else(
-                || method.return_ty.clone(),
-                |e| Type::result(method.return_ty.clone(), e.clone()),
-            );
+            let result = method.call_type();
             candidates.push(Operation {
                 id: LendingOperation::Method(tr.clone(), index),
                 result: result.substitute(&sub),
@@ -446,10 +440,7 @@ pub(super) fn validate(checker: &mut Checker<'_>) -> Result<()> {
             validate_type(program, &env, &mut m.return_ty, m.span)?;
             let params = m.params.iter().map(|p| &p.ty).collect::<Vec<_>>();
             m.lending = resolve(program, &env, &params, &m.return_ty, &m.lending)?;
-            let result = m.result_header_err.as_ref().map_or_else(
-                || m.return_ty.clone(),
-                |e| Type::result(m.return_ty.clone(), e.clone()),
-            );
+            let result = m.call_type();
             resolve_sources(program, &env, &params, &result, m.span, &mut m.from_sources)?;
             receiver_sources(&m.params, &result, &mut m.from_sources);
         }

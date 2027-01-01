@@ -90,6 +90,40 @@ fn main() {
 }
 
 #[test]
+fn inlining_an_infallible_copy_preserves_the_inner_option() {
+    exercise(
+        r#"fn copy[T: TryClone](x: T) -> T ! T.Error from x { return x.try_clone()? }
+
+@derive(Copy, Equal)
+struct Reading { value: int? }
+
+fn direct(hit: Reading?) -> Reading? {
+    let r = hit?
+    let value = r.value.try_clone()?
+    return Some(Reading { value })
+}
+
+fn forwarded(hit: Reading?) -> Reading? {
+    let r = hit?
+    let value = copy(r.value)?
+    return Some(Reading { value })
+}
+
+fn main() {
+    let missing: Reading? = None
+    for hit in [missing, Some(Reading { value: None }), Some(Reading { value: Some(3) })] {
+        assert(direct(hit) == hit)
+        assert(forwarded(hit) == hit)
+    }
+    let empty: int? = None
+    let result: Result[int?, never] = TryClone.try_clone(empty)
+    assert(result? == None)
+}
+"#,
+    );
+}
+
+#[test]
 fn clone_and_try_clone() {
     exercise(
         r#"import std.ops.TryClone as Fallible
@@ -127,7 +161,7 @@ fn main() {
     let tokens = List.of(Token { value: 99 })?
     let duplicate = copy_items(tokens)?
     assert(duplicate[0].value == 99)
-    let x: int = 42.try_clone()
+    let x: int = 42.try_clone()?
     assert(x == 42 and infallible(x) == 42)
     let storage: CloneError[never] = .Storage(.Refused)
     var sink = TextBuilder.new()

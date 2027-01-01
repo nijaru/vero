@@ -10,7 +10,7 @@ pub struct Vtable {
 }
 
 pub enum VtableEntry {
-    Method(FnId, Type),
+    Method(FnId),
     Invoke {
         direct: Option<FnId>,
         signature: Box<crate::checked::CallableSignature>,
@@ -69,11 +69,7 @@ impl Specializer<'_> {
                 CallTarget::Erase(Erasure::Native(index))
             }
             CallTarget::Erase(Erasure::Reborrow) => target.clone(),
-            CallTarget::DynMethod {
-                slot,
-                params,
-                strip_never_error,
-            } => {
+            CallTarget::DynMethod { slot, params } => {
                 let params = params
                     .iter()
                     .map(|(intent, ty)| (*intent, self.mono_type(&self.concrete(ty, subst))))
@@ -81,7 +77,6 @@ impl Specializer<'_> {
                 CallTarget::DynMethod {
                     slot: *slot,
                     params,
-                    strip_never_error: *strip_never_error,
                 }
             }
             _ => unreachable!("expected checked erasure operation"),
@@ -99,20 +94,8 @@ impl Specializer<'_> {
         let (payload, interface) = &key;
         let methods = interface
             .methods(self.src)
-            .map(|(tr, index, method)| {
+            .map(|(tr, index, _)| {
                 let tr = tr.normalize(self.src, &GenericParams::default());
-                let subst = std::iter::once(payload.clone())
-                    .chain(tr.args.iter().cloned())
-                    .collect::<Vec<_>>();
-                let ok = self.concrete(&method.return_ty, &subst);
-                let ret = match method
-                    .result_header_err
-                    .as_ref()
-                    .map(|ty| self.concrete(ty, &subst))
-                {
-                    Some(err) if err != Type::Never => Type::result(ok, err),
-                    _ => ok,
-                };
                 let function = self.resolve_trait_dispatch(
                     tr.trait_id,
                     index,
@@ -121,7 +104,7 @@ impl Specializer<'_> {
                     &[],
                     Self::request_fn,
                 );
-                VtableEntry::Method(function, self.mono_type(&ret))
+                VtableEntry::Method(function)
             })
             .collect();
         let payload = self.mono_type(payload);

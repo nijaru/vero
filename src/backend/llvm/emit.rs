@@ -1919,17 +1919,9 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
     ) -> Result<Option<LlvmVal>> {
         match &plan.target {
             MirCallTarget::Erase(kind) => Ok(Some(self.erase(*cur, kind, plan)?)),
-            MirCallTarget::DynMethod {
-                slot,
-                params,
-                strip_never_error,
-            } => Ok(Some(self.dyn_method(
-                *cur,
-                plan,
-                *slot,
-                params,
-                *strip_never_error,
-            ))),
+            MirCallTarget::DynMethod { slot, params } => {
+                Ok(Some(self.dyn_method(*cur, plan, *slot, params)))
+            }
             MirCallTarget::Function { id, .. }
             | MirCallTarget::Callable {
                 direct: Some(id), ..
@@ -1966,8 +1958,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                 }
                 ordered.sort_unstable_by_key(|(p, _)| *p);
                 argv.extend(ordered.into_iter().map(|(_, v)| v));
-                let actual = callee.call_type();
-                let ret_ty = layout_of(self.module.program, &actual).ty;
+                let ret_ty = layout_of(self.module.program, &plan.return_ty).ty;
                 let res = self
                     .func
                     .call(*cur, &self.module.symbol(id.0), &argv, ret_ty);
@@ -1975,30 +1966,6 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
                     self.module
                         .remaining_captures(&mut self.func, *cur, &ptr, &ty, *id)?;
                 }
-                let expected = &plan.return_ty;
-                let res = if actual == *expected {
-                    res
-                } else if matches!(expected,Type::Result{ok,err} if **ok==actual && **err==Type::Never)
-                {
-                    self.emit_sum(*cur, expected, VariantId::Ok, &[res])
-                } else {
-                    let ty = layout_of(self.module.program, expected).ty;
-                    if ty.has_abi_slot() {
-                        let slot = self.spill(*cur, &res);
-                        let p = payload_ptr(
-                            self.module.program,
-                            &mut self.func,
-                            *cur,
-                            &slot,
-                            &actual,
-                            VariantId::Ok,
-                            0,
-                        );
-                        self.func.load(*cur, &p, ty)
-                    } else {
-                        LlvmVal::zero(ty)
-                    }
-                };
                 Ok(Some(res))
             }
             MirCallTarget::Callable {

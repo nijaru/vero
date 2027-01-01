@@ -1,5 +1,4 @@
 use super::call::CallHint;
-use super::call::partial_subst;
 use super::*;
 
 // A specialized inherent pattern (e.g. Map[Text, V]) can fix an argument
@@ -13,6 +12,12 @@ fn receiver_pattern<'a>(f: &'a CheckedFunction, owner: &Type) -> Option<&'a Type
 }
 
 impl Body<'_, '_> {
+    pub(super) fn method_result(&self, method: &CheckedTraitMethod, args: &[Type]) -> Type {
+        method
+            .call_type()
+            .substitute_and_normalize(self.program(), &self.env.generics, args)
+    }
+
     pub(super) fn inherent_method_generics(
         &mut self,
         id: FnId,
@@ -780,13 +785,7 @@ impl Body<'_, '_> {
         if method.params.len() != args.len() + offset {
             return Err(invalid(span, "incorrect number of arguments"));
         }
-        let template = match method.result_header_err.as_ref() {
-            Some(err) if partial_subst(err, solved) != Some(Type::Never) => {
-                Type::result(method.return_ty.clone(), err.clone())
-            }
-            _ => method.return_ty.clone(),
-        };
-        self.infer_call_result(&template, context, solved);
+        self.infer_call_result(&method.call_type(), context, solved);
         let mut checked = Vec::with_capacity(method.params.len());
         checked.extend(receiver);
         let (indices, _) = self.map_arguments(

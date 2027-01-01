@@ -235,10 +235,19 @@ Here `keep` can promise that its result never borrows `scratch`. Changing
 the receiver to a parameter `s: S` with `S: Select` would require covering
 both inputs, since another implementation could return `scratch`.
 
-If the method's error type resolves to `never` at the call, the method
-returns its success type directly. A generic body where the error is
-still abstract checks the fallible call once; specialization preserves
-that result shape.
+A method declared `-> T ! E` returns `Result[T, E]` even when `E` resolves
+to `never`. Direct, qualified, generic and erased calls preserve the same
+outer result. [Postfix `?`](04-control-and-errors.md#result-first-error-handling)
+then extracts `T` without a possible failure. If `T` is optional, that
+`?` leaves the option intact.
+
+```vero,run
+fn main() {
+    let value: int? = None
+    let copy: int? = value.try_clone()?
+    assert(copy == None)
+}
+```
 
 <a id="public-proof-forwarding"></a>
 

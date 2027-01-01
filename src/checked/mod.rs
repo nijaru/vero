@@ -524,6 +524,12 @@ pub struct CheckedTraitMethod {
     pub span: Span,
 }
 
+impl CheckedTraitMethod {
+    fn call_type(&self) -> Type {
+        self.return_ty.call_result(self.result_header_err.as_ref())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CheckedImpl {
     pub generics: GenericParams,
@@ -1044,10 +1050,7 @@ impl CheckedFunction {
     }
 
     pub fn call_type(&self) -> Type {
-        match &self.result_header_err {
-            Some(err) => Type::result(self.return_ty.clone(), err.clone()),
-            None => self.return_ty.clone(),
-        }
+        self.return_ty.call_result(self.result_header_err.as_ref())
     }
 }
 
@@ -1402,9 +1405,6 @@ pub enum CallTarget {
         method_index: usize,
         slot: usize,
         params: Vec<CheckedParam>,
-        /// A written error header can specialize to `never`, making the slot
-        /// infallible even when the generic caller still handles `Result`.
-        strip_never_error: bool,
     },
     Erase(Erasure),
     Builtin(BuiltinOp),

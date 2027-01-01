@@ -202,7 +202,8 @@ Use `Clone` when duplication cannot fail and `TryClone` when it can.
 An explicit `TryClone` implementation determines the error type and must
 leave the source valid on failure. Otherwise `try_clone()` copies a
 `Copy` value or calls `clone()` on a `Clone` value. Both fallbacks
-have `Error = never`, so `42.try_clone()` returns `int` directly.
+have `Error = never`, so `42.try_clone()` returns `Result[int, never]`.
+Use `42.try_clone()?` to extract the integer even in a non-fallible function.
 A generic `T: Clone` can still have an explicit `TryClone` implementation:
 use `clone()` for the infallible operation.
 

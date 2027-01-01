@@ -407,8 +407,7 @@ impl Checker<'_> {
             let expected_err = tm
                 .result_header_err
                 .as_ref()
-                .map(|e| e.substitute_and_normalize(&self.checked, &env.generics, &sub))
-                .filter(|e| *e != Type::Never);
+                .map(|e| e.substitute_and_normalize(&self.checked, &env.generics, &sub));
             Some((
                 expected_params,
                 expected_ret,

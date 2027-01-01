@@ -440,8 +440,6 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                 use crate::mir::MirCallTarget;
                 let valid_args = |params: &[(crate::checked::ParamIntent, Type)], ret: &Type| {
                     let expected = self.env.checked_type(t);
-                    // Specialization may remove an uninhabited error channel on either side.
-                    let wraps = |a: &Type, b: &Type| matches!(a,Type::Result{ok,err} if **ok==*b && **err==Type::Never);
                     let pack = match &plan.target {
                         MirCallTarget::Function { id, .. } if self.env.is_generic() => self
                             .env
@@ -451,11 +449,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         _ => None,
                     };
                     if (pack.is_none() && params.len() != plan.args.len())
-                        || !(ret == expected
-                            || self.symbolic(ret)
-                            || self.symbolic(expected)
-                            || wraps(ret, expected)
-                            || wraps(expected, ret))
+                        || !(ret == expected || self.symbolic(ret) || self.symbolic(expected))
                     {
                         return false;
                     }

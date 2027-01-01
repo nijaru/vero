@@ -700,6 +700,14 @@ impl Type {
         matches!(self, Self::Box(elem) if matches!(**elem, Self::Dyn(_) | Self::Callable(_)))
     }
 
+    // The written header determines the outer constructor, even for ! never.
+    pub(super) fn call_result(&self, error: Option<&Self>) -> Self {
+        match error {
+            Some(err) => Self::result(self.clone(), err.clone()),
+            None => self.clone(),
+        }
+    }
+
     pub fn result(ok: Self, err: Self) -> Self {
         Self::Result {
             ok: Box::new(ok),

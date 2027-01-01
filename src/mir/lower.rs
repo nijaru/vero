@@ -2224,18 +2224,12 @@ impl<'p, 'e, E: MirTypeEnv, P: Phase> Builder<'p, 'e, E, P> {
                 })
             }
             CallTarget::Builtin(op) => MirCallTarget::Builtin(MirBuiltinOp::Checked(op.clone())),
-            CallTarget::DynMethod {
-                slot,
-                params,
-                strip_never_error,
-                ..
-            } => MirCallTarget::DynMethod {
+            CallTarget::DynMethod { slot, params, .. } => MirCallTarget::DynMethod {
                 slot: *slot,
                 params: params
                     .iter()
                     .map(|p| (p.intent, self.resolve_ty(&p.ty)))
                     .collect(),
-                strip_never_error: *strip_never_error,
             },
             CallTarget::Erase(kind) => {
                 use crate::checked::Erasure;

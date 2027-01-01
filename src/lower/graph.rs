@@ -70,7 +70,7 @@ pub(super) fn classify(
         for method in &t.methods {
             match method {
                 VtableEntry::Invoke { direct, .. } => host.extend(direct),
-                VtableEntry::Method(f, _) => {
+                VtableEntry::Method(f) => {
                     host.insert(*f);
                 }
             }

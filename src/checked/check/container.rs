@@ -241,10 +241,7 @@ impl Checker<'_> {
                 }
             })
             .collect();
-        let ty = match &result_header_err {
-            Some(err) => Type::result(return_ty.clone(), err.clone()),
-            None => return_ty.clone(),
-        };
+        let ty = return_ty.call_result(result_header_err.as_ref());
         let tail = expr(
             ty.clone(),
             None,

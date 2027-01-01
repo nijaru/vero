@@ -1,16 +1,6 @@
 use super::*;
 
 impl Body<'_, '_> {
-    pub(super) fn method_result(&self, method: &CheckedTraitMethod, args: &[Type]) -> Type {
-        let subst =
-            |ty: &Type| ty.substitute_and_normalize(self.program(), &self.env.generics, args);
-        let ok = subst(&method.return_ty);
-        match method.result_header_err.as_ref().map(subst) {
-            Some(err) if err != Type::Never => Type::result(ok, err),
-            _ => ok,
-        }
-    }
-
     fn control(&self) -> Type {
         Type::Enum(self.program().builtins.control_enum, Vec::new())
     }
