@@ -42,7 +42,7 @@ impl ModuleEmitter<'_> {
                 noalias: false,
             })
             .collect();
-        let mut func = LlvmFunction::new("", &body, LlvmType::Void, params);
+        let mut func = self.llvm.function("", &body, LlvmType::Void, params);
         let bb = func.add_block("entry");
         let args = f
             .params

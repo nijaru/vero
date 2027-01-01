@@ -50,7 +50,7 @@ impl ModuleEmitter<'_> {
         };
         // Recursive payloads may refer to this glue through an owning pointer.
         self.glues.insert(ty.clone(), Some(name.clone()));
-        let mut f = LlvmFunction::new(
+        let mut f = self.llvm.function(
             if self.symbols.is_some() {
                 ""
             } else {

@@ -6,6 +6,31 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 
+/// LLVM 23 on Darwin arm64 can mix GlobalISel and SelectionDAG within
+/// one object. They disagree on stack slots for narrow aggregate fields
+/// (e.g. four bytes vs four words for `[4 x i8]`). Pass a snapshot by
+/// address instead. This changes neither the storage layout nor the
+/// language's parameter intent. C aggregate bridges already use pointers.
+#[derive(Clone, Copy, Debug)]
+struct ArgumentAbi {
+    darwin_arm64: bool,
+}
+
+impl ArgumentAbi {
+    fn for_target(triple: &str) -> Self {
+        let (arch, os) = triple.split_once('-').unwrap_or_default();
+        Self {
+            darwin_arm64: matches!(arch, "arm64" | "aarch64") && os.starts_with("apple-"),
+        }
+    }
+
+    fn indirect(self, ty: &LlvmType) -> bool {
+        self.darwin_arm64
+            && matches!(ty, LlvmType::Array(..) | LlvmType::Struct(_))
+            && ty.contains_narrow_int()
+    }
+}
+
 /// Typed LLVM 23 IR type.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LlvmType {
@@ -26,6 +51,15 @@ impl LlvmType {
     pub const I16: Self = Self::Int(16);
     pub const I32: Self = Self::Int(32);
     pub const I64: Self = Self::Int(64);
+
+    fn contains_narrow_int(&self) -> bool {
+        match self {
+            Self::Int(n) => *n < 32,
+            Self::Array(n, elem) => *n != 0 && elem.contains_narrow_int(),
+            Self::Struct(fields) => fields.iter().any(Self::contains_narrow_int),
+            _ => false,
+        }
+    }
 
     fn predicate(&self) -> Self {
         match self {
@@ -206,27 +240,10 @@ pub struct LlvmFunction {
     pub allocas: Vec<String>,
     pub blocks: Vec<LlvmBlock>,
     next_tmp: usize,
+    abi: ArgumentAbi,
 }
 
 impl LlvmFunction {
-    pub fn new(
-        linkage: &'static str,
-        name: impl Into<String>,
-        ret: LlvmType,
-        params: Vec<LlvmParam>,
-    ) -> Self {
-        Self {
-            attrs: "",
-            linkage,
-            name: name.into(),
-            ret,
-            params,
-            allocas: Vec::new(),
-            blocks: Vec::new(),
-            next_tmp: 0,
-        }
-    }
-
     pub fn fresh(&mut self, prefix: &str) -> String {
         let id = self.next_tmp;
         self.next_tmp += 1;
@@ -400,7 +417,15 @@ impl LlvmFunction {
         let formatted_args: Vec<String> = args
             .iter()
             .filter(|a| a.ty.has_abi_slot())
-            .map(|a| format!("{} {}", a.ty, a.repr))
+            .map(|a| {
+                if self.abi.indirect(&a.ty) {
+                    let slot = self.alloca(&a.ty);
+                    self.store(block, a, &slot);
+                    format!("ptr {}", slot.repr)
+                } else {
+                    format!("{} {}", a.ty, a.repr)
+                }
+            })
             .collect();
         if ret.has_abi_slot() {
             let res = self.fresh("call");
@@ -472,7 +497,9 @@ impl LlvmFunction {
             .iter()
             .filter(|p| p.ty.has_abi_slot())
             .map(|p| {
-                if p.noalias {
+                if self.abi.indirect(&p.ty) {
+                    format!("ptr captures(none) readonly {}.addr", p.name)
+                } else if p.noalias {
                     format!("{} noalias {}", p.ty, p.name)
                 } else {
                     format!("{} {}", p.ty, p.name)
@@ -514,6 +541,11 @@ impl LlvmFunction {
                 .unwrap();
             }
             if idx == 0 {
+                for p in &self.params {
+                    if self.abi.indirect(&p.ty) {
+                        writeln!(out, "  {} = load {}, ptr {}.addr", p.name, p.ty, p.name).unwrap();
+                    }
+                }
                 for alloca in &self.allocas {
                     writeln!(out, "{alloca}").unwrap();
                 }
@@ -532,6 +564,7 @@ impl LlvmFunction {
 
 /// Complete typed LLVM 23 module.
 pub struct LlvmModule {
+    abi: ArgumentAbi,
     pub triple: String,
     pub data_layout: String,
     globals: BTreeMap<Vec<u8>, String>,
@@ -547,8 +580,10 @@ pub struct LlvmModule {
 
 impl LlvmModule {
     pub fn new(triple: impl Into<String>, data_layout: impl Into<String>) -> Self {
+        let triple = triple.into();
         Self {
-            triple: triple.into(),
+            abi: ArgumentAbi::for_target(&triple),
+            triple,
             data_layout: data_layout.into(),
             globals: BTreeMap::new(),
             external_tables: Default::default(),
@@ -559,6 +594,26 @@ impl LlvmModule {
             box_sentinels: Default::default(),
             decls: BTreeMap::new(),
             functions: Vec::new(),
+        }
+    }
+
+    pub fn function(
+        &self,
+        linkage: &'static str,
+        name: impl Into<String>,
+        ret: LlvmType,
+        params: Vec<LlvmParam>,
+    ) -> LlvmFunction {
+        LlvmFunction {
+            abi: self.abi,
+            attrs: "",
+            linkage,
+            name: name.into(),
+            ret,
+            params,
+            allocas: Vec::new(),
+            blocks: Vec::new(),
+            next_tmp: 0,
         }
     }
 
@@ -717,7 +772,13 @@ impl LlvmModule {
                 .params
                 .iter()
                 .filter(|p| p.has_abi_slot())
-                .map(ToString::to_string)
+                .map(|ty| {
+                    if self.abi.indirect(ty) {
+                        "ptr".into()
+                    } else {
+                        ty.to_string()
+                    }
+                })
                 .collect();
             let attrs = if decl.attrs.is_empty() {
                 String::new()

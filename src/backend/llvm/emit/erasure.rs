@@ -16,8 +16,8 @@ pub(super) fn slot(
     let address = f.gep_elem(bb, &LlvmType::Ptr, &table, &LlvmVal::int(64, index as i128));
     (data, f.load(bb, &address, LlvmType::Ptr))
 }
-fn thunk(name: &str, ret: LlvmType) -> LlvmFunction {
-    let mut f = LlvmFunction::new(
+fn thunk(module: &LlvmModule, name: &str, ret: LlvmType) -> LlvmFunction {
+    let mut f = module.function(
         "internal ",
         name,
         ret,
@@ -75,7 +75,7 @@ impl ModuleEmitter<'_> {
             let payload = &table.payload;
             let storage = layout_of(program, payload);
             let mut symbols = vec![format!("{name}_drop")];
-            let mut drop = thunk(&symbols[0], LlvmType::Void);
+            let mut drop = thunk(&self.llvm, &symbols[0], LlvmType::Void);
             self.drop_ptr(&mut drop, 0, &data, payload)?;
             self.free_box(&mut drop, 0, &data, payload);
             drop.ret(0, None);
@@ -87,7 +87,7 @@ impl ModuleEmitter<'_> {
                     VtableEntry::Invoke { signature, .. } => &signature.result,
                 };
                 let ret = layout_of(program, result).ty;
-                let mut f = thunk(&symbol, ret.clone());
+                let mut f = thunk(&self.llvm, &symbol, ret.clone());
                 let value = match entry {
                     VtableEntry::Method(id) => {
                         let callee = &program.functions[id.0];

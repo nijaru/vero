@@ -199,7 +199,7 @@ impl<'a> ModuleEmitter<'a> {
     fn emit_main(&mut self, entry_id: FnId) -> Result<()> {
         let func = &self.program.functions[entry_id.0];
         let ret_ty = layout_of(self.program, &func.call_type()).ty;
-        let mut f = LlvmFunction::new(
+        let mut f = self.llvm.function(
             "",
             "main",
             LlvmType::I32,
@@ -283,7 +283,7 @@ impl<'a> ModuleEmitter<'a> {
             "",
         );
 
-        let mut f = LlvmFunction::new(
+        let mut f = self.llvm.function(
             "",
             "main",
             LlvmType::I32,
@@ -371,7 +371,7 @@ impl<'a> ModuleEmitter<'a> {
         self.task_entries.insert(key, sym.clone());
 
         let result_layout = layout_of(self.program, result_ty);
-        let mut thunk = LlvmFunction::new(
+        let mut thunk = self.llvm.function(
             "internal ",
             sym.clone(),
             LlvmType::Void,
@@ -508,7 +508,7 @@ impl<'a> ModuleEmitter<'a> {
             }
         }
 
-        let mut func = LlvmFunction::new(linkage, symbol, ret_ty, llvm_params);
+        let mut func = self.llvm.function(linkage, symbol, ret_ty, llvm_params);
         if let Some(id) = fn_id {
             func.attrs = if self.cyclic[id.0] {
                 " noinline"

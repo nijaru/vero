@@ -1034,6 +1034,73 @@ fn main() -> void ! Empty {
 }
 
 #[test]
+fn narrow_aggregate_arguments_across_native_calls() {
+    // LLVM 23 can select the caller and callee differently on Darwin arm64.
+    // Two four-byte arrays fill eight argument registers; the remaining
+    // lanes used to be read at the wrong stack offsets, even within one CGU.
+    let directory = temp();
+    let root = directory.path();
+    write(root, "vero.toml", "[package]\nname='narrow'\nentry='src'\n");
+    write(
+        root,
+        "src/lanes/lib.vro",
+        r#"import std.simd.Simd
+
+pub fn mix[const W: int](c: Simd[u8, W], a: Simd[u8, W], b: Simd[u8, W],
+                         d: Simd[u8, W], e: Simd[u8, W]) -> Simd[u32, W] {
+    return d.widen.[u32]() + e.widen.[u32]()
+}
+
+pub struct Row { pub cells: Array[u16, 4] }
+pub trait Sum {
+    fn add(self, take a: Row, take b: Row, take c: Row) -> Simd[u32, 4]
+}
+pub struct Adder {}
+impl Sum for Adder {
+    fn add(self, take a: Row, take b: Row, take c: Row) -> Simd[u32, 4] {
+        return Simd.from(a.cells).widen.[u32]() + Simd.from(b.cells).widen.[u32]() +
+            Simd.from(c.cells).widen.[u32]()
+    }
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import std.env.args
+import std.simd.Simd
+import .lanes.{mix, Adder, Row, Sum}
+
+fn check(sum: dyn Sum, n: u16) {
+    let a = Row { cells: [n, 2, 3, 4] }
+    let b = Row { cells: [100, 200, 300, 400] }
+    let c = Row { cells: [1010, 2020, 3030, 4040] }
+    let values = sum.add(take a, take b, take c).to_array()
+    assert(values[0] == 1111 and values[1] == 2222 and values[2] == 3333 and values[3] == 4444)
+}
+
+fn main() {
+    let n = args().len().exact.[u8]().or_trap()
+    let x = Simd.from([71u8, 89, 107, 125])
+    let y = Simd.from([53u8, 71, 89, 107])
+    let z = Simd.from([89u8, 107, 125, 143])
+    let t = Simd.from([16u8 + n, 34, 51, 68])
+    let u = Simd.from([125u8, 144, 163, 182])
+    let values = mix(x, y, z, t, u).to_array()
+    assert(values[0] == 142 and values[1] == 178 and values[2] == 214 and values[3] == 250)
+    check(Adder {}, n.widen.[u16]())
+}
+"#,
+    );
+    for opt in ["0", "1", "2", "3"] {
+        silent_success(output(&mut vero(
+            root,
+            &["run", "--opt", opt, "--", "extra"],
+        )));
+    }
+}
+
+#[test]
 fn native_parameter_storage_constants_and_alignment() {
     let directory = temp();
     let root = directory.path();
