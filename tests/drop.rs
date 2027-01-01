@@ -459,7 +459,14 @@ fn native_cleanup_order_through_test_harness() {
     probe("compare(@)", &[1, 0]);
     source.push_str("test \"drop counts\" { counts() }\n");
     fs::write(dir.join("drop.vro"), source).unwrap();
-    success(vero(dir, &["check", "drop.vro"]));
+    // `wraps` holds an unread Result until scope exit. The advisory must
+    // neither reject the program nor change the cleanup order tested below.
+    let check = vero(dir, &["check", "drop.vro", "--message-format", "json"]);
+    assert!(check.status.success(), "{check:?}");
+    let warning: Value = serde_json::from_slice(&check.stderr).unwrap();
+    assert_eq!(warning["class"], "warning");
+    assert_eq!(warning["code"], "V1012");
+    assert!(warning["message"].as_str().unwrap().contains("`x`"));
     let result = vero(dir, &["test", "drop.vro", "--message-format", "json"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(result.stderr.is_empty(), "{result:?}");
