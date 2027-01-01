@@ -351,7 +351,7 @@ impl<'a> Calls<'a> {
                     .gpu
                     .types
                     .get(id)
-                    .is_some_and(|(gt, _)| *gt == crate::checked::gpu::GpuType::Completion)
+                    .is_some_and(|(gt, _)| gt.owns_resource())
                 {
                     self.blocks.get_or_insert(site);
                 }
@@ -696,12 +696,11 @@ impl<'a> Calls<'a> {
                         ) => {
                             self.parks.get_or_insert(site);
                         }
+                        Builtin::Checked(BuiltinOp::Gpu(op)) if op.may_block() => {
+                            self.blocks.get_or_insert(site);
+                        }
                         Builtin::Checked(
-                            BuiltinOp::Gpu(
-                                crate::checked::gpu::GpuOp::Wait
-                                | crate::checked::gpu::GpuOp::Download,
-                            )
-                            | BuiltinOp::GpuSubmit(..)
+                            BuiltinOp::GpuSubmit(..)
                             | BuiltinOp::Compute(
                                 ComputeOp::Accelerator
                                 | ComputeOp::MapToHost { .. }

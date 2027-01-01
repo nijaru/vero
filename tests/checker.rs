@@ -288,6 +288,61 @@ fn fixed_page_checks_and_inspects_through_the_cli() {
 }
 
 #[test]
+fn device_operations_and_resource_release_can_block_but_metadata_cannot() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(root, "vero.toml", "[package]\nname='device'\nentry='src'\n");
+    put(
+        root,
+        "src/ops/lib.vro",
+        r#"import std.gpu
+pub fn open() -> gpu.Device ! gpu.Error { return gpu.open()? }
+pub fn upload(d: gpu.Device) -> gpu.DeviceBuffer[u8] ! gpu.Error { return d.upload.[u8]([1u8])? }
+pub fn zero(d: gpu.Device) -> gpu.DeviceBuffer[u8] ! gpu.Error { return d.allocate_zeroed.[u8](1)? }
+pub fn fill(d: gpu.Device) -> gpu.DeviceBuffer[u8] ! gpu.Error { return d.allocate_filled.[u8](1, 2u8)? }
+pub fn release(take d: gpu.Device) {}
+pub fn release_buffer(take b: gpu.DeviceBuffer[u8]) {}
+pub fn size(b: gpu.DeviceBuffer[u8]) -> int { return b.len() }
+pub fn geometry() { let _ = gpu.linear(1) }
+"#,
+    );
+    let api: Value =
+        serde_json::from_str(&success(vero(root, "inspect", &["src/ops", "--api"]))).unwrap();
+    let functions = api["declarations"].as_array().unwrap();
+    assert_eq!(functions.len(), 8);
+    for f in functions {
+        let name = f["name"].as_str().unwrap();
+        assert_eq!(
+            f["may_suspend"],
+            !matches!(name, "size" | "geometry"),
+            "{name}"
+        );
+    }
+
+    let source = r#"import .ops
+import std.gpu
+struct Guard { device: gpu.Device }
+impl Drop for Guard {
+    fn drop(mut self) { ops.geometry() }
+}
+fn main() {}
+"#;
+    put(root, "src/main.vro", source);
+    success(vero(root, "check", &[]));
+    put(
+        root,
+        "src/main.vro",
+        &source.replace("ops.geometry()", "let _ = ops.upload(self.device)"),
+    );
+    let out = vero(root, "check", &[]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("Drop.drop must be non-suspending"),
+        "{err}"
+    );
+}
+
+#[test]
 fn public_api_contains_dependencies_without_private_layout() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     put(

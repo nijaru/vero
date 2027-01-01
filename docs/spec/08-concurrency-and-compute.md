@@ -239,7 +239,12 @@ execution order, equal share or response-time bound.
 
 Module interfaces export a checked `may_suspend` fact. This effect
 covers transitive calls, scope drains, implicit destruction, and
-deferred cleanup. A direct generic call can resolve a trait method on a
+deferred cleanup. Opening a device, initializing buffers, submitting work,
+starting a download, waiting and releasing device resources can all block
+in the driver. Constructing launch descriptors and inspecting buffer lengths
+or forming spans do not enter the driver.
+
+A direct generic call can resolve a trait method on a
 type parameter using the caller's concrete type. For example, `text(s)`
 for `s: Str` does not suspend, even though an arbitrary `Display` can.
 The generic interface still covers every implementation. Unresolved

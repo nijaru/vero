@@ -110,6 +110,35 @@ pub enum GpuOp {
 }
 
 impl GpuOp {
+    /// Entering the host driver can block, including during initialization.
+    /// Device-side synchronization does not park the calling host thread.
+    pub(crate) fn may_block(self) -> bool {
+        match self {
+            Self::Open
+            | Self::Upload
+            | Self::Zeroed
+            | Self::Filled
+            | Self::Download
+            | Self::Wait
+            | Self::Submit(_) => true,
+            Self::Linear
+            | Self::Tiled
+            | Self::Span
+            | Self::SpanMut
+            | Self::AsSpan
+            | Self::Len
+            | Self::Groups
+            | Self::Block
+            | Self::Index
+            | Self::Lane
+            | Self::Tabulate(_)
+            | Self::Sync
+            | Self::Partition
+            | Self::MaskedLoad
+            | Self::MaskedStore => false,
+        }
+    }
+
     pub(crate) fn device_only(self) -> bool {
         matches!(
             self,
