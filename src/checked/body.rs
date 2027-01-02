@@ -64,7 +64,7 @@ pub(super) fn check(
     checker: &mut Checker<'_>,
     generics: GenericParams,
     self_ty: Option<Type>,
-    impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
+    impl_trait: Option<TraitRef>,
     params: &[CheckedParam],
     from: &[DependencySource],
     ret: Type,
@@ -152,7 +152,7 @@ pub(super) fn check(
         .env
         .impl_trait
         .as_ref()
-        .is_some_and(|(trait_id, _)| *trait_id == body.checker.checked.builtins.drop_trait);
+        .is_some_and(|tr| tr.trait_id == body.checker.checked.builtins.drop_trait);
     let lending = function
         .map(|id| body.checker.checked.functions[id.0].lending.clone())
         .unwrap_or_default();

@@ -701,7 +701,7 @@ impl Body<'_, '_> {
             .env
             .impl_trait
             .as_ref()
-            .is_some_and(|(trait_id, _)| *trait_id == child.program().builtins.drop_trait);
+            .is_some_and(|tr| tr.trait_id == child.program().builtins.drop_trait);
         bindings.lending = signature.effects.lending.after_captures(env_len);
         let effects_hint_inferred = effects.is_none();
         let context = bindings.resolve(&mut body, task_inputs.clone(), child.owner);

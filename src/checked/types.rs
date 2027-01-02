@@ -125,6 +125,12 @@ pub struct CallableSignature {
 pub(crate) const MAX_SUBSTITUTION_NODES: usize = 4096;
 pub(super) const MAX_STORAGE_DEPTH: usize = 128;
 
+#[derive(Default)]
+struct Normalization {
+    active: Vec<(ImplId, String, Vec<Type>)>,
+    cyclic: bool,
+}
+
 // Depth alone does not contain substitutions such as T -> (T, T).
 // Count the concrete argument tree, not the layout of nominal types.
 pub(crate) fn substitution_fits<'a>(
@@ -1023,23 +1029,30 @@ impl Type {
     }
 
     pub fn normalize(&self, program: &CheckedProgram, env: &GenericParams) -> Self {
-        self.normalize_depth(program, env, 0)
+        self.normalize_depth(program, env, 0, &mut Normalization::default())
     }
 
-    fn normalize_depth(&self, program: &CheckedProgram, env: &GenericParams, depth: usize) -> Self {
-        if depth > 32 {
+    pub(super) fn has_binding_cycle(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        let mut state = Normalization::default();
+        self.normalize_depth(program, env, 0, &mut state);
+        state.cyclic
+    }
+
+    fn normalize_depth(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        depth: usize,
+        state: &mut Normalization,
+    ) -> Self {
+        if depth > MAX_STORAGE_DEPTH || state.cyclic {
             return self.clone();
         }
-        let normalize = |t: &Type| t.normalize_depth(program, env, depth + 1);
+        let mut normalize = |t: &Type| t.normalize_depth(program, env, depth + 1, state);
         match self {
-            Self::Callable(sig) => Self::Callable(Box::new(sig.map_types(normalize))),
-            Self::FnPointer(sig) => Self::FnPointer(Box::new(sig.map_types(normalize))),
-            Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(normalize))),
-            Self::Opaque(id, args) => Self::Opaque(*id, args.iter().map(normalize).collect()),
             Self::Const(e) if e.literal().is_none() && !self.has_generic() => program
                 .eval_const_type(self, program.const_span())
                 .unwrap_or_else(|_| self.clone()),
-            Self::Const(_) | Self::Array { .. } | Self::Index(_) => self.map_children(normalize),
             Self::Simd(elem, width) => {
                 let elem = normalize(elem);
                 let width = normalize(width);
@@ -1057,93 +1070,62 @@ impl Type {
                     Self::Mask(Box::new(width))
                 }
             }
-            Self::Span(elem) => Self::Span(Box::new(elem.normalize_depth(program, env, depth + 1))),
-            Self::MutSpan(elem) => {
-                Self::MutSpan(Box::new(elem.normalize_depth(program, env, depth + 1)))
-            }
-            Self::Mut(elem) => Self::Mut(Box::new(elem.normalize_depth(program, env, depth + 1))),
-            Self::Range(elem) => {
-                Self::Range(Box::new(elem.normalize_depth(program, env, depth + 1)))
-            }
-            Self::Option(elem) => {
-                Self::Option(Box::new(elem.normalize_depth(program, env, depth + 1)))
-            }
-            Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(normalize(elem))),
-            Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
-            Self::List(elem) => Self::List(Box::new(normalize(elem))),
-            Self::Deque(elem) => Self::Deque(Box::new(normalize(elem))),
-            Self::Box(_) | Self::Dyn(_) => self.map_children(normalize),
-            Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(normalize(elem))),
-            Self::TaskHandle(result) => Self::TaskHandle(Box::new(normalize(result))),
-            Self::Pool(kind, elem) => Self::pool(*kind, normalize(elem)),
-            Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
-            Self::Table(kind, row) => Self::Table(*kind, Box::new(normalize(row))),
-            Self::Result { ok, err } => Self::Result {
-                ok: Box::new(ok.normalize_depth(program, env, depth + 1)),
-                err: Box::new(err.normalize_depth(program, env, depth + 1)),
-            },
-            Self::Tuple(types) => Self::Tuple(
-                types
-                    .iter()
-                    .map(|t| t.normalize_depth(program, env, depth + 1))
-                    .collect(),
-            ),
-            Self::Struct(id, args) => Self::Struct(
-                *id,
-                args.iter()
-                    .map(|t| t.normalize_depth(program, env, depth + 1))
-                    .collect(),
-            ),
-            Self::Enum(id, args) => Self::Enum(
-                *id,
-                args.iter()
-                    .map(|t| t.normalize_depth(program, env, depth + 1))
-                    .collect(),
-            ),
-            Self::AssocProj {
-                base,
-                trait_ref,
-                assoc,
-            } => {
-                let norm_base = base.normalize_depth(program, env, depth + 1);
-                let trait_ref = TraitRef {
-                    trait_id: trait_ref.trait_id,
-                    args: trait_ref
-                        .args
-                        .iter()
-                        .map(|ty| ty.normalize_depth(program, env, depth + 1))
-                        .collect(),
-                };
-                if let Self::Dyn(interface) = &norm_base
-                    && let Some((_, ty)) = interface.bindings.iter().find(|(name, _)| name == assoc)
-                {
-                    return normalize(ty);
-                }
-                if let Some((impl_id, impl_args)) = find_matching_impl_depth(
-                    program,
-                    env,
-                    trait_ref.trait_id,
-                    &norm_base,
-                    &trait_ref.args,
-                    depth + 1,
-                ) && let Some((_, bound_ty)) = program.impls[impl_id.0]
-                    .assoc_bindings
-                    .iter()
-                    .find(|(name, _)| name == assoc)
-                {
-                    return bound_ty.substitute(&impl_args).normalize_depth(
-                        program,
-                        env,
-                        depth + 1,
-                    );
-                }
-                Self::AssocProj {
-                    base: Box::new(norm_base),
+            Self::AssocProj { .. } => {
+                // Consecutive projections are independent lookups, not recursive
+                // impl obligations or nested expansions of the same binding.
+                let mut path = Vec::new();
+                let mut root = self;
+                while let Self::AssocProj {
+                    base,
                     trait_ref,
-                    assoc: assoc.clone(),
+                    assoc,
+                } = root
+                {
+                    path.push((trait_ref, assoc));
+                    root = base;
                 }
+                let mut ty = normalize(root);
+                for (tr, assoc) in path.into_iter().rev() {
+                    let trait_ref = TraitRef {
+                        trait_id: tr.trait_id,
+                        args: tr
+                            .args
+                            .iter()
+                            .map(|arg| arg.normalize_depth(program, env, depth + 1, state))
+                            .collect(),
+                    };
+                    if let Self::Dyn(interface) = &ty
+                        && let Some((_, binding)) =
+                            interface.bindings.iter().find(|(name, _)| name == assoc)
+                    {
+                        ty = binding.normalize_depth(program, env, depth + 1, state);
+                    } else if let Some((id, args)) =
+                        find_matching_impl(program, env, trait_ref.trait_id, &ty, &trait_ref.args)
+                        && let Some((_, binding)) = program.impls[id.0]
+                            .assoc_bindings
+                            .iter()
+                            .find(|(name, _)| name == assoc)
+                    {
+                        let key = (id, assoc.clone(), args);
+                        if state.active.contains(&key) {
+                            state.cyclic = true;
+                            return self.clone();
+                        }
+                        let binding = binding.substitute(&key.2);
+                        state.active.push(key);
+                        ty = binding.normalize_depth(program, env, depth + 1, state);
+                        state.active.pop();
+                    } else {
+                        ty = Self::AssocProj {
+                            base: Box::new(ty),
+                            trait_ref,
+                            assoc: assoc.clone(),
+                        };
+                    }
+                }
+                ty
             }
-            _ => self.clone(),
+            _ => self.map_children(normalize),
         }
     }
 
@@ -1604,15 +1586,12 @@ impl Type {
                 base,
                 trait_ref,
                 assoc,
-            } if !trait_ref.args.is_empty() => {
-                let trait_name = trait_name(trait_ref.trait_id);
-                let args = trait_ref
-                    .args
-                    .iter()
-                    .map(name)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("type[{} as {trait_name}[{args}]].{assoc}", name(base))
+            } if !trait_ref.args.is_empty()
+                || assoc_candidates(program, generics, base, assoc)
+                    .any(|other| other != *trait_ref) =>
+            {
+                let declaring = trait_ref.display_with(trait_name, &name);
+                format!("type[{} as {declaring}].{assoc}", name(base))
             }
             Self::AssocProj { base, assoc, .. } => format!("{}.{assoc}", name(base)),
             Self::Str => "Str".into(),
@@ -1787,6 +1766,28 @@ impl super::Builtins {
     pub(crate) fn infallible_try_clone(self) -> TraitId {
         TraitId(self.debug_trait.0 + 3)
     }
+}
+
+pub(super) fn assoc_candidates<'a>(
+    program: &'a CheckedProgram,
+    env: &GenericParams,
+    base: &Type,
+    assoc: &'a str,
+) -> impl Iterator<Item = TraitRef> + 'a {
+    let mut bounds = collect_bound_traits(program, env, base);
+    // An impl can bind Self.A to a parameter with additional bounds.
+    if let Type::AssocProj { .. } = base {
+        let binding = base.normalize(program, env);
+        if binding != *base {
+            bounds.extend(collect_bound_traits(program, env, &binding));
+        }
+    }
+    bounds.into_iter().filter(move |tr| {
+        program.traits[tr.trait_id.0]
+            .assoc_types
+            .iter()
+            .any(|a| a.name == assoc)
+    })
 }
 
 /// Collect all traits (including transitive supertraits) declared in `env` for `ty`.

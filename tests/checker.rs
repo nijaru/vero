@@ -3611,6 +3611,143 @@ fn main() {
 }
 
 #[test]
+fn associated_paths_resolve_each_projected_bound() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"trait Leaf { type C: Copy }
+trait Pick { type B: Leaf + Copy }
+trait Root {
+    type A: Pick
+    fn relay(self, x: Self.A.B) -> Self.A.B
+}
+struct S {}
+impl Leaf for int { type C = bool }
+impl Pick for bool { type B = int }
+impl Root for S {
+    type A = bool
+    fn relay(self, x: Self.A.B) -> Self.A.B {
+        let y: Self.A.B = x
+        return y
+    }
+}
+fn relay[T: Root](t: T, x: T.A.B) -> T.A.B where T.A.B: Equal {
+    assert(x == x)
+    return t.relay(x)
+}
+fn deep[T: Root](x: T.A.B.C) -> T.A.B.C { return x }
+trait Open {
+    type A
+    fn visit(self)
+}
+struct Wrap[T] { x: T }
+impl[T: Pick] Open for Wrap[T] {
+    type A = T
+    fn visit(self) { let item: Option[Self.A.B] = None }
+}
+fn via_where[T: Open](x: T.A.B) -> type[T.A as Pick].B where T.A: Pick { return x }
+fn main() {
+    let n: int = relay(S {}, 42)
+    let b: bool = deep.[S](true)
+}
+"#;
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
+fn associated_paths_use_all_where_bounds_in_either_order() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for predicates in ["T.A.B: Equal, T.A: Other", "T.A: Other, T.A.B: Equal"] {
+        let source = format!(
+            "trait Pick {{ type B }}\ntrait Other {{ type B }}\ntrait Root {{ type A }}\nfn f[T: Root]() where {predicates} {{}}\n"
+        );
+        put(tmp.path(), "main.vro", &source);
+        success(vero(tmp.path(), "check", &["main.vro"]));
+        reject(
+            predicates,
+            &source.replace("type A", "type A: Pick"),
+            "V1010",
+            "ambiguous associated type B on T.A",
+            4,
+            None,
+        );
+    }
+}
+
+#[test]
+fn associated_paths_in_impl_bindings_normalize_forward_references() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "main.vro",
+        r#"trait Pick { type B }
+trait Root { type A: Pick; type C }
+impl Pick for bool { type B = int }
+impl Root for int { type C = Self.A.B; type A = bool }
+fn main() { let x: type[int as Root].C = 42 }
+"#,
+    );
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
+fn associated_paths_reject_cyclic_bindings() {
+    for bindings in [
+        "type A = type[int as Root].A; type B = int",
+        "type A = Self.B; type B = Self.A",
+        "type A = Option[Self.A]; type B = int",
+    ] {
+        let source =
+            format!("trait Root {{ type A; type B }}\nimpl Root for int {{ {bindings} }}\n");
+        reject(
+            bindings,
+            &source,
+            "V1010",
+            "cyclic associated type binding",
+            2,
+            None,
+        );
+    }
+}
+
+#[test]
+fn associated_paths_normalize_at_the_depth_limit() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let path = ".Next".repeat(128);
+    let source = format!(
+        "trait Step {{ type Next: Step }}\nimpl Step for int {{ type Next = int }}\nfn last[T: Step](take x: T{path}) -> T{path} {{ return x }}\nfn main() {{ let x: int = last.[int](42) }}\n"
+    );
+    put(tmp.path(), "main.vro", &source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
+fn associated_paths_report_the_failing_segment() {
+    let source = "trait Pick { type B }\ntrait Other { type B }\ntrait Root { type A: Pick }\nfn f[T: Root](x: T.A.B) {}\n";
+    for (path, bounds, message) in [
+        (
+            "T.A.Missing",
+            "Pick",
+            "no bound on T.A declares associated type Missing",
+        ),
+        (
+            "T.A.B",
+            "Pick + Other",
+            "ambiguous associated type B on T.A; use type[T.A as Trait].B",
+        ),
+        (
+            "T.A[int].B",
+            "Pick",
+            "associated type A does not take generic arguments",
+        ),
+    ] {
+        let bad = source
+            .replace("T.A.B", path)
+            .replace("A: Pick", &format!("A: {bounds}"));
+        reject(path, &bad, "V1010", message, 4, None);
+    }
+}
+
+#[test]
 fn trait_dependency_order_does_not_change_the_contract() {
     let api = r#"pub trait Select {
     fn choose(self, a: Str, b: Str) -> Str from (value a, value b)

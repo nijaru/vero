@@ -178,7 +178,10 @@ in a result. Inference-only binders occupy no explicit argument slots.
 
 A trait declares method requirements, default bodies, and ordinary associated
 types such as `type Error`. A uniquely resolved projection can be written
-`T.Error`. Use `type[T as Trait[Args]].Error` to name the trait explicitly.
+`T.Error`. Paths such as `T.Source.Error` and `Self.Source.Error` resolve
+one segment at a time. Each name must be unique among the bounds on the
+preceding type, including bounds added by `where`. To name the trait
+explicitly, write `type[T.Source as Trait[Args]].Error`.
 
 A trait method without a receiver is an associated function. It can be called
 as `T.name(...)` when `T`'s declared bounds uniquely provide it; the call is

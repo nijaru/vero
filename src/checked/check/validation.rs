@@ -371,14 +371,21 @@ impl Checker<'_> {
                     .iter()
                     .find(|(n, _)| *n == assoc_def.name)
                 {
+                    let site = binding_sites
+                        .get(&(ImplId(index), assoc_def.name.as_str()))
+                        .copied()
+                        .unwrap_or(imp.span);
+                    if bound_ty.has_binding_cycle(program, &imp.generics) {
+                        return Err(invalid(
+                            site,
+                            format!("cyclic associated type binding for {}", assoc_def.name),
+                        ));
+                    }
                     for b in &assoc_def.bounds {
                         let req = b.substitute_and_normalize(program, &imp.generics, &sub);
                         if !bound_ty.implements_trait(program, &imp.generics, &req) {
                             return Err(invalid(
-                                binding_sites
-                                    .get(&(ImplId(index), assoc_def.name.as_str()))
-                                    .copied()
-                                    .unwrap_or(imp.span),
+                                site,
                                 format!(
                                     "associated type {} = {} does not satisfy bound {}",
                                     assoc_def.name,

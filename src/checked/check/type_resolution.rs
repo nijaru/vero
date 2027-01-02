@@ -1,5 +1,4 @@
 use super::*;
-use crate::checked::types::collect_bound_traits;
 
 impl Checker<'_> {
     pub(super) fn trait_scope_env(&self, trait_id: TraitId) -> TypeEnv {
@@ -156,19 +155,54 @@ impl Checker<'_> {
         env: &mut TypeEnv,
         predicates: &[(ast::Type, Vec<ast::Type>)],
     ) -> Result<()> {
+        fn add(params: &mut GenericParams, ty: Type, bounds: Vec<TraitRef>) {
+            if let Type::Param(idx) = ty
+                && idx < params.params.len()
+            {
+                params.params[idx].bounds.extend(bounds);
+            } else {
+                params.predicates.push((ty, bounds));
+            }
+        }
+
+        if predicates.is_empty() {
+            return Ok(());
+        }
+        // Discover usable bounds to a fixed point. Probing must not commit deferred
+        // checks in an incomplete environment. Even successful projections need
+        // resolving again: a later bound may make them ambiguous.
+        let mut pending = predicates
+            .iter()
+            .flat_map(|(lhs, bounds)| bounds.iter().map(move |bound| (lhs, bound)))
+            .collect::<Vec<_>>();
+        let mut scope = env.clone();
+        if pending.len() > 1 {
+            let mut probe = self.clone();
+            while !pending.is_empty() {
+                let before = pending.len();
+                pending.retain(|(lhs, bound)| {
+                    let mut trial = scope.clone();
+                    let Ok(ty) = probe.ty_in(lhs, &mut trial) else {
+                        return true;
+                    };
+                    let Ok(bound) = probe.resolve_trait_ref(bound, &mut trial) else {
+                        return true;
+                    };
+                    add(&mut scope.generics, ty, vec![bound]);
+                    false
+                });
+                if pending.len() == before {
+                    break;
+                }
+            }
+        }
         for (lhs, rhs_bounds) in predicates {
-            let ty = self.ty_in(lhs, env)?;
+            let ty = self.ty_in(lhs, &mut scope)?;
             let mut resolved = Vec::new();
             for b in rhs_bounds {
-                resolved.push(self.resolve_trait_ref(b, env)?);
+                resolved.push(self.resolve_trait_ref(b, &mut scope)?);
             }
-            if let Type::Param(idx) = ty
-                && idx < env.generics.params.len()
-            {
-                env.generics.params[idx].bounds.extend(resolved);
-            } else {
-                env.generics.predicates.push((ty, resolved));
-            }
+            add(&mut env.generics, ty, resolved);
         }
         Ok(())
     }
@@ -631,7 +665,6 @@ impl Checker<'_> {
                 .normalize(&self.checked, &env.generics)
             }
             TypeKind::Path(segments) => {
-                // 1. Check `Self` / `Self.Assoc`
                 if segments[0].name == "Self" && segments[0].arguments.is_empty() {
                     let Some(self_ty) = env.self_ty.clone() else {
                         return Err(invalid(
@@ -639,16 +672,9 @@ impl Checker<'_> {
                             "`Self` is only available in traits and impls",
                         ));
                     };
-                    if segments.len() == 1 {
-                        return Ok(self_ty);
-                    }
-                    if segments.len() == 2 && segments[1].arguments.is_empty() {
-                        return self.resolve_assoc_proj(self_ty, &segments[1].name, env, span);
-                    }
-                    return Err(invalid(span, "invalid `Self` type path"));
+                    return self.resolve_assoc_path(self_ty, &segments[1..], env, span);
                 }
 
-                // 2. Check generic type parameter `T` or associated projection `T.Assoc`
                 if let Some(idx) = env
                     .generics
                     .params
@@ -662,14 +688,7 @@ impl Checker<'_> {
                             "a const generic parameter is a value, not a type",
                         ));
                     }
-                    let base = Type::Param(idx);
-                    if segments.len() == 1 {
-                        return Ok(base);
-                    }
-                    if segments.len() == 2 && segments[1].arguments.is_empty() {
-                        return self.resolve_assoc_proj(base, &segments[1].name, env, span);
-                    }
-                    return Err(invalid(span, "invalid associated type path"));
+                    return self.resolve_assoc_path(Type::Param(idx), &segments[1..], env, span);
                 }
 
                 let end = segments.last().unwrap();
@@ -1136,6 +1155,36 @@ impl Checker<'_> {
         Ok(())
     }
 
+    fn resolve_assoc_path(
+        &self,
+        mut base: Type,
+        path: &[ast::TypeSegment],
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<Type> {
+        if path.is_empty() {
+            return Ok(base);
+        }
+        if path.len() > types::MAX_STORAGE_DEPTH {
+            return Err(invalid(span, "associated type path is too deep"));
+        }
+        // Keep each projection's declared bounds available for the next lookup,
+        // even when an impl already gives Self.A a concrete binding.
+        for segment in path {
+            if !segment.arguments.is_empty() {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "associated type {} does not take generic arguments",
+                        segment.name
+                    ),
+                ));
+            }
+            base = self.resolve_assoc_proj(base, &segment.name, env, span)?;
+        }
+        Ok(base.normalize(&self.checked, &env.generics))
+    }
+
     fn resolve_assoc_proj(
         &self,
         base: Type,
@@ -1143,46 +1192,45 @@ impl Checker<'_> {
         env: &TypeEnv,
         span: Span,
     ) -> Result<Type> {
-        // If inside a trait impl and base == self_ty, resolve directly from the impl's bindings.
-        if let Some((_, bindings)) = &env.impl_trait
-            && env.self_ty.as_ref() == Some(&base)
-            && let Some((_, ty)) = bindings.iter().find(|(n, _)| n == assoc)
-        {
-            return Ok(ty.clone());
-        }
-        let bounds = collect_bound_traits(&self.checked, &env.generics, &base);
-        let mut candidates = Vec::new();
-        for b in bounds {
-            if self.checked.traits[b.trait_id.0]
+        let declares = |tr: &TraitRef| {
+            self.checked.traits[tr.trait_id.0]
                 .assoc_types
                 .iter()
                 .any(|a| a.name == assoc)
-            {
-                candidates.push(b);
+        };
+        let trait_ref = if let Some(tr) = &env.impl_trait
+            && env.self_ty.as_ref() == Some(&base)
+            && declares(tr)
+        {
+            tr.clone()
+        } else {
+            let mut candidates =
+                types::assoc_candidates(&self.checked, &env.generics, &base, assoc);
+            let Some(tr) = candidates.next() else {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "no bound on {} declares associated type {assoc}",
+                        base.display_in(&self.checked, &env.generics)
+                    ),
+                ));
+            };
+            if candidates.any(|other| other != tr) {
+                let name = base.display_in(&self.checked, &env.generics);
+                return Err(invalid(
+                    span,
+                    format!(
+                        "ambiguous associated type {assoc} on {name}; use type[{name} as Trait].{assoc}"
+                    ),
+                ));
             }
-        }
-        match candidates.as_slice() {
-            [trait_ref] => Ok(Type::AssocProj {
-                base: Box::new(base),
-                trait_ref: trait_ref.clone(),
-                assoc: assoc.into(),
-            }
-            .normalize(&self.checked, &env.generics)),
-            [] => Err(invalid(
-                span,
-                format!(
-                    "no bound on {} declares associated type {assoc}",
-                    base.display_in(&self.checked, &env.generics)
-                ),
-            )),
-            _ => Err(invalid(
-                span,
-                format!(
-                    "ambiguous associated type {assoc} on {}; use type[T as Trait].{assoc}",
-                    base.display_in(&self.checked, &env.generics)
-                ),
-            )),
-        }
+            tr
+        };
+        Ok(Type::AssocProj {
+            base: Box::new(base),
+            trait_ref,
+            assoc: assoc.into(),
+        })
     }
 
     pub(super) fn fields_in(

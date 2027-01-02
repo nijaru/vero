@@ -77,6 +77,23 @@ fn reused(path: &Path) -> bool {
 }
 
 #[test]
+fn associated_paths_keep_the_declaring_trait_in_api_edits() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    write(root, "vero.toml", "[package]\nname='paths'\nentry='src'\n");
+    let apis = ["Pick", "Other"].map(|name| {
+        let projection = format!("type[T.A as {name}].B");
+        write(root, "src/lib.vro", &format!("pub trait Pick {{ type B }}\npub trait Other {{ type B }}\npub trait Root {{ type A: Pick }}\npub fn f[T: Root](x: {projection}) where T.A: Other {{}}\n"));
+        let api = success(root, &["inspect", "--api"]);
+        assert_eq!(api, success(root, &["inspect", "--api", "--no-cache"]));
+        let text = String::from_utf8(api).unwrap();
+        assert!(text.contains(&projection), "{text}");
+        text
+    });
+    assert_ne!(apis[0], apis[1]);
+}
+
+#[test]
 fn nested_range_reads_preserve_only_the_declared_backing() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();

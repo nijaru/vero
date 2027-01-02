@@ -108,11 +108,8 @@ impl Checker<'_> {
         }
         let mut env =
             TypeEnv::from_generics(pending.impl_generics.clone(), pending.self_ty.clone());
-        if let Some((impl_id, trait_id, _)) = pending.impl_trait {
-            env.impl_trait = Some((
-                trait_id,
-                self.checked.impls[impl_id.0].assoc_bindings.clone(),
-            ));
+        if let Some((impl_id, _, _)) = pending.impl_trait {
+            env.impl_trait = Some(self.checked.impls[impl_id.0].trait_ref.clone());
         }
         // If the binders are omitted, introduce their declaration names before resolving any
         // explicit where predicates or parameter types in this implementation.

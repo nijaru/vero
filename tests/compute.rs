@@ -222,6 +222,39 @@ kernel[gpu] fn k(grid: gpu.Grid[1, 1], x: f32) { let _ = relay.[f64](x) }
 }
 
 #[test]
+fn chained_capabilities_follow_the_final_projection() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    let types = r#"import std.gpu
+trait Root {
+    type A: Pick
+    portable fn value() -> Self.A.B
+}
+trait Pick { type B: Transfer + Copy }
+impl Root for f32 {
+    type A = f32
+    portable fn value() -> f64 { return 1.0f64 }
+}
+impl Root for f64 {
+    type A = f64
+    portable fn value() -> f32 { return 1.0f32 }
+}
+impl Pick for f32 { type B = f64 }
+impl Pick for f64 { type B = f32 }
+portable fn relay[T: Root + Transfer]() -> T.A.B { return T.value() }
+"#;
+    for caller in [
+        "portable fn test()",
+        "kernel[gpu] fn k(grid: gpu.Grid[1, 1])",
+    ] {
+        // Only the projected result can require f64 in the caller.
+        let good = format!("{types}{caller} {{ let _ = relay.[f64]() }}");
+        success(source(&check, &good));
+        let bad = good.replace("relay.[f64]", "relay.[f32]");
+        assert_eq!(rejection(source(&check, &bad), "f64")["code"], "V1010");
+    }
+}
+
+#[test]
 fn nominal_capabilities_follow_fields_not_type_arguments() {
     let check = ["check", "main.vro", "--message-format", "json"];
     let types = r#"trait Pick { type Item: Transfer + Copy }

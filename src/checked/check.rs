@@ -84,7 +84,7 @@ pub(super) use lookup::path;
 pub(super) struct TypeEnv {
     pub generics: GenericParams,
     pub self_ty: Option<Type>,
-    pub impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
+    pub impl_trait: Option<TraitRef>,
     pub allow_some: bool,
     pub infer_signature_constraints: bool,
 }
@@ -1020,6 +1020,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         // Resolve associated type bindings. Keep sites until all impls are available.
         let impl_id = ImplId(checker.checked.impls.len());
         let mut assoc_env = TypeEnv::from_generics(impl_generics.clone(), Some(target_ty.clone()));
+        assoc_env.impl_trait = Some(trait_ref.clone());
         let mut assoc_bindings = Vec::new();
         let mut seen_assocs = BTreeSet::new();
         for member in members {
@@ -1886,12 +1887,9 @@ impl<'a> Checker<'a> {
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
         let accessor = signature.accessor.clone().map(|a| (pending.id, a));
-        let impl_trait_info = pending.impl_trait.map(|(impl_id, trait_id, _)| {
-            (
-                trait_id,
-                self.checked.impls[impl_id.0].assoc_bindings.clone(),
-            )
-        });
+        let impl_trait_info = pending
+            .impl_trait
+            .map(|(impl_id, _, _)| self.checked.impls[impl_id.0].trait_ref.clone());
         let (locals, body) = body::check(
             self,
             generics,
