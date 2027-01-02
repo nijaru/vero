@@ -300,12 +300,14 @@ impl Load for Memory { fn size(self) -> int { return 0 } }
     );
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
-        text.contains("fn size(self: Self) -> int [may suspend] [default may suspend]"),
+        text.contains(
+            "fn size(self: Self) -> int [may suspend] [default may suspend] [default parks] [default blocks]"
+        ),
         "{text}"
     );
     assert!(
         text.lines()
-            .any(|line| line == "impl Load for Disk [may suspend: size]"),
+            .any(|line| line == "impl Load for Disk [may suspend: size] [size parks] [size blocks]"),
         "{text}"
     );
     assert!(

@@ -473,7 +473,19 @@ A `[may suspend]` annotation marks a call that may suspend, even
 when the body handles every error. On a trait method this describes
 the dispatch contract; `[default may suspend]` describes the default
 body separately. An implementation lists its possibly suspending
-methods, including inherited defaults.
+methods, including inherited defaults. For bodies without conditional
+requirements, `[parks]` and `[blocks]` distinguish possible fiber parking
+from synchronous blocking. Both can appear. Defaults and implementations
+prefix these labels with `default` or the method name.
+
+When direct calls depend on the arguments, `--public` also shows the
+requirements, for example `[conditional: A.Work.go, drop B, callback f]`.
+Here `A.Work.go` means dispatch of `Work.go` on type parameter `A`.
+Parameterized traits retain their arguments, as in `A.Work[int].go`.
+`base parks` and `base blocks` mark effects that remain possible even
+when all requirements resolve to non-suspending operations. Defaults use
+`[default conditional: …]`; implementations name the method, for example
+`[run conditional: callback f]`.
 
 `vero inspect --api` emits a versioned public interface artifact
 (indented JSON) from the same checked program. The artifact has top-level
@@ -481,8 +493,25 @@ methods, including inherited defaults.
 `declarations`, and optional `impls` and `module_exports`. It includes
 public resolved signatures and
 the dependencies, regions, markers, and ceilings that consumers can
-rely on, including the checked `may_suspend` fact for calls. Each
-`from_sources` entry records its `param`, `inherited`, `shape`, source `selector`,
+rely on, including the checked `may_suspend` fact for calls. Functions,
+accessors and implementation methods report `may_park` and `may_block`
+for all valid arguments. Trait defaults report `default_may_park` and
+`default_may_block` separately from the dispatch contract.
+
+Functions, accessors and implementation `method_effects` entries with
+argument-dependent suspension include `conditional_effects`. Trait methods
+report the default body's requirements as `default_conditional_effects`.
+Each object contains the base booleans `parks` and `blocks` and a
+`requirements` array sorted by `parameter`, `kind`, `trait` and `method`.
+`callback` names a value parameter by its public declaration, including
+when an implementation renames it. `drop` and `method` name a type
+parameter (the argument name for `some Trait`). Only `method` includes
+`trait` (including any type arguments) and `method`. For example,
+changing a private helper to call a
+different callback changes `{"kind": "callback", "parameter": "a"}` to
+`{"kind": "callback", "parameter": "b"}` even if `may_suspend` stays true.
+
+Each `from_sources` entry records its `param`, `inherited`, `shape`, source `selector`,
 result `component`, and display `text`. A `shape` source sets both booleans;
 `value` sets only `inherited`. View-struct field sources appear
 as field components and in the rendered signature. In public output,

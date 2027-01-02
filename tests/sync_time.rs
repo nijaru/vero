@@ -147,6 +147,29 @@ fn main() {{
 }
 
 #[test]
+fn drop_resolves_parameterized_dispatch_through_a_captured_callback() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let src = r#"trait Work[T] { fn go(self, t: T) }
+struct Job {}
+impl Work[int] for Job { fn go(self, t: int) { EFFECT } }
+fn invoke(f: () -> void) { f() }
+fn forward(f: () -> void) { invoke(|| f()) }
+fn run[T, X: Work[T]](x: X, t: T) { x.go(t) }
+struct Token {}
+impl Drop for Token { fn drop(mut self) { forward(|| run(Job {}, 1)) } }
+fn main() {}
+"#;
+    source(root, &src.replace("EFFECT", ""));
+    success(vero(root, &["check", "main.vro"]));
+    source(root, &src.replace("EFFECT", "let _ = print(t)"));
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "Drop.drop must be non-suspending",
+    );
+}
+
+#[test]
 fn drop_resolves_forwarded_generic_writer_dispatch() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

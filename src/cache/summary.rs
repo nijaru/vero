@@ -427,13 +427,17 @@ impl Facts<'_> {
             let mut requirements: Vec<_> = effects
                 .requirements
                 .iter()
-                .map(|&(param, effect)| {
+                .map(|(param, effect)| {
                     let key = match effect {
                         EffectRequirement::Callback => "callback".into(),
                         EffectRequirement::Drop => "drop".into(),
-                        EffectRequirement::Method(id, index) => {
-                            let tr = &p.traits[id.0];
-                            digest(&(self.declaration(tr.span, &tr.name), &tr.methods[index].name))
+                        EffectRequirement::Method(bound, index) => {
+                            let tr = &p.traits[bound.trait_id.0];
+                            digest(&(
+                                self.declaration(tr.span, &tr.name),
+                                bound.args.iter().map(ty).collect::<Vec<_>>(),
+                                &tr.methods[*index].name,
+                            ))
                         }
                     };
                     (param, key)

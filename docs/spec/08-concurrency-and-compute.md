@@ -244,10 +244,14 @@ starting a download, waiting and releasing device resources can all block
 in the driver. Constructing launch descriptors and inspecting buffer lengths
 or forming spans do not enter the driver.
 
-A direct generic call can resolve a trait method on a
-type parameter using the caller's concrete type. For example, `text(s)`
+`may_suspend` covers all valid arguments. For a direct call, the checker
+also uses `conditional_effects` to distinguish possible parking and blocking
+independent of the arguments from effects of invoking a callback, destroying
+values of a type parameter, or calling a trait method on that type.
+These requirements propagate through private helpers. For example, `text(s)`
 for `s: Str` does not suspend, even though an arbitrary `Display` can.
-The generic interface still covers every implementation. Unresolved
+A runner that invokes only its first callback need not suspend just because
+its second callback can. Unresolved
 dispatch and foreign calls are conservatively suspending unless a
 checked or trusted interface guarantees otherwise. A `Drop`
 implementation must have a non-suspending call graph.

@@ -978,9 +978,9 @@ pub(crate) struct ConditionalEffects {
     pub requirements: Vec<(usize, EffectRequirement)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum EffectRequirement {
-    Method(TraitId, usize),
+    Method(TraitRef, usize),
     Drop,
     // Indexed by value parameter rather than type parameter.
     Callback,

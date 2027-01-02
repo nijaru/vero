@@ -127,6 +127,9 @@ pub fn render(
         .iter()
         .map(|(name, decl)| {
             let mut entry = declaration(names, name, *decl);
+            if let Declaration::Function(id) = *decl {
+                names.add_effects(&mut entry, id, "", &program.functions[id.0].params);
+            }
             if api
                 && let Some((name, span)) = source::declaration_site(program, *decl)
                 && let Some(owner) = module_for_file(program, span.file)
@@ -318,6 +321,7 @@ fn render_impl(names: Names<'_>, imp: &CheckedImpl, exported_name: Option<&str>)
             let f = &program.functions[id.0];
             let mut effects = json!({"name": method.name, "may_suspend": f.may_suspend,
                 "portable": program.portable_functions.contains(&id)});
+            names.add_effects(&mut effects, id, "", &method.params);
             // Inherited methods already appear on the trait. Show an override
             // when it publishes a more specific result or a lending contract.
             if !inherited && (f.from_sources != method.from_sources || !f.lending.0.is_empty()) {
@@ -669,6 +673,56 @@ impl<'a> Names<'a> {
         }
     }
 
+    fn add_effects(
+        &self,
+        entry: &mut Value,
+        id: FnId,
+        prefix: &str,
+        public_params: &[CheckedParam],
+    ) {
+        let f = &self.program.functions[id.0];
+        entry[format!("{prefix}may_park")] = json!(f.may_park);
+        entry[format!("{prefix}may_block")] = json!(f.may_block);
+        let Some(effects) = self.program.conditional_effects.get(&id) else {
+            return;
+        };
+        let mut requirements = Vec::new();
+        for &(index, ref requirement) in &effects.requirements {
+            let parameter = match requirement {
+                EffectRequirement::Callback => &public_params[index].name,
+                _ => {
+                    let generic = &f.generics.params[index];
+                    // `some Trait` introduces an unnamed type parameter.
+                    if generic.implicit
+                        && let Some(p) = f.params.iter().find(|p| p.ty.contains_param(index))
+                    {
+                        &p.name
+                    } else {
+                        &generic.name
+                    }
+                }
+            };
+            requirements.push(match requirement {
+                EffectRequirement::Callback => json!({"kind": "callback", "parameter": parameter}),
+                EffectRequirement::Drop => json!({"kind": "drop", "parameter": parameter}),
+                EffectRequirement::Method(tr, method) => json!({
+                    "kind": "method", "parameter": parameter, "trait": self.bound(&f.generics, tr),
+                    "method": self.program.traits[tr.trait_id.0].methods[*method].name,
+                }),
+            });
+        }
+        // Neither the order of calls in a private body nor local trait IDs
+        // should determine the order of the published requirements.
+        requirements.sort_by(|a, b| {
+            let keys = ["parameter", "kind", "trait", "method"];
+            keys.map(|key| a[key].as_str())
+                .cmp(&keys.map(|key| b[key].as_str()))
+        });
+        entry[format!("{prefix}conditional_effects")] = json!({
+            "parks": effects.parks, "blocks": effects.blocks, "requirements": requirements,
+        });
+    }
+
     fn trait_name(&self, id: TraitId) -> String {
         let tr = &self.program.traits[id.0];
         match self.qualify {
@@ -846,7 +900,7 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
     match decl {
         Declaration::Report => {
             let signature = "pub fn report[E: Diagnostic](problem: E, context: Str = \"\")";
-            json!({"kind": "function", "name": name, "public": true, "may_suspend": false, "signature": signature})
+            json!({"kind": "function", "name": name, "public": true, "may_suspend": false, "may_park": false, "may_block": false, "signature": signature})
         }
         Declaration::Math(op) => {
             let empty = GenericParams::default();
@@ -878,7 +932,7 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
                 format!("pub fn {name}({params}) -> {result}")
             })
             .collect();
-            json!({"kind": "function", "name": name, "public": true, "may_suspend": false,
+            json!({"kind": "function", "name": name, "public": true, "may_suspend": false, "may_park": false, "may_block": false,
                 "signature": overloads.join("\n"), "overloads": overloads})
         }
         Declaration::Index | Declaration::Simd | Declaration::Mask => {
@@ -1269,6 +1323,9 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
                     });
+                    if let Some(id) = m.default_body {
+                        names.add_effects(&mut method, id, "default_", &m.params);
+                    }
                     let writebacks: serde_json::Map<_, _> = m.params.iter()
                         .filter(|p| !p.writeback_from.is_empty())
                         .map(|p| (p.name.clone(), json!(p.writeback_from.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>())))
@@ -1304,6 +1361,41 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
     }
 }
 
+fn show_conditional_effects(text: &mut String, effects: &Value, label: &str) {
+    let Some(requirements) = effects["requirements"].as_array() else {
+        return;
+    };
+    let mut parts = Vec::new();
+    for effect in ["parks", "blocks"] {
+        if effects[effect] == true {
+            parts.push(format!("base {effect}"));
+        }
+    }
+    for requirement in requirements {
+        let param = requirement["parameter"].as_str().unwrap();
+        let kind = requirement["kind"].as_str().unwrap();
+        parts.push(if kind == "method" {
+            let tr = requirement["trait"].as_str().unwrap();
+            let method = requirement["method"].as_str().unwrap();
+            format!("{param}.{tr}.{method}")
+        } else {
+            format!("{kind} {param}")
+        });
+    }
+    text.push_str(&format!(" [{label}: {}]", parts.join(", ")));
+}
+
+fn show_base_effects(text: &mut String, entry: &Value, prefix: &str, label: &str) {
+    if !entry[format!("{prefix}conditional_effects")].is_null() {
+        return;
+    }
+    for effect in ["park", "block"] {
+        if entry[format!("{prefix}may_{effect}")] == true {
+            text.push_str(&format!(" [{label}{effect}s]"));
+        }
+    }
+}
+
 fn show_suspension(text: &mut String, entry: &Value) {
     if entry["may_suspend"] == true {
         text.push_str(" [may suspend]");
@@ -1311,6 +1403,14 @@ fn show_suspension(text: &mut String, entry: &Value) {
     if entry["default_may_suspend"] == true {
         text.push_str(" [default may suspend]");
     }
+    show_base_effects(text, entry, "", "");
+    show_base_effects(text, entry, "default_", "default ");
+    show_conditional_effects(text, &entry["conditional_effects"], "conditional");
+    show_conditional_effects(
+        text,
+        &entry["default_conditional_effects"],
+        "default conditional",
+    );
     if let Some(methods) = entry["method_effects"].as_array() {
         let names = methods
             .iter()
@@ -1319,6 +1419,15 @@ fn show_suspension(text: &mut String, entry: &Value) {
             .collect::<Vec<_>>();
         if !names.is_empty() {
             text.push_str(&format!(" [may suspend: {}]", names.join(", ")));
+        }
+        for method in methods {
+            let name = method["name"].as_str().unwrap();
+            show_base_effects(text, method, "", &format!("{name} "));
+            show_conditional_effects(
+                text,
+                &method["conditional_effects"],
+                &format!("{name} conditional"),
+            );
         }
     }
 }

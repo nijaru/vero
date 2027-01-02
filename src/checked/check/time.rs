@@ -225,25 +225,32 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
             break;
         };
         let (caller, ref call) = direct_callers[callee][edge];
-        let (param, requirement, _) = scans[callee].requirements[slot];
+        let (param, requirement, _) = scans[callee].requirements[slot].clone();
         let site = call.site;
         let scan = &mut scans[caller];
         let start = scan.requirements.len();
         match (requirement, call.types.get(param)) {
             (Requirement::Callback, _) => {
-                if let Some((body, args)) = call.args
-                    && let Some(arg) = args.iter().find(|a| a.parameter == param)
-                {
-                    scan.callable(body, arg.value, None, site);
+                if let Some((body, value)) = call.argument(param) {
+                    scan.callable(body, value, None, site);
                 } else {
                     scan.unknown_dispatch(site);
                 }
             }
             (_, None) => scan.unknown_dispatch(site),
             (Requirement::Drop, Some(ty)) => scan.drop_type(ty, site),
-            (_, Some(Type::Param(p))) => scan.require(*p, requirement, site),
-            (Requirement::Method(tr, method), Some(ty)) => {
-                scan.trait_call(tr, method, ty, &[], site);
+            (Requirement::Method(bound, method), Some(ty)) => {
+                // Recursive forwarding can grow trait arguments at each step.
+                if !substitution_fits(&bound.args, &call.types) {
+                    scan.unknown_dispatch(site);
+                    continue;
+                }
+                let bound = bound.substitute_and_normalize(program, scan.env, &call.types);
+                if let Type::Param(p) = ty {
+                    scan.require(*p, Requirement::Method(bound, method), site);
+                } else {
+                    scan.trait_call(bound.trait_id, method, ty, &bound.args, site);
+                }
             }
         }
         new_calls.extend(scan.direct.drain(..).map(|call| (caller, call)));
@@ -342,15 +349,40 @@ struct DirectCall<'a> {
     callee: FnId,
     site: Span,
     types: Vec<Type>,
-    args: Option<(&'a Body, &'a [mir::CallArg])>,
+    args: Option<(&'a Body, Arguments<'a>)>,
 }
+
+enum Arguments<'a> {
+    Call(&'a [mir::CallArg]),
+    Captures(mir::EnvironmentId),
+}
+
+impl<'a> DirectCall<'a> {
+    fn argument(&self, param: usize) -> Option<(&'a Body, mir::ValueId)> {
+        let (body, args) = self.args.as_ref()?;
+        let value = match args {
+            Arguments::Call(args) => args.iter().find(|a| a.parameter == param)?.value,
+            // The closure's hidden parameters precede its explicit parameters.
+            Arguments::Captures(id) => body.semantics.environments[*id].captures.get(param)?.value,
+        };
+        Some((body, value))
+    }
+}
+
+struct MethodOperands<'a> {
+    body: &'a Body,
+    args: &'a [mir::CallArg],
+    fn_args: &'a [Type],
+}
+
+type ResolvedTarget = (FnId, Vec<Type>, Option<mir::EnvironmentId>);
 
 struct Calls<'a> {
     program: &'a CheckedProgram,
     env: &'a GenericParams,
     edges: Vec<(FnId, Span)>,
     direct: Vec<DirectCall<'a>>,
-    resolved: BTreeSet<(FnId, Vec<Type>)>,
+    resolved: BTreeSet<ResolvedTarget>,
     requirements: Vec<(usize, Requirement, Span)>,
     parks: Option<Span>,
     blocks: Option<Span>,
@@ -361,10 +393,25 @@ impl<'a> Calls<'a> {
         if !self
             .requirements
             .iter()
-            .any(|&(p, e, _)| p == param && e == effect)
+            .any(|&(p, ref e, _)| p == param && *e == effect)
         {
             self.requirements.push((param, effect, site));
         }
+    }
+
+    fn require_method(
+        &mut self,
+        param: usize,
+        trait_id: TraitId,
+        args: &[Type],
+        method: usize,
+        site: Span,
+    ) {
+        let bound = TraitRef {
+            trait_id,
+            args: args.to_vec(),
+        };
+        self.require(param, Requirement::Method(bound, method), site);
     }
 
     fn unknown_dispatch(&mut self, site: Span) {
@@ -493,22 +540,43 @@ impl<'a> Calls<'a> {
             callee: id,
             site,
             types: type_args.to_vec(),
-            args: Some((body, args)),
+            args: Some((body, Arguments::Call(args))),
         });
     }
 
-    fn resolved_call(&mut self, callee: FnId, types: Vec<Type>, site: Span) {
-        if self.resolved.insert((callee, types.clone())) {
+    fn resolved_call(
+        &mut self,
+        callee: FnId,
+        types: Vec<Type>,
+        site: Span,
+        captures: Option<(&'a Body, mir::EnvironmentId)>,
+    ) {
+        if self
+            .resolved
+            .insert((callee, types.clone(), captures.map(|(_, id)| id)))
+        {
             self.direct.push(DirectCall {
                 callee,
                 types,
                 site,
-                args: None,
+                args: captures.map(|(body, id)| (body, Arguments::Captures(id))),
             });
         }
     }
 
     fn trait_call(&mut self, id: TraitId, method: usize, recv: &Type, args: &[Type], site: Span) {
+        self.dispatch(id, method, recv, args, site, None);
+    }
+
+    fn dispatch(
+        &mut self,
+        id: TraitId,
+        method: usize,
+        recv: &Type,
+        args: &[Type],
+        site: Span,
+        operands: Option<MethodOperands<'a>>,
+    ) {
         let definition = &self.program.traits[id.0].methods[method];
         if definition.portable {
             // All witnesses have passed the portable ceiling, even under an
@@ -523,16 +591,23 @@ impl<'a> Calls<'a> {
             self.trait_call(self.program.builtins.write_trait, 0, &sub[0], &[], site);
             return;
         }
+        let traits = self.program.builtins;
         if let Type::Param(param) = recv
-            && args.is_empty()
-            && [
-                self.program.builtins.write_trait,
-                self.program.builtins.hash_trait,
-                self.program.builtins.equal_trait,
-            ]
-            .contains(&id)
+            && id != traits.drop_trait
+            && (operands.is_some()
+                || [traits.write_trait, traits.hash_trait, traits.equal_trait].contains(&id))
         {
-            self.require(*param, Requirement::Method(id, method), site);
+            if let Some(call) = &operands
+                && [
+                    traits.display_trait,
+                    traits.structural_debug(),
+                    traits.debug_trait,
+                ]
+                .contains(&id)
+            {
+                self.sink(call.body.operand_ty(call.args[1].value), site);
+            }
+            self.require_method(*param, id, args, method, site);
             return;
         }
         if recv.has_generic()
@@ -549,7 +624,7 @@ impl<'a> Calls<'a> {
                 .methods
                 .iter()
                 .find_map(|(n, f)| (*n == definition.name).then_some(*f));
-            let (target, subst) = match method {
+            let (target, mut subst) = match method {
                 Some(target) => (target, subst),
                 None => (
                     definition
@@ -560,6 +635,13 @@ impl<'a> Calls<'a> {
                         .collect(),
                 ),
             };
+            // Preserve the actual operands for both overrides and inherited
+            // defaults. Method type arguments follow the witness substitution.
+            if let Some(call) = operands {
+                subst.extend_from_slice(call.fn_args);
+                self.function(target, &subst, site, call.body, call.args);
+                return;
+            }
             // Printing and abstract Display calls account for their sink
             // separately. The scalar intrinsic has no other effect.
             if self.program.functions[target.0].is_builtin
@@ -576,7 +658,7 @@ impl<'a> Calls<'a> {
                     _ => {}
                 }
             }
-            self.resolved_call(target, subst, site);
+            self.resolved_call(target, subst, site, None);
         } else {
             let b = self.program.builtins;
             if id == b.partial_order_trait {
@@ -617,29 +699,40 @@ impl<'a> Calls<'a> {
     fn sink(&mut self, sink: &Type, site: Span) {
         let tr = self.program.builtins.text_sink_trait;
         if let Type::Param(p) = sink {
-            self.require(*p, Requirement::Method(tr, 0), site);
+            self.require_method(*p, tr, &[], 0, site);
         } else {
             self.trait_call(tr, 0, sink, &[], site);
         }
     }
 
-    fn callable(&mut self, b: &Body, callee: mir::ValueId, direct: Option<FnId>, site: Span) {
+    fn is_capture(&self, b: &Body, index: usize) -> bool {
+        let mir::BodyOwner::Function { id, .. } = b.owner else {
+            return false;
+        };
+        self.program.functions[id.0]
+            .closure
+            .as_ref()
+            .is_some_and(|c| index < c.capture_count)
+    }
+
+    fn callable(&mut self, b: &'a Body, callee: mir::ValueId, direct: Option<FnId>, site: Span) {
         if let Some(id) = direct
             && self.program.functions[id.0].generics.params.is_empty()
+            && self.program.functions[id.0].closure.is_none()
         {
             self.edges.push((id, site));
         } else if let Some(place) = b.operand_place(callee)
             && place.projections.is_empty()
-            && let mir::LocalKind::Param {
-                index,
-                intent: ParamIntent::Read,
-            } = b.locals[place.root].kind
+            && let mir::LocalKind::Param { index, intent } = b.locals[place.root].kind
+            // A serial callback is captured exclusively even if the outer
+            // parameter is read-only. Resolve it via the environment operand.
+            && (intent == ParamIntent::Read || self.is_capture(b, index))
             && matches!(b.operand_ty(callee), Type::Callable(_))
         {
             self.require(index, Requirement::Callback, site);
         } else if let Some(ids) = targets(b, callee) {
-            for (id, types) in ids {
-                self.resolved_call(id, types, site);
+            for (id, types, env) in ids {
+                self.resolved_call(id, types, site, env.map(|e| (b, e)));
             }
         } else {
             self.unknown_dispatch(site);
@@ -706,57 +799,18 @@ impl<'a> Calls<'a> {
                         receiver_ty,
                         trait_args,
                         fn_args,
-                    } => {
-                        // Method arguments carry the sink witness even when the
-                        // receiver itself is concrete (e.g. scalar Display).
-                        if !fn_args.is_empty()
-                            && !receiver_ty.has_generic()
-                            && let Some((imp, mut subst)) = find_matching_impl(
-                                self.program,
-                                self.env,
-                                *trait_id,
-                                receiver_ty,
-                                trait_args,
-                            )
-                            && let Some((_, id)) =
-                                self.program.impls[imp.0].methods.iter().find(|(name, _)| {
-                                    *name
-                                        == self.program.traits[trait_id.0].methods[*method_index]
-                                            .name
-                                })
-                        {
-                            subst.extend_from_slice(fn_args);
-                            self.function(*id, &subst, site, b, args);
-                        } else if let Type::Param(param) = receiver_ty
-                            && trait_args.is_empty()
-                            && *trait_id != self.program.builtins.drop_trait
-                            && !self.program.traits[trait_id.0].methods[*method_index].portable
-                        {
-                            let traits = self.program.builtins;
-                            if [
-                                traits.display_trait,
-                                traits.structural_debug(),
-                                traits.debug_trait,
-                            ]
-                            .contains(trait_id)
-                            {
-                                self.sink(b.operand_ty(args[1].value), site);
-                            }
-                            self.require(
-                                *param,
-                                Requirement::Method(*trait_id, *method_index),
-                                site,
-                            );
-                        } else {
-                            self.trait_call(
-                                *trait_id,
-                                *method_index,
-                                receiver_ty,
-                                trait_args,
-                                site,
-                            );
-                        }
-                    }
+                    } => self.dispatch(
+                        *trait_id,
+                        *method_index,
+                        receiver_ty,
+                        trait_args,
+                        site,
+                        Some(MethodOperands {
+                            body: b,
+                            args,
+                            fn_args,
+                        }),
+                    ),
                     Target::Callable { callee, direct, .. } => {
                         self.callable(b, *callee, *direct, site);
                     }
@@ -877,11 +931,7 @@ impl<'a> Calls<'a> {
                             self.sink(b.operand_ty(args[1].value), site);
                         }
                         Builtin::Checked(BuiltinOp::WriteSink(_)) => {
-                            self.require(
-                                0,
-                                Requirement::Method(self.program.builtins.write_trait, 0),
-                                site,
-                            );
+                            self.require_method(0, self.program.builtins.write_trait, &[], 0, site);
                         }
                         Builtin::Checked(BuiltinOp::Print { .. }) => {
                             let has_target = args.iter().any(|arg| {
@@ -927,7 +977,7 @@ impl<'a> Calls<'a> {
 
 // Follow every incoming SSA edge and immutable initializer. A single
 // unresolved arm invalidates the whole set, even through nested joins.
-fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<(FnId, Vec<Type>)>> {
+fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<ResolvedTarget>> {
     let mut work = vec![callee];
     let mut seen = BTreeSet::new();
     let mut ids = BTreeSet::new();
@@ -936,8 +986,20 @@ fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<(FnId, Vec<Type>)>
             continue;
         }
         if let Type::Closure(shape) = b.operand_ty(v) {
-            ids.insert((shape.function, shape.type_args.clone()));
-            continue;
+            if let Some(I::MakeEnvironment(id)) = b.definition(v) {
+                ids.insert((shape.function, shape.type_args.clone(), Some(*id)));
+                continue;
+            }
+            // A borrowed literal is materialized in a mutable backing temp.
+            // Follow its initializer, not just the closure's function type.
+            if !b.operand_place(v).is_some_and(|p| {
+                let local = &b.locals[p.root];
+                p.projections.is_empty()
+                    && (!local.mutable || matches!(local.kind, mir::LocalKind::Temp))
+            }) {
+                ids.insert((shape.function, shape.type_args.clone(), None));
+                continue;
+            }
         }
         if let Some(I::Call(id)) = b.definition(v)
             && let call = &b.semantics.calls[*id]
@@ -946,7 +1008,7 @@ fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<(FnId, Vec<Type>)>
             work.push(call.args.first()?.value);
             continue;
         }
-        if !matches!(b.operand_ty(v), Type::FnPointer(_)) {
+        if !matches!(b.operand_ty(v), Type::FnPointer(_) | Type::Closure(_)) {
             return None;
         }
         let prior = work.len();
@@ -967,12 +1029,15 @@ fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<(FnId, Vec<Type>)>
                     else {
                         return None;
                     };
-                    ids.insert((*id, type_args.to_vec()));
+                    ids.insert((*id, type_args.to_vec(), None));
                     continue;
                 }
                 I::Acquire(_) | I::AddressOf(_) => {
                     let p = b.operand_place(v)?;
-                    if !p.projections.is_empty() || b.locals[p.root].mutable {
+                    if !p.projections.is_empty()
+                        || (b.locals[p.root].mutable
+                            && !matches!(b.operand_ty(v), Type::Closure(_)))
+                    {
                         return None;
                     }
                     for store in b.semantics.stores.iter() {

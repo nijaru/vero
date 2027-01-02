@@ -894,6 +894,218 @@ pub portable fn wrap(a: u32, b: u32) -> u32 { return A.step(a, b) }
     );
 }
 
+fn inspect_interfaces(root: &Path, text: &str) -> (String, String) {
+    write(root, "main.vro", text);
+    success(root, &["check", "main.vro"]);
+    let inspect = |flag| {
+        let warm = success(root, &["inspect", "main.vro", flag]);
+        assert_eq!(
+            warm,
+            success(root, &["inspect", "main.vro", flag, "--no-cache"])
+        );
+        String::from_utf8(warm).unwrap()
+    };
+    (inspect("--api"), inspect("--public"))
+}
+
+#[test]
+fn inspection_tracks_direct_call_requirements_through_private_helpers() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let inspect = |source: &str| inspect_interfaces(temp.path(), source);
+    for (source, from, to, label, updated, requirement) in [
+        (
+            "fn helper(f: () -> void) { f() }\npub fn run(a: () -> void, b: () -> void) { helper(|| a()) }\n",
+            "a()",
+            "b()",
+            "callback a",
+            "callback b",
+            serde_json::json!({"kind":"callback", "parameter":"a"}),
+        ),
+        (
+            "pub trait Task { fn start(self, first: () -> void, second: () -> void) }\npub struct Job {}\nimpl Task for Job { fn start(self, x: () -> void, y: () -> void) { x() } }\npub fn run(j: Job, a: () -> void, b: () -> void) { j.start(a, b) }\n",
+            "j.start(a, b)",
+            "j.start(b, a)",
+            "callback a",
+            "callback b",
+            serde_json::json!({"kind":"callback", "parameter":"a"}),
+        ),
+        (
+            "pub trait Task { fn start(self, first: () -> void, second: () -> void) { first() } }\npub struct Job {}\nimpl Task for Job {}\npub fn run(j: Job, a: () -> void, b: () -> void) { j.start(a, b) }\n",
+            "j.start(a, b)",
+            "j.start(b, a)",
+            "callback a",
+            "callback b",
+            serde_json::json!({"kind":"callback", "parameter":"a"}),
+        ),
+        (
+            "pub trait Work[T] { fn go(self, t: T) }\nfn helper[T, X: Work[T]](x: X, t: T) { x.go(t) }\npub fn run[A: Work[int], B: Work[int]](a: A, b: B) { helper(a, 1) }\n",
+            "helper(a, 1)",
+            "helper(b, 1)",
+            "A.Work[int].go",
+            "B.Work[int].go",
+            serde_json::json!({"kind":"method", "parameter":"A", "trait":"Work[int]", "method":"go"}),
+        ),
+        (
+            "pub trait Work[T] { fn go(self, t: T) }\npub fn run[A: Work[int], B: Work[int]](a: A, b: B) { a.go(1) }\n",
+            "a.go(1)",
+            "b.go(1)",
+            "A.Work[int].go",
+            "B.Work[int].go",
+            serde_json::json!({"kind":"method", "parameter":"A", "trait":"Work[int]", "method":"go"}),
+        ),
+        (
+            "pub trait Work { fn go(self) }\nfn helper[X: Work, Y: Work](x: X, y: Y) { x.go() }\npub fn run[A: Work, B: Work](a: A, b: B) { helper(a, b) }\n",
+            "x.go()",
+            "y.go()",
+            "A.Work.go",
+            "B.Work.go",
+            serde_json::json!({"kind":"method", "parameter":"A", "trait":"Work", "method":"go"}),
+        ),
+        (
+            "fn helper(x: () -> void, y: () -> void) { x() }\npub fn run(a: () -> void, b: () -> void) { helper(a, b) }\n",
+            "x()",
+            "y()",
+            "callback a",
+            "callback b",
+            serde_json::json!({"kind":"callback", "parameter":"a"}),
+        ),
+        (
+            "fn helper[X, Y](mut xs: List[X], mut ys: List[Y]) { xs.clear() }\npub fn run[A, B](mut a: List[A], mut b: List[B]) { helper(mut a, mut b) }\n",
+            "xs.clear()",
+            "ys.clear()",
+            "drop A",
+            "drop B",
+            serde_json::json!({"kind":"drop", "parameter":"A"}),
+        ),
+    ] {
+        let before = inspect(source);
+        let after = inspect(&source.replace(from, to));
+        let mut expected: Value = serde_json::from_str(&before.0).unwrap();
+        let run = expected["declarations"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["name"] == "run")
+            .unwrap();
+        assert_eq!(
+            run["conditional_effects"],
+            serde_json::json!({
+                "parks":false, "blocks":false, "requirements":[requirement]
+            })
+        );
+        let next = if requirement["kind"] == "callback" {
+            "b"
+        } else {
+            "B"
+        };
+        run["conditional_effects"]["requirements"][0]["parameter"] = next.into();
+        assert_eq!(after.0, format!("{expected:#}\n"));
+        assert!(
+            before.1.contains(&format!("[conditional: {label}]")),
+            "{}",
+            before.1
+        );
+        assert_eq!(after.1, before.1.replace(label, updated));
+        assert_eq!(before, inspect(&format!("fn unrelated() {{}}\n{source}")));
+        assert_eq!(before, inspect(source));
+    }
+}
+
+#[test]
+fn inspection_uses_trait_callback_positions_and_separates_unconditional_effects() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let inspect = |source: &str| inspect_interfaces(temp.path(), source);
+    let source = r#"import std.time.{Duration, sleep}
+pub trait Task { fn run(self, first: () -> void, second: () -> void) }
+pub struct Job {}
+impl Task for Job { fn run(self, x: () -> void, y: () -> void) { x() } }
+pub fn log() { let _ = print(42) }
+"#;
+    let before = inspect(source);
+    let swapped = inspect(&source.replace("x: () -> void, y:", "y: () -> void, x:"));
+    assert!(
+        before.1.contains("[run conditional: callback first]"),
+        "{}",
+        before.1
+    );
+    assert!(before.0.contains("\"parameter\": \"first\""));
+    assert_eq!(
+        swapped.1,
+        before.1.replace("callback first", "callback second")
+    );
+    assert_eq!(
+        swapped.0,
+        before
+            .0
+            .replace("\"parameter\": \"first\"", "\"parameter\": \"second\"")
+    );
+    assert_eq!(before, inspect(source));
+    let parked =
+        inspect(&source.replace("let _ = print(42)", "sleep(Duration.ns(1)) catch _ => {}"));
+    assert!(before.1.contains("[blocks]"));
+    assert_eq!(parked.1, before.1.replace("[blocks]", "[parks]"));
+    let mut api: Value = serde_json::from_str(&before.0).unwrap();
+    let log = api["declarations"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|d| d["name"] == "log")
+        .unwrap();
+    assert_eq!(log["may_block"], true);
+    assert_eq!(log["may_park"], false);
+    log["may_block"] = false.into();
+    log["may_park"] = true.into();
+    assert_eq!(parked.0, format!("{api:#}\n"));
+    assert_eq!(before, inspect(source));
+}
+
+#[test]
+fn inspection_orders_requirements_and_distinguishes_default_and_base_effects() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let inspect = |source: &str| inspect_interfaces(temp.path(), source);
+    let source = r#"pub trait Work { fn go(self) }
+pub fn run(x: some Work, y: some Work) { y.go(); x.go() }
+pub trait Task {
+    fn start(self, z: () -> void, a: () -> void) { z(); a(); let _ = print(42) }
+}
+pub struct Job {}
+impl Task for Job {}
+"#;
+    let before = inspect(source);
+    assert!(before.1.contains("[conditional: x.Work.go, y.Work.go]"));
+    assert!(
+        before
+            .1
+            .contains("[default conditional: base blocks, callback a, callback z]")
+    );
+    assert!(
+        before
+            .1
+            .contains("[start conditional: base blocks, callback a, callback z]")
+    );
+    let api: Value = serde_json::from_str(&before.0).unwrap();
+    let default = &api["declarations"][1]["methods"][0]["default_conditional_effects"];
+    assert_eq!(default["blocks"], true);
+    assert_eq!(
+        default,
+        &api["impls"][0]["method_effects"][0]["conditional_effects"]
+    );
+    assert_eq!(
+        before,
+        inspect(
+            &source
+                .replace("z(); a()", "a(); z()")
+                .replace("y.go(); x.go()", "x.go(); y.go()")
+        )
+    );
+    let after = inspect(&source.replace("; let _ = print(42)", ""));
+    assert_eq!(after.1, before.1.replace("base blocks, ", ""));
+    assert_eq!(
+        after.0,
+        before.0.replace("\"blocks\": true", "\"blocks\": false")
+    );
+}
+
 #[test]
 fn review_recovered_read_without_signature_or_path_noise() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
@@ -904,19 +1116,7 @@ fn review_recovered_read_without_signature_or_path_noise() {
         "return 25",
         "let data = fs.read(\"page\", 64) catch _ => return 25; return data.len()",
     );
-    let inspect = |text: &str| {
-        write(root, "main.vro", text);
-        success(root, &["check", "main.vro"]);
-        let inspect = |flag| {
-            let warm = success(root, &["inspect", "main.vro", flag]);
-            assert_eq!(
-                warm,
-                success(root, &["inspect", "main.vro", flag, "--no-cache"])
-            );
-            String::from_utf8(warm).unwrap()
-        };
-        (inspect("--api"), inspect("--public"))
-    };
+    let inspect = |text: &str| inspect_interfaces(root, text);
     let before = inspect(original);
     let after = inspect(&edited);
     let mut expected: Value = serde_json::from_str(&before.0).unwrap();
@@ -928,12 +1128,15 @@ fn review_recovered_read_without_signature_or_path_noise() {
         .unwrap();
     assert_eq!(size["may_suspend"], false);
     size["may_suspend"] = true.into();
+    size["may_block"] = true.into();
+    size["may_park"] = true.into();
     assert_eq!(after.0, format!("{expected:#}\n"));
     assert_eq!(
         after.1,
-        before
-            .1
-            .replace("size() -> int", "size() -> int [may suspend]")
+        before.1.replace(
+            "size() -> int",
+            "size() -> int [may suspend] [parks] [blocks]"
+        )
     );
     assert_eq!(after, inspect(&edited.replace("page", "other")));
     assert_eq!(before, inspect(original));
