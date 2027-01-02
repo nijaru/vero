@@ -38,6 +38,114 @@ fn expect_failure(out: Output, needle: &str) {
 }
 
 #[test]
+fn portable_lane_bounds_join_paths_and_forget_mutated_values() {
+    let source = r#"portable fn write(mut n: u32, x: u32) { n = x }
+portable fn calc(x: u32, f: bool) -> u32 {
+    var n = x & 15
+    if f { n = x & 31 }
+    let m = if f { x & 1 } else { x & 7 }
+    return n * 100 + m
+}
+fn main() {
+    assert(calc(u32.max, true) == 3101)
+    assert(calc(u32.max, false) == 1507)
+}
+"#;
+    for opt in ["0", "2"] {
+        expect_success(invoke("run", source, &["--opt", opt]));
+    }
+    for edit in [
+        "if f { n = x }",
+        "n = x.wrapping_add(1)",
+        "write(mut n, x)",
+        "n = x; for _ in 0..0 { n = x & 7 }",
+        "for _ in 0..2 { let _ = n * 100; n = x }",
+    ] {
+        let changed = source.replace("if f { n = x & 31 }", edit);
+        expect_failure(invoke("check", &changed, &[]), "u32 multiplication");
+    }
+}
+
+#[test]
+fn portable_integer_proofs_check_every_lane_before_selection() {
+    let source = r#"import std.simd.Simd
+portable fn mean[const W: int](x: Simd[u32, W], y: Simd[u32, W]) -> Simd[u32, W] {
+    let high = (x >> 1) + (y >> 1)
+    let carry = ((x & 1) + (y & 1)) >> 1
+    return high + carry
+}
+fn main() {
+    let x = Simd.from([u32.max, 1, 2, 5])
+    let y = Simd.from([u32.max, 0, 3, 7])
+    let result = mean(x, y).to_array()
+    assert(result[0] == u32.max and result[1] == 0 and result[2] == 2 and result[3] == 6)
+}
+"#;
+    expect_success(invoke("run", source, &[]));
+    for (expr, why) in [
+        ("(x + y) >> 1", "u32 addition"),
+        ("(x == x).select(high, x + 1)", "u32 addition"),
+        ("x >> 32", "below 32"),
+        ("x / (y & 3)", "divisor"),
+        ("x << 1", "may trap"),
+    ] {
+        let changed = source.replace("high + carry", expr);
+        expect_failure(invoke("check", &changed, &[]), why);
+    }
+    expect_failure(
+        invoke(
+            "check",
+            "portable fn bad(n: u64) -> u64 { return n * n }",
+            &[],
+        ),
+        "340282366920938463426481119284349108225",
+    );
+}
+
+#[test]
+fn exact_or_trap_keeps_host_checks_and_evaluates_once() {
+    let source = r#"import std.simd.Simd
+fn samples(mut calls: int) -> Simd[u32, 4] {
+    calls += 1
+    return Simd.from([0u32, 1, 2, 255])
+}
+fn main() {
+    var calls = 0
+    let lanes = samples(mut calls).exact.[u8]().or_trap().to_array()
+    assert(calls == 1 and lanes[3] == 255)
+}
+"#;
+    for opt in ["0", "2"] {
+        expect_success(invoke("run", source, &["--opt", opt]));
+        let failed = invoke(
+            "run",
+            &source.replace("2, 255]", "2, 256]"),
+            &["--opt", opt],
+        );
+        expect_failure(failed, "explicit trap");
+    }
+    let guarded = "pure portable fn byte(x: u32) -> u8 { return (x & 255).exact.[u8]().or_trap() }";
+    expect_success(invoke("check", guarded, &[]));
+    expect_failure(
+        invoke(
+            "check",
+            &guarded.replace("portable ", "").replace("x & 255", "x"),
+            &[],
+        ),
+        "pure contract",
+    );
+    // A user-written handler is not the fused intrinsic.
+    expect_failure(
+        invoke(
+            "check",
+            &guarded.replace(".or_trap()", " catch _ => trap()"),
+            &[],
+        ),
+        "nontrapping portable operation",
+    );
+}
+
+#[test]
 fn imported_polynomial_accepts_nominals_scalars_and_multiple_vector_widths() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

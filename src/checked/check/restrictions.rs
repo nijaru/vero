@@ -13,6 +13,7 @@ use crate::checked::types::{enum_payload_types, find_matching_impl};
 pub(super) fn check_portable(
     program: &CheckedProgram,
     callbacks: &[compute::Callback],
+    bounds: &mut lane_bounds::Proofs,
 ) -> Result<BTreeSet<FnId>> {
     let mut pending = program
         .portable_functions
@@ -45,7 +46,7 @@ pub(super) fn check_portable(
             ceiling.storage(&local.ty, body.source.span(local.origin))?;
         }
         ceiling.storage(&body.return_ty, function.span)?;
-        ceiling.scan(body)?;
+        ceiling.scan(body, Some(bounds.for_function(id, body)))?;
         remaining.insert(id, ceiling.calls.len());
         if ceiling.calls.is_empty() {
             ready.push(id);
@@ -130,7 +131,10 @@ fn captures(program: &CheckedProgram, env: &GenericParams, shape: &ClosureShape)
 /// Restricted declarations are roots. Private direct callees inherit the
 /// obligation without acquiring a new exported guarantee. Recursion is
 /// allowed: visit each reachable body once, including every outgoing edge.
-pub(super) fn check_actions(program: &CheckedProgram) -> Result<BTreeSet<FnId>> {
+pub(super) fn check_actions(
+    program: &CheckedProgram,
+    bounds: &mut lane_bounds::Proofs,
+) -> Result<BTreeSet<FnId>> {
     let mut pending = program
         .action_bounds
         .keys()
@@ -151,7 +155,7 @@ pub(super) fn check_actions(program: &CheckedProgram) -> Result<BTreeSet<FnId>> 
             },
             calls: BTreeSet::new(),
         };
-        ceiling.action_body(id, function).map_err(|error| {
+        ceiling.action_body(id, function, bounds).map_err(|error| {
             if id == root {
                 return error;
             }
@@ -214,7 +218,12 @@ impl Ceiling<'_> {
         }
     }
 
-    fn action_body(&mut self, id: FnId, function: &CheckedFunction) -> Result<()> {
+    fn action_body(
+        &mut self,
+        id: FnId,
+        function: &CheckedFunction,
+        bounds: &mut lane_bounds::Proofs,
+    ) -> Result<()> {
         let capture_count = function.closure.as_ref().map_or(0, |ctx| ctx.capture_count);
         let allow_explicit_mut = self.limit == Limit::Pure;
         for (index, param) in function.params.iter().enumerate() {
@@ -240,7 +249,19 @@ impl Ceiling<'_> {
             }
         }
         let body = &self.program.mir.functions[&id].0;
-        self.scan(body)?;
+        // An explicit or_trap remains an action unless proven unreachable.
+        let checks = body
+            .semantics
+            .calls
+            .iter()
+            .any(|call| {
+                matches!(
+                    call.target,
+                    Target::Builtin(Builtin::Checked(BuiltinOp::Simd(SimdOp::ExactOrTrap)))
+                )
+            })
+            .then(|| bounds.for_function(id, body));
+        self.scan(body, checks)?;
         for local in body.locals.iter() {
             if local.checked_local.is_some() && !matches!(local.kind, mir::LocalKind::Param { .. })
             {
@@ -342,7 +363,7 @@ impl Ceiling<'_> {
         }
     }
 
-    fn scan(&mut self, b: &Body) -> Result<()> {
+    fn scan(&mut self, b: &Body, checks: Option<&lane_bounds::Checks>) -> Result<()> {
         use mir::{ObligationOp as Effect, PlaceProjection as P};
         let t = &b.semantics;
         let origins = &t.provenance;
@@ -400,6 +421,19 @@ impl Ceiling<'_> {
         for block in b.blocks.iter() {
             for inst in &block.instructions {
                 let span = b.source.span(inst.origin);
+                if let Some(check) = checks.and_then(|c| c.get(&inst.id)) {
+                    if portable {
+                        check.as_ref().map_err(|why| {
+                            invalid(
+                                span,
+                                format!("possible arithmetic trap in portable fn: {why}"),
+                            )
+                        })?;
+                    } else if check.is_err() && matches!(inst.kind, I::Call(_)) {
+                        return Err(self.action_error(span));
+                    }
+                    continue;
+                }
                 match inst.kind {
                     I::Call(id) => self.mir_call(b, &t.calls[id], span)?,
                     I::LoadIndex {
@@ -479,7 +513,10 @@ impl Ceiling<'_> {
                 I::Unary(UnaryOp::Negate, a) if portable && !floating(b.operand_ty(a)) => {
                     return Err(outside(span, "integer negation may trap"));
                 }
-                I::Binary(op, a, _) if !origins.range_steps.contains(&v) => {
+                I::Binary(op, a, _)
+                    if !origins.range_steps.contains(&v)
+                        && !checks.is_some_and(|c| c.contains_key(&inst.id)) =>
+                {
                     self.binary(op, b.operand_ty(a), span)?;
                 }
                 I::Constant(id)
@@ -609,6 +646,9 @@ impl Ceiling<'_> {
                     Type::Closure(shape) => shape.signature.effects.pure,
                     ty => ty.boxed_callable().is_some_and(|sig| sig.effects.pure),
                 } => {}
+            Target::Builtin(Builtin::Checked(BuiltinOp::Simd(SimdOp::ExactOrTrap))) => {
+                return Err(self.action_error(span));
+            }
             Target::Builtin(Builtin::Checked(
                 BuiltinOp::Len
                 | BuiltinOp::IsEmpty
@@ -956,7 +996,8 @@ fn total_builtin(op: &BuiltinOp, first: Option<&Type>) -> bool {
         | SimdPreferredWidth(_) => true,
         Simd(SimdOp::ReduceSum) => first.is_some_and(floating),
         Simd(
-            SimdOp::Load
+            SimdOp::ExactOrTrap
+            | SimdOp::Load
             | SimdOp::Store
             | SimdOp::LoadOr
             | SimdOp::LoadPartial

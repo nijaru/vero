@@ -597,6 +597,73 @@ fn main() -> ! gpu.Error {
 }
 
 #[test]
+fn checked_lane_bounds_survive_extraction_and_device_lowering() {
+    let helpers = r#"import std.simd.Simd
+
+pub portable fn scale[const N: int](x: Simd[u32, N]) -> Simd[u8, N] {
+    let a = (x >> 16) & 255
+    let b = x & 255
+    let pair = a * 3 + b
+    return ((pair + 2) / 4).exact.[u8]().or_trap()
+}
+"#;
+    let main = r#"import std.compute.{DeviceSpan, DeviceMutSpan}
+import std.gpu
+import std.simd.Simd
+import .kernels.scale
+
+kernel[gpu] fn sample(grid: gpu.Grid[1, 4], src: DeviceSpan[u32], mut dst: DeviceMutSpan[u8])
+    requires grid.groups().0 == 1 and grid.groups().1 == 1 and src.len() == 4 and dst.len() == 4
+{
+    let (i, _) = grid.block().lane()
+    let pixel = src[i]
+    let narrow = scale.[1](pixel)
+    let lanes = scale(Simd.[u32, 4].splat(pixel))
+    let total = narrow.widen.[u32]() + lanes.reduce_max().widen.[u32]()
+    dst[i] = (total / 2).exact.[u8]().or_trap()
+}
+
+fn main() -> ! gpu.Error {
+    let input = [0xffffffffu32, 0xff000000u32, 0x00ff0000u32, 0x000000ffu32]
+    let d = gpu.open()?
+    var a = d.upload.[u32](input)?
+    var b = d.allocate_zeroed.[u8](4)?
+    var dst = mut b.span()
+    d.submit(sample, gpu.tiled.[1, 4]((1, 1)), a.span(), mut dst)?.wait()?
+    var output = [0u8; 4]
+    d.download_async(b.span(), mut output)?.wait()?
+    let cpu = scale(Simd.from(input)).to_array()
+    let expected = [255u8, 0, 191, 64]
+    for i in 0..4 {
+        assert(cpu[i] == expected[i] and output[i] == expected[i])
+    }
+}
+"#;
+    let f = Fixture::new(main, helpers);
+    ok(f.cli(&["check"]));
+    if gpu_required() {
+        for opt in ["0", "2"] {
+            ok(f.cli(&["run", "--opt", opt]));
+        }
+    }
+    for (from, to, site, reason) in [
+        (">> 16", ">> 32", "x >> 32", "below 32"),
+        ("x & 255", "x", "a * 3 + b", "u32 addition"),
+        ("* 3", "* 16843009", "a * 16843009 + b", "u32 addition"),
+        ("* 3", "* 4", ".exact.[u8]", "0..=319"),
+        ("/ 4", "/ x", "(pair + 2) / x", "divisor"),
+    ] {
+        f.write("kernels/lib.vro", &helpers.replace(from, to));
+        let cached = f.cli(&["check", "--message-format", "json"]);
+        let fresh = f.cli(&["check", "--message-format", "json", "--no-cache"]);
+        assert_eq!(cached.stderr, fresh.stderr);
+        f.reject("kernels/lib.vro", site, reason);
+        f.write("kernels/lib.vro", helpers);
+        ok(f.cli(&["check"]));
+    }
+}
+
+#[test]
 fn gpu_scalar_safety_depends_on_the_entire_operand_range() {
     let source = r#"
 import std.gpu
@@ -646,7 +713,7 @@ kernel[gpu] fn sample(grid: gpu.Grid[2, 2], src: DeviceSpan[u32], mut dst: Devic
     let i = y * 5 + x
     var n = src[i] / 8
     if y > 0 and y < 2 {
-        n = (src[i + 5] >> 3).wrapping_add(src[i - 5] % 8)
+        n = (src[i + 5] >> 3) + src[i - 5] % 8
     }
     dst[i] = n
 }

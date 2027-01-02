@@ -307,6 +307,11 @@ pub(in crate::checked) fn expression_term(
         C::ConstValue(e) => return Ok((**e).clone()),
         C::Unary(op, e) => T::Unary(*op, child(e)?),
         C::Binary(op, a, b) => T::Binary(*op, child(a)?, child(b)?),
+        C::Call(CallTarget::Builtin(BuiltinOp::Simd(SimdOp::ExactOrTrap)), args)
+            if !matches!(expr.ty, Type::Simd(..)) =>
+        {
+            T::Exact(child(&args[0].value)?)
+        }
         C::Catch(..) if super::super::const_eval::exact_trap_operand(expr).is_some() => T::Exact(
             child(super::super::const_eval::exact_trap_operand(expr).unwrap())?,
         ),

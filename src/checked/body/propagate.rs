@@ -140,14 +140,24 @@ impl Body<'_, '_> {
         )
     }
 
-    /// Lower `expr.or_trap()` directly to `Catch`/`Coalesce` with a call-site
-    /// `Trap`, preserving acquisition, view dependencies, and caller span.
+    /// Keep a direct unsigned exact conversion and its fault together.
+    /// Other results and options retain their ordinary catch/coalesce paths.
     pub(super) fn or_trap_value(
         &mut self,
-        value: CheckedExpr,
+        mut value: CheckedExpr,
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
+        if let Type::Result { ok, .. } = &value.ty
+            && ok.unsigned_lane_bits().is_some()
+            && !self.program().unsafe_blocks.contains(&value.id)
+            && let C::Call(CallTarget::Builtin(BuiltinOp::Simd(op @ SimdOp::Exact)), args) =
+                &mut value.kind
+            && args[0].value.ty.unsigned_lane_bits().is_some()
+        {
+            *op = SimdOp::ExactOrTrap;
+            return self.finish_expr(span, (**ok).clone(), value.kind, expected);
+        }
         let value = self.acquire_pattern_value(value, true)?;
         let trap = self.node(
             span,

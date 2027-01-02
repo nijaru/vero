@@ -379,7 +379,7 @@ impl Body<'_, '_> {
                     BuiltinOp::IndexWiden
                     | BuiltinOp::Min
                     | BuiltinOp::Max
-                    | BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo),
+                    | BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo | SimdOp::ExactOrTrap),
                 ),
                 args,
             ) if !matches!(expr.ty, Type::Simd(..)) => args

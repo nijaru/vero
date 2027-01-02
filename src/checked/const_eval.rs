@@ -523,6 +523,9 @@ impl Eval<'_> {
                     .collect::<std::result::Result<Vec<_>, _>>()?
                     .into_iter();
                 match op {
+                    BuiltinOp::Simd(SimdOp::ExactOrTrap) if !matches!(expr.ty, Type::Simd(..)) => {
+                        Some(convert_exact(values.next().unwrap(), &expr.ty, span)?)
+                    }
                     BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo)
                         if !matches!(expr.ty, Type::Simd(..)) =>
                     {
@@ -811,7 +814,7 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
             match target {
                 CallTarget::Function(id, _) if program.const_functions.contains(id) => (),
                 CallTarget::Builtin(
-                    BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo)
+                    BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo | SimdOp::ExactOrTrap)
                     | BuiltinOp::SimdPreferredWidth(_)
                     | BuiltinOp::IndexWiden
                     | BuiltinOp::Min

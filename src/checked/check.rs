@@ -24,6 +24,7 @@ mod gpu_proof;
 mod header;
 mod hosted;
 mod io;
+mod lane_bounds;
 pub(super) mod lending;
 
 // Mixed modules expose native names to the loader without allocating checker IDs.
@@ -1484,10 +1485,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     crate::mir::lower::finish_module(&mut checker.checked);
     let t_post = std::time::Instant::now();
     gpu_graph::check(&mut checker.checked)?;
-    gpu_proof::check(&mut checker.checked)?;
+    let mut bounds = lane_bounds::Proofs::default();
+    gpu_proof::check(&mut checker.checked, &mut bounds)?;
     checker.checked.portable_obligations =
-        restrictions::check_portable(&checker.checked, &checker.compute_callbacks)?;
-    checker.checked.action_obligations = restrictions::check_actions(&checker.checked)?;
+        restrictions::check_portable(&checker.checked, &checker.compute_callbacks, &mut bounds)?;
+    checker.checked.action_obligations =
+        restrictions::check_actions(&checker.checked, &mut bounds)?;
     checker.checked.wrapping_reducers =
         compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     time::check_effects(&mut checker.checked)?;

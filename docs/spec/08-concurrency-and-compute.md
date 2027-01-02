@@ -331,6 +331,29 @@ blocking, and operations that may trap on the selected target.
 `kernel[gpu] fn` adds explicit launch geometry, lane indices,
 workgroup scratch, and supported collectives.
 
+The compiler checks a portable calculation for its declared inputs, even
+if it has no callers. For unsigned integers it can bound every lane using
+the element type, constants, masks, right shifts, lossless widening and
+positive divisors. Each intermediate must fit **before** its result can
+justify the next operation. A symbolic lane count needs no special case:
+
+```vero,check
+import std.simd.Simd
+
+portable fn average[const N: int](a: Simd[u8, N], b: Simd[u8, N]) -> Simd[u8, N] {
+    let sum = a.widen.[u32]() + b.widen.[u32]()
+    return (sum / 2).exact.[u8]().or_trap()
+}
+```
+
+The sum is at most 510 and the quotient at most 255. The exact conversion
+therefore succeeds on every lane. Adding the bytes before widening could
+overflow. A mask on a later store cannot protect that addition, and
+[`select`](07-numerics-and-text.md#portable-simd) evaluates both inputs.
+An ordinary host call retains the specified trap behavior. A kernel must
+also establish safe access and participation independently of the value
+bounds. Uploading small values doesn't narrow a `DeviceSpan[u32]`.
+
 A free function or inherent method can declare both guarantees with
 `pure portable fn`. Check each independently: `pure` does not rule out
 traps, and `portable` alone does not publish a pure call contract.

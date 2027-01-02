@@ -83,18 +83,20 @@ struct Effect {
 
 struct Proof<'a> {
     program: &'a CheckedProgram,
+    bounds: &'a mut lane_bounds::Proofs,
     stack: Vec<FnId>,
     effects: Vec<Effect>,
     partitioned: BTreeSet<usize>,
     steps: usize,
 }
 
-pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
+pub(super) fn check(program: &mut CheckedProgram, bounds: &mut lane_bounds::Proofs) -> Result<()> {
     let mut facts = vec![];
     for (&id, meta) in &program.gpu.kernels {
         let f = &program.functions[id.0];
         let mut proof = Proof {
             program,
+            bounds,
             stack: vec![],
             effects: vec![],
             partitioned: BTreeSet::new(),
@@ -782,6 +784,18 @@ impl Proof<'_> {
         let span = b.source.span(inst.origin);
         self.tick(span)?;
         let unit = Value::Unknown(false);
+        let mut check = || {
+            self.bounds
+                .for_function(*self.stack.last().unwrap(), b)
+                .get(&inst.id)
+                .cloned()
+        };
+        let trap = |why: &str| {
+            invalid(
+                span,
+                format!("possible individual-lane arithmetic trap in GPU kernel: {why}"),
+            )
+        };
         let value = match &inst.kind {
             I::Constant(id) => match t.constants[*id].value {
                 ConstantValue::Int(n) => Value::Num(Affine::int(n)),
@@ -914,14 +928,20 @@ impl Proof<'_> {
                     )?,
                 }
             }
-            I::Binary(op, a, c) => self.arithmetic(
-                *op,
-                b.operand_ty(*a),
-                state.get(*a),
-                state.get(*c),
-                &state.domain,
-                span,
-            )?,
+            I::Binary(op, a, c) => {
+                let (left, right) = (state.get(*a), state.get(*c));
+                let check = check();
+                if matches!(check, Some(Ok(()))) {
+                    // A bound proves safety, not uniformity or an address.
+                    binary(*op, left, right)
+                } else {
+                    self.arithmetic(*op, b.operand_ty(*a), left, right, &state.domain, span)
+                        .map_err(|error| match check {
+                            Some(Err(why)) => trap(&why),
+                            _ => error,
+                        })?
+                }
+            }
             I::Device(Device::Barrier { .. }) => {
                 state.collective(span)?;
                 if !matches!(
@@ -944,6 +964,18 @@ impl Proof<'_> {
                     }
                 }
                 Value::Tuple(env.captures.iter().map(|c| state.get(c.value)).collect())
+            }
+            I::Call(id)
+                if matches!(
+                    t.calls[*id].target,
+                    Target::Builtin(Builtin::Checked(BuiltinOp::Simd(SimdOp::ExactOrTrap)))
+                ) =>
+            {
+                match check() {
+                    Some(Ok(())) => Value::Unknown(state.get(t.calls[*id].args[0].value).varies()),
+                    Some(Err(why)) => return Err(trap(&why)),
+                    None => return Err(outside(span)),
+                }
             }
             I::Call(id) => self.call(b, &t.calls[*id], state, span)?,
             I::Effect(op) if op.analysis_only() => unit,
