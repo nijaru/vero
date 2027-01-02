@@ -3331,9 +3331,7 @@ impl Analyzer<'_> {
                 // when no descriptor remains at the original backing root.
                 if !complete && matches!(path[d], Part::Index(_)) {
                     for dep in &descriptor_deps {
-                        if self.element_selector(dep).is_some() {
-                            self.project_element(dep, dep, &path[d + 1..next], &mut loaded);
-                        }
+                        self.project_implicit_element(dep, &path[d + 1..next], &mut loaded);
                     }
                 }
                 descriptor_deps = loaded
@@ -3409,7 +3407,7 @@ impl Analyzer<'_> {
         suffix: &[Part],
         out: &mut Dependencies,
     ) {
-        let Some((mut via, mut ty)) = self.element_selector(descriptor) else {
+        let Some(selector) = self.element_selector(descriptor) else {
             // A recursive or opaque continuation still depends on the
             // descriptor that supplied it, not on a fresh root value.
             let mut retained = value.clone();
@@ -3419,6 +3417,26 @@ impl Analyzer<'_> {
             out.insert(retained);
             return;
         };
+        self.project_span_element(selector, descriptor, value, suffix, out);
+    }
+
+    // Rebinding also uses [*] for the single place behind Mut[T]. Only
+    // a span supplies implicit elements; there is no loaded value here
+    // to retain when the selector does not resolve.
+    fn project_implicit_element(&self, dep: &Dependency, suffix: &[Part], out: &mut Dependencies) {
+        if let Some(selector) = self.element_selector(dep) {
+            self.project_span_element(selector, dep, dep, suffix, out);
+        }
+    }
+
+    fn project_span_element(
+        &self,
+        (mut via, mut ty): (Path, Type),
+        descriptor: &Dependency,
+        value: &Dependency,
+        suffix: &[Part],
+        out: &mut Dependencies,
+    ) {
         // A terminal grant filters receiver-relative carriers. It is not
         // a step in the incoming selector: rows[*].vals names the field.
         let (suffix, grant) = match suffix {
@@ -4082,7 +4100,7 @@ impl Analyzer<'_> {
             for mut dep in parameter_views(self.program, self.generics, index, param) {
                 if descriptor.starts_with(&dep.component) {
                     dep.via = Some(normalize_selector(descriptor));
-                    self.project_element(&dep, &dep, suffix, &mut implicit);
+                    self.project_implicit_element(&dep, suffix, &mut implicit);
                 }
             }
             existing.extend(implicit.into_iter().filter(|dep| {

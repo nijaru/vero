@@ -4028,6 +4028,26 @@ fn main() { need(id) }";
 }
 
 #[test]
+fn repeated_mut_receiver_calls_do_not_retain_a_single_place_reborrow() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "main.vro",
+        r#"view struct Adapter[T] { sink: Mut[T] }
+impl[T] Adapter[T] {
+    fn step(mut self) {}
+    fn run(mut self) {
+        self.step()
+        self.step()
+        self.step()
+    }
+}
+fn main() {}"#,
+    );
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
 fn mutable_span_traversal_tracks_shape_redistribution() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     for setup in [
