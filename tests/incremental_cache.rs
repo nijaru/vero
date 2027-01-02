@@ -114,6 +114,66 @@ fn main() {
 }
 
 #[test]
+fn selecting_elements_of_a_field_does_not_reborrow_the_enclosing_argument() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    write(root, "store/vero.toml", "[package]\nname='store'\n");
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='client'\nentry='src'\n[dependencies]\nstore={path='store'}\n",
+    );
+    for (ty, pair) in [
+        ("List[Str]", "(take keys, take vals)"),
+        ("Array[Str, 1]", "([key.str()], [val.str()])"),
+        ("view [Str]", "(keys[..], vals[..])"),
+    ] {
+        let helper = format!(
+            "pub fn fetch(rows: ({ty}, {ty})) -> Str from value rows.1[*] {{ return rows.1[0] }}"
+        );
+        let provider = write(root, "store/src/lib.vro", &helper);
+        let source = format!(
+            r#"import store.fetch
+fn main() {{
+    var key = text("city")?
+    var val = text("Paris")?
+    let saved = {{
+        var keys = List.[Str].new()
+        var vals = List.[Str].new()
+        keys.push(key.str())?
+        vals.push(val.str())?
+        let rows = {pair}
+        fetch(rows)
+    }}
+    key = text("other")?
+    print(saved)?
+}}
+"#
+        );
+        let inline = source.replace(
+            &format!("let rows = {pair}\n        fetch(rows)"),
+            &format!("fetch({pair})"),
+        );
+        let caller = write(root, "src/main.vro", &inline);
+        success(root, &["check"]);
+        fs::write(&caller, &source).unwrap();
+        success(root, &["check"]);
+        success(root, &["check", "--no-cache"]);
+        assert_eq!(success(root, &["run", "--opt", "2"]), b"Paris\n");
+        fs::write(&provider, helper.replace("return rows.1", "return rows.0")).unwrap();
+        same_diagnostic(root, &["check"], &provider, "V1005");
+        fs::write(&provider, helper).unwrap();
+        for invalid in [
+            source.replace("key = text(\"other\")", "val = text(\"other\")"),
+            source.replace("val.str()", "key.str()"),
+        ] {
+            fs::write(&caller, invalid).unwrap();
+            same_diagnostic(root, &["check"], &caller, "V1004");
+        }
+    }
+}
+
+#[test]
 fn nested_span_selectors_survive_forwarding_and_provider_edits() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();

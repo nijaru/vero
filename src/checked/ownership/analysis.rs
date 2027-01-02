@@ -3835,7 +3835,28 @@ impl Analyzer<'_> {
                     .enumerate()
                     .filter_map(|(i, part)| matches!(part, Part::Index(_)).then_some(i))
                     .collect();
-                self.load_through(state, slot_deps, selector, &derefs, LoadKind::Selector)
+                // The address borrowed for the call describes the argument,
+                // not a descriptor inside one of its fields. Projecting to
+                // that field would otherwise resolve the index against the
+                // enclosing aggregate and reload its unrelated siblings.
+                // Keep real descriptor loans and direct sequence arguments.
+                let inherited;
+                let roots = if derefs.first().is_some_and(|&step| step > 0) {
+                    inherited = slot_deps
+                        .into_iter()
+                        .flatten()
+                        .filter(|dep| {
+                            dep.role != DependencyRole::Provenance
+                                || !dep.component.is_empty()
+                                || !argument_address(dep)
+                        })
+                        .cloned()
+                        .collect();
+                    Some(&inherited)
+                } else {
+                    slot_deps
+                };
+                self.load_through(state, roots, selector, &derefs, LoadKind::Selector)
                     .values
             }
         };
