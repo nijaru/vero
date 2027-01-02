@@ -486,7 +486,7 @@ impl LlvmFunction {
         self.set_term(block, "unreachable");
     }
 
-    fn render(&self, out: &mut String) {
+    fn render(&self, out: &mut String, nounwind: bool) {
         let ret = if self.ret.has_abi_slot() {
             self.ret.to_string()
         } else {
@@ -513,10 +513,11 @@ impl LlvmFunction {
         };
         writeln!(
             out,
-            "define {linkage}{ret} @{}({}){} {{",
+            "define {linkage}{ret} @{}({}){}{} {{",
             self.name,
             params.join(", "),
-            self.attrs
+            self.attrs,
+            if nounwind { " nounwind" } else { "" }
         )
         .unwrap();
 
@@ -626,6 +627,17 @@ impl LlvmModule {
         let name = format!(".str.{id}");
         self.globals.insert(bytes.to_vec(), name.clone());
         (LlvmVal::global_sym(name), LlvmVal::int(64, len))
+    }
+
+    pub(super) fn freestanding(&self) -> bool {
+        self.triple == crate::pkg::Target::AARCH64_NONE.triple
+    }
+
+    pub(super) fn imports(&self) -> impl Iterator<Item = &str> {
+        self.decls
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !name.starts_with("llvm."))
     }
 
     pub(super) fn consumes_argv(&self) -> bool {
@@ -798,7 +810,7 @@ impl LlvmModule {
         }
 
         for func in &self.functions {
-            func.render(&mut out);
+            func.render(&mut out, self.freestanding());
         }
         out
     }

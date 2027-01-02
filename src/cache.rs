@@ -4,7 +4,7 @@ use crate::checked::inspect::{self, Format, Selection};
 use crate::checked::{CheckSession, CheckedProgram};
 use crate::diag::SourceMap;
 use crate::hir::{self, Overlay};
-use crate::pkg::{Package, PackageGraph, Target, standard_library};
+use crate::pkg::{Package, PackageGraph, standard_library};
 use crate::util::{TempDir, sha256_hex};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
@@ -127,8 +127,8 @@ pub struct Cache<'a> {
 }
 
 impl<'a> Cache<'a> {
-    pub fn open(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
-        if target != graph.target || !enabled() || !graph_paths_utf8(graph) {
+    pub fn open(graph: &'a PackageGraph) -> Option<Self> {
+        if !enabled() || !graph_paths_utf8(graph) {
             return None;
         }
         let version = graph.root.parent()?.join(".vero-cache/v1");

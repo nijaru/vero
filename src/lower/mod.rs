@@ -105,7 +105,31 @@ pub fn specialize_from_generic(
     generic: &MirModule<Type, Generic>,
     library: bool,
 ) -> Result<NativeProgram> {
-    specialize_with_layouts(program, generic, library, &[], None)
+    specialize_with_layouts(program, generic, Roots::Hosted { library }, &[], None)
+}
+
+enum Roots<'a> {
+    Hosted { library: bool },
+    Exports(&'a BTreeSet<FnId>, &'a mut Requesters),
+}
+
+/// The first requesting instance and call site, including implicit requests
+/// such as a destructor needed by a concrete local type.
+pub(crate) type Requesters = BTreeMap<FnId, (FnId, Option<Span>)>;
+
+pub(crate) fn specialize_exports(
+    program: &CheckedProgram,
+    exports: &BTreeSet<FnId>,
+) -> Result<(NativeProgram, Requesters)> {
+    let mut requests = Requesters::new();
+    let native = specialize_with_layouts(
+        program,
+        &program.mir,
+        Roots::Exports(exports, &mut requests),
+        &[],
+        None,
+    )?;
+    Ok((native, requests))
 }
 
 /// Add concrete declaration roots even when dead in the artifact. Generic
@@ -118,7 +142,9 @@ pub(crate) fn layout_instances(
     let native = specialize_with_layouts(
         program,
         &program.mir,
-        program.entry.is_none(),
+        Roots::Hosted {
+            library: program.entry.is_none(),
+        },
         roots,
         Some(&mut instances),
     )?;
@@ -128,7 +154,7 @@ pub(crate) fn layout_instances(
 fn specialize_with_layouts(
     program: &CheckedProgram,
     generic: &MirModule<Type, Generic>,
-    library: bool,
+    artifact: Roots<'_>,
     roots: &[Type],
     layouts: Option<&mut BTreeMap<Type, Type>>,
 ) -> Result<NativeProgram> {
@@ -137,6 +163,7 @@ fn specialize_with_layouts(
         mir: MirModule::default(),
         src: program,
         out: CheckedProgram {
+            target: program.target,
             mir: MirModule::default(),
             provider_invariants: vec![],
             warnings: vec![],
@@ -203,59 +230,67 @@ fn specialize_with_layouts(
         expansion_left: MAX_EXPANDED_ITERATIONS,
     };
 
-    // Monomorphize constants (always concrete, 1-to-1 ConstId preservation).
+    let hosted = matches!(artifact, Roots::Hosted { .. });
     for ty in roots {
         spec.mono_type(ty);
     }
-    for c in &program.consts {
-        let ty = spec.mono_type(&c.ty);
-        spec.out.consts.push(CheckedConst {
-            name: c.name.clone(),
-            is_pub: c.is_pub,
-            ty,
-            value: c.value.clone(),
-            span: c.span,
-        });
-    }
+    // Hosted inspection preserves ConstIds. MIR already contains resolved
+    // constant values; unrelated declarations are not restricted roots.
+    if hosted {
+        for c in &program.consts {
+            let ty = spec.mono_type(&c.ty);
+            spec.out.consts.push(CheckedConst {
+                name: c.name.clone(),
+                is_pub: c.is_pub,
+                ty,
+                value: c.value.clone(),
+                span: c.span,
+            });
+        }
 
-    // Explicit C exports remain roots, independent of ordinary Vero visibility.
-    if let Some(entry) = program.entry {
-        spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
-        if let Some(err) = &program.functions[entry.0].result_header_err {
-            spec.register_debug(err, &Type::TextBuilder, None);
+        // A restricted library starts at exactly the requested definitions. A
+        // hosted entry, other C exports and tests must not become implicit roots.
+        if let Some(entry) = program.entry {
+            spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
+            if let Some(err) = &program.functions[entry.0].result_header_err {
+                spec.register_debug(err, &Type::TextBuilder, None);
+            }
         }
     }
-    let library_exports = if library {
-        program
-            .library_roots
-            .iter()
-            .map(|id| spec.request_fn(*id, Vec::new()))
-            .collect()
-    } else {
-        BTreeSet::new()
+    let (exports, mut requests) = match artifact {
+        Roots::Hosted { library: true } => (Some(&program.library_roots), None),
+        Roots::Hosted { library: false } => (None, None),
+        Roots::Exports(exports, requests) => (Some(exports), Some(requests)),
     };
-    for (i, f) in program.functions.iter().enumerate() {
-        if f.boundary == FunctionBoundary::CExport {
-            spec.request_fn(FnId(i), Vec::new());
+    let library_exports = exports
+        .into_iter()
+        .flatten()
+        .map(|id| spec.request_fn(*id, Vec::new()))
+        .collect();
+    if hosted {
+        for (i, f) in program.functions.iter().enumerate() {
+            if f.boundary == FunctionBoundary::CExport {
+                spec.request_fn(FnId(i), Vec::new());
+            }
         }
-    }
 
-    for (index, test) in program.tests.iter().enumerate() {
-        let err_ty = test.err_ty.as_ref().map(|t| {
-            spec.register_debug(t, &Type::TextBuilder, None);
-            spec.mono_type(t)
-        });
-        let body = &generic.tests[&index].0;
-        let instance = spec.instantiate(body, body.owner.clone(), vec![], &BTreeMap::new())?;
-        spec.mir.tests.insert(index, instance);
-        spec.out.tests.push(CheckedTest {
-            name: test.name.clone(),
-            id_json: test.id_json.clone(),
-            err_ty,
-            locals: vec![],
-            body: empty_block(test.span),
-            span: test.span,
-        });
+        for (index, test) in program.tests.iter().enumerate() {
+            let err_ty = test.err_ty.as_ref().map(|t| {
+                spec.register_debug(t, &Type::TextBuilder, None);
+                spec.mono_type(t)
+            });
+            let body = &generic.tests[&index].0;
+            let instance = spec.instantiate(body, body.owner.clone(), vec![], &BTreeMap::new())?;
+            spec.mir.tests.insert(index, instance);
+            spec.out.tests.push(CheckedTest {
+                name: test.name.clone(),
+                id_json: test.id_json.clone(),
+                err_ty,
+                locals: vec![],
+                body: empty_block(test.span),
+                span: test.span,
+            });
+        }
     }
 
     // Explore depth first so a branching expansion hits the path limit
@@ -264,7 +299,14 @@ fn specialize_with_layouts(
         if let Some(error) = spec.const_error.take() {
             return Err(error);
         }
+        let caller = job.mono_id;
+        let pending = spec.worklist.len();
         spec.specialize_fn(job)?;
+        if let Some(requests) = &mut requests {
+            for child in &spec.worklist[pending..] {
+                requests.insert(child.mono_id, (caller, child.requested_at));
+            }
+        }
     }
 
     if let Some(error) = spec.const_error.take() {

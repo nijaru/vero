@@ -69,6 +69,12 @@ pub struct Target<'a> {
     pub triple: &'a str,
 }
 
+impl Default for Target<'static> {
+    fn default() -> Self {
+        Self::host()
+    }
+}
+
 impl Target<'static> {
     pub const AARCH64_NONE: Self = Self {
         os: "none",

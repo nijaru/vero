@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_TOOLS = ("opt", "clang")
-LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "llvm-ar")
+LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "llvm-ar", "llvm-readobj")
 GPU_SUITES = ("gpu_gate4", "gpu_compute")
 SANITIZER_SUITES = (
     "drop",

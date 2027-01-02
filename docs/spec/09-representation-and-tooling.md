@@ -19,8 +19,8 @@ cleanup and declared numerical policy.
 The host and device paths share MIR verification. Host lowering can use
 general control flow and emits LLVM 23 IR directly. Device lowering keeps
 structured selections and loops for Metal and CUDA source or Vulkan SPIR-V.
-The current compiler targets the host CPU and supported GPUs. Tensor
-placement is reserved.
+The compiler targets the host CPU, [freestanding AArch64 libraries](#freestanding-aarch64-libraries)
+and supported GPUs. Tensor placement is reserved.
 
 At joins preserve possible backing dependencies separately from access
 authority, stored cell contents and the dependencies of earlier loads.
@@ -194,8 +194,9 @@ for test IDs and `vero inspect --api`. The module is executable if it
 defines `main`. Directory and bare invocations require a manifest.
 See [explicit formatter paths](#formatter-vero-fmt) for per-path discovery.
 
-The CLI builds for the host. Manifest OS and architecture selectors choose
-files for that target; they do not request cross-compilation.
+The CLI defaults to the host. Only `build --freestanding` selects a
+different CPU target. Manifest OS and architecture selectors choose
+files for the selected target; they do not request cross-compilation.
 
 `TARGET` selects a participating module directory or a `.vro` file in one
 (selecting the whole module). It must belong to the selected package.
@@ -205,7 +206,7 @@ An explicitly targeted file excluded from the current build, such as a
 With no target, `check`, `build`, `run`, and `inspect` select `package.entry`
 if present, otherwise `package.root`. An explicit target overrides that
 selection. In a manifest package, only `package.entry` supplies an
-executable, via its `main`. Building the configured entry without `main`
+executable, via its `main`. A hosted build of the configured entry without `main`
 is an `invalid_source` error, whether selected by default, directory or
 file. Omit `package.entry` for a library-only package. `test` defaults to
 all modules in the package.
@@ -215,6 +216,7 @@ all modules in the package.
 | `vero init [DIR] [--name NAME] [--lib]` | Creates `vero.toml`, a source file and a matching `_test.vro` file without overwriting existing files. |
 | `vero check [TARGET \| --all]` | Checks types, ownership, and operational ceilings without native lowering. `--all` selects every participating module in the package, including unimported modules, but not test-only files. |
 | `vero build [TARGET] [-o PATH] [--opt LEVEL]` | Checks and emits a native executable for the entry or a native library for another module. `-o` sets the exact output path. |
+| `vero build [TARGET] --freestanding aarch64-none-elf --export NAME` | Emit a [restricted static library](#freestanding-aarch64-libraries). Repeat `--export` to select more symbols. Supports `-o` and `--opt`. |
 | `vero run [TARGET] [--opt LEVEL] [-- ARGS...]` | Builds and runs the selected executable. Forwards arguments after `--` in order and returns the program's exit status. A library target is an error. |
 | `vero test [TARGET] [--filter TEXT] [--list] [--opt LEVEL]` | Discovers private `test` blocks, including in `*_test.vro`, and runs tests in isolated processes. |
 | `vero fmt [PATH...] [--check]` | Applies canonical, idempotent formatting or checks for drift. |
@@ -237,7 +239,7 @@ for a faster edit cycle. The shared runtime stays optimized at level 2.
 Changing levels does not disable language checks. Unknown flags are usage
 errors (exit status 2); `run` passes arguments after `--` through unchanged.
 
-A native library emits the selected module's concrete public functions,
+A hosted native library emits the selected module's concrete public functions,
 including re-exported functions and public inherent methods of exported
 nominal types. Public module aliases expose their checked exports in turn.
 Generic and scoped-callable bodies specialize when reached by checked calls;
@@ -258,6 +260,54 @@ to the source file's directory under `build/bin/` or `build/lib/`, using a
 prefix of the source stem truncated to at most 64 UTF-8 bytes at a scalar
 boundary followed by `-<hash>` (with the source file's canonical real path
 as the module path in the hash) plus the target platform suffix.
+
+## Freestanding AArch64 libraries
+
+A supplier can build selected C exports for a platform with no operating
+system. For example, save this as `counter.vro`:
+
+```vero,check
+extern "C" fn increment(value: u32) -> u32 {
+    return value + 1
+}
+```
+
+```sh
+vero build counter.vro --freestanding aarch64-none-elf --export increment -o counter.a
+```
+
+The result is a static archive of little-endian AArch64 ELF code, not
+an executable. The platform calls `uint32_t increment(uint32_t)`. It owns
+entry, stack, initialization, memory map and final linking. It must provide
+`_Noreturn void __vero_fault(void)` if referenced. For example, incrementing
+`0xffffffff` transfers control to this handler, without writing a diagnostic,
+unwinding or returning. The handler must not unwind or return. The build
+doesn't prove the absence of faults.
+
+- The target selects OS `none`, architecture `aarch64` and CPU execution
+  space `host`, including in dependencies and `comptime if`. Use LLVM 23
+  with AArch64 support, `opt`, `clang`, `llvm-ar` and `llvm-readobj`.
+  No hosted sysroot, manifest link libraries or native cache entries
+  supply code. The compiler never falls back to a hosted build.
+- Name at least one distinct `extern "C"` definition in the selected
+  module. Only these names are roots, even if the module contains
+  `main`, other C exports or public Vero functions. Source checking
+  still applies throughout the selected module graph. The initial C ABI
+  supports 32- and 64-bit integers, `int`, `uint`, `f32`, `f64`, pointers
+  and void returns. Narrow scalars and by-value records require adapters
+  and are unsupported.
+- The compiler checks specialized operations, including helpers and
+  cleanup, **before** optional optimization. Ordinary control flow,
+  checked scalar arithmetic, fixed storage and raw access are available.
+  Hosted I/O, allocation, task and device services, foreign imports
+  and unresolved indirect calls are unsupported. An unrelated logger
+  is fine; calling it from a reachable destructor is not. A successful
+  hosted `check` or a `pure` declaration doesn't establish this contract.
+- The compiler checks the archive's target, definitions, imports and
+  allocatable sections. Even a compiler-generated helper such as
+  `memcpy` must not become an undeclared import. The platform must
+  separately check the **linked image**, including other objects and
+  any startup sections. See the [executable example](../../tests/README.md#freestanding-aarch64).
 
 ## Local caches
 

@@ -170,6 +170,29 @@ To isolate a case with an installed LLVM toolchain, run
 then `VERO_SANITIZE=address cargo test --locked --test drop recursive_scan`.
 Sanitized builds use separate sysroot manifests and native artifact cache keys.
 
+### Freestanding AArch64
+
+The [FFI suite](ffi.rs) builds a restricted library without a runtime
+sysroot. It checks export selection, changes to imported helpers, implicit
+cleanup and rejected services at levels 0 and 2. This runs in the normal
+native gate. Sanitizers do not instrument the freestanding archive.
+
+To exercise the [linked image](check_freestanding.py), use LLVM 23, the
+active Rust toolchain's `rust-lld` and uv:
+
+```sh
+cargo build --locked
+uv run --python 3.12 tests/check_freestanding.py --vero target/debug/vero
+```
+
+The [platform](freestanding/platform.c) provides startup, stack and the
+fault handler. The runner checks ELF imports, entry and sections, runs
+the [window](freestanding/src/window/lib.vro) through full, retry,
+acknowledgment and recovery in Unicorn, and distinguishes arithmetic
+overflow from a normal return. A second link adds a constructor that
+the image check must reject. This tests the AArch64 instructions and ABI,
+not board initialization, interrupt handling or stack and timing budgets.
+
 ## Executable documentation
 
 `python3 scripts/verify.py --doctests` discovers LLVM 23 and runs

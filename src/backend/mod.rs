@@ -5,6 +5,8 @@ mod cuda;
 mod deque_tests;
 #[cfg(test)]
 mod erasure_tests;
+mod freestanding;
+pub use freestanding::build_freestanding;
 mod gpu_abi;
 use llvm::layout;
 pub mod llvm;
@@ -1297,6 +1299,12 @@ fn native(
     compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<PathBuf> {
+    if program.target != crate::pkg::Target::host() {
+        return Err(native_error(format!(
+            "cannot use a hosted runtime with a program checked for {}",
+            program.target.triple
+        )));
+    }
     let library = matches!(entry, Entry::Library);
     let mono = crate::util::time_phase("lower::specialize", || {
         crate::lower::specialize_for_artifact(program, library)
@@ -1520,6 +1528,16 @@ pub fn build_with_artifact(
     compiler: &NativeOptions,
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<()> {
+    let entry = program.entry.map_or(Entry::Library, Entry::Executable);
+    install_output(output, |dir| {
+        native(program, sources, libraries, entry, dir, compiler, cache)
+    })
+}
+
+fn install_output(
+    output: &Path,
+    build: impl FnOnce(&Path) -> DiagnosticResult<PathBuf>,
+) -> DiagnosticResult<()> {
     let parent = output
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -1527,16 +1545,7 @@ pub fn build_with_artifact(
     fs::create_dir_all(parent)
         .map_err(|error| native_error(format!("cannot create {}: {error}", parent.display())))?;
     let directory = staging(parent)?;
-    let entry = program.entry.map_or(Entry::Library, Entry::Executable);
-    let staged = native(
-        program,
-        sources,
-        libraries,
-        entry,
-        directory.path(),
-        compiler,
-        cache,
-    )?;
+    let staged = build(directory.path())?;
     fs::rename(staged, output).map_err(|error| {
         native_error(format!(
             "cannot install native output {}: {error}",

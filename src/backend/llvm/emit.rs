@@ -12,6 +12,7 @@ mod debug;
 mod drop;
 mod erasure;
 mod ffi;
+pub(in crate::backend) use ffi::direct_c;
 mod gpu;
 mod hosted;
 mod io;
@@ -77,7 +78,7 @@ pub fn emit_module(
     ctx.emit_vtables()?;
     for &fn_id in &mir.host_functions {
         let host_body = host_legalize(mir.functions[&fn_id].clone());
-        let name = format!("vero_fn_{}", fn_id.0);
+        let name = ctx.local_symbol(fn_id);
         let linkage = if matches!(entry, Entry::Library) && native.library_exports.contains(&fn_id)
         {
             ""
@@ -85,7 +86,9 @@ pub fn emit_module(
             "internal "
         };
         ctx.emit_function(&name, linkage, &host_body, Some(fn_id))?;
-        if program.functions[fn_id.0].boundary == crate::checked::FunctionBoundary::CExport {
+        if !ctx.llvm.freestanding()
+            && program.functions[fn_id.0].boundary == crate::checked::FunctionBoundary::CExport
+        {
             ctx.export_c(fn_id);
         }
     }
@@ -146,12 +149,21 @@ impl<'a> ModuleEmitter<'a> {
             ffi: ffi::Foreign::default(),
         }
     }
+    fn local_symbol(&self, id: FnId) -> String {
+        // This profile only admits C signatures with a direct LLVM ABI.
+        if self.llvm.freestanding() && self.native.library_exports.contains(&id) {
+            self.program.functions[id.0].name.clone()
+        } else {
+            format!("vero_fn_{}", id.0)
+        }
+    }
+
     fn symbol(&mut self, index: usize) -> String {
         if let Some(symbols) = self.symbols {
             self.referenced.insert(FnId(index));
             format!("@{}", symbols[index])
         } else {
-            format!("@vero_fn_{index}")
+            format!("@{}", self.local_symbol(FnId(index)))
         }
     }
     fn emit_entry(&mut self, entry: Entry<'_>) -> Result<()> {
@@ -779,6 +791,13 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
 
 impl ModuleEmitter<'_> {
     fn trap(&mut self, func: &mut LlvmFunction, bb: usize, span: Span, message: &str) {
+        if self.llvm.freestanding() {
+            self.llvm
+                .declare("__vero_fault", LlvmType::Void, vec![], "noreturn nounwind");
+            func.call(bb, "@__vero_fault", &[], LlvmType::Void);
+            func.unreachable(bb);
+            return;
+        }
         self.llvm.declare(
             "__vero_trap",
             LlvmType::Void,

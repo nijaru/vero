@@ -114,7 +114,7 @@ pub(super) fn render(
     if json {
         return Ok(json!({
             "schema_version":1, "compiler_revision":env!("VERO_COMPILER_FINGERPRINT"), "mode":"layout",
-            "target":{"triple":crate::pkg::Target::host().triple,"pointer_width":target.ptr_bytes*8}, "types":types
+            "target":{"triple":program.target.triple,"pointer_width":target.ptr_bytes*8}, "types":types
         }).to_string());
     }
     let mut text = String::new();

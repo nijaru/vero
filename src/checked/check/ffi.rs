@@ -28,22 +28,15 @@ pub(super) fn declarations() -> impl Iterator<Item = (&'static str, Declaration)
 
 impl CInteger {
     fn ty(self, target: Target<'_>) -> Type {
-        let long32 = target.os == "windows" || target.arch == "wasm32";
-        // AAPCS64 uses unsigned char; Darwin and Windows override it.
-        let unsigned_char = matches!(
-            (target.arch, target.os),
-            ("aarch64", "linux" | "freebsd" | "none") | ("riscv64", _)
-        );
+        // AAPCS64 uses unsigned char; Darwin arm64 overrides it.
+        let unsigned_char = target.arch == "aarch64" && matches!(target.os, "linux" | "none");
         match self {
             Self::Char if unsigned_char => Type::U8,
             Self::Char => Type::I8,
             Self::Int => Type::I32,
             Self::UInt => Type::U32,
-            Self::Long if long32 => Type::I32,
-            Self::ULong if long32 => Type::U32,
             Self::Long => Type::I64,
             Self::ULong => Type::U64,
-            Self::Size if target.arch == "wasm32" => Type::U32,
             Self::Size => Type::UInt,
         }
     }
@@ -80,7 +73,7 @@ impl Checker<'_> {
                 span,
                 "CVoid is only permitted as a raw pointer pointee",
             )),
-            Declaration::CInteger(alias) if args.is_empty() => Ok(alias.ty(self.target)),
+            Declaration::CInteger(alias) if args.is_empty() => Ok(alias.ty(self.checked.target)),
             Declaration::CInteger(_) => Err(invalid(
                 span,
                 "C integer aliases do not take type arguments",

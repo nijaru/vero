@@ -124,7 +124,7 @@ impl Body<'_, '_> {
                         "comptime target queries require equality",
                     ));
                 }
-                return target_query(self.checker.target, field, right)
+                return target_query(self.program().target, field, right)
                     .map(ComptimePredicate::Target);
             }
         }

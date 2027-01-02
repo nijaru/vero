@@ -426,9 +426,7 @@ impl<'host> DiskInput<'_, 'host> {
             db: self.db,
             graph: &self.graph,
             key: &self.key,
-            cache: time_phase("cache::open", || {
-                Cache::open(&self.graph, self.graph.target)
-            }),
+            cache: time_phase("cache::open", || Cache::open(&self.graph)),
         }
     }
 }

@@ -124,6 +124,7 @@ vero test
 | Target | Status |
 | --- | --- |
 | Native CPU (macOS arm64, Linux x86-64) | Qualified with LLVM 23 |
+| [Freestanding AArch64](docs/spec/09-representation-and-tooling.md#freestanding-aarch64-libraries) | Selected C exports in a static library; [emulated image test](tests/README.md#freestanding-aarch64) |
 | Metal (Apple Silicon) | Tested on hardware |
 | Vulkan (Linux) | Tested on Mesa Lavapipe (software) and NVIDIA RTX 4090 |
 | CUDA (Linux) | Tested on NVIDIA RTX 4090 |

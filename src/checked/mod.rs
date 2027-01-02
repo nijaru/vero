@@ -222,6 +222,7 @@ pub enum ParameterDefault {
 
 #[derive(Clone, Debug, Default)]
 pub struct CheckedProgram {
+    pub target: crate::pkg::Target<'static>,
     pub warnings: Vec<crate::diag::Diagnostic>,
     pub mir: crate::mir::MirModule<Type, crate::mir::Generic>,
     pub(crate) provider_invariants: Vec<ownership::Invariant>,

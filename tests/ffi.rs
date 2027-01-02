@@ -100,6 +100,131 @@ int main(void) {
 }
 
 #[test]
+fn freestanding_build_restricts_only_selected_exports_before_optimization() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='example'\nentry='src'\n",
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .engine.step
+extern "C" fn answer(x: u32) -> u32 { return step(x) }
+extern "C" fn record() { let _ = print("host") }
+extern "C" fn narrow(x: u8) -> u8 { return x }
+pub fn hosted() { let _ = text("record") }
+fn main() { hosted() }
+"#,
+    );
+    let engine = "src/engine/lib.vro";
+    let source = r#"pub fn step(x: u32) -> u32 {
+    comptime if target.os == .None {
+        return bump(x)
+    } else {
+        let _ = print("host")
+        return x
+    }
+}
+fn bump(x: u32) -> u32 { return x + 1 }
+"#;
+    write(root, engine, source);
+    let build = |opt: &str, name: &str| {
+        let mut cmd = vero(
+            root,
+            &[
+                "build",
+                "--freestanding",
+                "aarch64-none-elf",
+                "--export",
+                name,
+                "--opt",
+                opt,
+                "-o",
+                "lib.a",
+                "--message-format",
+                "json",
+            ],
+        );
+        cmd.env("VERO_SYSROOT", root.join("absent"));
+        cmd
+    };
+    let rejection = |cmd: &mut Command| {
+        let output = cmd.output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stderr).unwrap()
+    };
+    // A hosted executable in the native cache cannot satisfy an export check.
+    ok(&mut vero(root, &["build", "-o", "host"]));
+    for opt in ["0", "2"] {
+        ok(&mut build(opt, "answer"));
+        let archive = fs::read(root.join("lib.a")).unwrap();
+        assert!(archive.starts_with(b"!<arch>\n"));
+        for (edit, expected) in [
+            (
+                r#"fn bump(x: u32) -> u32 { if x != x { let _ = print("log") }; return x }"#,
+                "output",
+            ),
+            (
+                r#"fn bump(x: u32) -> u32 { let _ = text("heap"); return x }"#,
+                "allocation",
+            ),
+            (
+                r#"struct Token { id: u32 }
+impl Drop for Token { fn drop(mut self) { let _ = text("cleanup") } }
+fn bump(x: u32) -> u32 { let token = Token { id: x }; return token.id }"#,
+                "cleanup",
+            ),
+            (
+                r#"extern "C" fn fetch(x: u32) -> u32
+fn bump(x: u32) -> u32 { return unsafe { fetch(x) } }"#,
+                "fetch",
+            ),
+        ] {
+            write(
+                root,
+                engine,
+                &source.replace("fn bump(x: u32) -> u32 { return x + 1 }", edit),
+            );
+            let error = rejection(&mut build(opt, "answer"));
+            assert_eq!(error, rejection(build(opt, "answer").arg("--no-cache")));
+            assert_eq!(error["class"], "unsupported", "{error}");
+            assert_eq!(error["code"], "V0613");
+            assert!(
+                error["primary"]["file"].as_str().unwrap().ends_with(engine),
+                "{error}"
+            );
+            let trace = error.to_string();
+            for term in ["answer", "step", "bump", expected] {
+                assert!(trace.contains(term), "{term}: {error}");
+            }
+            assert_eq!(fs::read(root.join("lib.a")).unwrap(), archive);
+        }
+        write(root, engine, source);
+        ok(&mut build(opt, "answer"));
+    }
+    for (name, code) in [
+        ("record", "V0613"),
+        ("narrow", "V0613"),
+        ("hosted", "V0602"),
+        ("absent", "V0602"),
+    ] {
+        let error = rejection(&mut build("2", name));
+        assert_eq!(error["code"], code, "{error}");
+    }
+    for args in [
+        &["--export", "answer"][..],
+        &["--freestanding", "aarch64-none-elf"],
+    ] {
+        let error = rejection(vero(root, &["build", "--message-format", "json"]).args(args));
+        assert_eq!(error["code"], "V0602", "{error}");
+    }
+    ok(&mut vero(root, &["build", "-o", "host"]));
+}
+
+#[test]
 fn native_library_emits_selected_exports_but_not_private_imports() {
     let dir = temp();
     let root = dir.path();

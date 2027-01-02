@@ -29,7 +29,7 @@ fn direct_type(ty: &Type) -> bool {
     )
 }
 
-pub(super) fn direct_c(params: &[CheckedParam], result: &Type) -> bool {
+pub(in crate::backend) fn direct_c(params: &[CheckedParam], result: &Type) -> bool {
     direct_type(result) && params.iter().all(|p| direct_type(&p.ty))
 }
 

@@ -101,6 +101,12 @@ struct Build {
     compile: Compile,
     #[usage(flatten)]
     native: Native,
+    /// Build a bare static library without the hosted runtime.
+    #[usage(long, choices("aarch64-none-elf"), value_name = "TRIPLE")]
+    freestanding: Option<String>,
+    /// Select a C export for a freestanding library. Repeat for more exports.
+    #[usage(long, value_name = "SYMBOL")]
+    export: Vec<String>,
     /// Set the exact output path.
     #[usage(short = 'o', value_name = "PATH")]
     output: Option<PathBuf>,
@@ -232,18 +238,33 @@ impl Commands {
             Self::Lsp => unreachable!("language server owns its stdio protocol"),
         };
         vero::util::start_timings(compile.options.timings, self.message_format() == "json");
-        let target = Target::host();
+        let restricted = match self {
+            Self::Build(build) if build.freestanding.is_some() => Some(build),
+            Self::Build(build) if !build.export.is_empty() => {
+                return Err(Diagnostic::invalid(
+                    "V0602",
+                    "--export requires --freestanding",
+                ));
+            }
+            _ => None,
+        };
+        let target = if restricted.is_some() {
+            Target::AARCH64_NONE
+        } else {
+            Target::host()
+        };
         if compile.options.no_cache {
             cache::disable_for_process();
         }
         let host = CompilerHost::default();
         let db = host.database(mode);
-        let input = db.load_disk(
+        let input = db.load_disk_for_target(
             &cwd,
             compile.target.as_deref(),
             compile.options.manifest.as_deref(),
             matches!(self, Self::Check(check) if check.all),
             sources,
+            target,
         )?;
         let graph = input.graph();
         let package = graph.root_package();
@@ -263,6 +284,26 @@ impl Commands {
             .as_ref()
             .filter(|_| matches!(self, Self::Build(_) | Self::Run(_)));
         let parsed = disk.prepare(sources)?;
+        // Export selection is an artifact requirement, not a property of a
+        // hosted native cache entry. Never restore or link one on this path.
+        if let Some(build) = restricted {
+            let verified = parsed.verify();
+            *sources = verified.sources;
+            let checked = verified.checked?;
+            let output = build
+                .output
+                .clone()
+                .unwrap_or_else(|| package.output_path(&selected[0], target, false));
+            backend::build_freestanding(
+                &checked,
+                sources,
+                &selected[0],
+                &build.export,
+                build.native.opt,
+                &output,
+            )?;
+            return Ok(0);
+        }
         let program = parsed.program();
         let compiler = std::cell::LazyCell::new(|| {
             let opt = match self {

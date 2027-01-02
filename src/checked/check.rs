@@ -251,9 +251,11 @@ pub(crate) struct BuiltinContext {
 impl BuiltinContext {
     fn prepare(&self, target: Target<'static>) -> Checker<'_> {
         let mut checker = Checker {
-            target,
             hir: &self.empty,
-            checked: CheckedProgram::default(),
+            checked: CheckedProgram {
+                target,
+                ..CheckedProgram::default()
+            },
             reporting_entry: None,
             must_use_bindings: BTreeMap::new(),
             lending_resolved: false,
@@ -1738,7 +1740,6 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
 }
 #[derive(Clone)]
 pub(super) struct Checker<'a> {
-    target: Target<'static>,
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
     pub(super) reporting_entry: Option<FnId>,

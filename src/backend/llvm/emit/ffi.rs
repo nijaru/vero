@@ -3,7 +3,8 @@
 mod source;
 use super::*;
 use crate::checked::{CallableAbi, CallableSignature, CheckedFunction, CheckedParam, RawOp};
-use source::{CSource, arguments, direct_c};
+pub(in crate::backend) use source::direct_c;
+use source::{CSource, arguments};
 use std::{collections::BTreeSet, fmt::Write};
 
 #[derive(Default)]

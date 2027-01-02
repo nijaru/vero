@@ -395,7 +395,7 @@ fn native_edits_reuse_untouched_objects_at_both_split_levels() {
             let target = crate::pkg::Target::host();
             let graph =
                 crate::pkg::load(root, None, None, target, crate::pkg::Mode::Compile).unwrap();
-            let cache = crate::cache::Cache::open(&graph, target).unwrap();
+            let cache = crate::cache::Cache::open(&graph).unwrap();
             let mut sources = SourceMap::default();
             let hir = crate::hir::build(&graph, &mut sources).unwrap();
             let checked = crate::checked::check_package(&hir, &graph).unwrap();
@@ -441,7 +441,7 @@ fn optimized_app(root: &Path, mode: O2Mode) -> Vec<u8> {
 fn build_app(root: &Path, opt: u8, mode: O2Mode) -> Vec<u8> {
     let target = crate::pkg::Target::host();
     let graph = crate::pkg::load(root, None, None, target, crate::pkg::Mode::Compile).unwrap();
-    let cache = crate::cache::Cache::open(&graph, target).unwrap();
+    let cache = crate::cache::Cache::open(&graph).unwrap();
     let mut sources = SourceMap::default();
     let hir = crate::hir::build(&graph, &mut sources).unwrap();
     let checked = crate::checked::check_package(&hir, &graph).unwrap();

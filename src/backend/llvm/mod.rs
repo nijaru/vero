@@ -67,6 +67,13 @@ pub fn lower_native_to_llvm_ir_with_ffi(
 ) -> DiagnosticResult<(String, String)> {
     let mir = verified(native)?;
     let (module, adapters) = emit::emit_module(native, mir, sources, entry, triple, data_layout)?;
+    if module.freestanding()
+        && let Some(symbol) = module.imports().find(|name| *name != "__vero_fault")
+    {
+        return Err(super::freestanding::unsupported(format!(
+            "runtime import `{symbol}`"
+        )));
+    }
     Ok((module.render(), adapters))
 }
 fn verified(

@@ -17,7 +17,9 @@ and compiler internals evolve freely without backward-compatibility shims.
 If the LLVM 23 tools are not on `PATH` or in a standard system location, point
 `LLVM_BIN_DIR` at the LLVM 23 `bin` directory. The runtime producer also
 uses `llvm-nm`, `llvm-objcopy` and `llc`. The full compiler tests also
-exercise `llvm-dis` and `llvm-lto2`.
+exercise `llvm-dis`, `llvm-lto2` and `llvm-readobj`. The [freestanding
+library check](tests/README.md#freestanding-aarch64) requires the AArch64
+backend in LLVM 23, but no target sysroot.
 
 The verifier builds the development sysroot before native tests. To use
 `cargo run` for native builds directly, first run
