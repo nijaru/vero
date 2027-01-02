@@ -10,18 +10,18 @@ Read the affected [spec](../../../docs/spec/README.md) or
 In `~/github/nijaru/knowledge/projects/vero/`, use `constraints.md` and
 `design/constitution.md` for adopted principles. Follow `design/README.md`
 to the relevant decision and alternatives. State what choice the evidence
-could change. Reopen a decision only for a new requirement, a counterexample
-or evidence meeting its reconsideration condition.
+could change. A reversal test records what mattered then. Check whether
+the original question, assumptions or alternatives missed something.
+Distinguish a challenge to the rationale from a change to the contract.
 
 1. Start with a concrete application edit. Write the desired caller before
    consulting current solutions. Compare the same edit
    without the disputed mechanism. Use [existing specimens](../../../tests/specimens/README.md)
    as counterexamples, not assignments. Show what must still fail and why.
-2. Compare idiomatic solutions using `~/github/nijaru/knowledge/projects/vero/research/comparisons.md`.
-   For a broad review, start from the strengths of each model rather than
-   translating Vero syntax. Check consequential claims against pinned primary
-   sources or executable controls. Separate unsupported syntax, static
-   rejection, runtime enforcement, and untested proposals.
+2. Choose contrasting mechanisms via the private `research/comparisons.md`.
+   Include alternatives that remove the need for the feature. A paper design
+   can challenge a premise; a claim about a working stack needs evidence
+   from that stack. Don't translate Vero literally into another language.
 3. Identify the source of friction: language rule, standard API, compiler,
    tooling, or missing evidence. Compare as if all candidates were equally well
    implemented. Count what callers must repeat and what readers must know after

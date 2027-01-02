@@ -9,9 +9,12 @@ dialect or bump versions without a request.
 - **Resume or choose work.** In `~/github/nijaru/knowledge/projects/vero/`,
   read `constraints.md` and the review checkpoint in `roadmap.md`. The roadmap
   alone owns current status. Check the checkout against its recorded revisions.
+- **Survey alternatives or evaluate a comparison.** Start with the question
+  and `research/comparisons.md` in that private project. Distinguish an idea
+  worth exploring from a working alternative. Prior trials aren't a shortlist.
 - **Design or audit a rule or API.** Use [language-contracts](.agents/skills/language-contracts/SKILL.md).
-  Check existing decisions before opening another comparison. Start with a
-  complete program and an edit across modules. Close each material finding:
+  Start with a complete program and an edit across modules. Check the
+  relevant decision and its assumptions. Close each material finding:
   adopt, reject, redesign or defer. A design decision doesn't authorize code.
 - **Implement, debug or review.** Use [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md)
   for settled behavior. The [spec](docs/spec/README.md) and [standard library](docs/stdlib/README.md)
