@@ -3419,6 +3419,12 @@ impl Analyzer<'_> {
             out.insert(retained);
             return;
         };
+        // A terminal grant filters receiver-relative carriers. It is not
+        // a step in the incoming selector: rows[*].vals names the field.
+        let (suffix, grant) = match suffix {
+            [base @ .., Part::Region(region)] => (base, Some(*region)),
+            _ => (suffix, None),
+        };
         for part in suffix {
             ty = self.step_type(&ty, part);
         }
@@ -3428,6 +3434,11 @@ impl Analyzer<'_> {
             carriers.push(Vec::new());
         }
         for component in carriers {
+            if let Some(region) = grant
+                && !paths_overlap(self.program, &[Part::Region(region)], &component)
+            {
+                continue;
+            }
             let mut dep = value.clone();
             let mut selected = via.clone();
             selected.extend(normalize_selector(&component));
@@ -3493,7 +3504,17 @@ impl Analyzer<'_> {
                 for dep in values {
                     // Only a descriptor supplies implicit cells. A writeback
                     // below this element still has its own component path.
-                    if dep.component.is_empty() {
+                    // A terminal region grant prepends each member field to
+                    // the projected descriptor; still project that descriptor.
+                    let is_region_descriptor = matches!(suffix.last(), Some(Part::Region(_)))
+                        && matches!(dep.component.as_slice(), [Part::Field(_)])
+                        && prior.into_iter().flatten().any(|d| {
+                            d.component == path[..step]
+                                && d.origin == dep.origin
+                                && d.via == dep.via
+                                && d.loan == dep.loan
+                        });
+                    if dep.component.is_empty() || is_region_descriptor {
                         self.project_element(&dep, &dep, suffix, &mut selected);
                     } else if !dep.component.contains(&Part::Referent) {
                         selected.insert(dep);
@@ -3604,7 +3625,9 @@ impl Analyzer<'_> {
         path: &[Part],
     ) -> Dependencies {
         let prior = state.values.get(&Slot::Local(footprint.root));
-        let mut values = projected(prior, &footprint.path);
+        // A resolved receiver still ends in a grant, not a field.
+        // Preserve its members' components just as for a direct access.
+        let mut values = regions::projected_access(self.program, prior, &footprint.path);
         // Multiple symbolic span layers share one incoming loan.
         // Keep the original loan (not the reborrow at the call site),
         // but compose its selector from the descriptor we indexed.

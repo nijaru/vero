@@ -698,6 +698,99 @@ fn main() {{
     }
 }
 
+const REGIONAL_ROWS: &str = r#"
+view struct Row {
+    pub tag: Str,
+    pub vals: view [Str],
+    region data { vals }
+    region other { tag }
+}
+impl Row {
+    fn get(read(data) self) -> Str from value self.vals[*] { return self.vals[0] }
+    fn label(read(other) self) -> Str from value self.tag { return self.tag }
+    fn opaque_label(read(other) self) -> Str from value self { return self.tag }
+    fn values(read(data) self) -> view [Str] from value self.vals { return self.vals }
+}
+view struct Entry { row: Row }
+"#;
+
+#[test]
+fn regional_receivers_keep_symbolic_span_selectors() {
+    let dir = temp();
+    for (setup, receiver) in [("", "rows[0]"), ("let alias = rows[..]", "alias[0]")] {
+        let wrap = |source: &str, method: &str| {
+            format!(
+                r#"{REGIONAL_ROWS}
+fn wrap(rows: view [Row]) -> Str from value rows[*].{source} {{
+    {setup}
+    return {receiver}.{method}()
+}}
+fn main() {{}}"#
+            )
+        };
+        for (source, method) in [("vals[*]", "get"), ("tag", "opaque_label")] {
+            write(dir.path(), "main.vro", &wrap(source, method));
+            success(vero(dir.path(), &["check", "main.vro"]));
+        }
+        for (source, method) in [("tag", "get"), ("vals[*]", "label")] {
+            reject(&wrap(source, method), "V1005", "returned view would escape");
+        }
+    }
+}
+
+#[test]
+fn regional_receivers_through_spans_keep_only_selected_backing() {
+    let row = "Row { tag: a.str(), vals: xs[..] }";
+    let entry = format!("Entry {{ row: {row} }}");
+    let dir = temp();
+    for (element, slice, receiver) in [
+        (row, "", "alias[0]"),
+        (row, "let sub = alias[..]", "sub[0]"),
+        (&entry, "let sub = alias[..]", "sub[0].row"),
+    ] {
+        let program = |setup: &str, method: &str, mutation: &str, result: &str| {
+            format!(
+                r#"{REGIONAL_ROWS}
+fn main() {{
+    var a = text("a")?
+    {setup}
+    let rows = [{element}]
+    let alias = rows[..]
+    {slice}
+    let saved = {receiver}.{method}()
+    {mutation}
+    print({result})?
+}}"#
+            )
+        };
+        let literal = r#"let xs = ["ok"]"#;
+        let change = r#"a = text("changed")?"#;
+        let valid = program(literal, "get", change, "saved");
+        write(dir.path(), "main.vro", &valid);
+        success(vero(dir.path(), &["check", "main.vro"]));
+        let conflict = |setup, method, mutation, result| {
+            reject(&program(setup, method, mutation, result), "V1004", mutation);
+        };
+        conflict(literal, "label", change, "saved");
+        conflict("let xs = [a.str()]", "get", change, "saved");
+
+        // Selecting [*] inherits the string's backing, not its array slot.
+        // Returning the span itself must additionally keep xs borrowed.
+        conflict(
+            r#"var b = text("ok")?; let xs = [b.str()]"#,
+            "get",
+            r#"b = text("changed")?"#,
+            "saved",
+        );
+        conflict(
+            r#"var xs = ["ok"]"#,
+            "values",
+            r#"xs[0] = "changed""#,
+            "saved[0]",
+        );
+    }
+}
+
 #[test]
 fn regional_loop_exits_keep_every_possible_incoming_backing() {
     let library = r#"
