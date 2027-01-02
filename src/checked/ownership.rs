@@ -121,6 +121,9 @@ struct Dependency {
     /// which this value was loaded from that parameter's incoming value
     /// (`Index` parts are wildcards). `None` until loaded through a place.
     via: Option<Path>,
+    /// The incoming carrier still denotes the same symbolic subpath, even
+    /// when its type is opaque. A common bound may mix those subpaths.
+    pointwise: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -146,6 +149,7 @@ type Dependencies = BTreeSet<Dependency>;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TransferMode {
+    Shape(Box<TransferMode>),
     Project(lending::Key, Box<TransferMode>),
     Apply(lending::Application, Box<TransferMode>),
     Publish(lending::Key, Box<TransferMode>),
@@ -335,6 +339,7 @@ fn incoming_views(
                 carrier: None,
                 lent: None,
                 via: None,
+                pointwise: true,
             }
         })
         .collect()

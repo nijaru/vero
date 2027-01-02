@@ -899,7 +899,7 @@ test "fallible" -> void ! Error { check()? }
             .unwrap()
             .terms
             .iter()
-            .map(|term| (term.name.as_str(), term.inherited))
+            .map(|term| (term.name.as_str(), term.kind.inherited()))
             .collect::<Vec<_>>(),
         [("left", false), ("right", false)]
     );

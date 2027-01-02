@@ -75,6 +75,7 @@ pub(super) fn admit(
         component: path.clone(),
         role: DependencyRole::Provenance,
         via: None,
+        pointwise: false,
     });
     carried.insert(Dependency {
         visit_guard: None,
@@ -85,6 +86,7 @@ pub(super) fn admit(
         lent: None,
         role: DependencyRole::GpuTicket(site),
         via: None,
+        pointwise: false,
     });
     state.values.insert(out, carried);
     Ok(())

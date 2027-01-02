@@ -498,7 +498,7 @@ impl Analyzer<'_> {
                 self.params[index].writeback_sources().any(|s| {
                     s.param == source
                         && lending::covers(s, dep, self.params[source].local)
-                        && (!s.inherited
+                        && (!s.kind.inherited()
                             || dep
                                 .via
                                 .as_ref()
@@ -600,11 +600,21 @@ impl Analyzer<'_> {
     ) -> bool {
         if term.param == param
             && lending::covers(term, dep, self.params[param].local)
-            && (!term.inherited
-                || dep
+            && match term.kind {
+                SourceKind::Broad => true,
+                SourceKind::Value => dep
                     .via
                     .as_ref()
-                    .is_some_and(|via| starts_with(via, &term.selector)))
+                    .is_some_and(|via| starts_with(via, &term.selector)),
+                SourceKind::Shape => {
+                    dep.pointwise
+                        && dep.via.as_ref().is_some_and(|via| {
+                            let suffix = &dep.component[term.component.len()..];
+                            via.strip_prefix(term.selector.as_slice())
+                                == Some(normalize_selector(suffix).as_slice())
+                        })
+                }
+            }
         {
             return true;
         }
@@ -953,7 +963,7 @@ impl Analyzer<'_> {
         if uncovered
             || facts.peek().is_none()
             || facts.any(|(d, b)| {
-                (b.step && bound.sources.iter().all(|s| s.inherited))
+                (b.step && bound.sources.iter().all(|s| s.kind.inherited()))
                     || (d.origin != BackingOrigin::Known(Origin::Static)
                         && !permitted.iter().any(|p| {
                             p.origin == d.origin
@@ -1625,6 +1635,7 @@ impl Analyzer<'_> {
                     component: Vec::new(),
                     role,
                     via: None,
+                    pointwise: false,
                 });
             } else {
                 for (origin, parent) in aliases {
@@ -1656,6 +1667,7 @@ impl Analyzer<'_> {
                         component: Vec::new(),
                         role,
                         via: None,
+                        pointwise: false,
                     });
                 }
             }
@@ -1696,6 +1708,7 @@ impl Analyzer<'_> {
                         DependencyRole::CallAccess
                     },
                     via,
+                    pointwise: false,
                 });
             }
         }
@@ -2183,6 +2196,7 @@ impl Analyzer<'_> {
             let captured = state.values.get(&source.slot);
             for mut dep in self.transfer_deps(state, captured, source, *operation) {
                 if dep.role == DependencyRole::Provenance {
+                    dep.pointwise = false;
                     dep.component.clone_from(&source.component);
                     deps.insert(dep);
                 }
@@ -2221,11 +2235,27 @@ impl Analyzer<'_> {
                     deps.insert(fact);
                     continue;
                 }
+                // An opaque carrier represents all of its hidden subpaths.
+                // Only a shape contract maps them pointwise. If the input
+                // lacks a matching carrier, retain it conservatively everywhere.
+                let matches_input = |path: &[Part]| {
+                    path.strip_prefix(transfer.component.as_slice())
+                        .is_some_and(|suffix| {
+                            suffix.len() == value.component.len()
+                                && starts_with(suffix, &value.component)
+                        })
+                };
+                let corresponds = matches!(transfer.mode, TransferMode::Shape(_))
+                    && carriers.iter().any(|(path, _)| matches_input(path));
                 for (index, (path, exclusive)) in carriers.iter().enumerate() {
                     if !starts_with(path, &transfer.component) {
                         continue;
                     }
+                    if corresponds && !matches_input(path) {
+                        continue;
+                    }
                     let mut dependency = value.clone();
+                    dependency.pointwise &= corresponds;
                     dependency.component.clone_from(path);
                     if let Some(loan) = &mut dependency.loan {
                         loan.retained_for = sources
@@ -2452,6 +2482,7 @@ impl Analyzer<'_> {
                     for dep in &forwarded {
                         for carrier in &dest_carriers {
                             let mut entry = dep.clone();
+                            entry.pointwise = false;
                             entry.component.clone_from(&dest.path);
                             entry.component.extend_from_slice(carrier);
                             // A shared-only element cell cannot store
@@ -2751,6 +2782,7 @@ impl Analyzer<'_> {
                             continue;
                         }
                         let mut dep = dep.clone();
+                        dep.pointwise = false;
                         dep.component.clone_from(&destination.path);
                         dep.component.extend_from_slice(carrier);
                         target.insert(dep);
@@ -3383,6 +3415,7 @@ impl Analyzer<'_> {
             let mut dep = value.clone();
             let mut selected = via.clone();
             selected.extend(normalize_selector(&component));
+            dep.pointwise &= descriptor.pointwise;
             dep.via = Some(selected);
             dep.component = component;
             out.insert(dep);
@@ -3485,6 +3518,7 @@ impl Analyzer<'_> {
                     component: vec![],
                     role: DependencyRole::Provenance,
                     via: None,
+                    pointwise: false,
                 });
             }
         }
@@ -3615,6 +3649,7 @@ impl Analyzer<'_> {
             )
         };
         let mut values = match &transfer.mode {
+            TransferMode::Shape(mode) => return nested(mode),
             TransferMode::Empty => return Dependencies::new(),
             TransferMode::Guarded(guard, mode) => {
                 return nested(mode)
@@ -3979,6 +4014,7 @@ impl Analyzer<'_> {
             let target = state.values.entry(key).or_default();
             for carrier in carriers {
                 let mut aliased = dep.clone();
+                aliased.pointwise = false;
                 aliased.component = dest.path.clone();
                 aliased.component.extend(carrier.iter().copied());
                 target.insert(aliased);

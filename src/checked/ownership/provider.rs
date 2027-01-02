@@ -32,7 +32,8 @@ fn from_field(dep: &Dependency) -> Option<usize> {
 fn admits(sources: &[DependencySource], index: usize, dep: &Dependency) -> bool {
     sources.iter().any(|s| {
         (s.param == index
-            && (!s.inherited || dep.via.as_ref().is_some_and(|v| v.starts_with(&s.selector))))
+            && (!s.kind.inherited()
+                || dep.via.as_ref().is_some_and(|v| v.starts_with(&s.selector))))
             || s.bindings
                 .iter()
                 .any(|input| admits(&input.terms, index, dep))
@@ -284,7 +285,7 @@ pub(super) fn establish(
                         && d.lent.as_ref().is_some_and(|b| b.path == key && b.step)
                 });
             if (!witnessed && record.is_none())
-                || (step && bound.sources.iter().all(|s| s.inherited))
+                || (step && bound.sources.iter().all(|s| s.kind.inherited()))
             {
                 let path = bound.path.join(".");
                 let mut err = Diagnostic::invalid(
@@ -303,7 +304,7 @@ pub(super) fn establish(
                 if let Some((_, sites)) = record
                     && let Some(i) = field(&dep.component)
                     && dep.lent.as_ref().is_some_and(|b| b.path == key && b.step)
-                    && bound.sources.iter().all(|s| s.inherited)
+                    && bound.sources.iter().all(|s| s.kind.inherited())
                 {
                     excluded.insert(i, sites.get(&i).copied().unwrap_or(*span));
                 }
@@ -331,7 +332,7 @@ pub(super) fn establish(
                     bound.sources.iter().any(|s| {
                         s.param == index
                             && s.operation.is_empty()
-                            && (!s.inherited
+                            && (!s.kind.inherited()
                                 || dep.via.as_ref().is_some_and(|v| v.starts_with(&s.selector)))
                     })
                 };

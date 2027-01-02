@@ -236,7 +236,9 @@ environments cannot join as a pointer.
 
 A pointer value can widen its declared set of result sources. For example,
 a pointer returning `Str from ()` can supply a callback that allows the
-result to depend on its input. A writable pointer slot requires an exact
+result to depend on its input. Likewise, a [structural forwarding](02-ownership-and-borrowing.md#structural-forwarding)
+promise `from shape x` can widen to `from value x`, not vice versa.
+A writable pointer slot requires an exact
 signature: widening it would let the callee store a function that breaks
 the original contract.
 

@@ -482,8 +482,9 @@ methods, including inherited defaults.
 public resolved signatures and
 the dependencies, regions, markers, and ceilings that consumers can
 rely on, including the checked `may_suspend` fact for calls. Each
-`from_sources` entry records its `param`, `inherited`, source `selector`,
-result `component`, and display `text`; view-struct field sources appear
+`from_sources` entry records its `param`, `inherited`, `shape`, source `selector`,
+result `component`, and display `text`. A `shape` source sets both booleans;
+`value` sets only `inherited`. View-struct field sources appear
 as field components and in the rendered signature. In public output,
 result field indices count only published fields. Dependencies behind
 a private field or opaque type are reported conservatively on the

@@ -306,7 +306,7 @@ A consuming input can forward the dependencies of the value transferred
 to it, but neither form permits a loan into callee-owned storage that
 will be destroyed or moved on exit.
 
-The optional selectors on a `value` source are checked field names,
+The optional selectors on `value` and `shape` sources are checked field names,
 tuple field numbers, and `[*]` for all elements of an array, list or
 span. Selectors compose, such as `value p[*].payload`; they are not
 runtime expressions or a new access permission. A selector must be
@@ -370,9 +370,50 @@ such as [`ArenaVal[T]`](03-data-and-containers.md#scoped-arena) uses
 `from` to name its backing storage and transfers ownership of a value
 it already owns.
 
+### Structural forwarding
+
+Use `from shape x` to forward the dependencies of a `Copy` value without
+mixing its components. The selected input and the qualified result must
+have the same type under the declaration's bounds. Two different type
+parameters don't match just because a caller might supply the same type.
+
+```vero
+fn first[T: Copy](xs: [T]) -> T from shape xs[*] {
+    return xs[0]
+}
+
+fn choose[T: Copy](x: T, y: T, flag: bool) -> T from (shape x, shape y) {
+    if flag { return x }
+    return y
+}
+
+fn apply[T: Copy](x: T, f: (arg: T) -> T from shape arg) -> T from shape x {
+    return f(x)
+}
+```
+
+For a pair, the first result member of `choose` can depend on the first
+member of either input, not on backing exclusive to a second member. The same
+rule applies recursively, including through an unknown `T`. Indexing
+joins possible elements, not sibling fields within each element. Two
+fields can still share backing. The contract promises neither equal values
+nor which input wins. A constant needs no backing.
+
+A generic body must prove this correspondence before specialization.
+A call with a common bound, including ordinary elision or `from value x`,
+doesn't establish it. Neither does a read after a call that may have
+redistributed the value's dependencies. A shape promise can satisfy
+the corresponding common bound, not the reverse. In particular, a
+callback allowed to swap two strings cannot supply `apply`, even if
+its current implementation returns its argument unchanged.
+
+Use shape sources only on results, not writebacks or lending clauses.
+A result component can have its own correspondence, for example
+`Option[T from (shape x, shape y)]`.
+
 ### Component result sources
 
-A trailing `from` on an aggregate bounds every dependent component.
+A trailing common bound on an aggregate covers every dependent component.
 For independent results, qualify tuple members, standard wrapper payloads,
 or view-struct fields separately. Parenthesize a qualified operand of `!`.
 These annotations belong to the function interface, not the identity of a
@@ -398,8 +439,8 @@ fn row(a: Str, b: Str) -> Row(key from value a, value from value b) {
 }
 ```
 
-Bind sources to the immediately enclosing signature. Use a common bound
-or component bounds at each node, never both. An empty bound counts:
+Bind sources to the immediately enclosing signature. Choose a common bound,
+shape sources or component bounds at each node. Do not mix them. An empty bound counts:
 `(Str from value s, Str from ())` can release `s` after the first member’s
 last use even if the second survives. Apply the ordinary source
 elision rule separately to each unqualified dependent component. A sole

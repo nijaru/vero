@@ -249,7 +249,7 @@ impl Contracts<'_> {
     pub(super) fn mode_for_source(source: &DependencySource) -> TransferMode {
         if !source.operation.is_empty() {
             TransferMode::Project(lending::Key::source(source), Box::new(TransferMode::Whole))
-        } else if !source.inherited {
+        } else if !source.kind.inherited() {
             TransferMode::Whole
         } else if source.selector.is_empty() {
             TransferMode::WholeValue
@@ -468,7 +468,10 @@ impl Contracts<'_> {
         for source in sources.iter() {
             let mut add = |arg: &CheckedArgument, mut mode: TransferMode| {
                 if arg.parameter == 0 {
-                    if !matches!(target, CallTarget::Callable { .. })
+                    // A publication describes a set of origins, not a
+                    // correspondence between receiver and result fields.
+                    if source.kind != SourceKind::Shape
+                        && !matches!(target, CallTarget::Callable { .. })
                         && let Some(key) =
                             lending::Key::call(self.program, target, &source.component)
                     {
@@ -492,6 +495,9 @@ impl Contracts<'_> {
                     coerced: Self::coerced_view(arg),
                 };
                 self.record_application(target, args, arg, &mut transfer);
+                if source.kind == SourceKind::Shape {
+                    transfer.mode = TransferMode::Shape(Box::new(transfer.mode));
+                }
                 deps.push(transfer);
             };
             self.substitute(args, source, lending::Use::Result, &mut add);

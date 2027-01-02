@@ -210,8 +210,27 @@ pub struct ResultField {
     pub sources: ResultSources,
 }
 
-/// One source term in a `from` or `<=` clause: a parameter name, either
-/// broad or `value`-inherited, with optional checked selectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SourceKind {
+    Broad,
+    Value,
+    Shape,
+}
+
+impl SourceKind {
+    pub fn inherited(self) -> bool {
+        self != Self::Broad
+    }
+
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Broad => "",
+            Self::Value => "value ",
+            Self::Shape => "shape ",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct LendingClause {
     pub path: Vec<String>,
@@ -225,7 +244,7 @@ pub struct DependencyTerm {
     pub name: String,
     pub operation: Vec<String>,
     pub substitutions: Vec<(String, Vec<DependencyTerm>)>,
-    pub inherited: bool,
+    pub kind: SourceKind,
     pub selector: Vec<DependencySelector>,
     pub span: Span,
 }

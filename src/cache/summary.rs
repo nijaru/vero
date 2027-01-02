@@ -206,7 +206,7 @@ impl Facts<'_> {
                     inputs,
                     self.path(&s.component),
                     s.param,
-                    s.inherited,
+                    s.kind as u8,
                     self.path(&s.selector),
                 ))
             })

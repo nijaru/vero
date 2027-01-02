@@ -226,10 +226,10 @@ module.exports = grammar({
       commaList1(choice($.identifier, alias('region', $.identifier))),
       seq(choice($.identifier, alias('region', $.identifier)), $.writeback_clause, optional(',')),
     ), ')'))),
-    // A parameter named `value` is still a bare source when no name follows.
+    // A parameter named `value` or `shape` is still a bare source when no name follows.
     _origin: $ => choice(
-      seq(field('origin', choice($.identifier, 'self', alias('value', $.identifier))), repeat($.dependency_selector), optional($.substitutions)),
-      seq('value', field('origin', choice($.identifier, 'self')), repeat($.dependency_selector)),
+      seq(field('origin', choice($.identifier, 'self', alias('value', $.identifier), alias('shape', $.identifier))), repeat($.dependency_selector), optional($.substitutions)),
+      seq(choice('value', 'shape'), field('origin', choice($.identifier, 'self')), repeat($.dependency_selector)),
     ),
     lends_clause: $ => seq('lends', '(', commaList1($.lending_bound), ')'),
     lending_bound: $ => seq(field('operation', $.operation_path), choice('from', '<='), $._lending_sources),

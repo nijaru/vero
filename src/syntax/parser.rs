@@ -1124,16 +1124,20 @@ impl<'a> Parser<'a> {
     fn origin_term(&mut self) -> Result<DependencyTerm> {
         self.newline();
         let start = self.token().span;
-        // `value` is contextual: it introduces an inherited source only
-        // when followed by a parameter name (or `self`). A parameter
-        // actually named `value` remains usable as a bare source.
-        let inherited = Self::word(self.token()) == Some("value")
+        // A bare parameter named value or shape is still an ordinary source.
+        let word = Self::word(self.token());
+        let inherited = matches!(word, Some("value" | "shape"))
             && self.tokens[self.pos + 1..]
                 .iter()
                 .find(|t| t.kind != Kind::Newline)
                 .is_some_and(|t| {
                     matches!(&t.kind, Kind::Ident(_)) || Self::word(t) == Some("self")
                 });
+        let kind = match (inherited, word) {
+            (true, Some("shape")) => SourceKind::Shape,
+            (true, _) => SourceKind::Value,
+            _ => SourceKind::Broad,
+        };
         if inherited {
             self.bump();
             self.newline();
@@ -1188,7 +1192,7 @@ impl<'a> Parser<'a> {
             name,
             operation,
             substitutions,
-            inherited,
+            kind,
             selector,
             span: self.span(start),
         })

@@ -201,7 +201,9 @@ pub(in crate::checked) fn receiver_sources(
         return;
     }
     for source in std::mem::take(sources) {
-        if source.param != 0 {
+        // A shape source is relative to its declared result node. Moving
+        // it into each alternative would change the source coordinates.
+        if source.param != 0 || source.kind == SourceKind::Shape {
             sources.push(source);
             continue;
         }

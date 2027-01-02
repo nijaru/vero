@@ -123,10 +123,12 @@ pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { return f(s) }
             (identifier)))))))
 
 ================================================================================
-Inherited sources, selectors, and a parameter named value
+Inherited sources, selectors, and contextual source names
 ================================================================================
 
 fn label(value: Str) -> Str from value { return value }
+fn label(shape: Str) -> Str from shape { return shape }
+fn relay(value: Str) -> Str from shape value { return value }
 fn first(xs: view [Str]) -> Str from value xs[*] { return xs[0] }
 fn save(mut dst: Str <= value pair.0, pair: (Str, Str)) { dst = pair.0 }
 impl Cursor {
@@ -136,6 +138,34 @@ impl Cursor {
 --------------------------------------------------------------------------------
 
 (source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (from_clause
+      (identifier))
+    (block
+      (transfer_expression
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (from_clause
+      (identifier))
+    (block
+      (transfer_expression
+        (identifier))))
   (function_declaration
     (identifier)
     (parameters

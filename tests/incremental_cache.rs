@@ -114,6 +114,124 @@ fn main() {
 }
 
 #[test]
+fn shape_survives_two_packages_and_invalidates_on_widening() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    let pick = root.join("pick");
+    write(root, "pick/vero.toml", "[package]\nname='pick'\n");
+    write(
+        root,
+        "wrap/vero.toml",
+        "[package]\nname='wrap'\n[dependencies]\npick={path='../pick'}\n",
+    );
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='client'\nentry='src'\n[dependencies]\nwrap={path='wrap'}\n",
+    );
+    let supplier = r#"pub fn first[T: Copy](xs: [T]) -> T from shape xs[*] { return xs[0] }
+pub fn choose[T: Copy](x: T, y: T, flag: bool) -> T from (shape x, shape y) {
+    if flag { return x }
+    return y
+}
+pub fn apply[T: Copy](x: T, f: (arg: T) -> T from shape arg) -> T from shape x {
+    return f(x)
+}
+"#;
+    let provider = write(root, "pick/src/lib.vro", supplier);
+    let wrapper = r#"import pick.choose
+import pick.first
+import pick.apply
+pub fn select[T: Copy](x: T, y: T, flag: bool) -> Option[T from (shape x, shape y)] {
+    return Some(choose(first([x]), first([y]), flag))
+}
+pub fn relay[T: Copy](x: T, f: (arg: T) -> T from shape arg) -> T from shape x {
+    return apply(x, f)
+}
+"#;
+    let adapter = write(root, "wrap/src/lib.vro", wrapper);
+    let source = r#"import wrap.select
+import wrap.relay
+fn identity(x: (Str, Str)) -> (Str, Str) from shape x { return x }
+fn demo(flag: bool) -> ! AllocationError {
+    var a = text("A")?
+    var b = text("B")?
+    var x = text("X")?
+    var y = text("Y")?
+    if let Some(pair) = select((a.str(), x.str()), (b.str(), y.str()), flag) {
+        let saved = relay(pair, identity).0
+        x = text("later")?
+        y = text("later")?
+        print(saved) catch _ => trap()
+    }
+}
+fn main() { demo(true)?; demo(false)? }
+"#;
+    let caller = write(root, "src/main.vro", source);
+    let inspect = || {
+        ["--api", "--public"].map(|flag| {
+            let data = success(&pick, &["inspect", flag]);
+            assert_eq!(data, success(&pick, &["inspect", flag, "--no-cache"]));
+            data
+        })
+    };
+    success(root, &["check"]);
+    let original = inspect();
+    let api: Value = serde_json::from_slice(&original[0]).unwrap();
+    let choose = api["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|decl| decl["name"] == "choose")
+        .unwrap();
+    assert_eq!(choose["from_sources"][0]["shape"], true);
+    assert!(
+        std::str::from_utf8(&original[1])
+            .unwrap()
+            .contains("from (shape x, shape y)")
+    );
+    assert_eq!(success(root, &["run", "--opt", "0"]), b"A\nB\n");
+    for name in ["a", "b"] {
+        fs::write(
+            &caller,
+            source.replace("x = text(\"later", &format!("{name} = text(\"later")),
+        )
+        .unwrap();
+        same_diagnostic(root, &["check"], &caller, "V1004");
+    }
+    fs::write(
+        &caller,
+        source
+            .replace("identity).0", "identity).1")
+            .replace("x = text(\"later", "a = text(\"later")
+            .replace("y = text(\"later", "b = text(\"later"),
+    )
+    .unwrap();
+    assert_eq!(success(root, &["run", "--opt", "2"]), b"X\nY\n");
+    fs::write(&caller, source.replace("return x }", "return (x.1, x.0) }")).unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1005");
+    fs::write(&caller, source).unwrap();
+    fs::write(
+        &provider,
+        supplier.replace("(shape x, shape y)", "(value x, value y)"),
+    )
+    .unwrap();
+    same_diagnostic(root, &["check"], &adapter, "V1005");
+    for (before, after) in original.iter().zip(inspect()) {
+        assert_ne!(*before, after);
+    }
+    fs::write(&provider, supplier).unwrap();
+    assert_eq!(original, inspect());
+    success(root, &["check"]);
+    fs::write(
+        &adapter,
+        wrapper.replace("(shape x, shape y)", "(value x, value y)"),
+    )
+    .unwrap();
+    same_diagnostic(root, &["check"], &caller, "V1004");
+}
+
+#[test]
 fn selecting_elements_of_a_field_does_not_reborrow_the_enclosing_argument() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = tmp.path();

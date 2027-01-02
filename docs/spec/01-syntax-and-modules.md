@@ -11,11 +11,13 @@ no name for the body, argument labels or dependency clauses. Discarding
 a parameter name does not change argument evaluation, passing intent,
 borrowing or cleanup. Names such as `_count` are ordinary identifiers.
 
-Contextual keywords (`where`, `from`, `lends`, `value`, `read`, `test`, `accessor`, `always`,
+Contextual keywords (`where`, `from`, `lends`, `value`, `shape`, `read`, `test`, `accessor`, `always`,
 `with`, `yield`, `pure`, `via` and `requires`) have special meaning only in their
 grammatical positions. For example, `from` introduces a dependency clause
 after a return type. In a `from` or `<=` clause, `value` followed by a
-parameter name restricts the source to incoming dependencies. Elsewhere
+parameter name restricts the source to incoming dependencies. In a result
+`from` clause, `shape` followed by a parameter name also preserves
+[component correspondence](02-ownership-and-borrowing.md#structural-forwarding). Elsewhere
 these words can name parameters, fields, bindings and methods.
 
 `#` starts a comment through the end of the line. Braces delimit blocks.

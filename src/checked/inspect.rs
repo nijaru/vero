@@ -820,7 +820,7 @@ fn result_sources_json(
                 }
             }
         }
-        json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "component": component, "text": s.display(params)})
+        json!({"param": s.param, "inherited": s.kind.inherited(), "shape": s.kind == SourceKind::Shape, "selector": s.selector, "component": component, "text": s.display(params)})
     }).collect()
 }
 

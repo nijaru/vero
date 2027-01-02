@@ -776,7 +776,11 @@ impl Body<'_, '_> {
                 if source.param != receiver {
                     return true;
                 }
-                source.inherited = effects.borrowed_storage.range(..env_len).next().is_none();
+                source.kind = if effects.borrowed_storage.range(..env_len).next().is_none() {
+                    SourceKind::Value
+                } else {
+                    SourceKind::Broad
+                };
                 effects.returned.range(..env_len).next().is_some()
             });
         }

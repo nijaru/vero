@@ -108,6 +108,7 @@ pub(super) fn marker(path: Key, step: bool) -> Dependency {
         component: vec![],
         role: DependencyRole::Provenance,
         via: None,
+        pointwise: false,
         carrier: None,
         lent: Some(BoundFact { path, step }),
     }
@@ -130,7 +131,7 @@ pub(super) fn seed(
                 d.component.clear();
                 d.lent = Some(BoundFact {
                     path: Key::bound(bound),
-                    step: !source.inherited,
+                    step: !source.kind.inherited(),
                 });
                 tagged.push(d);
             }
@@ -247,7 +248,7 @@ impl<'p> Contracts<'p> {
             for input in sources.iter().filter(selects).filter(|s| s.param == 0) {
                 add(
                     arg,
-                    project(if input.inherited {
+                    project(if input.kind.inherited() {
                         Self::mode_for_source(input)
                     } else {
                         receiver()

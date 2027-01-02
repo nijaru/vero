@@ -5522,6 +5522,10 @@
     "named": false
   },
   {
+    "type": "shape",
+    "named": false
+  },
+  {
     "type": "some",
     "named": false
   },

@@ -25,6 +25,7 @@ pub(crate) fn binds_local(name: &str) -> bool {
     !matches!(name, "None" | "Self") && check::scalar(name).is_none()
 }
 
+pub use crate::syntax::ast::SourceKind;
 pub use const_expr::{ConstExpr, ConstExprKind};
 pub use math::MathOp;
 pub use types::{
@@ -746,7 +747,7 @@ pub struct DependencySource {
     /// Prefix in the call result; empty for a whole-result bound or writeback.
     pub component: Vec<LoanProjection>,
     pub param: usize,
-    pub inherited: bool,
+    pub kind: SourceKind,
     pub selector: Vec<LoanProjection>,
     /// Canonical rendering for inspect/diagnostics; empty for builtins.
     pub label: String,
@@ -786,8 +787,17 @@ impl DependencySource {
         allowed.iter().any(|maximum| {
             maximum.param == self.param
                 && component.starts_with(&maximum.component)
-                && (!maximum.inherited
-                    || (self.inherited && self.selector.starts_with(&maximum.selector)))
+                && match maximum.kind {
+                    SourceKind::Broad => true,
+                    SourceKind::Value => {
+                        self.kind.inherited() && self.selector.starts_with(&maximum.selector)
+                    }
+                    SourceKind::Shape => {
+                        self.kind == SourceKind::Shape
+                            && self.selector == maximum.selector
+                            && component == maximum.component
+                    }
+                }
                 && if maximum.operation.is_empty() {
                     self.inputs()
                         .all(|term| term.covered_at(allowed, component))
@@ -806,7 +816,7 @@ impl DependencySource {
             resolved: None,
             operation: vec![],
             bindings: vec![],
-            inherited: false,
+            kind: SourceKind::Broad,
             selector: Vec::new(),
             label: String::new(),
         }
@@ -819,7 +829,7 @@ impl DependencySource {
             resolved: None,
             operation: vec![],
             bindings: vec![],
-            inherited: true,
+            kind: SourceKind::Value,
             selector,
             label: String::new(),
         }
@@ -839,7 +849,7 @@ impl DependencySource {
     }
 
     pub(crate) fn render(&self, name: &dyn Fn(usize) -> String) -> String {
-        let prefix = if self.inherited { "value " } else { "" };
+        let prefix = self.kind.prefix();
         let suffix = self.label.find(['.', '[']).map_or("", |i| &self.label[i..]);
         let mut text = format!("{prefix}{}{suffix}", name(self.param));
         for part in &self.operation {
@@ -871,7 +881,7 @@ impl PartialEq for DependencySource {
             && self.resolved == other.resolved
             && self.bindings == other.bindings
             && self.component == other.component
-            && self.inherited == other.inherited
+            && self.kind == other.kind
             && self.selector == other.selector
     }
 }
@@ -886,7 +896,7 @@ impl Ord for DependencySource {
             &self.bindings,
             &self.component,
             self.param,
-            self.inherited,
+            self.kind,
             &self.selector,
         )
             .cmp(&(
@@ -895,7 +905,7 @@ impl Ord for DependencySource {
                 &other.bindings,
                 &other.component,
                 other.param,
-                other.inherited,
+                other.kind,
                 &other.selector,
             ))
     }

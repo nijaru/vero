@@ -669,7 +669,7 @@ impl Checker<'_> {
         names: &BTreeMap<&str, usize>,
         env: &TypeEnv,
         public_contract: bool,
-        context: &str,
+        (context, result): (&str, Option<&Type>),
     ) -> Result<DependencySource> {
         let index = *names
             .get(term.name.as_str())
@@ -678,10 +678,11 @@ impl Checker<'_> {
             if !term.operation.is_empty()
                 || !term.selector.is_empty()
                 || context != "from parameter"
+                || term.kind == SourceKind::Shape
             {
                 return Err(invalid(term.span, "invalid callable receiver dependency"));
             }
-            return Ok(if term.inherited {
+            return Ok(if term.kind.inherited() {
                 DependencySource::inherited(index, vec![])
             } else {
                 DependencySource::broad(index)
@@ -689,11 +690,7 @@ impl Checker<'_> {
         }
         let mut ty = params[index].ty.clone();
         let mut selector: Vec<LoanProjection> = Vec::new();
-        let mut label = if term.inherited {
-            format!("value {}", term.name)
-        } else {
-            term.name.clone()
-        };
+        let mut label = format!("{}{}", term.kind.prefix(), term.name);
         for part in &term.selector {
             match part {
                 ast::DependencySelector::Field(name, span) => {
@@ -760,6 +757,19 @@ impl Checker<'_> {
                 }
             }
         }
+        if term.kind == SourceKind::Shape {
+            let result = result
+                .ok_or_else(|| invalid(term.span, "shape is only valid on a returned value"))?
+                .normalize(&self.checked, &env.generics);
+            if ty.normalize(&self.checked, &env.generics) != result
+                || !result.is_copy_in(&self.checked, &env.generics)
+            {
+                return Err(invalid(
+                    term.span,
+                    "shape requires matching Copy source and result types",
+                ));
+            }
+        }
         let mut bindings = Vec::new();
         for (formal, terms) in &term.substitutions {
             if bindings
@@ -780,7 +790,7 @@ impl Checker<'_> {
                             names,
                             env,
                             public_contract,
-                            context,
+                            (context, None),
                         )
                     })
                     .collect::<Result<_>>()?,
@@ -792,7 +802,7 @@ impl Checker<'_> {
             bindings,
             component: Vec::new(),
             param: index,
-            inherited: term.inherited,
+            kind: term.kind,
             selector,
             label,
         })
@@ -833,7 +843,7 @@ impl Checker<'_> {
                             names,
                             env,
                             public_contract,
-                            "lending source",
+                            ("lending source", None),
                         )
                     })
                     .collect::<Result<Vec<_>>>()?;
@@ -1183,7 +1193,7 @@ impl Checker<'_> {
                         names,
                         env,
                         public_contract,
-                        "writeback dependency",
+                        ("writeback dependency", None),
                     )?;
                     if index == source.param
                         || !eligible_source_param(
@@ -1305,6 +1315,14 @@ impl Checker<'_> {
                     "from () requires a result that can carry a view",
                 ));
             }
+            if clause.terms.iter().any(|t| t.kind == SourceKind::Shape)
+                && clause.terms.iter().any(|t| t.kind != SourceKind::Shape)
+            {
+                return Err(invalid(
+                    clause.span,
+                    "cannot mix shape and common result sources",
+                ));
+            }
             for term in &clause.terms {
                 let mut source = self.resolve_dependency_source(
                     term,
@@ -1312,7 +1330,7 @@ impl Checker<'_> {
                     names,
                     env,
                     public_contract,
-                    "from parameter",
+                    ("from parameter", Some(&ty)),
                 )?;
                 source.component.clone_from(&component);
                 if !carries
@@ -1475,7 +1493,9 @@ fn elided_source(
         return None;
     }
     let mut source = DependencySource::broad(index);
-    source.inherited = p.intent == ParamIntent::Take;
+    if p.intent == ParamIntent::Take {
+        source.kind = SourceKind::Value;
+    }
     Some(source)
 }
 

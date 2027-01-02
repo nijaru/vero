@@ -17,9 +17,9 @@
 (substitution ["value" "from"] @keyword)
 ((identifier) @type.builtin (#any-of? @type.builtin "Real" "Cursor"))
 (from_clause "from" @keyword)
-(from_clause "value" @keyword)
+(from_clause ["value" "shape"] @keyword)
 (component_clause "from" @keyword)
-(component_clause "value" @keyword)
+(component_clause ["value" "shape"] @keyword)
 (writeback_clause "value" @keyword)
 (requires_clause "requires" @keyword)
 "self" @variable.special

@@ -97,6 +97,7 @@ impl Analyzer<'_> {
             if let Some(loan) = &mut dep.loan {
                 loan.lifetime_only = true;
             }
+            dep.pointwise = false;
             dep.component.clone_from(&payload);
             deps.insert(dep);
         }
@@ -111,6 +112,7 @@ impl Analyzer<'_> {
                 for path in result_paths {
                     let mut dep = original.clone();
                     dep.role = DependencyRole::Provenance;
+                    dep.pointwise = false;
                     dep.component.clone_from(&payload);
                     dep.component.push(Part::TaskResult);
                     dep.component.extend_from_slice(path);
@@ -127,6 +129,7 @@ impl Analyzer<'_> {
             component: vec![],
             role: DependencyRole::Admission(admission),
             via: None,
+            pointwise: false,
         });
         state.values.insert(Slot::Value(v), deps);
         Ok(())

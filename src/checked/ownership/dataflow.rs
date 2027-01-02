@@ -658,6 +658,7 @@ impl Analyzer<'_> {
                         carrier: None,
                         lent: None,
                         via: None,
+                        pointwise: false,
                     });
             }
         }

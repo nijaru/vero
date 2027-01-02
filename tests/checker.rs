@@ -3795,6 +3795,132 @@ fn main() {
 }
 
 #[test]
+fn shape_requires_a_pointwise_proof_before_specialization() {
+    for (name, source, line) in [
+        (
+            "common bound",
+            "fn wide[T: Copy](x: T) -> T from value x { return x }
+fn bad[T: Copy](x: T) -> T from shape x { return wide(x) }",
+            2,
+        ),
+        (
+            "ordinary elision",
+            "fn wide[T: Copy](x: T) -> T { return x }
+fn bad[T: Copy](x: T) -> T from shape x { return wide(x) }",
+            2,
+        ),
+        (
+            "unknown mutation",
+            "fn edit[T: Copy](mut x: T) {}
+fn bad[T: Copy](x: T) -> T from shape x { var y = x; edit(mut y); return y }",
+            2,
+        ),
+        (
+            "element swap",
+            "fn bad(xs: [(Str, Str)]) -> (Str, Str) from shape xs[*] { return (xs[0].1, xs[0].0) }",
+            1,
+        ),
+        (
+            "callback",
+            "fn bad[T: Copy](x: T, f: (arg: T) -> T from value arg) -> T from shape x { return f(x) }",
+            1,
+        ),
+        (
+            "closure swap",
+            "fn need(f: (arg: (Str, Str)) -> (Str, Str) from shape arg) {}
+fn bad() { need(|x| (x.1, x.0)) }",
+            2,
+        ),
+    ] {
+        reject(
+            name,
+            &format!("{source}\nfn main() {{}}"),
+            "V1005",
+            "permitted backing",
+            line,
+            None,
+        );
+    }
+    for (source, message) in [
+        (
+            "fn bad[T](take x: T) -> T from shape x { return take x }",
+            "matching Copy",
+        ),
+        (
+            "fn bad[A: Copy, B: Copy](x: A, y: B) -> B from shape x { return y }",
+            "matching Copy",
+        ),
+        (
+            "fn bad[T: Copy](mut x: T <= shape y, y: T) { x = y }",
+            "only valid on a returned value",
+        ),
+        (
+            "fn bad[T: Copy](x: T, y: T) -> T from (shape x, value y) { return x }",
+            "cannot mix",
+        ),
+    ] {
+        reject(
+            source,
+            &format!("{source}\nfn main() {{}}"),
+            "V1010",
+            message,
+            1,
+            None,
+        );
+    }
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let callback = "fn id(x: (Str, Str)) -> (Str, Str) from value x { return x }
+fn need(f: (arg: (Str, Str)) -> (Str, Str) from shape arg) {}
+fn main() { need(id) }";
+    reject(
+        "callback widening",
+        callback,
+        "V1010",
+        "erase a return backing dependency",
+        3,
+        None,
+    );
+    put(
+        tmp.path(),
+        "main.vro",
+        &callback
+            .replace("value x", "shape x")
+            .replace("shape arg", "value arg"),
+    );
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
+fn shape_joins_indices_without_joining_sibling_fields() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"fn first[T: Copy](xs: [T]) -> T from shape xs[*] { return xs[0] }
+fn again[T: Copy](xs: [T]) -> T from shape xs[*] { return first(xs) }
+fn main() {
+    var a = text("A")?
+    var b = text("B")?
+    var x = text("X")?
+    var y = text("Y")?
+    let rows = [(a.str(), x.str()), (b.str(), y.str())]
+    let saved = again(rows[..]).0
+    x = text("later")?
+    y = text("later")?
+    print(saved)?
+}"#;
+    put(tmp.path(), "main.vro", source);
+    assert_eq!(success(vero(tmp.path(), "run", &["main.vro"])), "A\n");
+    for owner in ["a", "b"] {
+        reject(
+            owner,
+            &source.replace("x = text(\"later", &format!("{owner} = text(\"later")),
+            "V1004",
+            "live loan",
+            10,
+            None,
+        );
+    }
+}
+
+#[test]
 fn imported_result_components_keep_separate_backings() {
     let helper = r#"pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { return (a, b) }
 pub fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {
