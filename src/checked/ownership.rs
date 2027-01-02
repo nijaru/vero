@@ -301,6 +301,23 @@ pub(super) struct Effects {
     pub writebacks: BTreeMap<LocalId, Vec<CaptureWriteback>>,
 }
 
+fn parameter_views(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    index: usize,
+    param: &CheckedParam,
+) -> Dependencies {
+    incoming_views(
+        program,
+        generics,
+        &param.ty,
+        param.local,
+        param.span,
+        BackingOrigin::Known(Origin::Param(index)),
+        LoanId::Parameter(index),
+    )
+}
+
 // Parameter and projection carriers both refer to opaque external storage.
 // Only the public type determines the paths, never the provider's body.
 fn incoming_views(
@@ -372,15 +389,7 @@ pub(super) fn check(
     );
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
-        let dependencies = incoming_views(
-            program,
-            generics,
-            &param.ty,
-            param.local,
-            param.span,
-            BackingOrigin::Known(Origin::Param(index)),
-            LoanId::Parameter(index),
-        );
+        let dependencies = parameter_views(program, generics, index, param);
         initial
             .values
             .insert(Slot::Local(param.local), dependencies);

@@ -3891,6 +3891,212 @@ fn main() { need(id) }";
 }
 
 #[test]
+fn shape_tracks_redistribution_through_mutable_spans() {
+    let swap = r#"fn swap(mut xs: [((Str, Str), int)]) {
+    let t = xs[0].0
+    xs[0].0 = (t.1, t.0)
+}"#;
+    let forward = |edit: &str| {
+        format!(
+            "{swap}
+fn first(mut xs: [((Str, Str), int)]) -> (Str, Str) from shape xs[*].0 {{
+    {edit}
+    return xs[0].0
+}}
+fn main() {{}}"
+        )
+    };
+    for edit in [
+        "swap(mut xs)",
+        "var s = mut xs[..]; swap(mut s)",
+        "var s = mut xs[..1]; swap(mut s)",
+    ] {
+        reject(edit, &forward(edit), "V1005", "returned view", 7, Some(5));
+    }
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for source in [
+        forward(""),
+        forward("xs[0].1 = 42"),
+        "fn exchange(mut p: (Str, Str)) { p = (p.1, p.0) }
+fn first(mut xs: [((Str, Str), (Str, Str))]) -> (Str, Str) from shape xs[*].0 {
+    exchange(mut xs[0].1)
+    return xs[0].0
+}
+fn main() {}"
+            .into(),
+    ] {
+        put(tmp.path(), "main.vro", &source);
+        success(vero(tmp.path(), "check", &["main.vro"]));
+    }
+
+    // The common bound permits the swap, so either owner can back result .0.
+    for owner in ["a", "b"] {
+        let source = format!(
+            r#"{swap}
+fn first(mut xs: [((Str, Str), int)]) -> (Str, Str) from value xs[*].0 {{
+    swap(mut xs)
+    return xs[0].0
+}}
+fn main() {{
+    var a = text("A")?
+    var b = text("B")?
+    var rows = [((a.str(), b.str()), 0)]
+    let saved = first(mut rows[..]).0
+    {owner} = text("later")?
+    print(saved)?
+}}"#
+        );
+        reject(owner, &source, "V1004", "live loan", 14, Some(12));
+    }
+}
+
+#[test]
+fn shape_tracks_mutable_span_cells_after_descriptor_moves() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (ty, selector, setup, edit, read) in [
+        (
+            "view mut [(Str, Str)]",
+            "xs[*]",
+            "var s = take xs",
+            "swap(mut s)",
+            "s[0]",
+        ),
+        (
+            "view mut [(Str, Str)]",
+            "xs[*]",
+            "var s = take xs",
+            "var r = mut s[..]; swap(mut r)",
+            "s[0]",
+        ),
+        (
+            "Rows",
+            "xs.items[*]",
+            "var s = take xs",
+            "swap(mut s.items)",
+            "s.items[0]",
+        ),
+        (
+            "view mut [(Str, Str)]",
+            "xs[*]",
+            "var s = Rows { items: take xs }",
+            "swap(mut s.items)",
+            "s.items[0]",
+        ),
+    ] {
+        let source = format!(
+            "view struct Rows {{ items: view mut [(Str, Str)] }}
+fn swap(mut xs: [(Str, Str)]) {{ let t = xs[0]; xs[0] = (t.1, t.0) }}
+fn first(take xs: {ty}) -> (Str, Str) from shape {selector} {{
+    {setup}
+    {edit}
+    return {read}
+}}
+fn main() {{}}"
+        );
+        reject(setup, &source, "V1005", "returned view", 6, Some(3));
+        for valid in [
+            source.replace(edit, ""),
+            source.replace("from shape", "from value"),
+        ] {
+            put(tmp.path(), "main.vro", &valid);
+            success(vero(tmp.path(), "check", &["main.vro"]));
+        }
+    }
+
+    // Moving the descriptor cannot release either possible backing of result .0.
+    for owner in ["a", "b"] {
+        let source = format!(
+            r#"fn swap(mut xs: [(Str, Str)]) {{ let t = xs[0]; xs[0] = (t.1, t.0) }}
+fn first(take xs: view mut [(Str, Str)]) -> (Str, Str) from value xs[*] {{
+    var s = take xs
+    swap(mut s)
+    return s[0]
+}}
+fn main() {{
+    var a = text("A")?
+    var b = text("B")?
+    var rows = [(a.str(), b.str())]
+    let saved = first(take mut rows[..]).0
+    {owner} = text("later")?
+    print(saved)?
+}}"#
+        );
+        reject(owner, &source, "V1004", "live loan", 12, Some(10));
+    }
+}
+
+#[test]
+fn nested_span_writebacks_keep_sibling_selectors_disjoint() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for source in [
+        "fn flip(mut p: (Str, Str)) { p = (p.1, p.0) }
+fn first(mut xs: [view mut [((Str, Str), (Str, Str))]]) -> (Str, Str) from shape xs[*][*].0 {
+    flip(mut xs[0][0].1)
+    return xs[0][0].0
+}
+fn main() {}",
+        "fn swap(mut xs: [(Str, Str)]) { let t = xs[0]; xs[0] = (t.1, t.0) }
+fn first(mut xs: [(view mut [(Str, Str)], view mut [(Str, Str)])]) -> (Str, Str) from shape xs[*].0[*] {
+    swap(mut xs[0].1)
+    return xs[0].0[0]
+}
+fn main() {}",
+    ] {
+        let same = source.replace("].1)", "].0)");
+        reject("same field", &same, "V1005", "returned view", 4, Some(2));
+        for valid in [
+            source.to_owned(),
+            source.replace("from shape", "from value"),
+            same.replace("from shape", "from value"),
+        ] {
+            put(tmp.path(), "main.vro", &valid);
+            success(vero(tmp.path(), "check", &["main.vro"]));
+        }
+    }
+}
+
+#[test]
+fn mutable_span_widening_preserves_nested_value_selectors_not_shape() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (ty, selector, access) in [
+        ("(((Str, Str), int), int)", "[*].0.0", "[0].0.0"),
+        ("(view [(Str, Str)], int)", "[*].0[*]", "[0].0[0]"),
+        ("view [view [(Str, Str)]]", "[*][*][*]", "[0][0][0]"),
+    ] {
+        let source = format!(
+            "fn edit[T: Copy](mut xs: [T]) {{}}
+fn first(mut xs: [{ty}]) -> (Str, Str) from shape xs{selector} {{
+    edit(mut xs)
+    return xs{access}
+}}
+fn main() {{}}"
+        );
+        reject(ty, &source, "V1005", "returned view", 4, Some(2));
+        put(
+            tmp.path(),
+            "main.vro",
+            &source.replace("from shape", "from value"),
+        );
+        success(vero(tmp.path(), "check", &["main.vro"]));
+    }
+    // Both descriptors can reach the result. Advancing the first selector
+    // must not relabel the second as another copy of the first.
+    reject(
+        "different nested source",
+        "fn edit[T: Copy](mut xs: [T]) {}
+fn first(mut xs: [(view [(Str, Str)], view [(Str, Str)])]) -> (Str, Str) from value xs[*].0[*] {
+    edit(mut xs)
+    return xs[0].0[0]
+}
+fn main() {}",
+        "V1005",
+        "returned view",
+        4,
+        Some(2),
+    );
+}
+
+#[test]
 fn shape_joins_indices_without_joining_sibling_fields() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let source = r#"fn first[T: Copy](xs: [T]) -> T from shape xs[*] { return xs[0] }

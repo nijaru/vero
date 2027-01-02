@@ -3282,7 +3282,17 @@ impl Analyzer<'_> {
                 if !exact_step || loan.backing.path.contains(&Part::Referent) {
                     complete = false;
                 }
-                for footprint in translated {
+                for mut footprint in translated {
+                    // Nested incoming spans share a loan, but not a cell store.
+                    // Name the referent by the descriptor's source selector,
+                    // not by the local or field that currently holds it.
+                    if let Some(via) = &dep.via
+                        && via.contains(&Part::Index(None))
+                        && let Some(step) = footprint.path.iter().position(|p| *p == Part::Referent)
+                        && self.element_selector(dep).is_some()
+                    {
+                        footprint.path.splice(..step, via.iter().copied());
+                    }
                     targets.push((footprint, authority.clone(), exact_step));
                 }
             }
@@ -3311,14 +3321,20 @@ impl Analyzer<'_> {
                 let next = derefs[level + 1];
                 let mut loaded = Dependencies::new();
                 for (footprint, _, exact_step) in &targets {
-                    let mut suffix = footprint.path.clone();
+                    let mut cell = footprint.clone();
                     if *exact_step {
-                        suffix.extend_from_slice(&path[d + 1..next]);
+                        cell.path.extend_from_slice(&path[d + 1..next]);
                     }
-                    loaded.extend(projected(
-                        state.values.get(&Slot::Local(footprint.root)),
-                        &suffix,
-                    ));
+                    loaded.extend(self.cell_values(state, &cell, &descriptor_deps, &path[d..next]));
+                }
+                // As on a load, the next descriptor may be implicit, even
+                // when no descriptor remains at the original backing root.
+                if !complete && matches!(path[d], Part::Index(_)) {
+                    for dep in &descriptor_deps {
+                        if self.element_selector(dep).is_some() {
+                            self.project_element(dep, dep, &path[d + 1..next], &mut loaded);
+                        }
+                    }
                 }
                 descriptor_deps = loaded
                     .into_iter()
@@ -3475,7 +3491,13 @@ impl Analyzer<'_> {
             {
                 let mut selected = Dependencies::new();
                 for dep in values {
-                    self.project_element(&dep, &dep, suffix, &mut selected);
+                    // Only a descriptor supplies implicit cells. A writeback
+                    // below this element still has its own component path.
+                    if dep.component.is_empty() {
+                        self.project_element(&dep, &dep, suffix, &mut selected);
+                    } else if !dep.component.contains(&Part::Referent) {
+                        selected.insert(dep);
+                    }
                 }
                 values = selected;
             }
@@ -3567,43 +3589,59 @@ impl Analyzer<'_> {
     ) -> Option<(Dependencies, ResolvedTargets, bool)> {
         let (finals, all, complete) = self.resolve_deref(state, root_deps, path, &[step])?;
         let mut loaded = Dependencies::new();
+        let descriptors = projected(root_deps, &path[..step]);
         for (footprint, _, _) in &finals {
-            let prior = state.values.get(&Slot::Local(footprint.root));
-            let mut values = projected(prior, &footprint.path);
-            // Multiple symbolic span layers share one physical referent.
-            // Keep the original loan (not the reborrow at the call site),
-            // but compose its selector from the descriptor we indexed.
-            // Already annotated facts, including writebacks, keep their origin.
-            if matches!(path[step], Part::Index(_)) && footprint.path.contains(&Part::Referent) {
-                let descriptors = projected(root_deps, &path[..step]);
-                let mut selected = Dependencies::new();
-                for dep in values {
-                    let Some(loan) = &dep.loan else {
-                        selected.insert(dep);
-                        continue;
-                    };
-                    let mut matched = false;
-                    for descriptor in descriptors.iter().filter(|d| {
-                        dep.via.is_none()
-                            && d.component.is_empty()
-                            && d.origin == dep.origin
-                            && d.loan.as_ref().is_some_and(|l| l.backing == loan.backing)
-                    }) {
-                        self.project_element(descriptor, &dep, &path[step + 1..], &mut selected);
-                        matched = true;
-                    }
-                    if !matched {
-                        selected.insert(dep);
-                    }
-                }
-                values = selected;
-            }
-            // A range may land on a different local than the descriptor.
-            // Recover the input selector before merging distinct targets.
-            self.annotate_loaded(prior, footprint, &mut values);
-            loaded.extend(values);
+            loaded.extend(self.cell_values(state, footprint, &descriptors, &path[step..]));
         }
         Some((loaded, all, complete))
+    }
+
+    fn cell_values(
+        &self,
+        state: &State,
+        footprint: &Footprint,
+        descriptors: &Dependencies,
+        path: &[Part],
+    ) -> Dependencies {
+        let prior = state.values.get(&Slot::Local(footprint.root));
+        let mut values = projected(prior, &footprint.path);
+        // Multiple symbolic span layers share one incoming loan.
+        // Keep the original loan (not the reborrow at the call site),
+        // but compose its selector from the descriptor we indexed.
+        // A widened descriptor can reappear as its own cell at the
+        // next layer. Advance that same selector, but never relabel
+        // writebacks from a different source.
+        if matches!(path[0], Part::Index(_)) && footprint.path.contains(&Part::Referent) {
+            let mut selected = Dependencies::new();
+            for dep in values {
+                let Some(loan) = &dep.loan else {
+                    selected.insert(dep);
+                    continue;
+                };
+                let mut matched = false;
+                for descriptor in descriptors.iter().filter(|d| {
+                    d.component.is_empty()
+                        && d.origin == dep.origin
+                        && d.loan.as_ref().is_some_and(|l| l.backing == loan.backing)
+                        && dep.via.as_ref().is_none_or(|via| {
+                            via.contains(&Part::Index(None))
+                                && d.via.as_ref().is_some_and(|path| path.starts_with(via))
+                                && self.element_selector(&dep).is_some()
+                        })
+                }) {
+                    self.project_element(descriptor, &dep, &path[1..], &mut selected);
+                    matched = true;
+                }
+                if !matched {
+                    selected.insert(dep);
+                }
+            }
+            values = selected;
+        }
+        // A range may land on a different local than the descriptor.
+        // Recover the input selector before merging distinct targets.
+        self.annotate_loaded(prior, footprint, &mut values);
+        values
     }
 
     /// Transfer facts for one call/writeback source term from an argument
@@ -4007,6 +4045,29 @@ impl Analyzer<'_> {
         });
         let copied = self.reachable_element_views(state, sources);
         existing.extend(copied);
+        // An incoming span's original elements are implicit, not stored
+        // writebacks. Materialize their sources as on a load, before the
+        // call can redistribute them. The backing survives a move even
+        // when the parameter slot no longer holds its original descriptor.
+        if let Some((index, param)) = self.parameter(dest.root)
+            && let Some(step) = dest.path.iter().position(|p| *p == Part::Referent)
+            && let [Part::Index(_), suffix @ ..] =
+                normalize_selector(&dest.path[step + 1..]).as_slice()
+        {
+            let descriptor = &dest.path[..step];
+            let mut implicit = Dependencies::new();
+            for mut dep in parameter_views(self.program, self.generics, index, param) {
+                if descriptor.starts_with(&dep.component) {
+                    dep.via = Some(normalize_selector(descriptor));
+                    self.project_element(&dep, &dep, suffix, &mut implicit);
+                }
+            }
+            existing.extend(implicit.into_iter().filter(|dep| {
+                let mut path = dest.path.clone();
+                path.extend_from_slice(&dep.component);
+                regions::writeback_source(self.program, dest, &selected, &path)
+            }));
+        }
         for mut dep in existing {
             if let Some(operation) = rebind {
                 self.map_window(&mut dep, operation, None, None);
