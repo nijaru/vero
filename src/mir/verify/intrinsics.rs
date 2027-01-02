@@ -81,13 +81,24 @@ fn simd(op: SimdOp, args: &[&Type], ret: &Type, generic: bool) -> bool {
     use SimdOp::*;
     let arity = match op {
         MaskFrom | MaskPrefix | MaskCount | MaskFirst | FromArray | ToArray | Widen | Exact
-        | RoundTo | Splat | ReduceSum | ReduceWrappingSum | ReduceMin | ReduceMax => 1,
+        | ExactOrTrap | RoundTo | Splat | ReduceSum | ReduceWrappingSum | ReduceMin | ReduceMax => {
+            1
+        }
         Compare(_) | Extract | Load => 2,
         Replace | Select | Store | LoadOr | LoadPartial => 3,
         MaskedLoad | MaskedStore => 4,
     };
     if args.len() != arity {
         return false;
+    }
+    if op == ExactOrTrap {
+        return args[0].unsigned_lane_bits().is_some()
+            && ret.unsigned_lane_bits().is_some()
+            && match (args[0], ret) {
+                (Type::Simd(_, a), Type::Simd(_, b)) => a == b,
+                (Type::Simd(..), _) | (_, Type::Simd(..)) => false,
+                _ => true,
+            };
     }
     if generic && (symbolic(ret) || args.iter().any(|t| symbolic(t))) {
         return true;

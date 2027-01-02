@@ -1648,6 +1648,15 @@ impl Type {
         self.integer_layout().is_some() || matches!(self, Self::F32 | Self::F64)
     }
 
+    pub(crate) fn unsigned_lane_bits(&self) -> Option<u32> {
+        let lane = match self {
+            Self::Simd(lane, _) => lane.as_ref(),
+            _ => self,
+        };
+        let (signed, bits) = lane.integer_layout()?;
+        (!signed).then_some(bits)
+    }
+
     pub(crate) fn integer_layout(&self) -> Option<(bool, u32)> {
         self.integer_layout_for_native_bits(usize::BITS)
     }

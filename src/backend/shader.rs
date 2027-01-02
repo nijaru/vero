@@ -1265,7 +1265,7 @@ impl<'m> Emit<'m, '_> {
                     format!("{}.data[0]", v[0])
                 });
             }
-            SimdOp::Widen | SimdOp::RoundTo => {
+            SimdOp::Widen | SimdOp::ExactOrTrap | SimdOp::RoundTo => {
                 return if let Type::Simd(dest, n) = ty {
                     let lane = self.metal.ty(dest, span)?;
                     self.map_lanes(ty, n.array_length(), span, |i| {

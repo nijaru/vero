@@ -402,9 +402,11 @@ impl FnEmitter<'_, '_> {
                     };
                 }
             }
-            Exact => {
-                let Type::Result { ok, .. } = ret else {
-                    unreachable!()
+            Exact | ExactOrTrap => {
+                let ok = match (op, ret) {
+                    (Exact, Type::Result { ok, .. }) => ok.as_ref(),
+                    (ExactOrTrap, _) => ret,
+                    _ => unreachable!(),
                 };
                 let (dest, _) = shape(ok);
                 let mut result = LlvmVal::zero(layout_of(self.module.program, ok).ty);
@@ -415,7 +417,12 @@ impl FnEmitter<'_, '_> {
                     valid = self.func.binop(*cur, "and", &valid, &exact);
                     result = self.put_lane(*cur, &result, &value, i);
                 }
-                out = self.checked_result(*cur, ret, &valid, result);
+                out = if op == ExactOrTrap {
+                    self.emit_require(cur, &valid, span, "explicit trap");
+                    result
+                } else {
+                    self.checked_result(*cur, ret, &valid, result)
+                };
             }
             _ => {
                 for i in 0..width {

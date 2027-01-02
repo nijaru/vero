@@ -1936,6 +1936,8 @@ pub enum SimdOp {
     ToArray,
     Widen,
     Exact,
+    /// Fused unsigned `exact.[D]().or_trap()`. Device lowering requires proof.
+    ExactOrTrap,
     RoundTo,
     Splat,
     Compare(BinaryOp),

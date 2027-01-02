@@ -1520,7 +1520,7 @@ impl Body<'_, '_> {
                     self.extract(read(0)?, 0, ty)
                 };
             }
-            SimdOp::Widen | SimdOp::RoundTo => {
+            SimdOp::Widen | SimdOp::ExactOrTrap | SimdOp::RoundTo => {
                 let input = read(0)?;
                 let src = lanes(types[0]).map_or(types[0], |(t, _)| t);
                 let (dest, n) = lanes(ty).unwrap_or((ty, 1));
@@ -1532,6 +1532,11 @@ impl Body<'_, '_> {
                         } else {
                             s.strict(FloatOp::Round, dest, src, &[x])
                         };
+                    }
+                    if op == SimdOp::ExactOrTrap && !wide(dest) {
+                        // Subword lanes use a full word. Only a 64-bit source needs OpUConvert.
+                        let word = if wide(src) { s.narrow(x) } else { x };
+                        return Ok(s.normalize(dest, st, word));
                     }
                     let src_is_wide = matches!(src, Type::Index(_)) || wide(src);
                     let src_is_signed = matches!(src, Type::Index(_)) || signed(src);
