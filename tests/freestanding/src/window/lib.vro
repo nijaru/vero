@@ -1,0 +1,38 @@
+const HELD: u32 = 0x80000000
+
+# High word: 0 added, 1 offered, 2 cleared, 3 empty, 4 unexpected ack,
+# 5 busy, 6 bad sample, 7 full, 8 invalid state.
+pure fn reply(status: u64, state: u32) -> u64 {
+    return (status << 32) | state.widen.[u64]()
+}
+
+pub pure fn step(state: u32, sample: u32) -> u64 {
+    let count = (state >> 16) & 0x7fff
+    let total = state & 0xffff
+    let held = (state & HELD) != 0
+    if count > 8 or total > count * 4095 or (held and count == 0) {
+        return reply(8, state)
+    }
+    if sample == 65535 {
+        if count == 0 {
+            return reply(3, state)
+        }
+        return reply(1, state | HELD)
+    }
+    if sample == 65534 {
+        if not held {
+            return reply(4, state)
+        }
+        return reply(2, 0)
+    }
+    if held {
+        return reply(5, state)
+    }
+    if sample > 4095 {
+        return reply(6, state)
+    }
+    if count == 8 {
+        return reply(7, state)
+    }
+    return reply(0, state + 65536 + sample)
+}

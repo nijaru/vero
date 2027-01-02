@@ -1,0 +1,9 @@
+import .window.step
+
+extern "C" fn telemetry(state: u32, sample: u32) -> u64 {
+    return step(state, sample)
+}
+
+extern "C" fn increment(value: u32) -> u32 {
+    return value + 1
+}
