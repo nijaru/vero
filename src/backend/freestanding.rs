@@ -324,3 +324,23 @@ fn audit(report: &[u8], exports: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn archive_rejects_support_calls_introduced_by_instruction_selection() {
+    // No foreign declaration in the input. LLVM 23 lowers this variable-size
+    // intrinsic to a libc call on AArch64, after our IR import check.
+    let ir = format!(
+        r#"target datalayout = "{LAYOUT}"
+target triple = "{}"
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
+define void @fill(ptr %dst, i64 %len) nounwind {{
+    call void @llvm.memset.p0.i64(ptr %dst, i8 7, i64 %len, i1 false)
+    ret void
+}}
+"#,
+        TARGET.triple
+    );
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let error = compile(dir.path(), &ir, &["fill".into()], 2).unwrap_err();
+    assert_eq!(error, "unapproved freestanding import `memset`");
+}
