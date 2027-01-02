@@ -167,10 +167,18 @@ pub(crate) enum TransferMode {
     Selector(Path),
 }
 
-/// One result component and the visitor capture that backs it.
+// A direct map loop has an acquired receiver before the visitor
+// environment is formed. Forward its backing without capturing the map
+// again (which would conflict with a mutable or consuming traversal).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum VisitInput {
+    Capture(usize),
+    Map(ExprId),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct VisitSource {
-    param: usize,
+    param: VisitInput,
     component: Path,
     mode: TransferMode,
 }
@@ -189,7 +197,7 @@ pub(crate) struct CaptureWriteback {
     /// Exit indices refer to capture parameters, not caller locals.
     visit_guard: Option<VisitGuard<usize>>,
     assignment: bool,
-    param: usize,
+    param: VisitInput,
     mode: TransferMode,
 }
 
@@ -206,6 +214,14 @@ impl Analyzer<'_> {
         let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
             return None;
         };
+        if let Some((param, mode)) = self.map_input(source, dep) {
+            return Some(CaptureWriteback {
+                visit_guard: None,
+                assignment,
+                param,
+                mode,
+            });
+        }
         if source == target || !self.captures.params.contains(&source) {
             return None;
         }
@@ -235,7 +251,7 @@ impl Analyzer<'_> {
         Some(CaptureWriteback {
             visit_guard: None,
             assignment,
-            param: source,
+            param: VisitInput::Capture(source),
             mode,
         })
     }
@@ -291,6 +307,7 @@ pub(crate) struct VisitHole {
 
 #[derive(Default)]
 pub(super) struct Effects {
+    pub entry_stores_key: bool,
     pub exit_holes: BTreeMap<LocalId, Vec<VisitHole>>,
     pub capture_requirements: BTreeMap<LocalId, Vec<LendingBound>>,
     pub returned: BTreeSet<usize>,
@@ -463,6 +480,21 @@ pub(super) fn check(
         let assignment = inst.and_then(|inst| facts.stores.get(&inst.id));
         let mut after = state.clone();
         analyzer.apply(node, &mut after, Pass::Summarize)?;
+        // Restrict a literal entry visitor's permitted writeback to what
+        // it actually publishes, including writes on early exits.
+        if capture_bindings.map_source.is_some()
+            && let [_, value] = &params[capture_bindings.params.end..]
+            && value.intent == ParamIntent::Mut
+        {
+            effects.entry_stores_key |= after
+                .values
+                .get(&Slot::Local(value.local))
+                .into_iter()
+                .flatten()
+                .any(|dep| {
+                    dep.origin == BackingOrigin::Known(Origin::Param(capture_bindings.params.end))
+                });
+        }
         if !mut_captures.is_empty() {
             for &(target, local, partitioned) in &mut_captures {
                 for dep in after.values.get(&Slot::Local(local)).into_iter().flatten() {
@@ -517,11 +549,11 @@ pub(super) fn check(
         {
             let sources = effects.exits.entry(root).or_default();
             for (source, dep) in param_sources(Slot::Value(a.value)) {
-                let mode = analyzer
-                    .visit_source_mode(&states, state, source, dep)
+                let (param, mode) = analyzer
+                    .visit_source(&states, state, source, dep)
                     .expect("validated traversal exit source");
                 sources.push(VisitSource {
-                    param: source,
+                    param,
                     component: dep.component.clone(),
                     mode,
                 });
@@ -625,15 +657,17 @@ pub(super) fn check(
             .flat_map(|src| {
                 // The store already captured this visit's dependencies.
                 // Only writes from an earlier visit can change its inputs.
-                prior_writes
-                    .get(&params[src.param].local)
-                    .into_iter()
-                    .flatten()
-                    .map(|wb| VisitSource {
-                        param: wb.param,
-                        component: src.component.clone(),
-                        mode: wb.mode.clone(),
-                    })
+                match src.param {
+                    VisitInput::Capture(i) => prior_writes.get(&params[i].local),
+                    VisitInput::Map(_) => None,
+                }
+                .into_iter()
+                .flatten()
+                .map(|wb| VisitSource {
+                    param: wb.param,
+                    component: src.component.clone(),
+                    mode: wb.mode.clone(),
+                })
             })
             .collect();
         sources.extend(extra);
@@ -662,6 +696,7 @@ pub(super) struct CaptureBindings {
     /// Ordinary capture parameters, after any bound task input and before
     /// invocation arguments. Only these can publish capture writebacks.
     pub params: std::ops::Range<usize>,
+    pub map_source: Option<ExprId>,
     pub locals: BTreeMap<CapturePlace, LocalId>,
     /// Enclosing provider types survive erasure of outer storage and replay.
     pub root_types: BTreeMap<LocalId, Type>,

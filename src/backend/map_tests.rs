@@ -545,6 +545,25 @@ fn main() {
 }
 
 #[test]
+fn refused_borrowed_pair_keeps_independent_backing() {
+    let source = r#"
+fn main() {
+    var host = text("east")?
+    let service = text("orders")?
+    var routes = Map.[Str, Str].new()
+    let Err((.Refused, key, value)) = routes.insert_recover(host.str(), service.str()) else { trap() }
+    assert(routes.is_empty() and key == "east" and value == "orders")
+    routes.insert(key, value)?
+    assert(routes.get("east") == Some("orders"))
+    drop(take routes)
+    host = text("west")?
+    assert(value == "orders")
+}
+"#;
+    assert_eq!(allocation_ledger(source, &[1]), [2]);
+}
+
+#[test]
 fn nested_refusal_returns_the_batch_then_the_row() {
     let source = r#"
 import std.mem.AllocationError

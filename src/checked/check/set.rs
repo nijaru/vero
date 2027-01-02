@@ -281,7 +281,7 @@ impl Checker<'_> {
             self.primitive(BuiltinOp::MapView, Some(map.clone()), f, Some(0));
         }
         let visitor = Type::Callable(Box::new(CallableSignature {
-            effects: CallableEffects::default(),
+            effects: CallableEffects::map_entry(),
             abi: CallableAbi::Native,
             owned: false,
             send: false,

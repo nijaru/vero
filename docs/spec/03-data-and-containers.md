@@ -107,16 +107,21 @@ Spans, `Str`, scoped guards, arena loans, task handles, TCP directions
 and device views have dependencies of their own. Wrapping them doesn't
 remove those dependencies. Use `Text` for independently retained text.
 
-List and deque elements and map values must be `Storable` or `Copy`.
+List and deque elements, map keys and map values must be `Storable` or `Copy`.
 Copying a view copies its dependency, not its backing. For example,
 `List[Str]` owns its element storage but borrows the text. Its type is
-not `Storable`, even when the list is empty. Map keys, set elements,
-boxes, shared owners and channel payloads still require `Storable`.
+not `Storable`, even when the list is empty. A map is a view if either
+its key or its value is a view. Such a map is neither `Storable` nor
+`Send`. Set elements, boxes, shared owners and channel payloads still
+require `Storable`.
 
 Inserting or replacing an element adds its backing to the collection's
 dependencies. A copied or removed value can keep that backing after the
 collection is dropped. A span into a list also needs the list's storage.
-The checker does not distinguish dependencies by key or dynamic index.
+A map tracks key and value backing separately, not by individual entry.
+A lookup result inherits value backing, not the query or the resident key.
+If an update copies a key into a value, the key's backing also becomes
+value backing. The checker does not distinguish dynamic indices.
 
 An escaping closure must have an independent
 environment under the [capture rules](06-callables-and-erasure.md#closures-and-captures).

@@ -914,7 +914,20 @@ impl Body<'_, '_> {
                 checked.push(value);
                 continue;
             }
-            if matches!(p.ty, Type::Callable(_)) {
+            if let Type::Callable(sig) = &p.ty {
+                if f.map_visitor().is_some()
+                    && matches!(arg.value.kind, E::Closure { .. })
+                    && let Some(receiver) = checked.iter().find(|a| a.parameter == 0)
+                {
+                    let value = self.closure_literal(
+                        &arg.value,
+                        sig,
+                        &mut solved,
+                        Some(closure::Site::Map(receiver.value.id)),
+                    )?;
+                    checked.push(self.callback_argument(value, index, p.intent)?);
+                    continue;
+                }
                 let callback = self.trait_argument(p, &arg.value, &mut solved).map_err(|error| {
                     if self.propagated_call == Some(span)
                         && explicit_type_args.is_none()
@@ -1640,6 +1653,16 @@ impl Body<'_, '_> {
         sig: &CallableSignature,
         solved: &mut [Option<Type>],
     ) -> Result<CheckedExpr> {
+        self.closure_literal(source, sig, solved, None)
+    }
+
+    fn closure_literal(
+        &mut self,
+        source: &ast::Expr,
+        sig: &CallableSignature,
+        solved: &mut [Option<Type>],
+        site: Option<closure::Site>,
+    ) -> Result<CheckedExpr> {
         let E::Closure {
             captures,
             mode,
@@ -1662,7 +1685,7 @@ impl Body<'_, '_> {
                 sig,
                 Some(solved),
             )),
-            None,
+            site,
         )
     }
 

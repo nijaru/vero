@@ -51,7 +51,7 @@ pub(super) fn check_discard(value: &CheckedExpr) -> Result<()> {
 
 pub(super) struct Task {
     pub registrar: LocalId,
-    pub input: Option<CheckedArgument>,
+    pub input: Option<Box<CheckedArgument>>,
 }
 
 impl Body<'_, '_> {
@@ -236,10 +236,10 @@ impl Body<'_, '_> {
             body,
             None,
             None,
-            Some(Task {
+            Some(closure::Site::Task(Task {
                 registrar: registrar.root,
-                input,
-            }),
+                input: input.map(Box::new),
+            })),
         )?;
         let Type::Closure(shape) = &task.ty else {
             unreachable!()
@@ -314,6 +314,13 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<()> {
         let program = self.program();
+        if matches!(ty, Type::Map { .. }) && ty.may_carry_view(program, &self.env.generics) {
+            return Err(Diagnostic::invalid(
+                "V1005",
+                format!("{subject} cannot carry a map with borrowed entries"),
+            )
+            .at(span));
+        }
         if ty.implements_trait(
             program,
             &self.env.generics,

@@ -193,7 +193,7 @@ a dependency from the checker.
 A value with a scoped dependency can live in a local scope or in a
 view aggregate within that scope. It cannot be stored in an ordinary
 struct, a `Box` or an escaping closure. A list or deque can retain a
-`Copy` view, as can a map for its values but not its keys. The collection
+`Copy` view, as can a map for either its keys or its values. The collection
 then depends on the view's backing. See [independent storage](03-data-and-containers.md#independent-storage).
 
 A borrow-backed result can return to the caller when its source remains

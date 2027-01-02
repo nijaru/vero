@@ -376,9 +376,19 @@ result, keep the accumulator outside the body. For fallible items, handle
 
 ### Map entries
 
-For `Map[K, V]`, keys implement `Equal`, `Hash` and `Storable`. Values must
-be `Storable` or `Copy`. Lookup borrows the query; insertion takes the key
-and value.
+For `Map[K, V]`, keys implement `Equal` and `Hash`. Each of `K` and `V`
+must be `Storable` or `Copy`. A map with a view on either side is itself a
+view, even when empty. It cannot go in an owning struct, an owned closure
+or a spawned task.
+
+`Map[Str, int]` borrows key bytes. `Map[Str, Str]` borrows key and value
+bytes separately. `contains`, `get`, `inspect`, `entry` and `remove` use
+the query only to find the entry. After the map is dropped, a value from
+`get` or `remove` keeps the value bytes live, not the query or key bytes.
+In contrast, `insert`, `insert_recover` and both `entry_or_insert` forms
+can store an incoming `Str` key. Its backing must survive the map even
+when you expect a hit. On refusal, the key and value returned by
+`insert_recover` each keep their own backing.
 
 A `Map[Text, Str]` owns its keys but borrows the bytes of its values.
 `set`, `insert` and `insert_recover` retain the value’s backing, not a copy of
@@ -388,7 +398,8 @@ Replacing or removing one key does not release a particular backing loan.
 A copy from `inspect` or `entry` keeps the value’s backing, not the slot.
 This also applies when indexing an array or span of maps. Writes through `entry` survive early return and
 failure. Declare the same writeback as for `set` in a helper that stores
-a borrowed value. An eager entry default also contributes its backing.
+a borrowed value. Both an eager default and the result of a lazy factory
+contribute value backing.
 
 ```vero
 fn new() -> Map[K, V]
@@ -456,13 +467,15 @@ the stored value by ownership, or returns `None` on a miss.
 `for (k, v) in map` borrows live entries without copying keys or values.
 `for (k, v) in take map` transfers each visited pair and destroys unvisited
 entries on early exit. `map.keys()` and `map.values()` are built-in storage traversals that borrow the map without allocating.
-Use `for v in mut map.values()` to update values, or `map.each_entry` when
-the update needs the key too. Neither permits structural changes or key
-mutation; see [resident key stability](#resident-key-stability).
+Use `for v in mut map.values()` to update values. When the update also
+needs the key, use `for (k, mut v) in mut map` or `map.each_entry`.
+Copying `k` into `v` makes subsequent value copies depend on the key's
+backing too. Neither form permits structural changes or key mutation;
+see [resident key stability](#resident-key-stability).
 
 ### Set membership
 
-For `Set[T]`, elements implement `Equal` and `Hash`.
+For `Set[T]`, elements implement `Equal`, `Hash` and `Storable`.
 
 ```vero
 fn new() -> Set[T]

@@ -1306,8 +1306,8 @@ impl Type {
                                 .map(|field| (field.normalize(program, env), depth + 1)),
                         );
                     }
-                    Self::Map { value, .. }
-                    | Self::List(value)
+                    Self::Map { key, value } => pending.extend([(*key, depth), (*value, depth)]),
+                    Self::List(value)
                     | Self::Deque(value)
                     | Self::Array { elem: value, .. }
                     | Self::Option(value) => pending.push((*value, depth)),
@@ -2247,8 +2247,13 @@ fn concurrency_marker(
         Type::Span(elem)
         | Type::Table(TableKind::Shared, elem)
         | Type::Pool(PoolKind::PoolView, elem) => need(elem, b.share_trait),
-        Type::Map { key, value }
-        | Type::Result {
+        Type::Map { key, value } => {
+            key.is_storable(program, env)
+                && value.is_storable(program, env)
+                && need(key, marker)
+                && need(value, marker)
+        }
+        Type::Result {
             ok: key,
             err: value,
         } => need(key, marker) && need(value, marker),

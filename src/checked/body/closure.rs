@@ -1,6 +1,11 @@
 use super::place::projects_through_span;
 use super::*;
 
+pub(super) enum Site {
+    Task(scope::Task),
+    Map(ExprId),
+}
+
 pub(super) struct ClosureHints<'a> {
     pub params: &'a [(ParamIntent, Type)],
     pub result: Option<&'a Type>,
@@ -146,8 +151,12 @@ impl Body<'_, '_> {
         source: &ast::Expr,
         expected: Option<&Type>,
         partial: Option<ClosureHints<'_>>,
-        task: Option<scope::Task>,
+        site: Option<Site>,
     ) -> Result<CheckedExpr> {
+        let task = match &site {
+            Some(Site::Task(t)) => Some(t),
+            _ => None,
+        };
         let mut hint = expected
             .and_then(callable_signature)
             .map(|sig| ClosureHints::from_signature(sig, None))
@@ -328,7 +337,7 @@ impl Body<'_, '_> {
             mode,
             owned,
             captures.map(|_| &selected),
-            task,
+            site,
         )
     }
 
@@ -346,8 +355,13 @@ impl Body<'_, '_> {
         mode: CallableMode,
         owned: bool,
         selected: Option<&BTreeSet<LocalId>>,
-        task: Option<scope::Task>,
+        site: Option<Site>,
     ) -> Result<CheckedExpr> {
+        let (task, map_source) = match site {
+            Some(Site::Task(task)) => (Some(task), None),
+            Some(Site::Map(receiver)) => (None, Some(receiver)),
+            None => (None, None),
+        };
         let task_registrar = task.as_ref().map(|t| t.registrar);
         // Bind the supplied argument as field zero, even when unused. A
         // task entry is still nullary and executes only after admission.
@@ -414,6 +428,7 @@ impl Body<'_, '_> {
         let mut bindings = ownership::CaptureBindings {
             is_closure: true,
             is_visitor: child.visit.is_some(),
+            map_source,
             ..Default::default()
         };
         let profiles = ownership::captures(
@@ -496,6 +511,16 @@ impl Body<'_, '_> {
                     site,
                     "mutating an owned capture requires an own mut or own once closure",
                 ));
+            }
+            if owned
+                && matches!(ty, Type::Map { .. })
+                && ty.may_carry_view(child.program(), &child.env.generics)
+            {
+                return Err(Diagnostic::invalid(
+                    "V1005",
+                    "owned closure cannot capture a map with borrowed entries",
+                )
+                .at(site));
             }
             if !task
                 && unresolved_view(&ty)
@@ -664,20 +689,27 @@ impl Body<'_, '_> {
             .iter()
             .map(|&i| DependencySource::broad(i))
             .collect();
-        if owned
-            && !task
+        if !task
             && !bindings.params.is_empty()
             && signature
                 .result
                 .may_carry_view(child.program(), &child.env.generics)
-            && (effects.is_none()
+            && ((owned && effects.is_none())
                 || signature
                     .effects
                     .from
                     .iter()
                     .any(|s| s.param == signature.params.len()))
         {
-            return_sources.extend(bindings.params.clone().map(DependencySource::broad));
+            // A scoped environment can only lend storage borrowed from
+            // its caller, never an owner destroyed with the closure.
+            return_sources.extend(
+                bindings
+                    .params
+                    .clone()
+                    .filter(|&i| owned || formation(i) == Acquisition::Read)
+                    .map(DependencySource::broad),
+            );
             if effects.is_none() {
                 signature
                     .effects
@@ -768,6 +800,9 @@ impl Body<'_, '_> {
             task_inputs,
             &mut mir,
         )?;
+        if map_source.is_some() && !effects.entry_stores_key {
+            signature.effects.writes.remove(&1);
+        }
         // For inferred environments distinguish borrowing a captured owner
         // from forwarding an external view (or returning no capture at all).
         if owned && !task && effects_hint_inferred {
@@ -787,6 +822,20 @@ impl Body<'_, '_> {
         let f = &mut child.checker.checked.functions[fun.0];
         f.locals = std::mem::take(&mut child.locals);
         f.body = body;
+        if !owned && !task {
+            // Keep the checked literal's actual capture sources for immediate
+            // invocation (notably lazy map defaults). The public callable
+            // signature still describes the whole environment.
+            f.from_sources.retain_mut(|source| {
+                if !bindings.params.contains(&source.param) {
+                    return true;
+                }
+                if !effects.borrowed_storage.contains(&source.param) {
+                    source.kind = SourceKind::Value;
+                }
+                effects.returned.contains(&source.param)
+            });
+        }
         if task {
             f.from_sources = effects
                 .returned

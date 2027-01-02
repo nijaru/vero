@@ -1,5 +1,34 @@
 use super::*;
 
+impl CheckedFunction {
+    pub(crate) fn map_visitor(&self) -> Option<ParamIntent> {
+        if !self.is_builtin || !matches!(self.inherent_on, Some(Type::Map { .. })) {
+            return None;
+        }
+        match &self.body.tail.as_ref()?.kind {
+            CheckedExprKind::Call(
+                CallTarget::Builtin(BuiltinOp::HashTraverse {
+                    item: EntryVisit::EntryMut,
+                    intent,
+                    ..
+                }),
+                _,
+            ) => Some(*intent),
+            _ => None,
+        }
+    }
+}
+
+impl CallableEffects {
+    pub(crate) fn map_entry() -> Self {
+        let mut effects = Self::default();
+        effects
+            .writes
+            .insert(1, vec![DependencySource::inherited(0, vec![])]);
+        effects
+    }
+}
+
 fn bound(trait_id: TraitId) -> TraitRef {
     TraitRef {
         trait_id,
@@ -155,11 +184,19 @@ impl Checker<'_> {
                 BuiltinOp::Map(op, None),
             );
             let f = &mut self.checked.functions[id.0];
-            f.params[0]
-                .writeback_from
-                .push(DependencySource::inherited(2, vec![]));
-            if op == InsertRecover {
-                f.from_sources.push(DependencySource::inherited(2, vec![]));
+            for input in [1, 2] {
+                f.params[0]
+                    .writeback_from
+                    .push(DependencySource::inherited(input, vec![]));
+                if op == InsertRecover {
+                    let mut source = DependencySource::inherited(input, vec![]);
+                    source.component = vec![
+                        LoanProjection::Variant(VariantId::Err),
+                        LoanProjection::Field(0),
+                        LoanProjection::Field(input),
+                    ];
+                    f.from_sources.push(source);
+                }
             }
         }
         let keep = io::callback(vec![(Read, key), (Read, value)], Type::Bool);
@@ -228,16 +265,22 @@ impl Checker<'_> {
                 } else if matches!(op, Get | Remove) {
                     self.checked.functions[id.0]
                         .from_sources
-                        .push(DependencySource::inherited(0, vec![]));
+                        .push(DependencySource::inherited(
+                            0,
+                            vec![LoanProjection::Field(1)],
+                        ));
                 }
             }
             let key_intent = if is_borrowed { Read } else { Take };
+            let mut factory = io::callback(vec![], value.clone());
+            let Type::Callable(sig) = &mut factory else {
+                unreachable!()
+            };
+            // The nullary factory may lend from its scoped environment.
+            sig.effects.from.push(DependencySource::broad(0));
             for (name, default) in [
                 ("entry_or_insert", ("default", Take, value.clone())),
-                (
-                    "entry_or_insert_with",
-                    ("make", Read, io::callback(vec![], value.clone())),
-                ),
+                ("entry_or_insert_with", ("make", Read, factory)),
             ] {
                 let id = self.register_intrinsic(
                     name,
@@ -254,11 +297,18 @@ impl Checker<'_> {
                     vec![],
                     BuiltinOp::Map(EntryOrInsert, None),
                 );
-                if name == "entry_or_insert" {
-                    self.checked.functions[id.0].params[0]
+                let f = &mut self.checked.functions[id.0];
+                if !is_borrowed {
+                    f.params[0]
                         .writeback_from
-                        .push(DependencySource::inherited(2, vec![]));
+                        .push(DependencySource::inherited(1, vec![]));
                 }
+                let source = if name == "entry_or_insert_with" {
+                    DependencySource::broad(2)
+                } else {
+                    DependencySource::inherited(2, vec![])
+                };
+                f.params[0].writeback_from.push(source);
                 self.map_accessor(id);
             }
         }
@@ -326,37 +376,23 @@ impl Checker<'_> {
         env: &mut TypeEnv,
         span: Span,
     ) -> Result<()> {
-        self.infer_storage(key, env);
-        if !value.is_copy_in(&self.checked, &env.generics) {
-            self.infer_storage(value, env);
+        for (name, ty) in [("keys", key), ("values", value)] {
+            if ty.is_copy_in(&self.checked, &env.generics) {
+                continue;
+            }
+            self.infer_storage(ty, env);
+            if !ty.is_storable(&self.checked, &env.generics) {
+                return Err(Diagnostic::invalid(
+                    "V1006",
+                    format!(
+                        "Map {name} must be Copy or Storable; found {}",
+                        ty.display_in(&self.checked, &env.generics)
+                    ),
+                )
+                .at(span));
+            }
         }
-        self.check_map_storage(key, value, &env.generics, span)
-    }
-
-    fn check_map_storage(
-        &self,
-        key: &Type,
-        value: &Type,
-        generics: &GenericParams,
-        span: Span,
-    ) -> Result<()> {
-        let (ty, problem) = if !key.is_storable(&self.checked, generics) {
-            (key, "Map keys must be Storable")
-        } else if !value.is_storable(&self.checked, generics)
-            && !value.is_copy_in(&self.checked, generics)
-        {
-            (value, "Map values must be Copy or Storable")
-        } else {
-            return Ok(());
-        };
-        Err(Diagnostic::invalid(
-            "V1006",
-            format!(
-                "{problem}; found {}",
-                ty.display_in(&self.checked, generics)
-            ),
-        )
-        .at(span))
+        Ok(())
     }
 
     pub(super) fn check_map_key_traits(

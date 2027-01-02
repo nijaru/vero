@@ -30,7 +30,8 @@ requirements of signature types. For an otherwise unconstrained `T`,
 accepting or returning `List[T]` entails `T: Storable`. With `T: Copy`,
 the element already meets the [collection rule](03-data-and-containers.md#independent-storage).
 The function can then accept `List[Str]`, but cannot assume that `T` is
-independent. The same rule applies to deque elements and map values.
+independent. The same rule applies to deque elements and to both map keys
+and values. Map keys also require `Equal` and `Hash`.
 A generic nominal declaration
 exports the requirements imposed by independent fields without exposing
 their names. For example, `Reader[R]` can wrap a borrowed input, but an

@@ -315,7 +315,8 @@ pub(crate) fn only_shared_backing(
     let shared = |ty: &Type| only_shared_backing(program, generics, ty);
     match ty {
         Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _) => true,
-        Type::Map { value, .. } | Type::Deque(value) | Type::List(value) => shared(value),
+        Type::Map { key, value } => shared(key) && shared(value),
+        Type::Deque(value) | Type::List(value) => shared(value),
         Type::Array { elem, .. } | Type::Option(elem) => shared(elem),
         Type::Struct(id, args) if ty.is_structural_view(program) => program.structs[id.0]
             .fields
@@ -482,6 +483,11 @@ fn map_carriers_with<T>(
             .iter()
             .enumerate()
             .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
+            .collect(),
+        // A map has the shape of its (K, V) entry, summarized across
+        // all slots. These fields are backing paths, not addressable slots.
+        Type::Map { key, value } => nested(key, vec![Part::Field(0)])
+            .chain(nested(value, vec![Part::Field(1)]))
             .collect(),
         Type::List(elem) if ty.may_carry_view(program, generics) => {
             nested(elem, vec![Part::Index(None)]).collect()

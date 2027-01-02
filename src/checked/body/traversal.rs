@@ -193,15 +193,14 @@ impl Body<'_, '_> {
                 }
                 hash(args[0].clone(), EntryVisit::Set)
             }
-            Type::Map { key, value } => {
+            Type::Map { key, value } => hash(
+                Type::Tuple(vec![(**key).clone(), (**value).clone()]),
                 if intent == Mut {
-                    return Err(denied());
-                }
-                hash(
-                    Type::Tuple(vec![(**key).clone(), (**value).clone()]),
-                    EntryVisit::Pair,
-                )
-            }
+                    EntryVisit::EntryMut
+                } else {
+                    EntryVisit::Pair
+                },
+            ),
             Type::Opaque(id, args) => match self.program().opaques[id.0].collection {
                 Some(CollectionView::Map(entry))
                     if intent
@@ -250,8 +249,13 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<CheckedExpr> {
         use ParamIntent::{Mut, Read, Take};
-        let mutable = receiver_intent == Mut;
-        let item_intent = receiver_intent;
+        let entry = matches!(
+            operation,
+            BuiltinOp::HashTraverse {
+                item: EntryVisit::EntryMut,
+                ..
+            }
+        );
         let mut block = empty_block(span);
         let acquisition = match receiver_intent {
             Read | ParamIntent::RangeRead => Acquisition::Read,
@@ -319,66 +323,96 @@ impl Body<'_, '_> {
                 induction: None,
                 index_bounds: BTreeMap::new(),
             });
-            let pattern = child.pattern(pattern, item, mutable)?;
-            if !child.irrefutable(&pattern) {
-                return Err(invalid(pattern.span, "for pattern must be irrefutable"));
-            }
-            let (parameter, binding) = if let Pat::Bind(local) = pattern.kind {
-                (local, None)
+            // Mutable entries use the same two-argument ABI as each_entry.
+            // Never expose a mutable tuple containing the resident key.
+            let inputs = if entry {
+                let invalid_entry = || {
+                    invalid(
+                        pattern.span,
+                        "mutable map iteration requires (key, mut value)",
+                    )
+                };
+                let P::Tuple(parts) = &pattern.kind else {
+                    return Err(invalid_entry());
+                };
+                let [key, value] = parts.as_slice() else {
+                    return Err(invalid_entry());
+                };
+                let P::Access(ast::Intent::Mut, inner) = &value.kind else {
+                    return Err(invalid_entry());
+                };
+                let Type::Tuple(types) = item else {
+                    unreachable!()
+                };
+                vec![(key, &types[0], Read), (inner.as_ref(), &types[1], Mut)]
             } else {
-                let local = child.local("$item", item.clone(), mutable, pattern.span);
-                if mutable {
-                    child.bind_visit_places(&pattern, local, &mut Vec::new())?;
+                vec![(pattern, item, receiver_intent)]
+            };
+            let mut parameters = Vec::new();
+            let mut bindings = Vec::new();
+            for (pattern, item, item_intent) in inputs {
+                let mutable = item_intent == Mut;
+                let pattern = child.pattern(pattern, item, mutable)?;
+                if !child.irrefutable(&pattern) {
+                    return Err(invalid(pattern.span, "for pattern must be irrefutable"));
+                }
+                let (parameter, binding) = if let Pat::Bind(local) = pattern.kind {
                     (local, None)
                 } else {
-                    let mut value = child.slot_expr(local, pattern.span);
-                    value.acquisition = Some(if item_intent == Take {
-                        Acquisition::Move
+                    let local = child.local("$item", item.clone(), mutable, pattern.span);
+                    if mutable {
+                        child.bind_visit_places(&pattern, local, &mut Vec::new())?;
+                        (local, None)
                     } else {
-                        Acquisition::MatchRead
-                    });
-                    child.mark_visit_pattern(&pattern, item_intent);
-                    (
-                        local,
-                        Some(CheckedStmt::Bind {
-                            pattern,
-                            value,
-                            otherwise: None,
-                        }),
-                    )
-                }
-            };
-            let param = CheckedParam {
-                local: parameter,
-                name: child.locals[parameter.0].name.clone(),
-                ty: item.clone(),
-                intent: item_intent,
-                regions: Vec::new(),
-                writeback_from: Vec::new(),
-                span,
-            };
+                        let mut value = child.slot_expr(local, pattern.span);
+                        value.acquisition = Some(if item_intent == Take {
+                            Acquisition::Move
+                        } else {
+                            Acquisition::MatchRead
+                        });
+                        child.mark_visit_pattern(&pattern, item_intent);
+                        (
+                            local,
+                            Some(CheckedStmt::Bind {
+                                pattern,
+                                value,
+                                otherwise: None,
+                            }),
+                        )
+                    }
+                };
+                let param = CheckedParam {
+                    local: parameter,
+                    name: child.locals[parameter.0].name.clone(),
+                    ty: item.clone(),
+                    intent: item_intent,
+                    regions: Vec::new(),
+                    writeback_from: Vec::new(),
+                    span,
+                };
+                parameters.push(param);
+                bindings.extend(binding);
+            }
             let mut checked = child.block(body, Some(&Type::Void), true)?;
             if let Some(tail) = checked.tail.take() {
                 checked.statements.push(CheckedStmt::Expression(*tail));
             }
-            if let Some(binding) = binding {
-                checked.statements.insert(0, binding);
-            }
+            checked.statements.splice(..0, bindings);
             checked.tail = Some(Box::new(child.control_case(body.span, false)));
             checked.ty = control.clone();
             let visitor = child.finish_closure(
                 span,
                 body.span,
                 None,
-                None,
-                vec![param],
+                entry.then(CallableEffects::map_entry).as_ref(),
+                parameters,
                 checked,
                 control,
                 None,
                 CallableMode::Serial,
                 false,
                 None,
-                None,
+                matches!(source.ty, Type::Map { .. }).then_some(closure::Site::Map(source.id)),
             )?;
             let pending = child.visit.take().unwrap().pending;
             (visitor, pending, child.loops)

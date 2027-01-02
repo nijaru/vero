@@ -88,6 +88,17 @@ pub(crate) enum CallResult {
     Split(Operand, Option<i128>),
     Transfer(Vec<Transfer>, Vec<(Path, bool)>),
 }
+impl Write {
+    // Only this half of an entry can be rebound. Restrict the old
+    // sources too: widening all of self would mix keys into values.
+    fn map_field(mut self, field: usize) -> Option<Self> {
+        let path = vec![Part::Field(field)];
+        self.carriers.retain(|p| p.starts_with(&path));
+        self.sources = vec![path];
+        (!self.carriers.is_empty()).then_some(self)
+    }
+}
+
 impl Contracts<'_> {
     pub(crate) fn acquisition(
         expr: &CheckedExpr,
@@ -599,6 +610,90 @@ impl Contracts<'_> {
         requirements
     }
 
+    fn map_deposit(&self, args: &[CheckedArgument], source: &DependencySource) -> Vec<Transfer> {
+        // A literal factory runs only on a miss. Its result may
+        // depend on a subset of its captures, not on unrelated effects
+        // such as incrementing a counter. Indirect factories use their
+        // public environment contract.
+        if source.kind == SourceKind::Broad
+            && let Some(make) = args.iter().find(|a| a.parameter == source.param)
+            && let (Type::Closure(shape), CheckedExprKind::Closure(captures)) =
+                (&make.value.ty, &make.value.kind)
+            && !shape.signature.owned
+        {
+            return self.program.functions[shape.function.0]
+                .from_sources
+                .iter()
+                .map(|s| {
+                    let value = &captures[s.param].value;
+                    Transfer {
+                        slot: Operand::Expr(value.id),
+                        component: vec![],
+                        mode: Self::mode_for_source(s),
+                        place: self.place(value),
+                        window: Some((None, None)),
+                        coerced: false,
+                    }
+                })
+                .collect();
+        }
+        self.writeback_transfers(args, std::slice::from_ref(source))
+    }
+
+    // Intrinsics can deposit into one half of an entry without touching
+    // the other. Ordinary helpers still use their public writeback bounds.
+    fn map_changes(
+        &self,
+        target: &CallTarget,
+        args: &[CheckedArgument],
+        receiver: &CheckedExpr,
+        place: &Footprint,
+        sources: &[DependencySource],
+    ) -> Option<Changes> {
+        let visits_mutably = match target {
+            CallTarget::Function(id, _) => {
+                let f = &self.program.functions[id.0];
+                if !f.is_builtin || !matches!(f.inherent_on, Some(Type::Map { .. })) {
+                    return None;
+                }
+                f.map_visitor() == Some(ParamIntent::Mut)
+            }
+            CallTarget::Builtin(BuiltinOp::HashTraverse {
+                item: EntryVisit::EntryMut,
+                intent,
+                ..
+            }) => *intent == ParamIntent::Mut,
+            _ => return None,
+        };
+        let plan = |field, incoming| {
+            self.writeback_plan(place.clone(), receiver, &[], incoming, false)
+                .and_then(|w| w.map_field(field))
+        };
+        let mut changes = Changes::default();
+        // Deposits take key and value in slots 1 and 2. A read probe
+        // never appears in the receiver's writeback sources.
+        for source in sources {
+            changes
+                .writes
+                .extend(plan(source.param - 1, self.map_deposit(args, source)));
+        }
+        let stores_key = |visitor: &CheckedArgument| match &visitor.value.ty {
+            Type::Closure(shape) => shape.signature.effects.writes.contains_key(&1),
+            _ => true, // An indirect visitor may use the full published contract.
+        };
+        if visits_mutably
+            && args
+                .iter()
+                .find(|arg| arg.parameter == 1)
+                .is_some_and(stores_key)
+            && let Some(mut write) = plan(1, vec![])
+        {
+            write.sources.push(vec![Part::Field(0)]);
+            changes.writes.push(write);
+        }
+        Some(changes)
+    }
+
     pub(crate) fn changes(
         &self,
         args: &[CheckedArgument],
@@ -636,6 +731,12 @@ impl Contracts<'_> {
             && !matches!(arg.value.ty, Type::Callable(_) | Type::Closure(_))
             && !matches!(place.path.last(), Some(Part::Column(_)))
         {
+            if arg.parameter == 0
+                && matches!(receiver.ty, Type::Map { .. })
+                && let Some(map) = self.map_changes(target, args, receiver, &place, sources)
+            {
+                return map;
+            }
             let mut access = accesses();
             // Unbounded destinations may read all incoming regions. Widen
             // them before any grant-local source becomes visible. Bounded
@@ -788,6 +889,16 @@ impl Contracts<'_> {
         }
     }
 
+    fn visit_input(&self, input: VisitInput, captures: &[Capture]) -> (Operand, Option<Footprint>) {
+        match input {
+            VisitInput::Map(id) => (Operand::Expr(id), None),
+            VisitInput::Capture(i) => {
+                let value = &captures[i].value;
+                (Operand::Expr(value.id), self.place(value))
+            }
+        }
+    }
+
     pub(crate) fn capture_changes(&self, capture: &Capture, captures: &[Capture]) -> Changes {
         let mut changes = Changes::default();
         self.rebind_elements(&mut changes, &capture.value, capture.formation, &[]);
@@ -800,9 +911,9 @@ impl Contracts<'_> {
                 .writebacks
                 .iter()
                 .map(|wb| {
-                    let source = &captures[wb.param].value;
+                    let (slot, place) = self.visit_input(wb.param, captures);
                     Transfer {
-                        slot: Operand::Expr(source.id),
+                        slot,
                         component: Vec::new(),
                         mode: match wb.visit_guard {
                             None => wb.mode.clone(),
@@ -820,7 +931,7 @@ impl Contracts<'_> {
                                 TransferMode::Guarded(guard, Box::new(wb.mode.clone()))
                             }
                         },
-                        place: self.place(source),
+                        place,
                         window: Some((None, None)),
                         coerced: false,
                     }
@@ -1043,6 +1154,7 @@ impl Contracts<'_> {
                     }],
                     false,
                 )
+                .and_then(|write| if map { write.map_field(1) } else { Some(write) })
             })
     }
     pub(crate) fn capture_requirements(&self, capture: &Capture) -> Vec<Required> {
@@ -1077,12 +1189,12 @@ impl Contracts<'_> {
             .expect("visitor exit slot")
             .iter()
             .map(|source| {
-                let value = &captures[source.param].value;
+                let (slot, place) = self.visit_input(source.param, captures);
                 Transfer {
-                    slot: Operand::Expr(value.id),
+                    slot,
                     component: source.component.clone(),
                     mode: source.mode.clone(),
-                    place: self.place(value),
+                    place,
                     window: Some((None, None)),
                     coerced: false,
                 }

@@ -791,6 +791,160 @@ fn main() {
 }
 
 #[test]
+fn borrowed_entries_preserve_residents_and_order() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let names = (0..128)
+        .map(|i| format!("\"key{i}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    write(
+        dir.path(),
+        "main.vro",
+        &r#"import std.collections.Hasher
+@derive(Copy)
+view struct Key { name: Str, stamp: int }
+impl Equal for Key { fn eq(self, other: Self) -> bool { return self.name == other.name } }
+impl Hash for Key { fn hash[H: Hasher](self, mut hasher: H) { hasher.write(b"collision") } }
+
+fn lookup(m: Map[Str, Str], q: Str) -> Str? from value m { return m.get(q) }
+fn has[K: Copy + Hash](m: Map[K, Str], q: K) -> bool { return m.contains(q) }
+fn main() {
+    let names = [NAMES]
+    var ids = Map.[Str, int].new()
+    var m = Map.[Str, Str].new()
+    var collisions = Map.[Key, int].new()
+    for i in 0..128 {
+        let name = names[i]
+        ids.insert(name, i)?
+        m.insert(name, names[127 - i])?
+        collisions.insert(Key { name: name, stamp: i }, i)?
+    }
+    assert(ids.remove("key0") == Some(0))
+    ids.insert("key0", 0)?
+    ids.insert_recover("key1", 100) catch _ => trap()
+    if let mut v = ids.entry("key1") { v += 1 }
+    with mut v = ids.entry_or_insert("key1", -1) { assert(v == 101) }?
+    with mut v = ids.entry_or_insert_with("extra", || 128) { v += 1 }?
+    ids.retain(|k, v| k != "extra" and v >= 0)
+    var index = 1
+    for (k, mut v) in mut ids {
+        assert(k == names[index % 128])
+        v += 1
+        index += 1
+    }
+    assert(index == 129 and ids.get("key1") == Some(102))
+    assert(has(m, "key1") and lookup(m, "key1") == Some("key126"))
+    assert(m.remove("key0") == Some("key127"))
+    m.insert_recover("key0", "last") catch _ => trap()
+    m.each_entry(|k, mut v| { v = k; return Control.More })
+    for (k, v) in take m { assert(k == v) }
+    let probe = Key { name: "key1", stamp: -1 }
+    if let mut v = collisions.entry(probe) { v += 1 }
+    with mut v = collisions.entry_or_insert(probe, -1) { assert(v == 2) }?
+    with mut v = collisions.entry_or_insert_with(probe, || -1) { assert(v == 2) }?
+    collisions.insert(Key { name: "key2", stamp: 22 }, 2)?
+    collisions.insert_recover(Key { name: "key3", stamp: 33 }, 3) catch _ => trap()
+    assert(collisions.remove(Key { name: "key0", stamp: -1 }) == Some(0))
+    collisions.insert(Key { name: "key0", stamp: 0 }, 0)?
+    index = 1
+    for (k, v) in collisions {
+        let i = index % 128
+        assert(k.name == names[i])
+        if i == 2 or i == 3 { assert(k.stamp == i * 11) } else { assert(k.stamp == i) }
+        if i == 1 { assert(v == 2) } else { assert(v == i) }
+        index += 1
+    }
+    assert(index == 129)
+}
+"#
+        .replace("NAMES", &names),
+    );
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn borrowed_queries_and_resident_keys_are_not_value_backing() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"fn first(take rows: Map[Str, int]) -> Str from value rows {
+    for (k, v) in take rows { return k }
+    return ""
+}
+fn main() {
+    var key = text("key")?
+    let owner = text("value")?
+    var m = Map.[Str, Str].new()
+    var calls = 0
+    with mut v = m.entry_or_insert_with(key.str(), || { calls += 1; return owner.str() }) { assert(v == "value") }?
+    assert(calls == 1)
+    var q = text("key")?
+    let got = m.get(q.str())
+    q = text("key")?
+    assert(m.contains(q.str()))
+    q = text("key")?
+    var seen = ""
+    if let v = m.inspect(q.str()) { seen = v }
+    q = text("key")?
+    if let mut v = m.entry(q.str()) { v = owner.str() }
+    q = text("key")?
+    var visited = ""
+    m.retain(|k, v| { visited = v; return k == "key" })
+    m.each_entry(|k, mut v| { assert(k != v); return Control.More })
+    for (k, mut v) in mut m { assert(k != v) }
+    let removed = m.remove(q.str())
+    q = text("other")?
+    drop(take m)
+    key = text("other")?
+    assert(got == Some("value") and removed == got and seen == "value" and visited == seen)
+    var rows = Map.[Str, Str].new()
+    rows.insert(key.str(), owner.str())?
+    for (k, v) in take rows { visited = v }
+    key = text("changed")?
+    assert(visited == "value")
+    var ids = Map.[Str, int].new()
+    ids.insert(key.str(), 1)?
+    assert(first(take ids) == "changed")
+}"#,
+    );
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn refused_keys_and_values_retain_only_their_own_input() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (pattern, backing) in [("(_, lost, _)", "key"), ("(_, _, lost)", "val")] {
+        for changed in ["key", "val"] {
+            let source = format!(
+                r#"fn main() {{
+    var key = text("k")?
+    var val = text("v")?
+    var m = Map.[Str, Str].new()
+    let Err({pattern}) = m.insert_recover(key.str(), val.str()) else {{ return }}
+    drop(take m)
+    {changed} = text("other")?
+    assert(lost != "")
+}}"#
+            );
+            write(dir.path(), "main.vro", &source);
+            let out = vero(
+                dir.path(),
+                &["check", "main.vro", "--message-format", "json"],
+            );
+            if changed == backing {
+                assert!(!out.status.success(), "accepted: {source}");
+                let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+                assert_eq!(diag["code"], "V1004", "{diag}");
+                assert_eq!(diag["primary"]["line"], 7, "{diag}");
+            } else {
+                success(out);
+            }
+        }
+    }
+}
+
+#[test]
 fn checker_rejects_map_loan_and_storage_violations() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -876,10 +1030,103 @@ fn checker_rejects_map_loan_and_storage_violations() {
         "an owning struct cannot store a dependent view",
     );
     reject(
-        "fn bad(map: Map[Str, int]) {}",
-        "fn bad",
-        "Map keys must be Storable; found Str",
+        "struct Bad { m: Map[Str, int] }",
+        "m: Map",
+        "an owning struct cannot store a dependent view",
     );
+    reject(
+        "fn bad(m: Set[Str]) {}",
+        "fn bad",
+        "cannot store a dependent view",
+    );
+    reject(
+        "fn bad(m: Map[view mut [u8], int]) {}",
+        "fn bad",
+        "Map keys must be Copy or Storable",
+    );
+    for action in [
+        "let f = own || m.len()",
+        "scope s { s.spawn(|| { assert(m.len() == 0) }) catch _ => trap(); }",
+        "scope s { s.spawn(take m, |items| { assert(items.len() == 0) }) catch _ => trap(); }",
+    ] {
+        let diag = reject(
+            &format!("fn bad() {{ var m = Map.[Str, int].new()\n    {action}\n}}"),
+            action,
+            "map with borrowed entries",
+        );
+        assert_eq!(diag["code"], "V1005");
+    }
+    reject(
+        "fn bad(mut m: Map[Str, int]) { for (k, mut v) in mut m { k = \"new\" } }",
+        "k =",
+        "immutable place",
+    );
+    let err = reject(
+        r#"fn bad() {
+    var key = text("k") catch _ => trap()
+    var m = Map.[Str, int].new()
+    m.insert(key.str(), 1) catch _ => trap()
+    key = text("other") catch _ => trap()
+    assert(m.contains("k"))
+}"#,
+        "other",
+        "conflicts with a live loan",
+    );
+    assert_eq!(err["code"], "V1004");
+    for deposit in [
+        "m.insert(key.str(), val.str()) catch _ => trap()",
+        "m.insert_recover(key.str(), val.str()) catch _ => trap()",
+        "with mut v = m.entry_or_insert(key.str(), val.str()) {} catch _ => trap()",
+        "with mut v = m.entry_or_insert_with(key.str(), || val.str()) {} catch _ => trap()",
+    ] {
+        for (visit, owner, read) in [
+            ("", "key", "assert(m.contains(\"k\"))"),
+            (
+                "let copy = m.get(\"k\"); drop(take m)",
+                "val",
+                "assert(copy != None)",
+            ),
+            (
+                "let copy = m.remove(\"k\"); drop(take m)",
+                "val",
+                "assert(copy != None)",
+            ),
+            (
+                "m.each_entry(|k, mut v| { v = k; return Control.More }); let copy = m.get(\"k\"); drop(take m)",
+                "key",
+                "assert(copy != None)",
+            ),
+            (
+                "for (k, mut v) in mut m { v = k }; let copy = m.get(\"k\"); drop(take m)",
+                "key",
+                "assert(copy != None)",
+            ),
+            (
+                "var copy = \"\"; m.each_entry(|k, mut v| { copy = k; return Control.More }); drop(take m)",
+                "key",
+                "assert(copy != \"\")",
+            ),
+            (
+                "var copy = \"\"; for (k, v) in take m { copy = k }",
+                "key",
+                "assert(copy != \"\")",
+            ),
+        ] {
+            let src = format!(
+                r#"fn bad() {{
+    var key = text("k") catch _ => trap()
+    var val = text("v") catch _ => trap()
+    var m = Map.[Str, Str].new()
+    {deposit}
+    {visit}
+    {owner} = text("changed") catch _ => trap()
+    {read}
+}}"#
+            );
+            let diag = reject(&src, "changed", "conflicts with a live loan");
+            assert_eq!(diag["code"], "V1004", "{src}");
+        }
+    }
     reject(
         "fn bad(map: Map[int, view mut [u8]]) {}",
         "fn bad",

@@ -54,9 +54,48 @@ impl Analyzer<'_> {
             && self.incoming_carrier(dep).is_some()
     }
 
+    // Only inherited descriptors may leave a visit, never borrows of
+    // the slot. Shared and consuming visits receive a pair; mutable
+    // visits receive the key and value as two distinct parameters.
+    pub(super) fn map_input(
+        &self,
+        source: usize,
+        dep: &Dependency,
+    ) -> Option<(VisitInput, TransferMode)> {
+        let receiver = self.captures.map_source?;
+        let first = self.captures.params.end;
+        let index = source.checked_sub(first)?;
+        let path = self.incoming_carrier(dep)?;
+        let field = if self.params.len() == first + 1 {
+            let Part::Field(field) = *path.first()? else {
+                return None;
+            };
+            field
+        } else {
+            index
+        };
+        Some((
+            VisitInput::Map(receiver),
+            TransferMode::Selector(vec![Part::Field(field)]),
+        ))
+    }
+
     // Keep incoming descriptors separate from fresh storage borrows.
     // Surviving writes from previous visits are added to the exit summary.
-    pub(super) fn visit_source_mode(
+    pub(super) fn visit_source(
+        &self,
+        states: &States,
+        state: &State,
+        source: usize,
+        dep: &Dependency,
+    ) -> Option<(VisitInput, TransferMode)> {
+        self.map_input(source, dep).or_else(|| {
+            self.capture_source_mode(states, state, source, dep)
+                .map(|mode| (VisitInput::Capture(source), mode))
+        })
+    }
+
+    fn capture_source_mode(
         &self,
         states: &States,
         state: &State,
@@ -375,7 +414,7 @@ impl Analyzer<'_> {
             let message = match dep.origin {
                 BackingOrigin::Known(Origin::Static) => continue,
                 BackingOrigin::Known(Origin::Param(source))
-                    if self.visit_source_mode(states, state, source, dep).is_some() =>
+                    if self.visit_source(states, state, source, dep).is_some() =>
                 {
                     continue;
                 }
@@ -504,9 +543,10 @@ impl Analyzer<'_> {
                                 .as_ref()
                                 .is_some_and(|via| starts_with(via, &s.selector)))
                 }) || (self.captures.params.contains(&index)
-                    && self.captures.params.contains(&source)
                     && !self.captures.exit_slots.contains(&self.params[index].local)
-                    && self.read_only_capture_source(source, dep))
+                    && (self.map_input(source, dep).is_some()
+                        || (self.captures.params.contains(&source)
+                            && self.read_only_capture_source(source, dep))))
             }
             _ => false,
         }
@@ -1256,7 +1296,12 @@ impl Analyzer<'_> {
         if let Some((place, derefs)) = collection {
             let prior = state.values.get(&Slot::Local(place.root));
             let read = self.load_through(state, prior, &place.path, derefs, LoadKind::Value);
-            values.extend(self.loaded_values(prior, place, read.values));
+            let loaded = self.loaded_values(prior, place, read.values);
+            if matches!(self.footprint_type(place), Type::Map { .. }) {
+                values.extend(projected(Some(&loaded), &[Part::Field(1)]));
+            } else {
+                values.extend(loaded);
+            }
         } else {
             // A projection can expose a descriptor without revealing
             // its backing. Even a copy must end with the activation.
@@ -2929,6 +2974,8 @@ impl Analyzer<'_> {
                 })
                 .unwrap_or(Type::Void),
             (Part::Field(i), Type::Tuple(fields)) => fields.get(*i).cloned().unwrap_or(Type::Void),
+            (Part::Field(0), Type::Map { key, .. }) => (**key).clone(),
+            (Part::Field(1), Type::Map { value, .. }) => (**value).clone(),
             (Part::Field(i), Type::ArenaVal(elem) | Type::Pool(PoolKind::PoolView, elem)) => {
                 self.step_type(elem, &Part::Field(*i))
             }
