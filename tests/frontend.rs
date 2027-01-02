@@ -254,6 +254,57 @@ fn real_manifest_graphs_and_standalone_hir() {
 }
 
 #[test]
+fn standalone_check_uses_the_selected_platform() {
+    use vero::checked::{Constant, Type, check_package};
+
+    let dir = fixture();
+    let path = dir.path().join("probe.vro");
+    write(
+        dir.path(),
+        "probe.vro",
+        r#"import std.ffi.{CChar, CInt, CUInt, CLong, CULong, CSize}
+const Bare = comptime if target.os == .None { true } else { false }
+const Arm = comptime if target.arch == .Aarch64 { true } else { false }
+pub extern "C" fn probe(c: CChar, i: CInt, j: CUInt, n: CLong, u: CULong, size: CSize) -> CChar { return c }
+"#,
+    );
+    for (platform, bare, arm, char_ty) in [
+        (Target::AARCH64_NONE, true, true, Type::U8),
+        (target(), false, false, Type::I8),
+    ] {
+        let graph = pkg::load(dir.path(), Some(&path), None, platform, Mode::Compile).unwrap();
+        let mut sources = SourceMap::default();
+        let hir = hir::build(&graph, &mut sources).unwrap();
+        let program =
+            check_package(&hir, &graph).unwrap_or_else(|e| panic!("{}", e.render_human(&sources)));
+        for (name, expected) in [("Bare", bare), ("Arm", arm)] {
+            let item = program
+                .consts
+                .iter()
+                .find(|item| item.name == name)
+                .unwrap();
+            assert_eq!(item.value, Constant::Bool(expected), "{name}");
+        }
+        let probe = program
+            .functions
+            .iter()
+            .find(|f| f.name == "probe")
+            .unwrap();
+        assert_eq!(
+            probe.params.iter().map(|p| &p.ty).collect::<Vec<_>>(),
+            [
+                &char_ty,
+                &Type::I32,
+                &Type::U32,
+                &Type::I64,
+                &Type::U64,
+                &Type::UInt
+            ]
+        );
+    }
+}
+
+#[test]
 fn target_selectors_tests_and_nested_packages() {
     let dir = fixture();
     let root = dir.path();
@@ -274,6 +325,12 @@ files = ["src/io.macos.vro"]
 files = ["src/io.x64.vro"]
 [build.target.linux.x86_64]
 files = ["src/io.target.vro", "src/io_test.target.vro"]
+[build.os.none]
+files = ["src/io.none.vro"]
+[build.arch.aarch64]
+files = ["src/io.arm.vro"]
+[build.target.none.aarch64]
+files = ["src/io.elf.vro"]
 "#,
     );
     for path in [
@@ -285,6 +342,9 @@ files = ["src/io.target.vro", "src/io_test.target.vro"]
         "io.x64.vro",
         "io.target.vro",
         "io_test.target.vro",
+        "io.none.vro",
+        "io.arm.vro",
+        "io.elf.vro",
         "io.unlisted.vro",
         "nested/ignored.gen.vro",
     ] {
@@ -314,6 +374,28 @@ files = ["src/io.target.vro", "src/io_test.target.vro"]
             "io.linux.vro",
             "io.target.vro",
             "io.x64.vro",
+            "main.vro"
+        ]
+    );
+    let host = vero::db::CompilerHost::default();
+    let db = host.database(vero::db::SelectionMode::Compile);
+    let bare = db
+        .load_disk_for_target(
+            root,
+            Some(Path::new("src/io.elf.vro")),
+            None,
+            false,
+            &mut SourceMap::default(),
+            Target::AARCH64_NONE,
+        )
+        .unwrap();
+    assert_eq!(
+        files(bare.graph()),
+        [
+            "io.arm.vro",
+            "io.elf.vro",
+            "io.generated.vro",
+            "io.none.vro",
             "main.vro"
         ]
     );

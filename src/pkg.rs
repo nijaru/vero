@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use toml_edit::{Document, Item, TableLike};
 
-const OS: &[&str] = &["linux", "macos", "windows", "freebsd", "wasi", "none"];
-const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "riscv64"];
+pub(crate) const OS: &[&str] = &["linux", "macos", "windows", "freebsd", "wasi", "none"];
+pub(crate) const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "riscv64"];
 
 // Bundle ordinary Vero sources with the compiler. Virtual paths are relative
 // and cannot collide with the canonical absolute paths of user packages.
@@ -62,15 +62,21 @@ pub(crate) fn embedded_source(path: &Path) -> Option<&'static str> {
         .find_map(|(name, text)| (*name == module).then_some(*text))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Target<'a> {
     pub os: &'a str,
     pub arch: &'a str,
     pub triple: &'a str,
 }
 
-impl Target<'_> {
-    pub fn host() -> Target<'static> {
+impl Target<'static> {
+    pub const AARCH64_NONE: Self = Self {
+        os: "none",
+        arch: "aarch64",
+        triple: "aarch64-none-elf",
+    };
+
+    pub fn host() -> Self {
         let triple = match (std::env::consts::OS, std::env::consts::ARCH) {
             ("macos", "aarch64") => "arm64-apple-darwin",
             ("macos", "x86_64") => "x86_64-apple-darwin",
@@ -171,6 +177,7 @@ impl Package {
 
 #[derive(Debug)]
 pub struct PackageGraph {
+    pub target: Target<'static>,
     pub root: PathBuf,
     pub packages: BTreeMap<PathBuf, Package>,
     pub selected: Vec<PathBuf>,
@@ -242,7 +249,7 @@ pub fn load(
     cwd: &Path,
     target_path: Option<&Path>,
     manifest: Option<&Path>,
-    target: Target<'_>,
+    target: Target<'static>,
     mode: Mode,
 ) -> Result<PackageGraph> {
     load_with_overlay(
@@ -259,7 +266,7 @@ pub fn load_with_sources(
     cwd: &Path,
     target_path: Option<&Path>,
     manifest: Option<&Path>,
-    target: Target<'_>,
+    target: Target<'static>,
     mode: Mode,
     sources: &mut SourceMap,
 ) -> Result<PackageGraph> {
@@ -281,7 +288,7 @@ pub(crate) fn load_with_overlay(
     cwd: &Path,
     target_path: Option<&Path>,
     manifest: Option<&Path>,
-    target: Target<'_>,
+    target: Target<'static>,
     mode: Mode,
     overlay: &crate::hir::Overlay,
 ) -> Result<PackageGraph> {
@@ -306,7 +313,7 @@ pub(crate) fn load_graph(
     cwd: &Path,
     target_path: Option<&Path>,
     manifest: Option<&Path>,
-    target: Target<'_>,
+    target: Target<'static>,
     mode: Mode,
     overlay: &crate::hir::Overlay,
     mut report: GraphReport<'_>,
@@ -348,6 +355,7 @@ pub(crate) fn load_graph(
                 manifest_hash: None,
             };
             return Ok(PackageGraph {
+                target,
                 root: path.clone(),
                 selected: vec![path.clone()],
                 packages: BTreeMap::from([(path, package)]),
@@ -436,6 +444,7 @@ pub(crate) fn load_graph(
         None => vec![package.entry.as_ref().unwrap_or(&package.root).clone()],
     };
     Ok(PackageGraph {
+        target,
         root,
         packages,
         selected,

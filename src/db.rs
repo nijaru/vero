@@ -366,13 +366,25 @@ impl<'host> CompilerDb<'host> {
         all: bool,
         sources: &mut SourceMap,
     ) -> Result<DiskInput<'_, 'host>> {
+        self.load_disk_for_target(cwd, target, manifest, all, sources, Target::host())
+    }
+
+    pub fn load_disk_for_target(
+        &self,
+        cwd: &Path,
+        target_path: Option<&Path>,
+        manifest: Option<&Path>,
+        all: bool,
+        sources: &mut SourceMap,
+        target: Target<'static>,
+    ) -> Result<DiskInput<'_, 'host>> {
         assert!(self.overlays().is_empty());
         let mut graph = time_phase("pkg::load", || {
             pkg::load_with_sources(
                 cwd,
-                target,
+                target_path,
                 manifest,
-                Target::host(),
+                target,
                 self.mode.into(),
                 sources,
             )
@@ -381,7 +393,7 @@ impl<'host> CompilerDb<'host> {
             graph.selected = graph.root_package().modules.keys().cloned().collect();
         }
         let package = graph.root.clone();
-        let key = if all || (target.is_none() && self.mode == SelectionMode::Test) {
+        let key = if all || (target_path.is_none() && self.mode == SelectionMode::Test) {
             SelectionKey::All { package }
         } else {
             SelectionKey::Module {
@@ -414,7 +426,9 @@ impl<'host> DiskInput<'_, 'host> {
             db: self.db,
             graph: &self.graph,
             key: &self.key,
-            cache: time_phase("cache::open", || Cache::open(&self.graph, Target::host())),
+            cache: time_phase("cache::open", || {
+                Cache::open(&self.graph, self.graph.target)
+            }),
         }
     }
 }

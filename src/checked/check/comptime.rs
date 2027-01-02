@@ -124,7 +124,8 @@ impl Body<'_, '_> {
                         "comptime target queries require equality",
                     ));
                 }
-                return target_query(field, right).map(ComptimePredicate::Target);
+                return target_query(self.checker.target, field, right)
+                    .map(ComptimePredicate::Target);
             }
         }
         let predicate = self.expr(expr, Some(&Type::Bool))?;
@@ -473,14 +474,10 @@ fn ungroup(mut expr: &ast::Expr) -> &ast::Expr {
     expr
 }
 
-fn target_query(field: &str, right: &ast::Expr) -> Result<bool> {
-    let host = crate::pkg::Target::host();
+fn target_query(target: Target<'_>, field: &str, right: &ast::Expr) -> Result<bool> {
     let (current, cases): (&str, &[&str]) = match field {
-        "os" => (
-            host.os,
-            &["linux", "macos", "windows", "freebsd", "wasi", "none"],
-        ),
-        "arch" => (host.arch, &["x86_64", "aarch64", "wasm32", "riscv64"]),
+        "os" => (target.os, crate::pkg::OS),
+        "arch" => (target.arch, crate::pkg::ARCH),
         // The only execution space admitted by this compilation route is Host.
         "space" => ("host", &["host", "device", "workgroup", "local"]),
         _ => {

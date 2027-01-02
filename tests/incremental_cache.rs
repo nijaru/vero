@@ -869,6 +869,104 @@ fn unrelated_edit_preserves_comptime_and_wrapping_reducer_checks() {
 }
 
 #[test]
+fn disk_checks_isolate_targets_across_dependency_edits() {
+    use vero::checked::{
+        Constant,
+        inspect::{Format, Selection},
+    };
+    use vero::db::{CompilerHost, SelectionMode};
+    use vero::diag::SourceMap;
+    use vero::pkg::Target;
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='app'\n[dependencies.lib]\npath='lib'\n",
+    );
+    write(root, "lib/vero.toml", "[package]\nname='lib'\n");
+    let caller = write(
+        root,
+        "src/lib.vro",
+        r#"import lib.{Scale, echo}
+import std.ffi.CChar
+pub const Ratio = 8 / Scale
+pub fn forward(c: CChar) -> CChar { return echo(c) }
+"#,
+    );
+    let source = r#"import std.ffi.CChar
+pub const Scale = comptime if target.os == .None { 2 } else { 4 }
+pub fn echo(c: CChar) -> CChar { return c }
+"#;
+    let dep = write(root, "lib/src/lib.vro", source);
+    let host = CompilerHost::default();
+    let db = host.database(SelectionMode::Compile);
+    let mut sources = SourceMap::default();
+    let hosted = db.load_disk(root, None, None, false, &mut sources).unwrap();
+    let bare = db
+        .load_disk_for_target(root, None, None, false, &mut sources, Target::AARCH64_NONE)
+        .unwrap();
+    assert_eq!(hosted.graph().target, Target::host());
+    assert_eq!(bare.graph().target.triple, "aarch64-none-elf");
+
+    // Same paths and bytes, two different checked programs in the same database.
+    let caching = vero::cache::enabled();
+    for (input, expected) in [(&hosted, 2), (&bare, 4)] {
+        let query = input.query();
+        assert!(!query.cached_check());
+        assert!(
+            query
+                .cached_inspection(Selection::Module, Format::Api)
+                .is_none()
+        );
+        let verified = query.prepare(&mut sources).unwrap().verify();
+        let program = verified
+            .checked
+            .unwrap_or_else(|e| panic!("{}", e.render_human(&verified.sources)));
+        let ratio = program.consts.iter().find(|c| c.name == "Ratio").unwrap();
+        assert_eq!(ratio.value, Constant::Integer(expected));
+        query.store_check(
+            verified.hir.as_ref().unwrap(),
+            &program,
+            &verified.sources,
+            None,
+        );
+    }
+    for input in [&bare, &hosted] {
+        let query = input.query();
+        assert_eq!(query.cached_check(), caching);
+        assert_eq!(
+            query
+                .cached_inspection(Selection::Module, Format::Api)
+                .is_some(),
+            caching
+        );
+    }
+
+    // Rechecking just the dependency must use the same target as its caller.
+    for (arm, affected, unaffected) in [("{ 2 }", &bare, &hosted), ("{ 4 }", &hosted, &bare)] {
+        fs::write(&dep, source.replace(arm, "{ 0 }")).unwrap();
+        assert_eq!(unaffected.query().cached_check(), caching);
+        let query = affected.query();
+        assert!(!query.cached_check());
+        let verified = query.prepare(&mut sources).unwrap().verify();
+        let error = verified.checked.unwrap_err();
+        assert_eq!(error.code, "V1010");
+        assert_eq!(
+            verified.sources.get(error.primary.unwrap().file).path,
+            caller.canonicalize().unwrap()
+        );
+
+        fs::write(&dep, source).unwrap();
+        let repaired = affected.query();
+        assert_eq!(repaired.cached_check(), caching);
+        let verified = repaired.prepare(&mut sources).unwrap().verify();
+        verified.checked.unwrap();
+    }
+}
+
+#[test]
 fn dependency_const_mir_ignores_locations_but_rechecks_caller_evaluation() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

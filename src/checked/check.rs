@@ -2,7 +2,7 @@ use super::types::types_overlap;
 use super::*;
 use crate::diag::{DiagClass, Diagnostic, Result};
 use crate::hir::{Binding, DeclId, Program};
-use crate::pkg::PackageGraph;
+use crate::pkg::{PackageGraph, Target};
 use crate::syntax::ast;
 use ast::{DeclKind, ExprKind, TypeArgument, TypeKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -128,7 +128,7 @@ pub type StandardLibrary = BTreeMap<&'static str, BTreeMap<String, Declaration>>
 /// Declaration IDs belong to this isolated registry, not to the user's package.
 pub fn standard_library() -> &'static StandardLibrary {
     static LIBRARY: std::sync::LazyLock<StandardLibrary> =
-        std::sync::LazyLock::new(|| BuiltinContext::default().prepare().standard);
+        std::sync::LazyLock::new(|| BuiltinContext::default().prepare(Target::host()).standard);
     &LIBRARY
 }
 
@@ -249,8 +249,9 @@ pub(crate) struct BuiltinContext {
 }
 
 impl BuiltinContext {
-    fn prepare(&self) -> Checker<'_> {
+    fn prepare(&self, target: Target<'static>) -> Checker<'_> {
         let mut checker = Checker {
+            target,
             hir: &self.empty,
             checked: CheckedProgram::default(),
             reporting_entry: None,
@@ -306,29 +307,34 @@ impl BuiltinContext {
     pub(crate) fn session(&self) -> CheckSession<'_> {
         CheckSession {
             context: self,
-            seed: Default::default(),
+            seeds: Default::default(),
         }
     }
 }
 
-// A long-lived client pays registration once. Clone the whole pre-package
+// A long-lived client pays registration once per target. Clone the whole pre-package
 // state so IDs, obligations and checked bodies always move together.
 pub(crate) struct CheckSession<'a> {
     context: &'a BuiltinContext,
-    seed: std::cell::OnceCell<Checker<'a>>,
+    seeds: std::cell::RefCell<BTreeMap<Target<'static>, Checker<'a>>>,
 }
 
 impl CheckSession<'_> {
     pub(crate) fn check(&self, hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
-        let seed = self.seed.get_or_init(|| self.context.prepare());
-        check_with(seed.clone(), hir, graph)
+        let seed = self
+            .seeds
+            .borrow_mut()
+            .entry(graph.target)
+            .or_insert_with(|| self.context.prepare(graph.target))
+            .clone();
+        check_with(seed, hir, graph)
     }
 }
 
 pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
     // A one-shot check can consume its initial state without cloning it.
     let context = BuiltinContext::default();
-    let seed = crate::util::time_phase("check::builtins", || context.prepare());
+    let seed = crate::util::time_phase("check::builtins", || context.prepare(graph.target));
     check_with(seed, hir, graph)
 }
 
@@ -1732,6 +1738,7 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
 }
 #[derive(Clone)]
 pub(super) struct Checker<'a> {
+    target: Target<'static>,
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
     pub(super) reporting_entry: Option<FnId>,
@@ -2470,13 +2477,13 @@ mod deferred_tests {
     #[test]
     fn all_builtin_bodies_check() {
         let context = BuiltinContext::default();
-        let mut checker = context.prepare();
-        let all: Vec<_> = std::mem::take(&mut checker.deferred_builtin_bodies)
-            .into_iter()
-            .collect();
-        assert!(!all.is_empty());
-        for (id, source) in all {
-            checker.check_deferred_builtin_body(id, &source);
+        for target in [Target::host(), Target::AARCH64_NONE] {
+            let mut checker = context.prepare(target);
+            let all = std::mem::take(&mut checker.deferred_builtin_bodies);
+            assert!(!all.is_empty());
+            for (id, source) in all {
+                checker.check_deferred_builtin_body(id, &source);
+            }
         }
     }
 }

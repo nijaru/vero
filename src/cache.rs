@@ -18,7 +18,7 @@ mod summary;
 pub(crate) use summary::{function_owner_key, instance_type, signature_key};
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 20;
+const COMPILER_SCHEMA_VERSION: u32 = 21;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 const CGU_OBJECT_LIMIT: usize = 256;
 static DISABLED: AtomicBool = AtomicBool::new(false);
@@ -119,7 +119,6 @@ fn graph_paths_utf8(graph: &PackageGraph) -> bool {
 
 pub struct Cache<'a> {
     graph: &'a PackageGraph,
-    target: Target<'a>,
     directory: PathBuf,
     artifacts: PathBuf,
     overlay: Overlay,
@@ -129,13 +128,12 @@ pub struct Cache<'a> {
 
 impl<'a> Cache<'a> {
     pub fn open(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
-        if !enabled() || !graph_paths_utf8(graph) {
+        if target != graph.target || !enabled() || !graph_paths_utf8(graph) {
             return None;
         }
         let version = graph.root.parent()?.join(".vero-cache/v1");
         let mut cache = Self {
             graph,
-            target,
             artifacts: version.join("artifacts"),
             directory: version,
             overlay: Overlay::new(),
@@ -171,7 +169,9 @@ impl<'a> Cache<'a> {
             COMPILER_SCHEMA_VERSION,
             env!("CARGO_PKG_VERSION"),
             env!("VERO_COMPILER_FINGERPRINT"),
-            self.target.triple,
+            self.graph.target.triple,
+            self.graph.target.os,
+            self.graph.target.arch,
             input,
         ))
     }
