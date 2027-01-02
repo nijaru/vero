@@ -739,6 +739,113 @@ fn main() {{}}"#
 }
 
 #[test]
+fn mutable_span_projections_keep_only_selected_backing() {
+    let dir = temp();
+    for setup in [
+        "var alias = mut rows[..]",
+        "var whole = mut rows[..]; var alias = mut whole[..1]",
+    ] {
+        let program = |projection: &str, mutation: &str, result: &str| {
+            format!(
+                r#"{REGIONAL_ROWS}
+impl Row {{
+    fn values_mut(mut(data) self) -> view [Str] from value self.vals {{ return self.vals }}
+}}
+fn main() {{
+    var a = text("a")?
+    var xs = ["ok"]
+    var rows = [Row {{ tag: a.str(), vals: xs[..] }}]
+    {setup}
+    let saved = {projection}
+    {mutation}
+    print({result})?
+}}"#
+            )
+        };
+        let change = r#"a = text("changed")?"#;
+        for projection in [
+            "alias[0].vals",
+            "alias[0].values()",
+            "alias[0].values_mut()",
+        ] {
+            let valid = program(projection, change, "saved[0]");
+            write(dir.path(), "main.vro", &valid);
+            success(vero(dir.path(), &["check", "main.vro"]));
+            let edit = r#"xs[0] = "changed""#;
+            reject(&program(projection, edit, "saved[0]"), "V1004", edit);
+        }
+        reject(&program("alias[0].tag", change, "saved"), "V1004", change);
+        // Unlike a copied vals descriptor, a slice of alias borrows rows itself.
+        let edit = r#"rows[0].tag = "changed""#;
+        reject(&program("alias[..]", edit, "saved[0].tag"), "V1004", edit);
+        reject(
+            &program("alias[0].vals", edit, "alias[0].tag"),
+            "V1004",
+            edit,
+        );
+    }
+}
+
+#[test]
+fn mutable_span_traversal_tracks_sibling_backing() {
+    let dir = temp();
+    for setup in [
+        "var alias = mut rows[..]",
+        "var whole = mut rows[..]; var alias = mut whole[..1]",
+    ] {
+        let program = |visit: &str| {
+            format!(
+                r#"view struct Pair {{ tag: Str, val: Str }}
+fn main() {{
+    var a = text("a")?
+    var rows = [Pair {{ tag: a.str(), val: "ok" }}]
+    {setup}
+    {visit}
+    let saved = alias[0].val
+    a = text("changed")?
+    print(saved)?
+}}"#
+            )
+        };
+        let valid = program("for p in alias { print(p.tag)? }");
+        write(dir.path(), "main.vro", &valid);
+        success(vero(dir.path(), &["check", "main.vro"]));
+        reject(
+            &program("for mut p in alias { p.val = p.tag }"),
+            "V1004",
+            r#"a = text("changed")?"#,
+        );
+    }
+}
+
+#[test]
+fn mutable_span_call_can_redistribute_sibling_backing() {
+    let source = r#"view struct Pair { tag: Str, val: Str }
+fn swap(mut pairs: [Pair]) {
+    let tag = pairs[0].tag
+    pairs[0].tag = pairs[0].val
+    pairs[0].val = tag
+}
+fn main() {
+    var a = text("a")?
+    var rows = [Pair { tag: a.str(), val: "ok" }]
+    var alias = mut rows[..]
+    swap(mut alias)
+    let saved = alias[0].val
+    a = text("changed")?
+    print(saved)?
+}"#;
+    reject(source, "V1004", "a = text(\"changed\")?");
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        &source.replace("swap(mut alias)", ""),
+    );
+    success(vero(dir.path(), &["check", "main.vro"]));
+}
+
+#[test]
 fn regional_receivers_through_spans_keep_only_selected_backing() {
     let row = "Row { tag: a.str(), vals: xs[..] }";
     let entry = format!("Entry {{ row: {row} }}");

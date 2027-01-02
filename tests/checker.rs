@@ -3891,6 +3891,33 @@ fn main() { need(id) }";
 }
 
 #[test]
+fn mutable_span_traversal_tracks_shape_redistribution() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for setup in [
+        "var alias = mut rows[..]",
+        "var whole = mut rows[..]; var alias = mut whole[..1]",
+    ] {
+        let source = format!(
+            "fn first(x: (Str, Str)) -> (Str, Str) from shape x {{
+    var rows = [x]
+    {setup}
+    for mut p in alias {{ p.1 = p.0 }}
+    return alias[0]
+}}
+fn main() {{}}"
+        );
+        for valid in [
+            source.replace("from shape x", "from value x"),
+            source.replace("for mut p in alias { p.1 = p.0 }", "for p in alias {}"),
+        ] {
+            put(tmp.path(), "main.vro", &valid);
+            success(vero(tmp.path(), "check", &["main.vro"]));
+        }
+        reject(setup, &source, "V1005", "returned view", 5, Some(1));
+    }
+}
+
+#[test]
 fn shape_tracks_redistribution_through_mutable_spans() {
     let swap = r#"fn swap(mut xs: [((Str, Str), int)]) {
     let t = xs[0].0

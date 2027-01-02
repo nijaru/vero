@@ -621,21 +621,15 @@ impl Contracts<'_> {
             ));
             incoming
         };
-        // A writable view can move a sequence's dependencies between
-        // indices. Widen at acquisition, before the span can cross an
-        // interface or be stored in a view aggregate.
-        if arg.acquisition == Acquisition::MutSpan
+        // Forming a writable span borrows the owner without changing its
+        // elements. Widen the owner only when the consuming operation can
+        // redistribute them. Existing descriptors use rebind_elements below.
+        if (opaque || reorder)
+            && arg.acquisition == Acquisition::MutSpan
             && matches!(arg.value.ty, Type::Array { .. } | Type::List(_))
             && let Some(place) = self.place(&arg.value)
         {
-            self.writeback(
-                &mut changes,
-                place,
-                &arg.value,
-                &[],
-                incoming(),
-                opaque || reorder,
-            );
+            self.writeback(&mut changes, place, &arg.value, &[], incoming(), true);
         } else if arg.acquisition == Acquisition::Mut
             && !borrowed_range
             && let Some(place) = self.place(receiver)
@@ -717,9 +711,18 @@ impl Contracts<'_> {
         }
         // Run element rebinding after declared writebacks so nested
         // descriptors keep their pre-call slice bounds during writeback
-        // resolution. Sequence reorders permute one level of elements
-        // without mutating any nested descriptor's referent.
-        if opaque {
+        // resolution. A mutable loop lends each element to its callback,
+        // which can also write through nested descriptors. Reorders only
+        // permute one level of elements.
+        if opaque
+            || matches!(
+                target,
+                CallTarget::Builtin(BuiltinOp::Traverse {
+                    intent: ParamIntent::Mut,
+                    ..
+                })
+            )
+        {
             self.rebind_elements(&mut changes, &arg.value, arg.acquisition, grants);
         } else if reorder
             && arg.acquisition == Acquisition::MutSpan
