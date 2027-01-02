@@ -533,6 +533,60 @@ fn main() -> ! ProgressError[int] {
     );
 }
 
+#[test]
+fn exact_io_recovers_the_unprocessed_suffix() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        include_str!("fixtures/io_recover.vro"),
+    )
+    .unwrap();
+    success(vero(root, &["test", "main.vro"]));
+}
+
+#[test]
+fn failed_io_suffix_keeps_the_buffer_loan() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let file = root.join("main.vro");
+    fs::write(
+        &file,
+        r#"
+import std.io.{Read, read_exact_recover}
+fn escape[R: Read](mut source: R) -> view mut [u8] from source {
+    var buf: Array[u8, 4] = [0; 4]
+    let Err((_, rest)) = read_exact_recover(mut source, mut buf) else { trap() }
+    return take rest
+}
+"#,
+    )
+    .unwrap();
+    reject(root, &["check", "main.vro"], "return take rest", "V1005");
+
+    let read = "read_exact_recover(mut stream, mut buf)";
+    let write = "write_all_recover(mut stream, buf)";
+    for (bound, call, site) in [
+        ("Read", read, "buf[0] = 1"),
+        ("Read", read, "let _ = buf[0]"),
+        ("ProgressWrite", write, "buf[0] = 1"),
+    ] {
+        let source = format!(
+            r#"
+import std.io.{{ProgressWrite, Read, read_exact_recover, write_all_recover}}
+fn attempt[S: {bound}](mut stream: S) {{
+    var buf: Array[u8, 4] = [0; 4]
+    let Err((_, rest)) = {call} else {{ trap() }}
+    {site}
+    assert(rest.len() > 0)
+}}
+"#
+        );
+        fs::write(&file, source).unwrap();
+        reject(root, &["check", "main.vro"], site, "V1004");
+    }
+}
+
 const PROGRESS: &str = r#"
 import std.io.{ProgressWrite, ProgressError, write_all_progress}
 

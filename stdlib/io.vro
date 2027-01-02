@@ -5,13 +5,17 @@ pub enum ReadExactError[E] {
 }
 
 pub fn read_exact[R: Read](mut reader: R, mut buf: [u8]) -> ! ReadExactError[R.Error] {
+    read_exact_recover(mut reader, mut buf) catch (err, _) => fail take err
+}
+
+pub fn read_exact_recover[R: Read](mut source: R, mut dst: [u8]) -> ! (ReadExactError[R.Error], view mut [u8]) from dst {
     var pos = 0
-    for pos < buf.len() {
-        let n = reader.read(mut buf[pos..]) catch e => fail .Read(take e)
+    for pos < dst.len() {
+        let n = source.read(mut dst[pos..]) catch e => fail (.Read(take e), mut dst[pos..])
+        assert(n >= 0 and n <= dst.len() - pos)
         if n == 0 {
-            fail .UnexpectedEof
+            fail (.UnexpectedEof, mut dst[pos..])
         }
-        assert(n > 0 and n <= buf.len() - pos)
         pos += n
     }
 }
@@ -23,20 +27,24 @@ pub enum ProgressError[E] {
 }
 
 pub fn write_all_progress[W: ProgressWrite](mut w: W, bytes: [u8]) -> int ! (ProgressError[W.Error], int) {
+    write_all_recover(mut w, bytes) catch (err, tail) => fail (take err, bytes.len() - tail.len())
+    return bytes.len()
+}
+
+pub fn write_all_recover[W: ProgressWrite](mut sink: W, bytes: [u8]) -> ! (ProgressError[W.Error], view [u8]) from bytes {
     var accepted = 0
     for accepted < bytes.len() {
         let remaining = bytes[accepted..]
-        let (count, outcome) = w.write_some(remaining)
+        let (count, outcome) = sink.write_some(remaining)
         assert(count >= 0 and count <= remaining.len())
         accepted += count
         match take outcome {
-            Err(err) => fail (.Write(take err), accepted),
+            Err(err) => fail (.Write(take err), bytes[accepted..]),
             Ok(()) => {
                 if count == 0 {
-                    fail (.NoProgress, accepted)
+                    fail (.NoProgress, remaining)
                 }
             },
         }
     }
-    return accepted
 }

@@ -1,0 +1,110 @@
+import std.io.{ProgressWrite, Read, read_exact_recover, write_all_recover}
+
+struct Stream {
+    calls: int,
+    pos: int,
+    stop: int,
+    stall: bool,
+}
+
+impl ProgressWrite for Stream {
+    type Error = Text
+    fn write_some(mut self, input: [u8]) -> (int, Result[void, Text]) {
+        self.calls += 1
+        assert(not input.is_empty() and input == b"abcd"[self.pos..])
+        if self.calls == self.stop and self.stall {
+            return (0, Ok(()))
+        }
+        self.pos += 1
+        if self.calls == self.stop {
+            return (1, Err(text("retry") catch _ => trap()))
+        }
+        return (1, Ok(()))
+    }
+}
+
+impl Read for Stream {
+    type Error = Text
+    fn read(mut self, mut buf: [u8]) -> int ! Text {
+        self.calls += 1
+        assert(not buf.is_empty() and buf.len() == 4 - self.pos)
+        if self.calls == self.stop {
+            if self.stall {
+                return 0
+            }
+            fail text("retry") catch _ => trap()
+        }
+        buf[0] = b"abcd"[self.pos]
+        self.pos += 1
+        return 1
+    }
+}
+
+fn stream(stop: int, stall: bool) -> Stream {
+    return Stream { calls: 0, pos: 0, stop, stall }
+}
+
+test "empty, single and short transfers" {
+    for start in [0, 3, 4] {
+        var sink = stream(0, false)
+        sink.pos = start
+        assert(write_all_recover(mut sink, b"abcd"[start..]).is_ok())
+        assert(sink.calls == 4 - start)
+        var source = stream(0, false)
+        source.pos = start
+        var dst: Array[u8, 4] = [0; 4]
+        assert(read_exact_recover(mut source, mut dst[start..]).is_ok())
+        assert(source.calls == 4 - start and dst[start..] == b"abcd"[start..])
+    }
+}
+
+test "stall and EOF preserve the current offer" {
+    var sink = stream(2, true)
+    var input: Array[u8, 4] = [b'a', b'b', b'c', b'd']
+    let Err((.NoProgress, pending)) = write_all_recover(mut sink, input) else {
+        trap()
+    }
+    assert(sink.calls == 2 and input[1..] == pending)
+    input[0] = b'!'
+    var source = stream(2, true)
+    var dst: Array[u8, 4] = [0; 4]
+    let Err((.UnexpectedEof, rest)) = read_exact_recover(mut source, mut dst) else {
+        trap()
+    }
+    assert(source.calls == 2 and rest.len() == 3)
+    var tail = take rest
+    tail[0] = b'!'
+    assert(dst[..2] == b"a!")
+}
+
+test "advance even on failed writes and retry only the suffix" {
+    for stop in [1, 2, 3, 4] {
+        var sink = stream(stop, false)
+        var pending = b"abcd"[..]
+        var failures = 0
+        for not pending.is_empty() {
+            let Err((.Write(reason), rest)) = write_all_recover(mut sink, pending) else {
+                break
+            }
+            failures += 1
+            assert(reason.str() == "retry" and sink.calls == stop)
+            assert(rest == b"abcd"[stop..])
+            pending = rest
+        }
+        assert(failures == 1 and sink.calls == 4 and sink.pos == 4)
+    }
+}
+
+test "retry reads from the first unfilled byte" {
+    for stop in [1, 2, 3, 4] {
+        var source = stream(stop, false)
+        var dst: Array[u8, 4] = [0; 4]
+        let Err((.Read(reason), rest)) = read_exact_recover(mut source, mut dst) else {
+            trap()
+        }
+        assert(reason.str() == "retry" and source.calls == stop and rest.len() == 5 - stop)
+        var pending = take rest
+        assert(read_exact_recover(mut source, mut pending).is_ok())
+        assert(source.calls == 5 and dst[..] == b"abcd")
+    }
+}

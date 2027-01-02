@@ -18,6 +18,7 @@ pub trait Read {
 
 pub enum ReadExactError[E] { UnexpectedEof, Read(E) }
 fn read_exact[R: Read](mut reader: R, mut buf: [u8]) -> ! ReadExactError[R.Error]
+fn read_exact_recover[R: Read](mut source: R, mut dst: [u8]) -> ! (ReadExactError[R.Error], view mut [u8]) from dst
 
 pub trait Write {
     type Error: Storable
@@ -36,10 +37,15 @@ pub trait ProgressWrite {
 
 `Read` fills an initialized byte buffer and reports a count in
 `0..=buf.len()`. A short read is not an error. Zero on a nonempty offer
-means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`,
-`TcpStream` and `TcpReader` implement `Read` with `Error = IoError`. Use the same
-`reader.read(mut buf)` call on a concrete reader or a generic `R: Read`.
-Implement `Read` on other sources to use `read_exact` or
+means EOF. The suffix beyond the count stays untouched. A failed `read`
+delivers no additional usable bytes. Don't inspect the offered buffer to
+infer progress. A source that supports resumption must preserve the next
+logical byte, even if its underlying offset has changed.
+
+`File`, `Stdin`, `TcpStream` and `TcpReader` implement `Read` with
+`Error = IoError`. Use the same `reader.read(mut buf)` call on a concrete
+reader or a generic `R: Read`. Implement `Read` on other sources to use
+`read_exact`, `read_exact_recover` or
 [`buffer.Reader`](#stdbuffer).
 
 `read_exact` retries positive short reads on the unfilled suffix. It
@@ -49,6 +55,13 @@ reader error. For example, `Read(IoError.UnexpectedEof)` came from the
 source rather than a zero count. The operation allocates no temporary
 buffer and does not undo earlier reads. A prefix can already be in
 `buf` when the operation fails.
+
+`read_exact_recover` follows the same rules but pairs either error with
+an exclusive view of the unfilled suffix. Only successful reads advance
+that boundary. If the error is retryable, pass the suffix to
+`read_exact_recover` on the same live reader. Finish using the suffix
+before accessing `dst` again. Neither helper allocates, retries errors
+or rewinds.
 
 Use the same call on a file, a socket or a buffered reader:
 
@@ -128,6 +141,7 @@ need to know how much was accepted.
 pub enum ProgressError[E] { NoProgress, Write(E) }
 
 fn write_all_progress[W: ProgressWrite](mut w: W, bytes: [u8]) -> int ! (ProgressError[W.Error], int)
+fn write_all_recover[W: ProgressWrite](mut sink: W, bytes: [u8]) -> ! (ProgressError[W.Error], view [u8]) from bytes
 ```
 
 `ProgressError[E]` implements `Debug` when `E: Debug`.
@@ -142,7 +156,14 @@ No flush or rollback occurs. When retry is supported, resume with
 the unaccepted suffix and the writer's actual state. The [retry logic](../../stdlib/io.vro)
 calls `write_some` once per round without copying or allocating.
 
-If the caller only needs to know what remains, keep a byte cursor. This
+`write_all_recover` uses the same loop but returns `()` on success and
+pairs either error with a shared view of the unaccepted bytes instead of
+a count. `.NoProgress` leaves the current offer intact. `.Write(e)` can
+come with an empty suffix: handle the error even then. Retry only a known
+retryable failure on the same live writer, passing the returned suffix.
+The view keeps the input borrowed; it does not establish that retry is safe.
+
+For a longer session, you can keep a byte cursor. This
 [helper](../../tests/io.rs) advances it **before** propagating the error:
 
 ```vero

@@ -693,7 +693,9 @@ fn completions_enumerate_checked_intrinsic_modules() {
         } else if module == "io" {
             expected.extend([
                 "read_exact",
+                "read_exact_recover",
                 "write_all_progress",
+                "write_all_recover",
                 "ReadExactError",
                 "ProgressError",
             ]);
