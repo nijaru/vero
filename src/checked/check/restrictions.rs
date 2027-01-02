@@ -510,7 +510,9 @@ impl Ceiling<'_> {
             let Some(v) = inst.result else { continue };
             let span = b.source.span(inst.origin);
             match inst.kind {
-                I::Unary(UnaryOp::Negate, a) if portable && !floating(b.operand_ty(a)) => {
+                I::Unary(UnaryOp::Negate, a)
+                    if portable && !b.operand_ty(a).is_real_in(self.program, self.env) =>
+                {
                     return Err(outside(span, "integer negation may trap"));
                 }
                 I::Binary(op, a, _)
@@ -781,7 +783,10 @@ impl Ceiling<'_> {
                 self.projection(projection, span)
             }
             C::Unary(op, value) => {
-                if self.limit == Limit::Portable && *op == UnaryOp::Negate && !floating(&value.ty) {
+                if self.limit == Limit::Portable
+                    && *op == UnaryOp::Negate
+                    && !value.ty.is_real_in(self.program, self.env)
+                {
                     return Err(outside(span, "integer negation may trap"));
                 }
                 self.expr(value)
@@ -950,16 +955,7 @@ impl Ceiling<'_> {
         use BinaryOp::*;
         match op {
             Eq | Ne | Lt | Le | Gt | Ge | BitAnd | BitOr | BitXor | And | Or => Ok(()),
-            Add | Sub | Mul | Div if floating(operand) => Ok(()),
-            Add | Mul
-                if operand.implements_trait(
-                    self.program,
-                    self.env,
-                    &io::trait_ref(self.program.builtins.real_trait),
-                ) =>
-            {
-                Ok(())
-            }
+            Add | Sub | Mul | Div if operand.is_real_in(self.program, self.env) => Ok(()),
             _ => Err(outside(span, "checked integer arithmetic may trap")),
         }
     }

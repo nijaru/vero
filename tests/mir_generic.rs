@@ -448,13 +448,13 @@ fn portable_instance_has_two_execution_domains_and_one_body() {
     let (program, _) = stage1::check(
         r#"import std.gpu
 import std.compute.{DeviceMutSpan}
-portable fn adjust(x: f32) -> f32 { return x * x }
+portable fn adjust[T: Real](x: T) -> T { return -(x - x * x) / x }
 portable fn only_device(x: f32) -> f32 { return adjust(x) }
 kernel[gpu] fn apply(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
     for mut x in grid.partition(mut xs) { x = only_device(x) }
 }
 fn main() -> ! gpu.Error {
-    assert(adjust(3.0) == 9.0)
+    assert(adjust(3.0f32) == 2.0f32)
     let d = gpu.open()?
     var data = d.upload.[f32]([3.0])?
     var xs = mut data.span()

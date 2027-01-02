@@ -481,8 +481,8 @@ impl Body<'_, '_> {
                     _ => &ty,
                 };
                 let unary = match *op {
-                    "-" if is_number(operand)
-                        && operand.integer_bounds().is_none_or(|(lo, _)| lo < 0) =>
+                    "-" if operand.integer_bounds().is_some_and(|(lo, _)| lo < 0)
+                        || ty.is_real_in(self.program(), &self.env.generics) =>
                     {
                         UnaryOp::Negate
                     }
@@ -942,14 +942,10 @@ impl Body<'_, '_> {
             ));
         }
         // A sealed Real witness specializes directly to scalar or lane arithmetic.
-        if matches!(op, Add | Mul)
+        if Operator::Binary(op).all_lanes()
             && left.ty.has_generic()
             && left.ty == right.ty
-            && left.ty.implements_trait(
-                self.program(),
-                &self.env.generics,
-                &io::trait_ref(self.program().builtins.real_trait),
-            )
+            && left.ty.is_real_in(self.program(), &self.env.generics)
         {
             return Ok(self.node(
                 span,

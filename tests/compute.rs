@@ -103,6 +103,56 @@ fn physics_table_qualifies_unchanged() {
 }
 
 #[test]
+fn portable_real_arithmetic_specializes_for_host_and_gpu() {
+    let program = r#"import std.gpu
+import std.simd.{Simd, SimdLane}
+portable fn lerp[T: Real](a: T, b: T, t: T) -> T { return a + (b - a) * t }
+portable fn ratio[T: Real](a: T, b: T) -> T { return -(a - b) / b }
+portable fn lanes[T: Real + SimdLane](a: Simd[T, 4], b: Simd[T, 4]) -> Simd[T, 4] {
+    return -(a - b) / b
+}
+kernel[gpu] fn direct[T: Real](grid: gpu.Grid[1, 1], a: T, b: T) {
+    let _ = -(a - b) / b
+}
+kernel[gpu] fn vector[T: Real + SimdLane](grid: gpu.Grid[1, 1], a: Simd[T, 4], b: Simd[T, 4]) {
+    let _ = -(a - b) / b
+}
+kernel[gpu] fn small(grid: gpu.Grid[1, 1], x: f32) {
+    let _ = ratio(lerp(x, 6.0f32, 0.25f32), x)
+}
+kernel[gpu, f64] fn wide(grid: gpu.Grid[1, 1], x: f64) {
+    let _ = ratio(lerp(x, 6.0f64, 0.25f64), x)
+}
+fn main() {
+    assert(lerp(2.0f32, 6.0f32, 0.25f32) == 3.0f32)
+    assert(lerp(2.0f64, 6.0f64, 0.25f64) == 3.0f64)
+    assert(ratio(6.0f32, 2.0f32) == -2.0f32)
+    assert(ratio(6.0f64, 2.0f64) == -2.0f64)
+    let a = Simd.[f32, 4].splat(6.0)
+    let b = Simd.[f32, 4].splat(2.0)
+    assert((ratio(a, b) == -2.0f32).all())
+    assert((lanes(a, b) == -2.0f32).all())
+}
+"#;
+    success(source(&["run", "main.vro"], program));
+}
+
+#[test]
+fn portable_rejects_unproven_integer_subtraction_and_division() {
+    for ty in ["int", "u32", "i32"] {
+        for op in ["-", "/"] {
+            let program =
+                format!("portable fn bad(a: {ty}, b: {ty}) -> {ty} {{ return a {op} b }}");
+            let error = rejection(
+                source(&["check", "main.vro", "--message-format", "json"], &program),
+                "trap",
+            );
+            assert_eq!(error["primary"]["byte_start"], program.find("a ").unwrap());
+        }
+    }
+}
+
+#[test]
 fn signature_capabilities_are_instantiated_at_each_call() {
     let check = ["check", "main.vro", "--message-format", "json"];
     let shared = r#"import std.gpu

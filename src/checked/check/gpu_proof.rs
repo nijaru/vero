@@ -1093,14 +1093,9 @@ impl Proof<'_> {
         // A generic SimdLane can specialize to an integer, including at
         // width one. No scalar interval proof is available for that case.
         let unproved = match ty {
-            Type::Simd(lane, _) => !matches!(**lane, Type::F32 | Type::F64),
-            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => {
+            Type::Simd(..) | Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => {
                 let env = &self.program.functions[self.stack.last().unwrap().0].generics;
-                !ty.implements_trait(
-                    self.program,
-                    env,
-                    &io::trait_ref(self.program.builtins.real_trait),
-                )
+                !ty.is_real_in(self.program, env)
             }
             _ => false,
         };

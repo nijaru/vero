@@ -1633,6 +1633,17 @@ impl Type {
         }
     }
 
+    pub(crate) fn is_real_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.implements_trait(
+            program,
+            env,
+            &TraitRef {
+                trait_id: program.builtins.real_trait,
+                args: vec![],
+            },
+        )
+    }
+
     /// The caller supplies the normalized type in its own generic environment.
     pub(crate) fn is_simd_lane_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
         self.is_simd_lane()
@@ -2011,7 +2022,9 @@ fn implements_trait_depth(
         return target.args.is_empty()
             && match &ty {
                 Type::F32 | Type::F64 => true,
-                Type::Simd(lane, _) => matches!(**lane, Type::F32 | Type::F64),
+                Type::Simd(lane, _) => {
+                    implements_trait_depth(program, env, lane, &target, depth + 1)
+                }
                 _ => false,
             };
     }
