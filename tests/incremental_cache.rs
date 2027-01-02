@@ -976,6 +976,57 @@ pub fn flush() { invoke(wait) }
 }
 
 #[test]
+fn changing_which_callback_runs_invalidates_drop() {
+    for dep in [
+        "pub fn run(a: () -> void, b: () -> void) { a() }\n",
+        "fn invoke(a: () -> void, b: () -> void) { a() }\npub fn run(a: () -> void, b: () -> void) { invoke(a, b) }\n",
+    ] {
+        dependency_edit(
+            r#"import lib.run
+import std.fs.File
+struct Token { xs: List[File] }
+impl Drop for Token { fn drop(mut self) { run(|| {}, || { self.xs.clear() }) } }
+fn main() {}
+"#,
+            dep,
+            &dep.replace("a()", "b()"),
+            Some("[V1010]: Drop.drop must be non-suspending"),
+        );
+    }
+}
+
+#[test]
+fn unconditional_blocking_invalidates_a_conditional_callback_contract() {
+    // The callback requirements and aggregate flags stay the same, but even
+    // a safe callback can no longer discharge the whole effect.
+    dependency_edit(
+        "import lib.run\nstruct Token {}\nimpl Drop for Token { fn drop(mut self) { run(|| {}) } }\nfn main() {}\n",
+        "pub fn run(f: () -> void) { f() }\n",
+        "pub fn run(f: () -> void) { f(); let _ = print(42) }\n",
+        Some("[V1010]: Drop.drop must be non-suspending; this operation may block"),
+    );
+}
+
+#[test]
+fn changing_which_generic_collection_is_cleared_invalidates_drop() {
+    // Both versions may suspend in general; only the second destroys File here.
+    let dep = r#"fn reset[A, B](mut left: List[A], mut right: List[B]) { left.clear() }
+pub fn outer[A, B](mut a: List[A], mut b: List[B]) { reset(mut a, mut b) }
+"#;
+    dependency_edit(
+        r#"import lib.outer
+import std.fs.File
+struct Token { ints: List[int], files: List[File] }
+impl Drop for Token { fn drop(mut self) { outer(mut self.ints, mut self.files) } }
+fn main() {}
+"#,
+        dep,
+        &dep.replace("left.clear()", "right.clear()"),
+        Some("[V1010]: Drop.drop must be non-suspending"),
+    );
+}
+
+#[test]
 fn private_generic_effects_invalidate_drop_through_public_wrapper() {
     let dep = r#"import std.time.{Duration, sleep}
 struct Sink {}

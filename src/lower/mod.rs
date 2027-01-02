@@ -176,6 +176,7 @@ fn specialize_with_layouts(
             consts: Vec::new(),
             const_functions: Default::default(),
             action_bounds: Default::default(),
+            conditional_effects: Default::default(),
             portable_functions: Default::default(),
             unsafe_blocks: Default::default(),
             pending_const_bodies: Default::default(),

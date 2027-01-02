@@ -472,6 +472,163 @@ fn main() {}
 }
 
 #[test]
+fn drop_specializes_callback_traversal_and_impl_cleanup() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let clear = r#"trait Clear { fn clear_it(mut self) }
+struct Boxed[T] { stuff: List[T] }
+impl[T] Clear for Boxed[T] { fn clear_it(mut self) { self.stuff.clear() } }
+fn forward[T: Clear](mut x: T) { x.clear_it() }"#;
+    for (helpers, field, call) in [
+        (
+            "fn run(f: () -> void) { f() }\nfn outer[T](mut xs: List[T]) { run(|| { xs.clear() }) }",
+            "List[T]",
+            "outer(mut self.xs)",
+        ),
+        (
+            "fn consume[T](take xs: List[T]) { for x in take xs { break } }",
+            "List[List[T]]",
+            "consume(self.xs.pop().or_trap())",
+        ),
+        (clear, "Boxed[T]", "self.xs.clear_it()"),
+        (clear, "Boxed[T]", "forward(mut self.xs)"),
+    ] {
+        for element in ["int", "File"] {
+            let field = field.replace('T', element);
+            fs::write(
+                root.join("main.vro"),
+                format!(
+                    r#"import std.fs.File
+{helpers}
+struct Token {{ xs: {field} }}
+impl Drop for Token {{ fn drop(mut self) {{ {call} }} }}
+fn main() {{}}
+"#
+                ),
+            )
+            .unwrap();
+            let out = vero(root, &["check", "main.vro", "--no-cache"]);
+            if element == "int" {
+                success(out);
+            } else {
+                failure(
+                    out,
+                    "[V1010]: Drop.drop must be non-suspending; this operation may block",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn drop_specializes_collection_cleanup_at_the_call_site() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let helpers = r#"import std.fs.File
+import std.collections.{Deque, Hasher, Pool, Table}
+import std.ops.Hash
+struct Row { file: File }
+impl Equal for Row { fn eq(self, other: Self) -> bool { return true } }
+impl Hash for Row {
+    fn hash[H: Hasher](self, mut hasher: H) { hasher.write(b"row") }
+}
+fn reset[T](mut xs: List[T]) { xs = List.[T].new() }
+fn outer[T](mut xs: List[Option[T]]) { reset(mut xs) }
+fn cycle[T](mut xs: List[T], again: bool) {
+    if again { cycle(mut xs, false) } else { reset(mut xs) }
+}
+"#;
+    for (ty, operation) in [
+        ("List[File]", "reset(mut self.xs)"),
+        ("List[File]", "cycle(mut self.xs, true)"),
+        ("List[Option[File]]", "outer(mut self.xs)"),
+        ("List[File]", "self.xs.clear()"),
+        ("List[File]", "self.xs.truncate(0)"),
+        ("List[File]", "self.xs.retain(|_| false)"),
+        (
+            "List[int]",
+            "self.xs.retain(|_| { let _ = print(1); return true })",
+        ),
+        ("List[int]", "self.xs.retain(self.unknown)"),
+        ("List[File]", "drop(self.xs.pop())"),
+        ("Deque[File]", "self.xs.clear()"),
+        ("Table[Row]", "self.xs.clear()"),
+        ("Pool[File]", "self.xs.clear()"),
+        ("Map[int, File]", "self.xs.clear()"),
+        ("Map[int, File]", "self.xs.retain(|_, _| false)"),
+        (
+            "Map[int, File]",
+            "let _ = self.xs.insert(1, self.files.pop().or_trap())",
+        ),
+        (
+            "Map[int, File]",
+            "with mut v = self.xs.entry_or_insert(1, self.files.pop().or_trap()) {} catch _ => trap()",
+        ),
+        (
+            "Map[Row, int]",
+            "with mut v = self.xs.entry_or_insert_with(self.rows.pop().or_trap(), || 1) {} catch _ => trap()",
+        ),
+        ("Map[Row, int]", "let _ = self.xs.remove(self.key)"),
+        ("Set[Row]", "self.xs.clear()"),
+        (
+            "Set[Row]",
+            "let _ = self.xs.insert(self.rows.pop().or_trap())",
+        ),
+    ] {
+        source(
+            root,
+            &format!(
+                r#"{helpers}
+struct Token {{ xs: {ty}, key: Row, files: List[File], rows: List[Row], unknown: fn(int) -> bool }}
+impl Drop for Token {{ fn drop(mut self) {{ {operation} }} }}
+fn main() {{}}
+"#
+            ),
+        );
+        let out = vero(root, &["check", "main.vro"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("[V1010]: Drop.drop must be non-suspending"),
+            "{ty}: {operation}: {err}"
+        );
+    }
+
+    source(
+        root,
+        &format!(
+            r#"{helpers}
+fn reset_copy[T: Copy](mut xs: List[T]) {{ xs = List.[T].new() }}
+struct Safe[T: Copy] {{ xs: List[T] }}
+impl[T: Copy] Drop for Safe[T] {{
+    fn drop(mut self) {{ reset_copy(mut self.xs); self.xs.clear(); self.xs.truncate(0) }}
+}}
+struct Token {{ ints: List[int], nested: List[Option[Text]], map: Map[int, int], files: Map[int, File] }}
+impl Drop for Token {{
+    fn drop(mut self) {{
+        cycle(mut self.ints, true)
+        self.ints.clear()
+        self.ints.truncate(0)
+        self.ints.retain(|_| false)
+        var strings = List.[Str].new()
+        reset_copy(mut strings)
+        strings.clear()
+        strings.truncate(0)
+        outer(mut self.nested)
+        let _ = self.map.insert(1, 2)
+        let _ = self.map == self.map
+        self.map.retain(|_, _| false)
+        self.map.clear()
+        let _ = self.files.contains(1)
+    }}
+}}
+fn main() {{}}
+"#
+        ),
+    );
+    success(vero(root, &["check", "main.vro"]));
+}
+
+#[test]
 fn time_and_atomics_run_natively() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

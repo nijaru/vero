@@ -421,6 +421,27 @@ impl Facts<'_> {
         let constant = p.const_functions.contains(&id);
         let action = p.action_obligations.contains(&id);
         let body = self.needs_body(id, f).then(|| self.body(id));
+        // Aggregate flags cannot distinguish which callback or type argument
+        // makes a direct call suspend. Ignore discovery order and local IDs.
+        let conditional = p.conditional_effects.get(&id).map(|effects| {
+            let mut requirements: Vec<_> = effects
+                .requirements
+                .iter()
+                .map(|&(param, effect)| {
+                    let key = match effect {
+                        EffectRequirement::Callback => "callback".into(),
+                        EffectRequirement::Drop => "drop".into(),
+                        EffectRequirement::Method(id, index) => {
+                            let tr = &p.traits[id.0];
+                            digest(&(self.declaration(tr.span, &tr.name), &tr.methods[index].name))
+                        }
+                    };
+                    (param, key)
+                })
+                .collect();
+            requirements.sort();
+            (effects.parks, effects.blocks, requirements)
+        });
         digest(&(
             (
                 if f.closure.is_some() {
@@ -429,9 +450,7 @@ impl Facts<'_> {
                     inspect::function_name(p, id)
                 },
                 f.is_pub,
-                f.may_suspend,
-                f.may_park,
-                f.may_block,
+                (f.may_suspend, f.may_park, f.may_block, conditional),
                 p.must_use_functions.contains(&id),
                 format!("{:?}", f.boundary),
                 params,

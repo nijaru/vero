@@ -1,7 +1,9 @@
 use crate::mir::{self, InstKind as I, MirBuiltinOp as Builtin, MirCallTarget as Target};
 type Body = mir::Body<Type, mir::Generic>;
 use super::*;
-use crate::checked::types::{enum_payload_types, find_matching_impl};
+use crate::checked::types::{
+    MAX_STORAGE_DEPTH, enum_payload_types, find_matching_impl, substitution_fits,
+};
 
 impl Checker<'_> {
     pub(super) fn register_time(&mut self) {
@@ -168,11 +170,12 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
     let mut block_pending = Vec::new();
     let mut park_causes = vec![None; roots];
     let mut block_causes = vec![None; roots];
-    // Keep direct dispatch on a type parameter separate from unconditional
-    // effects. A concrete caller supplies its witness; an indirect caller
-    // and the generic interface must still account for any implementation.
+    // Direct calls can discharge conditional effects using known types and callbacks.
+    // Indirect calls and the exported interface must cover all instantiations.
     let mut scans = Vec::new();
-    let mut dispatch = Vec::new();
+    let mut direct_callers: Vec<_> = (0..roots).map(|_| Vec::new()).collect();
+    let mut new_calls = Vec::new();
+    let mut pending = Vec::new();
     let empty = GenericParams::default();
     let functions = program.functions.iter().enumerate().map(|(i, f)| {
         let foreign = (f.boundary.abi() == CallableAbi::C).then_some(f.span);
@@ -192,55 +195,69 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
         let mut scan = Calls {
             program,
             env,
+            resolved: BTreeSet::new(),
             edges: vec![],
             direct: vec![],
-            dispatch: vec![],
+            requirements: vec![],
             parks,
             blocks,
         };
         if let Some(b) = body {
             scan.scan(&b.0);
         }
-        dispatch.push(std::mem::take(&mut scan.dispatch));
+        new_calls.extend(scan.direct.drain(..).map(|call| (scans.len(), call)));
         scans.push(scan);
     }
-    // Forward witness requirements through generic wrappers to a fixed point.
-    // Each caller has finitely many parameter / trait slot pairs, even in cycles.
+    // Decompose destruction at each call site: dropping List[T] requires
+    // dropping T, not a Drop witness for List. Only parameter requirements
+    // survive, so recursive wrappers reach a finite fixed point.
+    // Resolving a callback or witness can itself discover a specialized
+    // call. Pair each new edge with existing requirements and vice versa.
     loop {
-        let mut changed = false;
-        for (i, scan) in scans.iter().enumerate() {
-            for (callee, site, types) in &scan.direct {
-                for (param, tr, method, _) in dispatch[callee.0].clone() {
-                    if let Some(Type::Param(p)) = types.get(param)
-                        && !dispatch[i]
-                            .iter()
-                            .any(|&(q, t, m, _)| (q, t, m) == (*p, tr, method))
-                    {
-                        dispatch[i].push((*p, tr, method, *site));
-                        changed = true;
-                    }
-                }
-            }
+        for (caller, call) in new_calls.drain(..) {
+            let callee = call.callee.0;
+            let edge = direct_callers[callee].len();
+            callers[callee].push((caller, call.site));
+            direct_callers[callee].push((caller, call));
+            pending.extend((0..scans[callee].requirements.len()).map(|slot| (callee, edge, slot)));
         }
-        if !changed {
+        let Some((callee, edge, slot)) = pending.pop() else {
             break;
-        }
-    }
-    for (i, mut scan) in scans.into_iter().enumerate() {
-        for (callee, site, types) in std::mem::take(&mut scan.direct) {
-            callers[callee.0].push((i, site));
-            for &(param, tr, method, _) in &dispatch[callee.0] {
-                if let Some(ty) = types.get(param) {
-                    if !matches!(ty, Type::Param(_)) {
-                        scan.trait_call(tr, method, ty, &[], site);
-                    }
+        };
+        let (caller, ref call) = direct_callers[callee][edge];
+        let (param, requirement, _) = scans[callee].requirements[slot];
+        let site = call.site;
+        let scan = &mut scans[caller];
+        let start = scan.requirements.len();
+        match (requirement, call.types.get(param)) {
+            (Requirement::Callback, _) => {
+                if let Some((body, args)) = call.args
+                    && let Some(arg) = args.iter().find(|a| a.parameter == param)
+                {
+                    scan.callable(body, arg.value, None, site);
                 } else {
                     scan.unknown_dispatch(site);
                 }
             }
+            (_, None) => scan.unknown_dispatch(site),
+            (Requirement::Drop, Some(ty)) => scan.drop_type(ty, site),
+            (_, Some(Type::Param(p))) => scan.require(*p, requirement, site),
+            (Requirement::Method(tr, method), Some(ty)) => {
+                scan.trait_call(tr, method, ty, &[], site);
+            }
         }
+        new_calls.extend(scan.direct.drain(..).map(|call| (caller, call)));
+        for slot in start..scan.requirements.len() {
+            pending.extend((0..direct_callers[caller].len()).map(|edge| (caller, edge, slot)));
+        }
+    }
+    let conditional: Vec<_> = scans
+        .iter_mut()
+        .map(|s| std::mem::take(&mut s.requirements))
+        .collect();
+    for (i, mut scan) in scans.into_iter().enumerate() {
         for (callee, site) in std::mem::take(&mut scan.edges) {
-            if !dispatch[callee.0].is_empty() {
+            if !conditional[callee.0].is_empty() {
                 scan.unknown_dispatch(site);
             }
             callers[callee.0].push((i, site));
@@ -270,10 +287,22 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
             }
         }
     }
-    for (i, requirements) in dispatch.iter().enumerate() {
-        if let Some((_, _, _, site)) = requirements.first() {
-            park_causes[i].get_or_insert(*site);
-            block_causes[i].get_or_insert(*site);
+    for (i, requirements) in conditional
+        .into_iter()
+        .take(program.functions.len())
+        .enumerate()
+    {
+        if let Some(&(_, _, site)) = requirements.first() {
+            program.conditional_effects.insert(
+                FnId(i),
+                ConditionalEffects {
+                    parks: park_causes[i].is_some(),
+                    blocks: block_causes[i].is_some(),
+                    requirements: requirements.into_iter().map(|(p, r, _)| (p, r)).collect(),
+                },
+            );
+            park_causes[i].get_or_insert(site);
+            block_causes[i].get_or_insert(site);
         }
     }
     for ((function, park), block) in program
@@ -307,91 +336,134 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<()> {
     Ok(())
 }
 
+use EffectRequirement as Requirement;
+
+struct DirectCall<'a> {
+    callee: FnId,
+    site: Span,
+    types: Vec<Type>,
+    args: Option<(&'a Body, &'a [mir::CallArg])>,
+}
+
 struct Calls<'a> {
     program: &'a CheckedProgram,
     env: &'a GenericParams,
     edges: Vec<(FnId, Span)>,
-    direct: Vec<(FnId, Span, Vec<Type>)>,
-    dispatch: Vec<(usize, TraitId, usize, Span)>,
+    direct: Vec<DirectCall<'a>>,
+    resolved: BTreeSet<(FnId, Vec<Type>)>,
+    requirements: Vec<(usize, Requirement, Span)>,
     parks: Option<Span>,
     blocks: Option<Span>,
 }
 
 impl<'a> Calls<'a> {
+    fn require(&mut self, param: usize, effect: Requirement, site: Span) {
+        if !self
+            .requirements
+            .iter()
+            .any(|&(p, e, _)| p == param && e == effect)
+        {
+            self.requirements.push((param, effect, site));
+        }
+    }
+
     fn unknown_dispatch(&mut self, site: Span) {
         self.parks.get_or_insert(site);
         self.blocks.get_or_insert(site);
     }
 
-    fn drop_type(&mut self, ty: &Type, site: Span, seen: &mut BTreeSet<Type>) {
-        let ty = ty.normalize(self.program, self.env);
-        if !seen.insert(ty.clone()) {
-            return;
-        }
-        if !ty.has_generic()
-            && !matches!(ty, Type::Opaque(..))
-            && let Some((imp, _)) = find_matching_impl(
-                self.program,
-                self.env,
-                self.program.builtins.drop_trait,
-                &ty,
-                &[],
-            )
-            && let Some((_, target)) = self.program.impls[imp.0].methods.first()
-        {
-            self.edges.push((*target, site));
-        }
-        match &ty {
-            Type::File => {
-                self.blocks.get_or_insert(site);
+    fn drop_type(&mut self, ty: &Type, site: Span) {
+        let mut pending = vec![(ty.clone(), 0)];
+        let mut seen = BTreeSet::new();
+        while let Some((ty, depth)) = pending.pop() {
+            // Recursive fields can grow their arguments without repeating a type.
+            if depth > MAX_STORAGE_DEPTH || !substitution_fits([&ty], &[]) {
+                self.unknown_dispatch(site);
+                return;
             }
-            Type::Struct(id, args) => {
-                if self
-                    .program
-                    .gpu
-                    .types
-                    .get(id)
-                    .is_some_and(|(gt, _)| gt.owns_resource())
-                {
+            let ty = ty.normalize(self.program, self.env);
+            if !seen.insert(ty.clone()) {
+                continue;
+            }
+            let mut visit = |field| pending.push((field, depth + 1));
+            if !ty.has_generic()
+                && !matches!(ty, Type::Opaque(..))
+                && let Some((imp, _)) = find_matching_impl(
+                    self.program,
+                    self.env,
+                    self.program.builtins.drop_trait,
+                    &ty,
+                    &[],
+                )
+                && let Some((_, target)) = self.program.impls[imp.0].methods.first()
+            {
+                self.edges.push((*target, site));
+            }
+            match &ty {
+                Type::Param(_) | Type::AssocProj { .. }
+                    if ty.is_copy_in(self.program, self.env) => {}
+                Type::Param(p) => self.require(*p, Requirement::Drop, site),
+                Type::AssocProj { .. } | Type::Dyn(_) => self.unknown_dispatch(site),
+                Type::Callable(sig) if sig.owned => self.unknown_dispatch(site),
+                Type::Closure(shape) => {
+                    for (mode, field) in &shape.fields {
+                        if *mode == Acquisition::Move {
+                            visit(field.clone());
+                        }
+                    }
+                }
+                Type::Opaque(id, args) => {
+                    if let Some(hidden) = &self.program.opaques[id.0].hidden {
+                        visit(hidden.substitute(args));
+                    } else {
+                        self.unknown_dispatch(site);
+                    }
+                }
+                Type::File => {
                     self.blocks.get_or_insert(site);
                 }
-                for field in &self.program.structs[id.0].fields {
-                    self.drop_type(&field.ty.substitute(args), site, seen);
+                Type::Struct(..) | Type::Enum(..) => {
+                    if self
+                        .program
+                        .gpu
+                        .kind(&ty)
+                        .is_some_and(gpu::GpuType::owns_resource)
+                    {
+                        self.blocks.get_or_insert(site);
+                    }
+                    ty.nominal_components(self.program)
+                        .into_iter()
+                        .for_each(visit);
                 }
-            }
-            Type::Enum(id, args) => {
-                for payload in enum_payload_types(&self.program.enums[id.0], args) {
-                    self.drop_type(&payload, site, seen);
+                Type::Tuple(elems) => elems.iter().cloned().for_each(visit),
+                Type::Array { len, .. } if len.as_const_integer() == Some(0) => {}
+                Type::Array { elem, .. }
+                | Type::ArenaVal(elem)
+                | Type::List(elem)
+                | Type::Deque(elem)
+                | Type::Table(TableKind::Owned, elem)
+                | Type::Pool(PoolKind::Pool, elem)
+                | Type::Box(elem)
+                | Type::Option(elem)
+                | Type::Sync(
+                    SyncKind::Arc
+                    | SyncKind::Mutex
+                    | SyncKind::Channel
+                    | SyncKind::Sender
+                    | SyncKind::Receiver
+                    | SyncKind::Shared,
+                    elem,
+                ) => visit((**elem).clone()),
+                Type::Map { key, value }
+                | Type::Result {
+                    ok: key,
+                    err: value,
+                } => {
+                    visit((**key).clone());
+                    visit((**value).clone());
                 }
+                _ => {}
             }
-            Type::Tuple(elems) => {
-                for elem in elems {
-                    self.drop_type(elem, site, seen);
-                }
-            }
-            Type::Array { elem, .. }
-            | Type::List(elem)
-            | Type::Deque(elem)
-            | Type::Box(elem)
-            | Type::Option(elem)
-            | Type::Sync(
-                SyncKind::Arc
-                | SyncKind::Mutex
-                | SyncKind::Channel
-                | SyncKind::Sender
-                | SyncKind::Receiver
-                | SyncKind::Shared,
-                elem,
-            ) => self.drop_type(elem, site, seen),
-            Type::Map { key, value }
-            | Type::Result {
-                ok: key,
-                err: value,
-            } => {
-                self.drop_type(key, site, seen);
-                self.drop_type(value, site, seen);
-            }
-            _ => {}
         }
     }
 
@@ -409,40 +481,30 @@ impl<'a> Calls<'a> {
         self.trait_call(b.equal_trait, 0, key, &[], site);
     }
 
-    fn function(&mut self, id: FnId, type_args: &[Type], site: Span) {
-        let f = &self.program.functions[id.0];
-        if f.is_builtin {
-            // Resolve key effects at the concrete call rather than inheriting
-            // the generic hash-table wrapper's conservative effect.
-            let body = &self.program.mir.functions[&id].0;
-            if let [call] = body.semantics.calls.as_slice()
-                && let Target::Builtin(Builtin::Checked(op)) = &call.target
-            {
-                let owner = || body.operand_ty(call.args[0].value);
-                match op {
-                    BuiltinOp::HashTableEqual(_) => {
-                        let owner = owner()
-                            .substitute(type_args)
-                            .normalize(self.program, self.env);
-                        self.table_equality(&owner, site);
-                        return;
-                    }
-                    BuiltinOp::Map(..) | BuiltinOp::Set(..) => {
-                        let key = owner()
-                            .hash_table_key()
-                            .substitute(type_args)
-                            .normalize(self.program, self.env);
-                        self.map_dispatch(&key, site);
-                        return;
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if type_args.is_empty() {
-            self.edges.push((id, site));
-        } else {
-            self.direct.push((id, site, type_args.to_vec()));
+    fn function(
+        &mut self,
+        id: FnId,
+        type_args: &[Type],
+        site: Span,
+        body: &'a Body,
+        args: &'a [mir::CallArg],
+    ) {
+        self.direct.push(DirectCall {
+            callee: id,
+            site,
+            types: type_args.to_vec(),
+            args: Some((body, args)),
+        });
+    }
+
+    fn resolved_call(&mut self, callee: FnId, types: Vec<Type>, site: Span) {
+        if self.resolved.insert((callee, types.clone())) {
+            self.direct.push(DirectCall {
+                callee,
+                types,
+                site,
+                args: None,
+            });
         }
     }
 
@@ -463,9 +525,14 @@ impl<'a> Calls<'a> {
         }
         if let Type::Param(param) = recv
             && args.is_empty()
-            && id == self.program.builtins.write_trait
+            && [
+                self.program.builtins.write_trait,
+                self.program.builtins.hash_trait,
+                self.program.builtins.equal_trait,
+            ]
+            .contains(&id)
         {
-            self.dispatch.push((*param, id, method, site));
+            self.require(*param, Requirement::Method(id, method), site);
             return;
         }
         if recv.has_generic()
@@ -475,13 +542,24 @@ impl<'a> Calls<'a> {
             if id != self.program.builtins.drop_trait {
                 self.unknown_dispatch(site);
             }
-        } else if let Some((imp, _)) = find_matching_impl(self.program, self.env, id, recv, args) {
+        } else if let Some((imp, subst)) =
+            find_matching_impl(self.program, self.env, id, recv, args)
+        {
             let method = self.program.impls[imp.0]
                 .methods
                 .iter()
-                .find_map(|(n, f)| (*n == definition.name).then_some(*f))
-                .or(definition.default_body);
-            let target = method.expect("checked trait implementation");
+                .find_map(|(n, f)| (*n == definition.name).then_some(*f));
+            let (target, subst) = match method {
+                Some(target) => (target, subst),
+                None => (
+                    definition
+                        .default_body
+                        .expect("checked trait implementation"),
+                    std::iter::once(recv.clone())
+                        .chain(args.iter().cloned())
+                        .collect(),
+                ),
+            };
             // Printing and abstract Display calls account for their sink
             // separately. The scalar intrinsic has no other effect.
             if self.program.functions[target.0].is_builtin
@@ -490,14 +568,15 @@ impl<'a> Calls<'a> {
                     .semantics
                     .calls
                     .as_slice()
-                && matches!(
-                    call.target,
-                    Target::Builtin(Builtin::Checked(BuiltinOp::DisplayScalar(_)))
-                )
+                && let Target::Builtin(Builtin::Checked(op)) = &call.target
             {
-                return;
+                match op {
+                    BuiltinOp::DisplayScalar(_) => return,
+                    BuiltinOp::HashTableEqual(_) => return self.table_equality(recv, site),
+                    _ => {}
+                }
             }
-            self.edges.push((target, site));
+            self.resolved_call(target, subst, site);
         } else {
             let b = self.program.builtins;
             if id == b.partial_order_trait {
@@ -538,17 +617,30 @@ impl<'a> Calls<'a> {
     fn sink(&mut self, sink: &Type, site: Span) {
         let tr = self.program.builtins.text_sink_trait;
         if let Type::Param(p) = sink {
-            self.dispatch.push((*p, tr, 0, site));
+            self.require(*p, Requirement::Method(tr, 0), site);
         } else {
             self.trait_call(tr, 0, sink, &[], site);
         }
     }
 
     fn callable(&mut self, b: &Body, callee: mir::ValueId, direct: Option<FnId>, site: Span) {
-        if let Some(id) = direct {
+        if let Some(id) = direct
+            && self.program.functions[id.0].generics.params.is_empty()
+        {
             self.edges.push((id, site));
+        } else if let Some(place) = b.operand_place(callee)
+            && place.projections.is_empty()
+            && let mir::LocalKind::Param {
+                index,
+                intent: ParamIntent::Read,
+            } = b.locals[place.root].kind
+            && matches!(b.operand_ty(callee), Type::Callable(_))
+        {
+            self.require(index, Requirement::Callback, site);
         } else if let Some(ids) = targets(b, callee) {
-            self.edges.extend(ids.into_iter().map(|id| (id, site)));
+            for (id, types) in ids {
+                self.resolved_call(id, types, site);
+            }
         } else {
             self.unknown_dispatch(site);
         }
@@ -563,6 +655,8 @@ impl<'a> Calls<'a> {
                     open.accessor,
                     &open.type_args,
                     b.semantics.provenance.opens[&id],
+                    b,
+                    &[],
                 );
             }
             for inst in &block.instructions {
@@ -578,21 +672,18 @@ impl<'a> Calls<'a> {
                         continue;
                     }
                     I::Effect(Effect::DropLocal { local }) => {
-                        let ty = b.locals[local].ty.clone();
-                        self.drop_type(&ty, site, &mut BTreeSet::new());
+                        self.drop_type(&b.locals[local].ty, site);
                         continue;
                     }
                     I::Effect(Effect::DropValue { value }) => {
-                        let ty = b.operand_ty(value).clone();
-                        self.drop_type(&ty, site, &mut BTreeSet::new());
+                        self.drop_type(b.operand_ty(value), site);
                         continue;
                     }
                     I::Store(store_id) => {
                         if let mir::StoreTarget::Place(place) = b.semantics.stores[store_id].target
                             && b.locals[b.places[place].root].mutable
                         {
-                            let ty = b.places[place].ty.clone();
-                            self.drop_type(&ty, site, &mut BTreeSet::new());
+                            self.drop_type(&b.places[place].ty, site);
                         }
                         continue;
                     }
@@ -606,7 +697,9 @@ impl<'a> Calls<'a> {
                 let call = &b.semantics.calls[id];
                 let args = &*call.args;
                 match &call.target {
-                    Target::Function { id, type_args } => self.function(*id, type_args, site),
+                    Target::Function { id, type_args } => {
+                        self.function(*id, type_args, site, b, args)
+                    }
                     Target::TraitMethod {
                         trait_id,
                         method_index,
@@ -633,7 +726,7 @@ impl<'a> Calls<'a> {
                                 })
                         {
                             subst.extend_from_slice(fn_args);
-                            self.function(*id, &subst, site);
+                            self.function(*id, &subst, site, b, args);
                         } else if let Type::Param(param) = receiver_ty
                             && trait_args.is_empty()
                             && *trait_id != self.program.builtins.drop_trait
@@ -649,7 +742,11 @@ impl<'a> Calls<'a> {
                             {
                                 self.sink(b.operand_ty(args[1].value), site);
                             }
-                            self.dispatch.push((*param, *trait_id, *method_index, site));
+                            self.require(
+                                *param,
+                                Requirement::Method(*trait_id, *method_index),
+                                site,
+                            );
                         } else {
                             self.trait_call(
                                 *trait_id,
@@ -670,7 +767,9 @@ impl<'a> Calls<'a> {
                             self.blocks.get_or_insert(site);
                         }
                         Builtin::MapEntryFactory { direct, .. } => {
-                            self.map_dispatch(b.operand_ty(args[0].value).hash_table_key(), site);
+                            let key = b.operand_ty(args[0].value).hash_table_key();
+                            self.map_dispatch(key, site);
+                            self.drop_type(key, site);
                             self.callable(b, args[2].value, *direct, site);
                         }
                         Builtin::Checked(BuiltinOp::Net(op)) if op.may_suspend() => {
@@ -713,14 +812,56 @@ impl<'a> Calls<'a> {
                         Builtin::Checked(BuiltinOp::HashTableEqual(_)) => {
                             self.table_equality(b.operand_ty(args[0].value), site);
                         }
-                        Builtin::Checked(BuiltinOp::Map(..) | BuiltinOp::Set(..)) => {
-                            self.map_dispatch(b.operand_ty(args[0].value).hash_table_key(), site);
+                        Builtin::Checked(op @ (BuiltinOp::Map(..) | BuiltinOp::Set(..))) => {
+                            let owner = b.operand_ty(args[0].value);
+                            let key = owner.hash_table_key();
+                            self.map_dispatch(key, site);
+                            // Replacement and unused defaults destroy whole entries.
+                            // Map.remove returns the value; Set.remove returns the key.
+                            match op {
+                                BuiltinOp::Map(
+                                    MapOp::Insert | MapOp::InsertRecover | MapOp::EntryOrInsert,
+                                    _,
+                                )
+                                | BuiltinOp::Set(SetOp::Insert | SetOp::InsertRecover, _) => {
+                                    self.drop_type(owner, site);
+                                }
+                                BuiltinOp::Map(MapOp::Remove, _) => self.drop_type(key, site),
+                                _ => {}
+                            }
                         }
                         Builtin::Checked(
-                            BuiltinOp::Traverse { .. }
+                            BuiltinOp::Drop
+                            | BuiltinOp::List(ListOp::Clear | ListOp::Truncate | ListOp::Resize)
+                            | BuiltinOp::Deque(DequeOp::Clear),
+                        ) => {
+                            self.drop_type(b.operand_ty(args[0].value), site);
+                        }
+                        Builtin::Checked(
+                            op @ (BuiltinOp::Traverse { .. }
                             | BuiltinOp::HashTraverse { .. }
-                            | BuiltinOp::SimdChunksVisit { .. },
-                        ) => self.callable(b, args[1].value, None, site),
+                            | BuiltinOp::SimdChunksVisit { .. }),
+                        ) => {
+                            // Retain destroys rejected entries. Consuming iteration
+                            // destroys the unvisited remainder on early exit.
+                            if matches!(
+                                op,
+                                BuiltinOp::HashTraverse {
+                                    item: EntryVisit::EntryMut,
+                                    intent: ParamIntent::Read,
+                                    ..
+                                } | BuiltinOp::HashTraverse {
+                                    intent: ParamIntent::Take,
+                                    ..
+                                } | BuiltinOp::Traverse {
+                                    intent: ParamIntent::Take,
+                                    ..
+                                }
+                            ) {
+                                self.drop_type(b.operand_ty(args[0].value), site);
+                            }
+                            self.callable(b, args[1].value, None, site);
+                        }
                         Builtin::Checked(BuiltinOp::SequenceReorder(ReorderOp::Sort(..))) => self
                             .trait_call(
                                 self.program.builtins.order_trait,
@@ -736,8 +877,11 @@ impl<'a> Calls<'a> {
                             self.sink(b.operand_ty(args[1].value), site);
                         }
                         Builtin::Checked(BuiltinOp::WriteSink(_)) => {
-                            self.dispatch
-                                .push((0, self.program.builtins.write_trait, 0, site));
+                            self.require(
+                                0,
+                                Requirement::Method(self.program.builtins.write_trait, 0),
+                                site,
+                            );
                         }
                         Builtin::Checked(BuiltinOp::Print { .. }) => {
                             let has_target = args.iter().any(|arg| {
@@ -783,7 +927,7 @@ impl<'a> Calls<'a> {
 
 // Follow every incoming SSA edge and immutable initializer. A single
 // unresolved arm invalidates the whole set, even through nested joins.
-fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<FnId>> {
+fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<(FnId, Vec<Type>)>> {
     let mut work = vec![callee];
     let mut seen = BTreeSet::new();
     let mut ids = BTreeSet::new();
@@ -792,7 +936,14 @@ fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<FnId>> {
             continue;
         }
         if let Type::Closure(shape) = b.operand_ty(v) {
-            ids.insert(shape.function);
+            ids.insert((shape.function, shape.type_args.clone()));
+            continue;
+        }
+        if let Some(I::Call(id)) = b.definition(v)
+            && let call = &b.semantics.calls[*id]
+            && matches!(call.target, Target::Erase(mir::ErasureKind::Callable(_)))
+        {
+            work.push(call.args.first()?.value);
             continue;
         }
         if !matches!(b.operand_ty(v), Type::FnPointer(_)) {
@@ -811,12 +962,12 @@ fn targets(b: &Body, callee: mir::ValueId) -> Option<BTreeSet<FnId>> {
             }
             _ => match b.definition(v)? {
                 I::Constant(c) => {
-                    let mir::MirConstantValue::FunctionAddress { id, .. } =
-                        b.semantics.constants[*c].value
+                    let mir::MirConstantValue::FunctionAddress { id, type_args } =
+                        &b.semantics.constants[*c].value
                     else {
                         return None;
                     };
-                    ids.insert(id);
+                    ids.insert((*id, type_args.to_vec()));
                     continue;
                 }
                 I::Acquire(_) | I::AddressOf(_) => {

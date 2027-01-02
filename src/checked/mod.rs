@@ -237,6 +237,7 @@ pub struct CheckedProgram {
     pub functions: Vec<CheckedFunction>,
     pub const_functions: std::collections::BTreeSet<FnId>,
     pub(crate) action_bounds: std::collections::BTreeMap<FnId, ActionBound>,
+    pub(crate) conditional_effects: std::collections::BTreeMap<FnId, ConditionalEffects>,
     pub(crate) portable_functions: std::collections::BTreeSet<FnId>,
     pub(crate) unsafe_blocks: std::collections::BTreeSet<ExprId>,
     pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
@@ -966,6 +967,23 @@ impl FunctionBoundary {
             Self::CImport | Self::CExport => CallableAbi::C,
         }
     }
+}
+
+/// Direct callers inherit these base effects plus the requirements that
+/// remain after substituting their type and value arguments.
+#[derive(Clone, Debug)]
+pub(crate) struct ConditionalEffects {
+    pub parks: bool,
+    pub blocks: bool,
+    pub requirements: Vec<(usize, EffectRequirement)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum EffectRequirement {
+    Method(TraitId, usize),
+    Drop,
+    // Indexed by value parameter rather than type parameter.
+    Callback,
 }
 
 #[derive(Clone, Debug)]
