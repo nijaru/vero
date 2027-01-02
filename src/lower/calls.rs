@@ -211,7 +211,7 @@ impl Specializer<'_> {
             crate::checked::BuiltinOp::HashTraverse { item, intent, .. } => {
                 let visit = match types[1].clone() {
                     Type::Closure(shape) => Some(self.request_closure(*shape)),
-                    Type::FnPointer(_) | Type::Box(_) => None,
+                    Type::Callable(_) | Type::FnPointer(_) | Type::Box(_) => None,
                     _ => unreachable!("checked traversal callback"),
                 };
                 crate::checked::BuiltinOp::HashTraverse {
@@ -240,7 +240,7 @@ impl Specializer<'_> {
                 let width = self.repeat_length(&element_args[1], span)?;
                 let visit = match types[1].clone() {
                     Type::Closure(shape) => Some(self.request_closure(*shape)),
-                    Type::FnPointer(_) | Type::Box(_) => None,
+                    Type::Callable(_) | Type::FnPointer(_) | Type::Box(_) => None,
                     _ => unreachable!("checked SIMD chunks callback"),
                 };
                 crate::checked::BuiltinOp::SimdChunksVisit {
@@ -291,7 +291,7 @@ impl Specializer<'_> {
                     ReorderOp::SortBy(kind, _) => {
                         let cmp = match types[1].clone() {
                             Type::Closure(shape) => Some(self.request_closure(*shape)),
-                            Type::FnPointer(_) | Type::Box(_) => None,
+                            Type::Callable(_) | Type::FnPointer(_) | Type::Box(_) => None,
                             _ => unreachable!("checked sort comparator"),
                         };
                         ReorderOp::SortBy(*kind, cmp)

@@ -810,6 +810,14 @@ impl<'a> Names<'a> {
     }
 }
 
+fn parameter_intent(p: &CheckedParam) -> &'static str {
+    match (&p.ty, p.intent) {
+        (Type::Callable(_), _) | (_, ParamIntent::Read | ParamIntent::RangeRead) => "",
+        (_, ParamIntent::Mut | ParamIntent::RangeMut) => "mut ",
+        (_, ParamIntent::Take) => "take ",
+    }
+}
+
 fn method_params(
     names: &Names<'_>,
     g: &GenericParams,
@@ -819,11 +827,7 @@ fn method_params(
     params
         .iter()
         .map(|p| {
-            let intent = match p.intent {
-                ParamIntent::Read | ParamIntent::RangeRead => "",
-                ParamIntent::Mut | ParamIntent::RangeMut => "mut ",
-                ParamIntent::Take => "take ",
-            };
+            let intent = parameter_intent(p);
             let ty = p.intent.parameter_type(&p.ty, |ty| names.ty(g, ty));
             let mut text = format!("{intent}{}: {ty}", p.name);
             let writebacks: Vec<_> = p.writeback_from.iter().map(|s| s.display(params)).collect();
@@ -1052,11 +1056,7 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
                     .collect::<Vec<_>>()
             };
             let format_param = |p: &CheckedParam| {
-                let intent = match (&p.ty, p.intent) {
-                    (Type::Callable(_), _) | (_, ParamIntent::Read | ParamIntent::RangeRead) => "",
-                    (_, ParamIntent::Mut | ParamIntent::RangeMut) => "mut ",
-                    (_, ParamIntent::Take) => "take ",
-                };
+                let intent = parameter_intent(p);
                 let mut signature = if p.regions.is_empty() {
                     format!(
                         "{intent}{}: {}",

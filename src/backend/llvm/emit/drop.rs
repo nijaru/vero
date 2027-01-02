@@ -169,7 +169,9 @@ impl ModuleEmitter<'_> {
                 Type::File | Type::FileLines | Type::Text | Type::TextBuilder if !needed => {
                     return Err(unsupported(ty));
                 }
-                Type::Box(_) if ty.is_erased_box() => {
+                _ if ty.is_erased_box()
+                    || matches!(ty, Type::ScopedCallback(sig) if sig.mode == crate::checked::CallableMode::Once) =>
+                {
                     let fat = f.load(entry, &ptr, layout_of(program, ty).ty);
                     let (data, target) = super::erasure::slot(&mut f, entry, &fat, 0);
                     f.call(entry, &target.repr, &[data], LlvmType::Void);

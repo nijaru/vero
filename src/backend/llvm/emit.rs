@@ -1993,7 +1993,7 @@ impl<'m, 'a> FnEmitter<'m, 'a> {
             } => {
                 let ty = self.mir_val_ty(*callee);
                 let sig = ty.indirect_signature().clone();
-                let erased = ty.is_erased_box();
+                let erased = ty.is_erased_box() || matches!(ty, Type::ScopedCallback(_));
                 if sig.abi != crate::checked::CallableAbi::Native {
                     self.func.clear_noalias();
                 }

@@ -20,6 +20,7 @@ pub(super) fn valid(op: &MirBuiltinOp, args: &[&Type], ret: &Type, generic: bool
                     Type::Tuple(_)
                         | Type::Closure(_)
                         | Type::Callable(_)
+                        | Type::ScopedCallback(_)
                         | Type::FnPointer(_)
                         | Type::Box(_)
                 ]

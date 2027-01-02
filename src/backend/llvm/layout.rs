@@ -116,7 +116,7 @@ impl TargetLayout {
             Type::List(_) | Type::Map { .. } => product([self.pointer(), word.clone(), word]),
             Type::Deque(_) => product([self.pointer(), word.clone(), word.clone(), word]),
             Type::Range(_) => range_layout(),
-            Type::Dyn(_) | Type::Callable(_) => product([self.pointer(), self.pointer()]),
+            Type::Dyn(_) | Type::ScopedCallback(_) => product([self.pointer(), self.pointer()]),
             Type::Box(_) if ty.is_erased_box() => product([self.pointer(), self.pointer()]),
             Type::Box(_) => self.pointer(),
             Type::Sync(SyncKind::Atomic, elem) => match **elem {

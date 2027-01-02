@@ -37,6 +37,120 @@ fn reject(source: &str, code: &str, diagnostic: &str) {
 }
 
 #[test]
+fn scoped_approval_survives_receiver_erasure_and_forwarding() {
+    let source = r#"struct Order { price: int }
+enum Refusal { Closed, Failed }
+trait Counter {
+    fn sell(mut self, order: Order, approve: once (int) -> bool ! Refusal) -> int ! Refusal
+}
+fn buy(mut shop: dyn Counter, order: Order, limit: int) -> int ! Refusal {
+    return shop.sell(order, |price| Ok(price <= limit))?
+}
+struct Shop { total: int }
+impl Counter for Shop {
+    fn sell(mut self, order, approve) {
+        if order.price < 0 { fail .Closed }
+        if not approve(order.price)? { fail .Failed }
+        self.total += order.price
+        return self.total
+    }
+}
+struct Relay { shop: Shop }
+impl Counter for Relay {
+    fn sell(mut self, order, approve) { return forward(mut self.shop, order, take approve)? }
+}
+fn forward(mut shop: dyn Counter, order: Order, approve: once (int) -> bool ! Refusal) -> int ! Refusal {
+    return shop.sell(order, take approve)?
+}
+fn exercise(mut shop: dyn Counter) {
+    var calls = 0
+    let Err(.Closed) = shop.sell(Order { price: -1 }, |p| { calls += 1; return Ok(true) }) else { trap() }
+    assert(calls == 0)
+    let Err(.Failed) = shop.sell(Order { price: 4 }, |p| { calls += 1; return Err(.Failed) }) else { trap() }
+    assert(calls == 1)
+    let Ok(total) = shop.sell(Order { price: 4 }, |p| { calls += 1; return Ok(true) }) else { trap() }
+    assert(calls == 2 and total == 4)
+}
+fn main() {
+    var shop = Shop { total: 0 }
+    var relay = Relay { shop: Shop { total: 0 } }
+    exercise(mut relay)
+    exercise(mut shop)
+    assert(shop.total == 4 and relay.shop.total == 4)
+    assert((buy(mut shop, Order { price: 2 }, 3) catch _ => trap()) == 6)
+}"#;
+    let dir = temp();
+    for program in [
+        source.to_owned(),
+        source.replace("buy(mut shop: dyn Counter", "buy[T: Counter](mut shop: T"),
+    ] {
+        fs::write(dir.path().join("main.vro"), program).unwrap();
+        success(vero(dir.path(), &["run", "main.vro"]));
+    }
+}
+
+#[test]
+fn dyn_repeated_callback_uses_bound_associated_type() {
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"trait Apply { type Item; fn twice(self, x: Self.Item, f: (Self.Item) -> int) -> int }
+impl Apply for int {
+    type Item = int
+    fn twice(self, x, f) { return f(x) + f(x) }
+}
+fn inc(x: int) -> int { return x + 1 }
+fn test(a: dyn Apply[Item = int]) {
+    var count = 0
+    assert(a.twice(2, |x| { count += x; return count }) == 6)
+    assert(count == 4)
+    assert(a.twice(3, inc) == 8)
+    let cb: Box[own (int) -> int] = Box.new(own |x| x + count) catch _ => trap()
+    assert(a.twice(3, cb) == 14)
+}
+fn main() { test(0) }"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn dyn_callbacks_preserve_projection_writeback_and_intrinsic_forwarding() {
+    let dir = temp();
+    let source = r#"trait Service {
+    fn sorted(self, by: (int, int) -> Ordering) -> int
+    fn echo(self, s: Str, f: pure (x: Str) -> Str from value x) -> Str from value s
+    fn put(self, mut out: Str <= value s, s: Str, f: (mut dst: Str <= value x, x: Str) -> void)
+}
+impl Service for int {
+    fn sorted(self, by) { var xs = [1, 3, 2]; xs.sort_unstable(by: by); return xs[0] }
+    fn echo(self, s, f) { return f(s) }
+    fn put(self, mut out, s, f) { f(mut out, s) }
+}
+fn run(a: dyn Service) {
+    assert(a.sorted(|x, y| Order.cmp(y, x)) == 3)
+    let s = text("test") catch _ => trap()
+    let r = a.echo(s.str(), |x| x)
+    var out = ""
+    a.put(mut out, r, |mut d, x| { d = x })
+    assert(out == "test")
+}
+fn main() { run(0) }"#;
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+    reject(
+        &source.replace("assert(out", "drop(take s); assert(out"),
+        "V1004",
+        "live loan",
+    );
+    reject(
+        &source.replace("|x| x)", "|x| { print(x) catch _ => trap(); return x })"),
+        "V1010",
+        "pure",
+    );
+}
+
+#[test]
 fn callback_joins_check_modes_before_pointer_formation() {
     reject(
         "fn save(f: own () -> int) {}\nfn main() { save({ || 1 }) }",

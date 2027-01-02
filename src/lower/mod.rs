@@ -428,7 +428,7 @@ struct Specializer<'a> {
     closure_sites: Vec<(FnId, FunctionInstance)>,
     vtables: Vec<Vtable>,
     vtable_ids: BTreeMap<(Type, crate::checked::DynTrait), usize>,
-    callable_tables: BTreeMap<(Type, crate::checked::CallableMode), usize>,
+    callable_tables: BTreeMap<(Type, crate::checked::CallableMode, bool), usize>,
     derive_eq_map: BTreeMap<Type, FnId>,
     derive_hash_map: BTreeMap<(Type, Type), FnId>,
     native_hasher_write: Option<FnId>,
@@ -541,8 +541,12 @@ impl Specializer<'_> {
                 }
                 ty.clone()
             }
-            Type::Callable(_) => {
-                unreachable!("abstract callable must specialize to a checked shape")
+            // A dyn slot specializes its scoped inputs to a borrowed fat value.
+            Type::Callable(sig) if !sig.owned => {
+                Type::ScopedCallback(Box::new(sig.map_types(|t| self.mono_type(t))))
+            }
+            Type::Callable(_) | Type::ScopedCallback(_) => {
+                unreachable!("expected a source scoped signature or a concrete owned shape")
             }
             Type::Void
             | Type::Never

@@ -466,3 +466,19 @@ stay outside the vtable and require a concrete implementing type to call.
 A vtable method cannot otherwise require the concrete `Self` type or its
 layout. Erased calls preserve access modes, ABI, `from` dependencies (including
 `value` selectors), and `<=` writebacks.
+
+A vtable method can accept a repeated or `once` scoped callback when the
+same substitutions fix its invocation signature. For example, a method
+`fn sell(mut self, price: int, approve: once (int) -> bool ! Refusal) -> int ! Refusal`
+can be called as `shop.sell(price, |p| Ok(p <= limit))` through either a
+trait bound or a `dyn` receiver. The capture layout need not be known to
+the implementation. An input such as `(Self) -> bool` still requires the
+hidden concrete type and prevents dynamic dispatch.
+
+The callback retains its input modes, `from` sources, `<=` writebacks,
+failure type and restrictions such as `pure`. Dispatch borrows its environment
+without allocating a box. Forwarding `once` transfers the same permission:
+the entire call chain can invoke it at most once, even on failure. If no
+one invokes it, the last recipient drops the transferred captures. In either
+case each owned capture is consumed or dropped exactly once, and capture
+loans end as for a direct call.

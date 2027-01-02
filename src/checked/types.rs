@@ -69,6 +69,8 @@ pub enum Type {
     NumericError,
     SliceError,
     Callable(Box<CallableSignature>),
+    /// Native-only borrowed environment and dispatch table for a fixed dyn slot.
+    ScopedCallback(Box<CallableSignature>),
     FnPointer(Box<CallableSignature>),
     RawPtr(bool, Box<Type>),
     CVoid,
@@ -697,7 +699,7 @@ impl Type {
 
     pub(crate) fn indirect_signature(&self) -> &CallableSignature {
         match self {
-            Self::FnPointer(sig) => sig,
+            Self::FnPointer(sig) | Self::Callable(sig) | Self::ScopedCallback(sig) => sig,
             _ => self.boxed_callable().expect("checked indirect callable"),
         }
     }
@@ -729,6 +731,7 @@ impl Type {
             Self::Enum(id, args) => Self::Enum(*id, args.iter().map(map).collect()),
             Self::Tuple(args) => Self::Tuple(args.iter().map(map).collect()),
             Self::Callable(sig) => Self::Callable(Box::new(sig.map_types(map))),
+            Self::ScopedCallback(sig) => Self::ScopedCallback(Box::new(sig.map_types(map))),
             Self::FnPointer(sig) => Self::FnPointer(Box::new(sig.map_types(map))),
             Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(map))),
             Self::Array { elem, len } => Self::Array {

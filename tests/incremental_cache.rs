@@ -836,6 +836,17 @@ pub fn message(problem: Fault) -> Str from problem { return problem.excerpt.str(
     assert_eq!(baseline, inspect(false));
 }
 
+#[test]
+fn dyn_callback_mode_invalidates_cached_caller() {
+    let api = "pub trait Gate { fn ask(self, f: once (int) -> bool) -> bool }\n";
+    dependency_edit(
+        "import lib.Gate\nfn run(g: dyn Gate, f: once (int) -> bool) -> bool { return g.ask(take f) }\nfn main() {}\n",
+        api,
+        &api.replace("once ", ""),
+        Some("argument intent does not match"),
+    );
+}
+
 fn dependency_edit(caller: &str, before: &str, after: &str, rejection: Option<&str>) {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

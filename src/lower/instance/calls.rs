@@ -183,6 +183,19 @@ impl Instance<'_, '_> {
         // An instantiated signature, not the generic acquisition, determines
         // whether a read is passed by address. Intrinsics have their own ABI.
         for (index, a) in args.iter_mut().enumerate() {
+            if let DynMethod { params, .. } = &target
+                && let Type::ScopedCallback(sig) = &params[a.parameter].1
+            {
+                let ty = params[a.parameter].1.clone();
+                let erase = self.spec.callable_table(types[index].clone(), sig.clone());
+                let call = self.out.semantics.calls.push(CallPlan {
+                    target: erase,
+                    args: Box::new([CallArg { parameter: 0, ..*a }]),
+                    return_ty: ty.clone(),
+                });
+                a.value = self.emit(InstKind::Call(call), MirTy::Value(ty.clone()), ty);
+                continue;
+            }
             let ty = match &self.out.values[a.value].ty {
                 MirTy::Value(t) | MirTy::PlaceRef(t) => t,
                 _ => continue,

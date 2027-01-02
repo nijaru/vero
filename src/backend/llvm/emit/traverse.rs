@@ -60,7 +60,7 @@ impl FnEmitter<'_, '_> {
         let value = self.operand(bb, id);
         let ty = self.argument_ty(id);
         let result = layout_of(self.module.program, &ty.indirect_signature().result).ty;
-        let (data, target) = if ty.is_erased_box() {
+        let (data, target) = if ty.is_erased_box() || matches!(ty, Type::ScopedCallback(_)) {
             let (d, p) = erasure::slot(&mut self.func, bb, &value, 1);
             (Some(d), p)
         } else {

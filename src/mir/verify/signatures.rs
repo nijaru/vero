@@ -182,6 +182,7 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
             (source, Type::Callable(sig)) if !P::IS_SPECIALIZED => {
                 let actual = match source {
                     Type::Closure(shape) => &*shape.argument_signature(self.env.program()),
+                    Type::Callable(sig) => sig.as_ref(),
                     Type::FnPointer(ptr) => &crate::checked::CallableSignature {
                         owned: true,
                         ..(**ptr).clone()
@@ -576,18 +577,28 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                         _ => return false,
                     };
                     let ret = self.env.checked_type(t);
-                    if arg.parameter != 0
-                        || !(matches!(ret, Type::Dyn(_))
-                            || self.symbolic(ret)
-                            || ret.is_erased_box() && matches!(actual, Type::Box(_)))
-                    {
-                        return false;
-                    }
-                    if matches!(kind, crate::mir::ErasureKind::Reborrow)
-                        && !(actual.is_erased_box()
-                            || matches!(actual, Type::Dyn(_))
-                            || self.symbolic(actual))
-                    {
+                    use crate::mir::ErasureKind;
+                    let valid = match (ret, kind) {
+                        (Type::ScopedCallback(want), ErasureKind::Reborrow) => {
+                            P::IS_SPECIALIZED
+                                && matches!(actual, Type::ScopedCallback(sig) if want.accepts(sig))
+                        }
+                        (Type::ScopedCallback(_), ErasureKind::Native(_)) => {
+                            P::IS_SPECIALIZED
+                                && (matches!(actual, Type::Tuple(_) | Type::FnPointer(_))
+                                    || actual.boxed_callable().is_some())
+                        }
+                        _ => {
+                            (matches!(ret, Type::Dyn(_))
+                                || self.symbolic(ret)
+                                || ret.is_erased_box() && matches!(actual, Type::Box(_)))
+                                && (!matches!(kind, ErasureKind::Reborrow)
+                                    || actual.is_erased_box()
+                                    || matches!(actual, Type::Dyn(_))
+                                    || self.symbolic(actual))
+                        }
+                    };
+                    if arg.parameter != 0 || !valid {
                         return false;
                     }
                 } else if let MirCallTarget::Callable { callee, direct } = &plan.target {
@@ -635,9 +646,14 @@ impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
                                 explicit.iter().map(|p| (p.intent, p.ty.clone())).collect();
                             valid_args(&params, &function.call_type())
                         }
-                        (None, Some(Type::FnPointer(sig) | Type::Callable(sig))) => {
-                            valid_args(&sig.params, &sig.result)
-                        }
+                        (
+                            None,
+                            Some(
+                                Type::FnPointer(sig)
+                                | Type::Callable(sig)
+                                | Type::ScopedCallback(sig),
+                            ),
+                        ) => valid_args(&sig.params, &sig.result),
                         (None, Some(t)) if t.boxed_callable().is_some() => {
                             let sig = t.indirect_signature();
                             valid_args(&sig.params, &sig.result)

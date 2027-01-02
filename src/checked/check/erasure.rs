@@ -348,7 +348,7 @@ impl Checker<'_> {
                     tr.normalize(program, env)
                         == trait_ref.substitute_and_normalize(program, env, &subst)
                 }),
-                _ => *ty == Type::Param(0) || matches!(ty, Type::Callable(_)),
+                _ => *ty == Type::Param(0) || matches!(ty, Type::Callable(sig) if sig.owned),
             };
             let type_params = program.traits[tr.trait_id.0].generics.params.len();
             if method.params[0].ty != Type::Param(0)
@@ -868,9 +868,17 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
             let p = &mut params[index];
-            p.ty =
+            // Use the same callback checks (including explicit transfer of
+            // named affine arguments) as a call through a trait bound.
+            let fixed =
                 p.ty.substitute_and_normalize(self.program(), &self.env.generics, &subst);
-            checked.push(self.argument(&arg.value, index, p.intent, Some(&p.ty))?);
+            checked.push(if matches!(p.ty, Type::Callable(_)) {
+                let mut solved = subst.iter().cloned().map(Some).collect::<Vec<_>>();
+                self.trait_argument(p, &arg.value, &mut solved)?
+            } else {
+                self.argument(&arg.value, index, p.intent, Some(&fixed))?
+            });
+            p.ty = fixed;
         }
         self.checker.check_view_storage(&result, &self.env, span)?;
         for arg in &checked {

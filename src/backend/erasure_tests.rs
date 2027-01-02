@@ -57,7 +57,7 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        "refused\nevent 10\nrefused\nevent 2\nevent 11\nalloc\nrefused\nevent 5\nevent 12\nevent 1\nfree\nalloc\nevent 3\nfree\nevent 4\nevent 4\n"
+        "event 21\nevent 22\nevent 23\nrefused\nevent 10\nrefused\nevent 2\nevent 11\nalloc\nrefused\nevent 5\nevent 12\nevent 1\nfree\nalloc\nevent 3\nfree\nevent 4\nevent 4\n"
     );
 }
 
@@ -80,7 +80,26 @@ fn capped(limit: int) -> (pure (int) -> int) + Send {
 }
 pure fn sum(score: pure (int) -> int) -> int { return score(3) + score(9) }
 
+trait Gate { fn ask(self, permit: once () -> int ! int) -> int ! int }
+impl Gate for bool {
+    fn ask(self, permit) {
+        if not self { fail 0 }
+        return forward(take permit)?
+    }
+}
+fn forward(permit: once () -> int ! int) -> int ! int { return permit()? }
+fn spend(take token: Tracked) -> int ! int {
+    if token.id == 22 { fail 22 }
+    return token.id
+}
+fn submit(gate: dyn Gate, id: int) -> int ! int {
+    let token = Tracked { id: id }
+    return gate.ask(once || spend(take token))?
+}
 fn main() {
+    let Err(0) = submit(false, 21) else { trap() }
+    let Err(22) = submit(true, 22) else { trap() }
+    let Ok(23) = submit(true, 23) else { trap() }
     let rule = capped(7)
     assert(sum(rule) == 10)
     drop(take rule)

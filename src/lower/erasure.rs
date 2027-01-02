@@ -43,30 +43,8 @@ impl Specializer<'_> {
                 let Type::Box(payload) = source else {
                     unreachable!("checked callable owner")
                 };
-                let key = (*payload, signature.mode);
-                let index = if let Some(&index) = self.callable_tables.get(&key) {
-                    index
-                } else {
-                    let direct = match &key.0 {
-                        Type::Closure(shape) => Some(self.request_closure((**shape).clone())),
-                        Type::FnPointer(_) | Type::Box(_) => None,
-                        _ => unreachable!("concrete owned callable"),
-                    };
-                    let payload = self.mono_type(&key.0);
-                    let signature =
-                        signature.map_types(|ty| self.mono_type(&self.concrete(ty, subst)));
-                    let index = self.vtables.len();
-                    self.vtables.push(Vtable {
-                        payload,
-                        methods: vec![VtableEntry::Invoke {
-                            direct,
-                            signature: Box::new(signature),
-                        }],
-                    });
-                    self.callable_tables.insert(key, index);
-                    index
-                };
-                CallTarget::Erase(Erasure::Native(index))
+                let signature = signature.map_types(|ty| self.mono_type(&self.concrete(ty, subst)));
+                self.callable_table(*payload, Box::new(signature))
             }
             CallTarget::Erase(Erasure::Reborrow) => target.clone(),
             CallTarget::DynMethod { slot, params } => {
@@ -81,6 +59,36 @@ impl Specializer<'_> {
             }
             _ => unreachable!("expected checked erasure operation"),
         }
+    }
+
+    pub(super) fn callable_table(
+        &mut self,
+        source: Type,
+        signature: Box<crate::checked::CallableSignature>,
+    ) -> CallTarget<Type> {
+        if matches!(source, Type::Callable(_)) {
+            // Forward the original permission, including its cleanup entry.
+            return CallTarget::Erase(Erasure::Reborrow);
+        }
+        let key = (source, signature.mode, signature.owned);
+        let index = if let Some(&index) = self.callable_tables.get(&key) {
+            index
+        } else {
+            let direct = match &key.0 {
+                Type::Closure(shape) => Some(self.request_closure((**shape).clone())),
+                Type::FnPointer(_) | Type::Box(_) => None,
+                _ => unreachable!("concrete callable"),
+            };
+            let payload = self.mono_type(&key.0);
+            let index = self.vtables.len();
+            self.vtables.push(Vtable {
+                payload,
+                methods: vec![VtableEntry::Invoke { direct, signature }],
+            });
+            self.callable_tables.insert(key, index);
+            index
+        };
+        CallTarget::Erase(Erasure::Native(index))
     }
 
     fn vtable(&mut self, payload: Type, mut interface: DynTrait) -> usize {

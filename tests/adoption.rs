@@ -38,6 +38,38 @@ fn reject(source: &str, message: &str) {
         "{source}\n{err}"
     );
 }
+
+#[test]
+fn dyn_callbacks_preserve_permissions_and_require_fixed_signatures() {
+    let source = r#"trait Gate { fn ask(mut self, f: once () -> void) }
+impl Gate for int { fn ask(mut self, f) { f() } }
+fn run(mut shop: dyn Gate) { shop.ask(|| {}) }
+fn main() {}"#;
+    check(source);
+    reject(&source.replace("f()", "f(); f()"), "use of moved");
+    reject(
+        &source.replace("f()", "let saved = f"),
+        "scoped callable cannot escape",
+    );
+    reject(
+        &source.replace("shop.ask(|| {})", "shop.ask(|| { run(mut shop) })"),
+        "access conflicts with a live loan",
+    );
+    reject(
+        "trait Open { fn ask(self, f: (Self) -> bool) }\nfn run(x: dyn Open) {}\nfn main() {}",
+        "no fixed erased signature",
+    );
+    reject(
+        "trait Open { fn ask[T](self, f: (T) -> bool) }\nfn run(x: dyn Open) { x.ask(|n| true) }\nfn main() {}",
+        "no erased method",
+    );
+    let publish = r#"trait Sink { fn visit(self, f: (mut out: Str <= value input, input: Str) -> void) }
+fn run(x: dyn Sink) { x.visit(|mut dst, s| { dst = s }) }
+fn main() {}"#;
+    check(publish);
+    reject(&publish.replace(" <= value input", ""), "writeback");
+}
+
 const RANGES: &str = r#"view struct Slot[B] { bytes: B }
 view struct Frame[B] { slot: Slot[B] }
 

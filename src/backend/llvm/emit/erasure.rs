@@ -76,8 +76,19 @@ impl ModuleEmitter<'_> {
             let storage = layout_of(program, payload);
             let mut symbols = vec![format!("{name}_drop")];
             let mut drop = thunk(&self.llvm, &symbols[0], LlvmType::Void);
-            self.drop_ptr(&mut drop, 0, &data, payload)?;
-            self.free_box(&mut drop, 0, &data, payload);
+            // A repeated scoped callback only lends its captures. A once
+            // callback transfers them, but never the caller's stack storage.
+            match table.methods.as_slice() {
+                [VtableEntry::Invoke { signature, .. }] if !signature.owned => {
+                    if signature.mode == CallableMode::Once {
+                        self.drop_ptr(&mut drop, 0, &data, payload)?;
+                    }
+                }
+                _ => {
+                    self.drop_ptr(&mut drop, 0, &data, payload)?;
+                    self.free_box(&mut drop, 0, &data, payload);
+                }
+            }
             drop.ret(0, None);
             self.llvm.push_function(drop);
             for (i, entry) in table.methods.iter().enumerate() {
@@ -143,7 +154,9 @@ impl ModuleEmitter<'_> {
                             {
                                 self.drop_ptr(&mut f, 0, &data, payload)?;
                             }
-                            self.free_box(&mut f, 0, &data, payload);
+                            if signature.owned {
+                                self.free_box(&mut f, 0, &data, payload);
+                            }
                         }
                         value
                     }
@@ -184,7 +197,7 @@ impl FnEmitter<'_, '_> {
         }
         let data = if plan.return_ty.is_erased_box() {
             self.operand(bb, id)
-        } else if let Some((p, _)) = self.acquired.get(&id) {
+        } else if let Some((p, Acquisition::Read | Acquisition::Mut)) = self.acquired.get(&id) {
             p.clone()
         } else {
             self.prepare_arg(bb, id, true)
