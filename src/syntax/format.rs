@@ -804,7 +804,7 @@ impl Printer<'_> {
         } else if b == "(" || b == "[" {
             !(matches!(left.kind, Kind::Ident(_))
                 || (a == "take" && b == "(")
-                || (b == "[" && matches!(a, "kernel" | "impl" | "type")))
+                || (b == "[" && matches!(a, "kernel" | "portable" | "impl" | "type")))
         } else {
             true
         }

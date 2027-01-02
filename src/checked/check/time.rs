@@ -578,7 +578,7 @@ impl<'a> Calls<'a> {
         operands: Option<MethodOperands<'a>>,
     ) {
         let definition = &self.program.traits[id.0].methods[method];
-        if definition.portable {
+        if definition.portable.is_some() {
             // All witnesses have passed the portable ceiling, even under an
             // abstract receiver or when a default method is selected.
             return;

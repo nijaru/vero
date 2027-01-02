@@ -68,6 +68,11 @@ pub(crate) fn signature_key(p: &CheckedProgram, id: FnId) -> String {
         .collect::<Vec<_>>();
     digest(&(
         function_owner_key(p, id),
+        (
+            p.portable_functions.contains(&id),
+            p.gpu.kernels.contains_key(&id),
+            p.gpu.additions(id).f64,
+        ),
         generics,
         predicates,
         params,
@@ -469,6 +474,7 @@ impl Facts<'_> {
                 portable,
                 p.gpu.strict_functions.contains(&id),
                 p.gpu.portable_headers.contains_key(&id),
+                p.gpu.additions(id).f64,
             ),
             body,
         ))
@@ -641,9 +647,37 @@ pub(super) fn module_hash(p: &CheckedProgram, module: &CheckedModule) -> String 
         })
         .collect::<Vec<_>>();
     let mut defaults = Vec::new();
+    // A checked projection can change capabilities without changing the
+    // spelling of a generic signature, including through a private witness.
+    let projections = p
+        .impls
+        .iter()
+        .filter(|imp| owns(imp.span) && !imp.assoc_bindings.is_empty())
+        .map(|imp| {
+            let env = &imp.generics;
+            (
+                facts.trait_ref(&imp.trait_ref, env),
+                facts.ty(&imp.target_ty, env),
+                imp.assoc_bindings
+                    .iter()
+                    .map(|(name, t)| (name, facts.ty(t, env)))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut trait_contracts = Vec::new();
     let mut must_use_trait_methods = Vec::new();
     for (i, tr) in p.traits.iter().enumerate().filter(|(_, t)| owns(t.span)) {
         for (slot, method) in tr.methods.iter().enumerate() {
+            let ty = |t: &Type| facts.ty(t, &method.generics);
+            trait_contracts.push((
+                &tr.name,
+                &method.name,
+                method.portable.map(|caps| caps.f64),
+                method.params.iter().map(|a| ty(&a.ty)).collect::<Vec<_>>(),
+                ty(&method.return_ty),
+                method.result_header_err.as_ref().map(ty),
+            ));
             if p.must_use_trait_methods.contains(&(TraitId(i), slot)) {
                 must_use_trait_methods.push((&tr.name, &method.name));
             }
@@ -663,6 +697,8 @@ pub(super) fn module_hash(p: &CheckedProgram, module: &CheckedModule) -> String 
         structs,
         enums,
         defaults,
+        trait_contracts,
+        projections,
         must_use_trait_methods,
         &module.ambiguous_exports,
     ))
@@ -674,6 +710,8 @@ pub(super) fn gpu_helpers(
     p: &CheckedProgram,
     modules: &[PathBuf],
     required: Option<&BTreeMap<String, String>>,
+    sources: &crate::diag::SourceMap,
+    hashes: &super::Hashes,
 ) -> BTreeMap<String, String> {
     let mut helpers = BTreeMap::new();
     let files = p
@@ -695,7 +733,18 @@ pub(super) fn gpu_helpers(
         }
         let key = digest(&(&module.stable_path, &body.0.stable_key));
         if required.is_none_or(|r| r.contains_key(&key)) {
-            helpers.insert(key, mir::fmt::fingerprint(&body.0, &GenericTypeEnv::new(p)));
+            // A dependency-only check revalidates declared ceilings, but not a
+            // helper's inherited ceiling. MIR omits unreachable expressions and
+            // folded defaults, so include the input file's existing snapshot hash
+            // for those helpers, including their file-scoped import bindings.
+            let snapshot = if p.portable_functions.contains(&id) || p.gpu.kernels.contains_key(&id)
+            {
+                None
+            } else {
+                hashes.get(&sources.get(f.span.file).path)
+            };
+            let mir = mir::fmt::fingerprint(&body.0, &GenericTypeEnv::new(p));
+            helpers.insert(key, digest(&(mir, snapshot)));
         }
     }
     helpers

@@ -11,6 +11,7 @@ mod arena;
 #[path = "body.rs"]
 mod body;
 mod builtins;
+mod capabilities;
 mod compute;
 mod constant;
 mod container;
@@ -282,6 +283,7 @@ impl BuiltinContext {
             pending_dyn: Vec::new(),
             pending_tables: Vec::new(),
             compute_callbacks: Vec::new(),
+            default_capabilities: BTreeMap::new(),
             pending_c_signatures: Some(Vec::new()),
             references: Default::default(),
             import_site: &self.site,
@@ -682,7 +684,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                     else {
                         return Err(unsupported(member.span, "trait method flavor"));
                     };
-                    let portable = portable.is_some();
+                    let portable = portable.map(|(profile, _)| profile);
                     if !method_names.insert(f.name.as_str()) {
                         return Err(invalid(
                             member.span,
@@ -720,7 +722,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                     }
                     let default_body = if f.body.is_some() {
                         let fn_id = checker.reserve_function(member, None, None, base_len);
-                        if portable {
+                        if let Some(additions) = portable {
+                            checker.checked.gpu.additions.insert(fn_id, additions);
                             checker.checked.portable_functions.insert(fn_id);
                         }
                         let checked = &mut checker.checked.functions[fn_id.0];
@@ -1484,6 +1487,11 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     std::mem::take(&mut checker.provider_checks).validate(&mut checker.checked)?;
     crate::mir::lower::finish_module(&mut checker.checked);
     let t_post = std::time::Instant::now();
+    capabilities::check(
+        &mut checker.checked,
+        &mut checker.compute_callbacks,
+        std::mem::take(&mut checker.default_capabilities),
+    )?;
     gpu_graph::check(&mut checker.checked)?;
     let mut bounds = lane_bounds::Proofs::default();
     gpu_proof::check(&mut checker.checked, &mut bounds)?;
@@ -1771,6 +1779,7 @@ pub(super) struct Checker<'a> {
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
     compute_callbacks: Vec<compute::Callback>,
+    default_capabilities: BTreeMap<FnId, capabilities::Facts>,
     standard: StandardLibrary,
     references: std::cell::RefCell<Vec<inspect::SourceReference>>,
     // Receiver lookup takes a file ID; the body scope stack supplies the

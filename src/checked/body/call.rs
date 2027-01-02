@@ -768,7 +768,7 @@ impl Body<'_, '_> {
                 },
             ));
         }
-        let (ret, type_args, args) = self.function_arguments(
+        let (ret, type_args, mut args) = self.function_arguments(
             id,
             impl_bindings,
             receiver,
@@ -778,7 +778,7 @@ impl Body<'_, '_> {
             span,
         )?;
         self.checker
-            .check_compute_call(id, &type_args, &args, &self.env.generics)?;
+            .check_compute_call(id, &type_args, &mut args, &self.env.generics)?;
         if let Some(op) = super::super::check::gpu_decl::intrinsic(&self.program().functions[id.0])
         {
             return Ok((ret, C::Call(CallTarget::Builtin(BuiltinOp::Gpu(op)), args)));

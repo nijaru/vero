@@ -335,6 +335,37 @@ blocking, and operations that may trap on the selected target.
 `kernel[gpu] fn` adds explicit launch geometry, lane indices,
 workgroup scratch, and supported collectives.
 
+The capability ceiling of a portable function or GPU kernel is the union
+of the baseline, the capabilities of its parameter and result types, and
+any additional capabilities written on the declaration. The baseline
+excludes `f64`, currently the only optional capability. Signature types
+include aggregate fields, SIMD lanes and device span elements.
+
+```vero,check
+portable fn square[T: Real](x: T) -> T { return x * x }
+portable fn precise(x: f64) -> f64 { return square(x) }
+portable[f64] fn mix(a: f32, b: f32) -> f32 {
+    return (a.widen.[f64]() + b.widen.[f64]()).round_to.[f32]()
+}
+```
+
+Check a generic body once. `square` can use the capabilities of `T`, not
+an unconditional `f64` intermediate. At a call, substitute the checked
+arguments into the callee's ceiling and resolve associated types: `T.Item`
+contributes the capabilities of the selected item, not of `T`. An unused
+type argument contributes nothing. Thus `square` works at baseline for
+`f32` and with double precision for `f64`. Ordinary host callers can use
+both. The same rule lets one `kernel[gpu]` fill a `DeviceMutSpan[T]` at
+either precision. Device admission depends on the concrete computation.
+
+`precise` needs no annotation. `mix` must declare `f64` because its
+signature supplies only the baseline. Rounding back to `f32` does not
+remove the requirement. A baseline caller cannot call either function.
+`pure portable[f64]` and `kernel[gpu, f64]` also allow double precision.
+Check private intermediates, captures, defaults and all checked branches,
+even unreachable ones. A trait implementation may require less than the
+method's instantiated ceiling, never more.
+
 The compiler checks a portable calculation for its declared inputs, even
 if it has no callers. For unsigned integers it can bound every lane using
 the element type, constants, masks, right shifts, lossless widening and

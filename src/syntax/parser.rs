@@ -173,6 +173,17 @@ impl<'a> Parser<'a> {
         self.token().kind == Kind::Eof
     }
 
+    fn additional_capabilities(&mut self, delimiter: &str) -> Result<AdditionalCapabilities> {
+        if !self.eat_after_lines(delimiter) {
+            return Ok(AdditionalCapabilities::default());
+        }
+        self.newline();
+        if !self.eat("f64") {
+            return Err(self.error("unknown compute capability; expected `f64`"));
+        }
+        Ok(AdditionalCapabilities { f64: true })
+    }
+
     fn error(&self, message: impl Into<String>) -> Diagnostic {
         Diagnostic::invalid("V0301", message).at(self.token().span)
     }
@@ -367,19 +378,26 @@ impl<'a> Parser<'a> {
             );
         }
         if p.eat("kernel") {
-            if !p.eat("[") || p.name().is_err() || !p.eat("]") {
+            if !p.eat("[")
+                || p.name().is_err()
+                || p.additional_capabilities(",").is_err()
+                || !p.eat("]")
+            {
                 return false;
             }
         } else if p.eat("extern") {
             if p.c_abi().is_err() {
                 return false;
             }
-        } else if p.eat("pure") {
+        } else if p.eat("unsafe") {
             p.newline();
-            p.eat("portable");
-            p.newline();
-        } else if p.at("portable") || p.at("unsafe") {
-            p.bump();
+        } else {
+            if p.eat("pure") {
+                p.newline();
+            }
+            if p.eat("portable") && p.additional_capabilities("[").is_ok_and(|c| c.f64) {
+                p.eat("]");
+            }
             p.newline();
         }
         if p.at("impl") {
@@ -813,11 +831,17 @@ impl<'a> Parser<'a> {
                     modifier @ ("pure" | "portable") => {
                         let pure = modifier == "pure";
                         let portable = modifier == "portable" || self.eat_after_lines("portable");
+                        let portable = if portable {
+                            let additions = self.additional_capabilities("[")?;
+                            if additions.f64 {
+                                self.expect("]")?;
+                            }
+                            Some((additions, start))
+                        } else {
+                            None
+                        };
                         self.expect("fn")?;
-                        FunctionFlavor::Native {
-                            pure,
-                            portable: portable.then_some(start),
-                        }
+                        FunctionFlavor::Native { pure, portable }
                     }
                     "unsafe" => {
                         self.expect("fn")?;
@@ -828,9 +852,10 @@ impl<'a> Parser<'a> {
                         self.newline();
                         let site = self.token().span;
                         let profile = self.name()?;
+                        let capabilities = self.additional_capabilities(",")?;
                         self.expect("]")?;
                         self.expect("fn")?;
-                        FunctionFlavor::Kernel((profile, site))
+                        FunctionFlavor::Kernel((profile, site), capabilities)
                     }
                     "extern" => {
                         self.c_abi()?;
@@ -1258,7 +1283,7 @@ impl<'a> Parser<'a> {
             flavor
         };
         let requires =
-            if matches!(flavor, FunctionFlavor::Kernel(_)) && self.eat_after_lines("requires") {
+            if matches!(flavor, FunctionFlavor::Kernel(..)) && self.eat_after_lines("requires") {
                 Some(self.expression(Layout::Condition, 0)?)
             } else {
                 None
@@ -1267,7 +1292,7 @@ impl<'a> Parser<'a> {
         let flavor = match flavor {
             FunctionFlavor::Native { pure, portable } => FunctionFlavor::Native {
                 pure,
-                portable: portable.map(|_| signature),
+                portable: portable.map(|(profile, _)| (profile, signature)),
             },
             other => other,
         };

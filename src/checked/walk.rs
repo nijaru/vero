@@ -50,6 +50,7 @@ fn walk_part(part: &mut Projection, pass: &mut impl Visitor) {
 fn walk_condition(condition: &mut CheckedCondition, pass: &mut impl Visitor) {
     match condition {
         CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => walk_expr(e, pass),
+        CheckedCondition::Comptime(ComptimePredicate::Scalar(e)) => walk_expr(e, pass),
         CheckedCondition::Comptime(_) => {}
     }
 }

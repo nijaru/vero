@@ -385,7 +385,11 @@ impl Proof<'_> {
             n if n.integer_bounds().is_some() => Ok(()),
             Type::Tuple(items) => items.iter().try_for_each(|t| self.storage(env, t, span)),
             Type::Array { elem, .. } => self.storage(env, elem, span),
-            Type::Param(_) if transfer::facts(self.program, env, ty).transfer => Ok(()),
+            Type::Param(_) | Type::AssocProj { .. }
+                if transfer::facts(self.program, env, ty).transfer =>
+            {
+                Ok(())
+            }
             Type::Struct(_, _) => match self.program.gpu.descriptor(ty) {
                 Some((GpuType::Grid | GpuType::Block, _)) => Ok(()),
                 Some((
@@ -1187,7 +1191,7 @@ impl Proof<'_> {
                 let method = &self.program.traits[trait_id.0].methods[*method_index];
                 let env = &self.program.functions[self.stack.last().unwrap().0].generics;
                 let transfer = |ty| transfer::facts(self.program, env, ty).transfer;
-                if !method.portable
+                if method.portable.is_none()
                     || method.result_header_err.is_some()
                     || method
                         .params

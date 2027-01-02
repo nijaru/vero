@@ -87,7 +87,7 @@ impl Checker<'_> {
                 methods: vec![CheckedTraitMethod {
                     lending: Default::default(),
                     name: method.into(),
-                    portable: false,
+                    portable: None,
                     generics,
                     params: ps,
                     return_ty: Type::Void,

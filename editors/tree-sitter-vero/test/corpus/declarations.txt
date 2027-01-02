@@ -150,7 +150,7 @@ type Mixed = Box[std.types.Outer[int].Inner[const 1 << 8]]
 const DEFAULT: int = 64
 const fn make() -> int { return DEFAULT }
 portable fn tile(x: int) -> int { return x * 2 }
-pub pure portable fn square(x: f32) -> f32 { return x * x }
+pub pure portable[f64] fn square(x: f32) -> f32 { return x * x }
 pub pure fn improves(x: int) -> bool { return x > 1 }
 fn act(f: (int) -> void) via f { f(1) }
 fn apply(x: int, f: pure (int) -> int) -> int { return f(x) }
@@ -351,6 +351,7 @@ unsafe fn unchecked() {}
           left: (identifier)
           right: (integer_literal)))))
   (function_declaration
+    capability: (primitive_type)
     name: (identifier)
     parameters: (parameters
       (parameter
@@ -725,7 +726,7 @@ extern "C" fn exported(x: i32) -> i32 { return x }
 type CCall = extern "C" fn (int) -> int
 type UnsafeCall = unsafe fn (int) -> int
 
-kernel[gpu] fn check(grid: Grid, n: int)
+kernel[gpu, f64] fn check(grid: Grid, n: int)
     requires grid.workgroup().0 >= n
         # A comment between continuation lines.
         and n > 0
@@ -782,6 +783,7 @@ test "empty" {}
       result: (primitive_type)))
   (function_declaration
     profile: (identifier)
+    capability: (primitive_type)
     name: (identifier)
     parameters: (parameters
       (parameter

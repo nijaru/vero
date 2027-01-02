@@ -2785,6 +2785,12 @@ fn main() -> ! gpu.Error {
     var y = mut b.span()
     d.submit(fill, gpu.tiled.[1, 3]((1, 1)), mut x, 8u32)?.wait()?
     d.submit(fill.[u64, 2], gpu.tiled.[1, 2]((1, 1)), mut y, 7)?.wait()?
+    var narrow = d.allocate_zeroed.[f32](4)?
+    var wide = d.allocate_zeroed.[f64](4)?
+    var xs = mut narrow.span()
+    var ys = mut wide.span()
+    d.submit(fill, gpu.tiled.[1, 4]((1, 1)), mut xs, 1.0f32)?.wait()?
+    d.submit(fill, gpu.tiled.[1, 4]((1, 1)), mut ys, 1.0f64)?.wait()?
     let t = compute.Tensor.from_span([1.0f32]) catch _ => { return }
     if let Some(target) = compute.accelerator() {
         let _ = compute.map_reduce(target, t, map, plus, seed: 0.0, policy: .FixedTree) catch _ => { return }
@@ -2794,11 +2800,14 @@ fn main() -> ! gpu.Error {
         let native = checked(&path);
         let p = &native.checked;
         let mir = &native.mir;
-        assert_eq!(p.gpu.kernels.len(), 2);
+        assert_eq!(p.gpu.kernels.len(), 4);
         for (&id, k) in &p.gpu.kernels {
             let cols = k.shape[1].as_const_integer().unwrap() as u32;
             let words = kernel(p, mir, id).unwrap();
-            let ins = inspect(&format!("fill-{cols}"), &words, [cols, 1]);
+            let value = &p.functions[id.0].params[2].ty;
+            let ins = inspect(&format!("fill-{value:?}"), &words, [cols, 1]);
+            // Vulkan admission reads OpCapability Float64 from this instance.
+            assert_eq!(ins.contains(&(17, &[10])), *value == Type::F64);
             assert!(ins.iter().any(|(op, a)| *op == 71 && a[1..] == [33, 1]));
         }
         let find = |name: &str| FnId(p.functions.iter().position(|f| f.name == name).unwrap());

@@ -6,7 +6,8 @@ use super::*;
 pub(super) struct Callback {
     pub function: FnId,
     pub preparation_calls: BTreeSet<FnId>,
-    span: Span,
+    pub preparation: capabilities::Preparation,
+    pub span: Span,
     wrapping: bool,
 }
 
@@ -226,7 +227,7 @@ impl Checker<'_> {
         &mut self,
         id: FnId,
         types: &[Type],
-        args: &[CheckedArgument],
+        args: &mut [CheckedArgument],
         env: &GenericParams,
     ) -> Result<()> {
         let b = self.checked.builtins.compute;
@@ -247,12 +248,17 @@ impl Checker<'_> {
             }
         }
         for index in 2..if id == b.map_reduce { 4 } else { 3 } {
-            let value = arg(index);
+            let value = &mut args
+                .iter_mut()
+                .find(|a| a.parameter == index)
+                .unwrap()
+                .value;
             let (function, preparation_calls) =
                 restrictions::portable_callback(&self.checked, env, value)?;
             self.compute_callbacks.push(Callback {
                 function,
                 preparation_calls,
+                preparation: capabilities::Preparation::new(value, env),
                 span: value.span,
                 wrapping: index == 3 && wrapping,
             });

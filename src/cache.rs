@@ -18,7 +18,7 @@ mod summary;
 pub(crate) use summary::{function_owner_key, instance_type, signature_key};
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 21;
+const COMPILER_SCHEMA_VERSION: u32 = 23;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 const CGU_OBJECT_LIMIT: usize = 256;
 static DISABLED: AtomicBool = AtomicBool::new(false);
@@ -356,7 +356,13 @@ impl<'a> Cache<'a> {
         Some(Dependencies {
             sources: self.dependency_sources.clone(),
             selection: selection.to_vec(),
-            gpu_helpers: summary::gpu_helpers(&checked, selection, Some(&record.gpu_helpers)),
+            gpu_helpers: summary::gpu_helpers(
+                &checked,
+                selection,
+                Some(&record.gpu_helpers),
+                &sources,
+                &self.files,
+            ),
             public_summaries: self.dependency_summaries(&checked, &sources),
             rechecked_routes: hir.import_routes,
         })
@@ -419,7 +425,7 @@ impl<'a> Cache<'a> {
             .collect();
         let deps = Dependencies {
             sources: self.dependency_sources.clone(),
-            gpu_helpers: summary::gpu_helpers(checked, &selection, None),
+            gpu_helpers: summary::gpu_helpers(checked, &selection, None, sources, &self.files),
             selection,
             public_summaries: self.dependency_summaries(checked, sources),
             rechecked_routes: Routes::new(),

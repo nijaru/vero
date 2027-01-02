@@ -288,6 +288,18 @@ fn impl_is_public(program: &CheckedProgram, imp: &CheckedImpl) -> bool {
     trait_pub && target_pub
 }
 
+fn additional_capabilities(f64: bool) -> &'static [&'static str] {
+    if f64 { &["f64"] } else { &[] }
+}
+
+fn method_flavor(additions: Option<AdditionalCapabilities>) -> &'static str {
+    match additions {
+        Some(caps) if caps.f64 => "portable[f64] fn",
+        Some(_) => "portable fn",
+        None => "fn",
+    }
+}
+
 fn render_impl(names: Names<'_>, imp: &CheckedImpl, exported_name: Option<&str>) -> Value {
     let program = names.program;
     let gen_str = format_generics(&names, &imp.generics, 0);
@@ -319,12 +331,13 @@ fn render_impl(names: Names<'_>, imp: &CheckedImpl, exported_name: Option<&str>)
             let inherited = id.is_none();
             let id = id.or(method.default_body)?;
             let f = &program.functions[id.0];
+            let additions = program.portable_functions.contains(&id).then_some(program.gpu.additions(id));
             let mut effects = json!({"name": method.name, "may_suspend": f.may_suspend,
-                "portable": program.portable_functions.contains(&id)});
+                "portable": additions.is_some(), "additional_capabilities": additional_capabilities(additions.is_some_and(|c| c.f64))});
             names.add_effects(&mut effects, id, "", &method.params);
             // Inherited methods already appear on the trait. Show an override
             // when it publishes a more specific result or a lending contract.
-            if !inherited && (f.from_sources != method.from_sources || !f.lending.0.is_empty()) {
+            if !inherited && (additions != method.portable || f.from_sources != method.from_sources || !f.lending.0.is_empty()) {
                 let g = &f.generics;
                 let generics = format_generics(&names, g, imp.generics.params.len());
                 let params = method_params(&names, g, &f.params, &f.lending);
@@ -332,7 +345,7 @@ fn render_impl(names: Names<'_>, imp: &CheckedImpl, exported_name: Option<&str>)
                 let result =
                     result_signature(&names, g, &f.return_ty, err, &f.params, &f.from_sources)
                         + &f.lending.display(None, &f.params);
-                let flavor = if method.portable { "portable fn" } else { "fn" };
+                let flavor = method_flavor(additions);
                 effects["signature"] = json!(format!(
                     "{flavor} {}{generics}({params}) -> {result}",
                     method.name
@@ -1136,23 +1149,36 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
             let action_clause = via.map_or_else(String::new, |name| format!(" via {name}"));
             let portable = program.portable_functions.contains(&id);
             let kernel = program.gpu.kernels.get(&id);
+            let adds_f64 = program.gpu.additions(id).f64;
             let flavor = if kernel.is_some() {
-                "kernel[gpu] fn"
+                if adds_f64 {
+                    "kernel[gpu, f64] fn"
+                } else {
+                    "kernel[gpu] fn"
+                }
             } else if is_const {
                 "const fn"
             } else if pure && portable {
-                "pure portable fn"
+                if adds_f64 {
+                    "pure portable[f64] fn"
+                } else {
+                    "pure portable fn"
+                }
             } else if pure {
                 "pure fn"
             } else if portable {
-                "portable fn"
+                if adds_f64 {
+                    "portable[f64] fn"
+                } else {
+                    "portable fn"
+                }
             } else {
                 function.boundary.abi().prefix()
             };
             let predicates = format_predicates(&names, g);
             let where_clause = where_clause(&predicates);
             let mut interface = json!({
-                "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable, "pure": pure, "via": via,
+                "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable, "additional_capabilities": additional_capabilities(adds_f64), "pure": pure, "via": via,
                 "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}{where_clause}{action_clause}", prefix(function.is_pub)),
                 "predicates": predicates,
                 "unsafe": function.boundary != FunctionBoundary::Safe,
@@ -1306,13 +1332,14 @@ fn declaration(names: Names<'_>, name: &str, decl: Declaration) -> Value {
                     let params = method_params(&names, &mscope, &m.params, &m.lending);
                     let generics = format_generics(&names, &mscope, scope.params.len());
                     let result = result_signature(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources) + &m.lending.display(None,&m.params);
-                    let flavor = if m.portable { "portable fn" } else { "fn" };
+                    let flavor = method_flavor(m.portable);
                     let mut method = json!({
                         "name": m.name,
                         "signature": format!("{flavor} {}{generics}({params}) -> {result}", m.name),
-                        "portable": m.portable,
+                        "portable": m.portable.is_some(),
+                        "additional_capabilities": additional_capabilities(m.portable.is_some_and(|c| c.f64)),
                         "has_default": m.default_body.is_some(),
-                        "may_suspend": !m.portable,
+                        "may_suspend": m.portable.is_none(),
                         "default_may_suspend": m.default_body.map(|id| program.functions[id.0].may_suspend),
                         "generics": generics,
                         "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone(), ..Default::default() }),

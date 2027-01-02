@@ -159,13 +159,24 @@ pub struct Function {
     pub body: Option<Block>,
 }
 
+/// Written additions only. The signature supplies the rest of the ceiling.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AdditionalCapabilities {
+    pub f64: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum FunctionFlavor {
-    Native { pure: bool, portable: Option<Span> },
+    Native {
+        pure: bool,
+        portable: Option<(AdditionalCapabilities, Span)>,
+    },
     Via(String),
     Const,
-    Accessor { always: bool },
-    Kernel((String, Span)),
+    Accessor {
+        always: bool,
+    },
+    Kernel((String, Span), AdditionalCapabilities),
     Unsafe,
     ExternC,
 }

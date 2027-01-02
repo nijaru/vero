@@ -55,11 +55,12 @@ impl Checker<'_> {
         };
         let is_accessor = matches!(f.flavor, ast::FunctionFlavor::Accessor { .. });
         if let ast::FunctionFlavor::Native {
-            portable: Some(signature),
+            portable: Some((additions, signature)),
             ..
         } = f.flavor
         {
             self.checked.portable_functions.insert(pending.id);
+            self.checked.gpu.additions.insert(pending.id, additions);
             self.checked
                 .gpu
                 .portable_headers
@@ -264,7 +265,7 @@ impl Checker<'_> {
             let imp = &self.checked.impls[impl_id.0];
             let tr = &self.checked.traits[trait_id.0];
             let tm = &tr.methods[method_idx];
-            if tm.portable && !self.checked.portable_functions.contains(&pending.id) {
+            if tm.portable.is_some() && !self.checked.portable_functions.contains(&pending.id) {
                 return Err(invalid(
                     pending.decl.span,
                     "trait requirement needs a portable fn implementation",
@@ -548,7 +549,7 @@ impl Checker<'_> {
                         .insert((pending.id, defaults.len()), (source.clone(), env.clone()));
                     None
                 } else {
-                    Some(self.parameter_default(source, &param.ty, &env)?)
+                    Some(self.parameter_default(source, &param.ty, &env, pending.id)?)
                 }
             } else {
                 None
@@ -592,7 +593,8 @@ impl Checker<'_> {
             let signature = ffi::function_signature(checked);
             ffi::validate_signature(&self.checked, &signature, pending.decl.span)?;
         }
-        if let ast::FunctionFlavor::Kernel(profile) = &f.flavor {
+        if let ast::FunctionFlavor::Kernel(profile, capabilities) = &f.flavor {
+            self.checked.gpu.additions.insert(pending.id, *capabilities);
             self.gpu_header(pending.id, profile)?;
         }
         Ok(())

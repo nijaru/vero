@@ -36,7 +36,9 @@ pub(crate) struct GpuProgram {
     pub types: BTreeMap<StructId, (GpuType, Vec<Type>)>,
     pub kernels: BTreeMap<FnId, Kernel>,
     pub portable_headers: BTreeMap<FnId, Span>,
-    /// All kernel proof inputs, including helpers also callable on the host.
+    pub additions: BTreeMap<FnId, AdditionalCapabilities>,
+    /// Cache dependencies of kernel proofs and inferred capability checks,
+    /// including host-callable helpers and edges absent from executable MIR.
     pub reachable_functions: std::collections::BTreeSet<FnId>,
     pub device_functions: std::collections::BTreeSet<FnId>,
     pub strict_functions: std::collections::BTreeSet<FnId>,
@@ -44,6 +46,10 @@ pub(crate) struct GpuProgram {
 }
 
 impl GpuProgram {
+    pub fn additions(&self, id: FnId) -> AdditionalCapabilities {
+        self.additions.get(&id).copied().unwrap_or_default()
+    }
+
     pub fn kind(&self, ty: &Type) -> Option<GpuType> {
         self.descriptor(ty).map(|(kind, _)| kind)
     }

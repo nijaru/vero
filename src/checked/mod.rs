@@ -25,7 +25,7 @@ pub(crate) fn binds_local(name: &str) -> bool {
     !matches!(name, "None" | "Self") && check::scalar(name).is_none()
 }
 
-pub use crate::syntax::ast::SourceKind;
+pub use crate::syntax::ast::{AdditionalCapabilities, SourceKind};
 pub use const_expr::{ConstExpr, ConstExprKind};
 pub use math::MathOp;
 pub use types::{
@@ -514,7 +514,7 @@ pub struct CheckedAssocType {
 #[derive(Clone, Debug)]
 pub struct CheckedTraitMethod {
     pub name: String,
-    pub portable: bool,
+    pub portable: Option<AdditionalCapabilities>,
     /// Method-own type parameters (indexed starting at `1 + trait.generics.params.len()`).
     pub generics: GenericParams,
     pub params: Vec<CheckedParam>,

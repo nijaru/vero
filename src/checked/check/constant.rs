@@ -224,7 +224,8 @@ impl Checker<'_> {
         let ty = function.params[index].ty.clone();
         // An empty declaration scope excludes parameters and caller locals.
         // Only formation is constant; invocation is ordinary runtime code.
-        let value = body::declaration_expression(self, env, &source, Some(&ty), Some(id))?;
+        let mut value = body::declaration_expression(self, env, &source, Some(&ty), Some(id))?;
+        walk::walk_expr(&mut value, self.default_capabilities.entry(id).or_default());
         let (Type::Closure(shape), CheckedExprKind::Closure(captures)) = (value.ty, value.kind)
         else {
             return Err(invalid(
@@ -250,8 +251,14 @@ impl Checker<'_> {
         source: &ast::Expr,
         expected: &Type,
         env: &TypeEnv,
+        owner: FnId,
     ) -> Result<ParameterDefault> {
-        let checked = self.typed_const_expression(source, Some(expected), env)?;
+        let mut checked = self.typed_const_expression(source, Some(expected), env)?;
+        // Preserve the same checked facts as a body before folding the default.
+        walk::walk_expr(
+            &mut checked,
+            self.default_capabilities.entry(owner).or_default(),
+        );
         let scalar = |value: &CheckedExpr| -> Result<ConstExpr> {
             crate::checked::const_eval::validate_scalar_expression(&self.checked, value)?;
             let Type::Const(term) = self.expression_term(value)? else {

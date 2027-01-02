@@ -434,7 +434,15 @@ requirements, `Storable`/`Send`/`Share`/`Transfer`/`Zeroable` facts, and `compti
 ceilings. Selected-operation inspection may include private details
 from the source being inspected.
 
-Both `vero inspect --public` and `vero inspect --api` preserve public
+Both `vero inspect --public` and `vero inspect --api` preserve explicit
+additions such as `portable[f64]` and `kernel[gpu, f64]`. The API's
+`additional_capabilities` array lists only those additions. An empty array
+on `portable fn precise(x: f64) -> f64` does not mean baseline only: the
+[ceiling](08-concurrency-and-compute.md#operational-ceilings) also includes
+the capabilities of the instantiated signature. Changes to either part
+change the interface checked by importers.
+
+Both commands preserve public
 `lends(...)` requirements and guarantees, including trait and implementation
 methods, operation projections, formal substitutions and `<=` growth.
 An implementation shows method signatures that refine the trait's

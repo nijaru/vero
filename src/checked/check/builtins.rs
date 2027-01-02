@@ -81,7 +81,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: "clone".into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: vec![CheckedParam {
                     local: LocalId(0),
@@ -157,7 +157,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: "drop".into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: vec![CheckedParam {
                     local: LocalId(0),
@@ -199,7 +199,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: "next".into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: io::params(&[("self", ParamIntent::Mut, Type::Param(0))]),
                 return_ty: Type::Option(Box::new(Type::Param(1))),
@@ -651,7 +651,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: method.into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: io::params(&params),
                 return_ty,

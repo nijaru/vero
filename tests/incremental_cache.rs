@@ -851,6 +851,91 @@ fn dependency_edit(caller: &str, before: &str, after: &str, rejection: Option<&s
 }
 
 #[test]
+fn signature_and_additional_capability_edits_invalidate_callers() {
+    dependency_edit(
+        "import lib.value\nportable fn small() { let _ = value() }\nfn main() {}",
+        "pub portable fn value() -> f32 { return 1.0 }",
+        "pub portable fn value() -> f64 { return 1.0 }",
+        Some("V1010"),
+    );
+    dependency_edit(
+        "import lib.Op\nportable fn small[T: Op + Transfer](x: T) { x.go() }\nfn main() {}",
+        "pub trait Op { portable fn go(self) }",
+        "pub trait Op { portable[f64] fn go(self) }",
+        Some("V1010"),
+    );
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(root, "vero.toml", "[package]\nname = 'lib'\n");
+    let baseline = r#"import std.gpu
+pub portable fn mix(a: f32, b: f32) -> f32 { return a + b }
+pub pure portable fn identity(x: f32) -> f32 { return x }
+pub portable fn precise(x: f64) -> f64 { return x }
+pub kernel[gpu] fn apply(grid: gpu.Grid[1, 1], x: f32) { let _ = mix(x, x) }
+"#;
+    let file = write(root, "src/lib.vro", baseline);
+    let inspect = |flag: &str, profiles: &[&str]| {
+        let cached = success(root, &["inspect", flag]);
+        assert_eq!(cached, success(root, &["inspect", flag, "--no-cache"]));
+        let text = String::from_utf8(cached).unwrap();
+        if flag == "--api" {
+            let api: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for d in api["declarations"].as_array().unwrap() {
+                let explicit = d["name"] != "precise" && profiles[0].contains("[f64]");
+                let expected: &[&str] = if explicit { &["f64"] } else { &[] };
+                assert_eq!(
+                    d["additional_capabilities"],
+                    serde_json::json!(expected),
+                    "{d}"
+                );
+                assert!(d.get("requires_f64").is_none());
+            }
+        }
+        for profile in profiles {
+            assert!(text.contains(profile), "{text}");
+        }
+    };
+    success(root, &["check"]);
+    for flag in ["--public", "--api"] {
+        inspect(
+            flag,
+            &[
+                "portable fn mix",
+                "pure portable fn identity",
+                "kernel[gpu] fn apply",
+            ],
+        );
+    }
+    let wide = baseline.replace(
+        "a + b",
+        "(a.widen.[f64]() + b.widen.[f64]()).round_to.[f32]()",
+    );
+    fs::write(&file, &wide).unwrap();
+    same_error(root, &["check"], &file);
+    let opt_in = wide.replacen("portable fn", "portable[f64] fn", 2);
+    fs::write(&file, &opt_in).unwrap();
+    same_error(root, &["check"], &file);
+    fs::write(&file, opt_in.replace("kernel[gpu]", "kernel[gpu, f64]")).unwrap();
+    success(root, &["check"]);
+    for flag in ["--public", "--api"] {
+        inspect(
+            flag,
+            &[
+                "portable[f64] fn mix",
+                "pure portable[f64] fn identity",
+                "kernel[gpu, f64] fn apply",
+            ],
+        );
+    }
+    dependency_edit(
+        "import std.gpu\nimport lib.mix\nkernel[gpu] fn apply(grid: gpu.Grid[1, 1], x: f32) { let _ = mix(x, x) }\nfn main() {}",
+        "pub portable fn mix(a: f32, b: f32) -> f32 { return a + b }",
+        "pub portable[f64] fn mix(a: f32, b: f32) -> f32 { return a + b }",
+        Some("V1010"),
+    );
+}
+
+#[test]
 fn gpu_dependency_edits_recheck_direct_and_transitive_helpers() {
     for name in ["h", "forward"] {
         let caller = format!(
@@ -863,6 +948,12 @@ fn gpu_dependency_edits_recheck_direct_and_transitive_helpers() {
             dep,
             &dep.replace("return x", "return 1 / x"),
             Some("GPU"),
+        );
+        dependency_edit(
+            &caller,
+            dep,
+            &dep.replace("return x", "return x; let _ = 1.0f64"),
+            Some("V1010"),
         );
     }
 }

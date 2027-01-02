@@ -107,10 +107,10 @@ function functionDeclaration($, bodyRequired) {
   const optionalBody = optional(body);
   const methodBody = bodyRequired ? body : optionalBody;
   return seq(repeat($.attribute), optional($._visibility), choice(
-    seq(optional(choice('const', 'unsafe', 'portable', seq('pure', optional('portable')))), 'fn', $._signature,
+    seq(optional(choice('const', 'unsafe', $._portable, seq('pure', optional($._portable)))), 'fn', $._signature,
       optional(seq(optional($._signature_line), 'via', field('action', $.identifier))), methodBody),
     seq('accessor', optional('always'), $._accessor_signature, methodBody),
-    seq('kernel', '[', field('profile', $.identifier), ']', 'fn', $._kernel_signature, methodBody),
+    seq('kernel', '[', field('profile', $.identifier), optional(seq(',', field('capability', alias('f64', $.primitive_type)))), ']', 'fn', $._kernel_signature, methodBody),
     seq('extern', field('abi', $.string_literal), 'fn', $._signature, optionalBody),
   ));
 }
@@ -213,6 +213,7 @@ module.exports = grammar({
     _accessor_result: $ => seq('->', optional($.intent), field('result', $._type)),
     _signature: $ => signature($),
     _accessor_signature: $ => signature($, 'accessor'),
+    _portable: $ => seq('portable', optional(seq('[', field('capability', alias('f64', $.primitive_type)), ']'))),
     _kernel_signature: $ => signature($, 'kernel'),
     function_declaration: $ => functionDeclaration($, true),
     _trait_method: $ => functionDeclaration($, false),

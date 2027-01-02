@@ -892,7 +892,7 @@ impl Ceiling<'_> {
                     return Ok(());
                 }
             }
-        } else if method.portable {
+        } else if method.portable.is_some() {
             // Abstract dispatch is bounded by the checked package graph. Check
             // even possible edges to default/impl methods for recursion.
             self.calls.extend(

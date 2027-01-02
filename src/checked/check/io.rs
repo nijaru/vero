@@ -172,7 +172,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: method.into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: params(&[
                     ("self", Mut, Type::Param(0)),
@@ -214,7 +214,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: "flush".into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: params(&[("self", Mut, Type::Param(0))]),
                 return_ty: Type::Void,
@@ -243,7 +243,7 @@ impl Checker<'_> {
             methods: vec![CheckedTraitMethod {
                 lending: Default::default(),
                 name: "read".into(),
-                portable: false,
+                portable: None,
                 generics: GenericParams::default(),
                 params: params(&[
                     ("self", Mut, Type::Param(0)),

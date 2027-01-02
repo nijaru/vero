@@ -31,7 +31,7 @@ impl Checker<'_> {
                 CheckedTraitMethod {
                     lending: Default::default(),
                     name: "write".into(),
-                    portable: false,
+                    portable: None,
                     generics: GenericParams::default(),
                     params: vec![
                         param(0, "self", ParamIntent::Mut, Type::Param(0)),
@@ -55,7 +55,7 @@ impl Checker<'_> {
                 CheckedTraitMethod {
                     lending: Default::default(),
                     name: "hash".into(),
-                    portable: false,
+                    portable: None,
                     generics: GenericParams {
                         params: vec![GenericParam {
                             callable: None,

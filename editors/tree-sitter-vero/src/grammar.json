@@ -1093,6 +1093,49 @@
         }
       ]
     },
+    "_portable": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "portable"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "["
+                },
+                {
+                  "type": "FIELD",
+                  "name": "capability",
+                  "content": {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "STRING",
+                      "value": "f64"
+                    },
+                    "named": true,
+                    "value": "primitive_type"
+                  }
+                },
+                {
+                  "type": "STRING",
+                  "value": "]"
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        }
+      ]
+    },
     "_kernel_signature": {
       "type": "SEQ",
       "members": [
@@ -1341,8 +1384,8 @@
                           "value": "unsafe"
                         },
                         {
-                          "type": "STRING",
-                          "value": "portable"
+                          "type": "SYMBOL",
+                          "name": "_portable"
                         },
                         {
                           "type": "SEQ",
@@ -1355,8 +1398,8 @@
                               "type": "CHOICE",
                               "members": [
                                 {
-                                  "type": "STRING",
-                                  "value": "portable"
+                                  "type": "SYMBOL",
+                                  "name": "_portable"
                                 },
                                 {
                                   "type": "BLANK"
@@ -1512,6 +1555,36 @@
                     "type": "SYMBOL",
                     "name": "identifier"
                   }
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": ","
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "capability",
+                          "content": {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "f64"
+                            },
+                            "named": true,
+                            "value": "primitive_type"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
                 },
                 {
                   "type": "STRING",
@@ -1657,8 +1730,8 @@
                           "value": "unsafe"
                         },
                         {
-                          "type": "STRING",
-                          "value": "portable"
+                          "type": "SYMBOL",
+                          "name": "_portable"
                         },
                         {
                           "type": "SEQ",
@@ -1671,8 +1744,8 @@
                               "type": "CHOICE",
                               "members": [
                                 {
-                                  "type": "STRING",
-                                  "value": "portable"
+                                  "type": "SYMBOL",
+                                  "name": "_portable"
                                 },
                                 {
                                   "type": "BLANK"
@@ -1844,6 +1917,36 @@
                     "type": "SYMBOL",
                     "name": "identifier"
                   }
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": ","
+                        },
+                        {
+                          "type": "FIELD",
+                          "name": "capability",
+                          "content": {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "f64"
+                            },
+                            "named": true,
+                            "value": "primitive_type"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
                 },
                 {
                   "type": "STRING",

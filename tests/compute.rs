@@ -103,6 +103,179 @@ fn physics_table_qualifies_unchanged() {
 }
 
 #[test]
+fn signature_capabilities_are_instantiated_at_each_call() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    let shared = r#"import std.gpu
+import std.compute.DeviceMutSpan
+portable fn square[T: Real](x: T) -> T { return x * x }
+portable fn precise(x: f64) -> f64 { return square(x) }
+portable[f64] fn mix(a: f32, b: f32) -> f32 {
+    return (a.widen.[f64]() + b.widen.[f64]()).round_to.[f32]()
+}
+fn host() { let _ = square(1.0f64) }
+kernel[gpu] fn storage(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f64]) { let _ = precise(1.0f64) }
+kernel[gpu] fn small(grid: gpu.Grid[1, 1], x: f32) { let _ = square(x) }
+kernel[gpu, f64] fn wide(grid: gpu.Grid[1, 1], x: f32) {
+    let _ = square(1.0f64); let _ = precise(1.0f64); let _ = mix(x, x)
+}
+"#;
+    success(source(&check, shared));
+    for bad in [
+        shared.replace("portable[f64]", "portable"),
+        shared.replace("DeviceMutSpan[f64]", "DeviceMutSpan[f32]"),
+        shared.replace("let _ = square(x)", "let _ = square(1.0f64)"),
+        shared.replace("let _ = square(x)", "let _ = mix(x, x)"),
+    ] {
+        assert_eq!(rejection(source(&check, &bad), "f64")["code"], "V1010");
+    }
+}
+
+#[test]
+fn associated_capabilities_follow_the_projection_not_its_base() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    let good = r#"import std.gpu
+trait Pick { type Item: Transfer + Copy }
+struct S {}
+impl Pick for S { type Item = f64 }
+impl Pick for f64 { type Item = f32 }
+portable fn id[T: Transfer + Copy](x: T) -> T { return x }
+portable fn relay[T: Pick + Transfer](x: T.Item) -> T.Item { return id(x) }
+fn host() { let _ = relay.[S](1.0f64) }
+kernel[gpu] fn k(grid: gpu.Grid[1, 1], x: f32) { let _ = relay.[f64](x) }
+"#;
+    success(source(&check, good));
+    // caps(T) alone cannot cover caps(T.Item), even with no current caller.
+    let hidden = format!(
+        "{good}portable fn hidden[T: Pick + Transfer](x: T) {{ let item: Option[T.Item] = None }}"
+    );
+    assert_eq!(
+        rejection(source(&check, &hidden), "T.Item")["code"],
+        "V1010"
+    );
+    success(source(
+        &check,
+        &hidden.replace("portable fn hidden", "portable[f64] fn hidden"),
+    ));
+    let bad = good.replace("relay.[f64](x)", "relay.[S](1.0f64)");
+    let portable =
+        |text: &str| text.replace("kernel[gpu] fn k(grid: gpu.Grid[1, 1], ", "portable fn k(");
+    success(source(&check, &portable(good)));
+    assert_eq!(
+        rejection(source(&check, &portable(&bad)), "f64")["code"],
+        "V1010"
+    );
+    assert_eq!(rejection(source(&check, &bad), "f64")["code"], "V1010");
+    success(source(
+        &check,
+        &bad.replace("kernel[gpu]", "kernel[gpu, f64]"),
+    ));
+}
+
+#[test]
+fn nominal_capabilities_follow_fields_not_type_arguments() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    let types = r#"trait Pick { type Item: Transfer + Copy }
+impl Pick for f64 { type Item = f32 }
+struct Wrap[T: Pick + Transfer] { x: T.Item }
+struct Tag[T] {}
+"#;
+    for body in [
+        "portable fn f(x: f32) { let w = Wrap.[f64] { x: x } }",
+        "portable fn f() { let tag = Tag.[f64] {} }",
+    ] {
+        success(source(&check, &format!("{types}{body}")));
+    }
+    for ty in ["Wrap[f64]", "Tag[f64]"] {
+        let bad = format!("{types}portable fn f(w: {ty}) {{ let _ = 1.0f64 }}");
+        assert_eq!(rejection(source(&check, &bad), "f64")["code"], "V1010");
+    }
+}
+
+#[test]
+fn method_and_closure_capabilities_follow_checked_signatures() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    let good = r#"import std.compute
+trait Op {
+    portable fn go[A: Transfer + Copy](self, x: A) -> A
+    portable fn tag[A: Transfer](self)
+}
+struct S {}
+impl Op for S {
+    portable fn go[A: Transfer + Copy](self, x: A) -> A { return x }
+    portable fn tag[A: Transfer](self) {}
+}
+portable fn apply[T: Transfer + Copy](x: T) -> T {
+    let f = own |v: T| S {}.go(v)
+    return f(x)
+}
+portable fn tag[T: Op + Transfer](x: T) { x.tag.[f64]() }
+portable fn small(s: S) { s.tag.[f64](); let _ = s.go(1.0f32) }
+fn map[T: Transfer + Copy](x: T) -> ! compute.Error {
+    let input = compute.Tensor.from_span([x])?
+    let _ = compute.map_to_host(.Cpu, input, own |v| apply(v))?
+}
+fn host() -> ! compute.Error { map(1.0f32)?; map(1.0f64)? }
+"#;
+    success(source(&check, good));
+    for bad in [
+        good.replace("s.go(1.0f32)", "s.go(1.0f64)"),
+        good.replace(
+            "tag[A: Transfer](self) {}",
+            "tag[A: Transfer](self) { let item: Option[A] = None }",
+        ),
+        good.replace("S {}.go(v)", "{ let _ = 1.0f64; return v }"),
+        good.replace("own |v| apply(v)", "own |v| { let _ = 1.0f64; return v }"),
+    ] {
+        assert_eq!(rejection(source(&check, &bad), "f64")["code"], "V1010");
+    }
+}
+
+#[test]
+fn baseline_compute_excludes_f64_through_storage_and_calls() {
+    let check = ["check", "main.vro", "--message-format", "json"];
+    for text in [
+        "portable fn bad(x: f32 = 1.0f64.round_to.[f32]()) {}",
+        "trait T { fn go(self) }\nstruct S {}\nimpl T for S { portable[f64] fn go(self) {} }\nportable fn bad(s: S) { s.go() }",
+        "portable fn bad() { return; let x: Option[f64] = None }",
+        "portable fn bad() { comptime if 1.0f64 == 1.0f64 {} }",
+        "const fn helper() -> f32 { return 1.0f64.round_to.[f32]() }\nportable fn bad(x: f32 = helper()) {}",
+        "portable fn bad[T: Transfer](x: T) { let _ = 1.0f64 }",
+        "portable fn bad() { let _ = 1.0f64 == 2.0f64 }",
+        "portable fn bad() { comptime if false { let _ = 1.0f64 } }",
+        "portable fn bad() { return; let _ = 1.0f64 }",
+        "portable[f64] fn wide() {}\nportable fn bad() { return; wide() }",
+        "portable fn bad() { let _ = own |x: f32| x.widen.[f64]().round_to.[f32]() }",
+        "portable[f64] fn wide() {}\nportable fn bad() { wide() }",
+        "import std.gpu\nfn helper() { let _ = 1.0f64 }\nkernel[gpu] fn bad(grid: gpu.Grid[1, 1]) { helper() }",
+        "trait T { portable fn go(self) }\nstruct S {}\nimpl T for S { portable[f64] fn go(self) {} }",
+        "trait T { portable[f64] fn go(self) }\nportable fn bad[A: T + Transfer](x: A) { x.go() }",
+    ] {
+        let diagnostic = rejection(source(&check, text), "f64");
+        assert_eq!(diagnostic["code"], "V1010", "{text}");
+    }
+    for modifier in ["portable[float64]", "kernel[gpu, fp64]"] {
+        rejection(
+            source(&check, &format!("{modifier} fn bad() {{}}")),
+            "expected `f64`",
+        );
+    }
+    success(source(
+        &check,
+        r#"import std.gpu
+trait T { portable[f64] fn go(self); portable fn precise(self, x: f64) }
+struct S {}
+impl T for S { portable fn go(self) {}; portable[f64] fn precise(self, x: f64) {} }
+struct Storage { xs: (int, Array[f64, 2]) }
+portable fn signature(s: Storage, x: f32 = 1.0f64.round_to.[f32]()) { let _ = 1.0f64 }
+portable fn base(x: f32) -> f32 { return x }
+portable[f64] fn wide(x: f32) -> f32 { return base(x).widen.[f64]().round_to.[f32]() }
+portable[f64] fn relay(x: f32) -> f32 { return wide(x) }
+kernel[gpu, f64] fn apply(grid: gpu.Grid[1, 1], x: f32) { let _ = relay(base(x)) }
+"#,
+    ));
+}
+
+#[test]
 fn portable_ceiling_rejects_effects_and_unbounded_calls() {
     const CHECK: &[&str] = &["check", "main.vro", "--message-format", "json"];
     for (text, message) in [
@@ -187,6 +360,14 @@ fn main() -> ! compute.Error {
         ),
     ));
     for (operation, message) in [
+        (
+            "let _ = compute.map_to_host(.Cpu, input, own |v| v.widen.[f64]().round_to.[f32]())?",
+            "f64 requires",
+        ),
+        (
+            "let _ = compute.map_to_host(.Cpu, input, { let _ = 1.0f64; own |v: f32| v })?",
+            "f64 requires",
+        ),
         (
             "let _ = compute.map_to_host(.Cpu, input, ordinary)?",
             "expected a portable fn value",

@@ -14,6 +14,7 @@ struct Uses {
 }
 
 pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
+    let functions = &program.mir.functions;
     let uses: Vec<_> = program
         .functions
         .iter()
@@ -21,13 +22,19 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
         .map(|(i, f)| {
             let mut uses = Uses::default();
             if !f.is_builtin
-                && let Some(body) = program.mir.functions.get(&FnId(i))
+                && let Some(body) = functions.get(&FnId(i))
             {
                 uses.scan(program, &body.0);
             }
             uses
         })
         .collect();
+    let mut tests = Vec::new();
+    for t in program.mir.tests.values() {
+        let mut u = Uses::default();
+        u.scan(program, &t.0);
+        tests.push(u);
+    }
     let mut reachable = BTreeSet::new();
     for (&root, kernel) in &mut program.gpu.kernels {
         let mut seen = BTreeSet::new();
@@ -99,9 +106,7 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
             }
         }
     }
-    for t in program.mir.tests.values() {
-        let mut u = Uses::default();
-        u.scan(program, &t.0);
+    for u in tests {
         if let Some(span) = u.device.or_else(|| {
             u.edges
                 .iter()
@@ -125,7 +130,7 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
     }
     program.mir.host_functions.retain(|id| !device.contains(id));
     program.mir.device_functions.clone_from(&device);
-    program.gpu.reachable_functions = reachable;
+    program.gpu.reachable_functions.extend(reachable);
     program.gpu.device_functions = device;
     Ok(())
 }
@@ -199,9 +204,9 @@ impl Uses {
                     I::Device(_) => self.device = Some(site),
                     I::Constant(c) => {
                         if let mir::MirConstantValue::FunctionAddress { id, .. } =
-                            tables.constants[c].value
+                            &tables.constants[c].value
                         {
-                            edge(id);
+                            edge(*id);
                         }
                     }
                     I::MakeEnvironment(e) => {
@@ -213,8 +218,8 @@ impl Uses {
                     I::Call(id) => {
                         let call = &tables.calls[id];
                         match &call.target {
-                            Target::Function { id, .. }
-                            | Target::Callable {
+                            Target::Function { id, .. } => edge(*id),
+                            Target::Callable {
                                 direct: Some(id), ..
                             } => edge(*id),
                             Target::TraitMethod {
@@ -223,7 +228,7 @@ impl Uses {
                                 ..
                             } => {
                                 let method = &p.traits[trait_id.0].methods[*method_index];
-                                if method.portable {
+                                if method.portable.is_some() {
                                     // Before specialization any checked witness can be selected.
                                     for imp in &p.impls {
                                         if imp.trait_ref.trait_id == *trait_id
