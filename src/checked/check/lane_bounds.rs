@@ -42,6 +42,14 @@ impl Range {
         }
     }
 
+    fn evidence(self) -> String {
+        if self.lo == self.hi {
+            format!("value {self}")
+        } else {
+            format!("conservative range {self}")
+        }
+    }
+
     fn binary(self, op: BinaryOp, rhs: Self, bits: u32) -> std::result::Result<Self, String> {
         use BinaryOp::*;
         let max = Self::full(bits).hi;
@@ -54,16 +62,24 @@ impl Range {
             Sub if a.lo >= b.hi => (a.lo - b.hi, a.hi - b.lo),
             Sub => {
                 return Err(format!(
-                    "u{bits} subtraction needs left >= right; got {a} and {b}"
+                    "u{bits} subtraction needs left >= right; left {}, right {}",
+                    a.evidence(),
+                    b.evidence()
                 ));
             }
             Shr if b.hi < u128::from(bits) => (a.lo >> b.hi, a.hi >> b.lo),
             Shr => {
                 return Err(format!(
-                    "u{bits} right shift count {b} must be below {bits}"
+                    "u{bits} right shift count must be below {bits}; got {}",
+                    b.evidence()
                 ));
             }
-            Div | Rem if b.lo == 0 => return Err(format!("u{bits} divisor {b} must be positive")),
+            Div | Rem if b.lo == 0 => {
+                return Err(format!(
+                    "u{bits} divisor must be positive; got {}",
+                    b.evidence()
+                ));
+            }
             Div => (a.lo / b.hi, a.hi / b.lo),
             Rem => (0, a.hi.min(b.hi - 1)),
             _ => unreachable!(),
@@ -74,8 +90,18 @@ impl Range {
             } else {
                 "multiplication"
             };
+            let evidence = if lo == hi {
+                format!("value {hi}")
+            } else {
+                format!("conservative upper bound {hi}")
+            };
+            let advice = if bits < 64 {
+                "widen before the operation or bound the inputs"
+            } else {
+                "bound the inputs"
+            };
             return Err(format!(
-                "u{bits} {name} of {a} and {b} permits {hi}, exceeding {max}; widen before the operation or bound the inputs"
+                "u{bits} {name} of {a} and {b}: {evidence} exceeds {max}; {advice}"
             ));
         }
         Ok(Self { lo, hi })
@@ -92,18 +118,156 @@ impl std::fmt::Display for Range {
     }
 }
 
-#[derive(Default)]
-struct Flow {
-    locals: BTreeMap<mir::LocalId, Range>,
-    params: BTreeMap<mir::ValueId, Range>,
+// A base is an immutable SSA snapshot, never a mutable local. Only equalities
+// may be negated: subtracting an upper estimate would underestimate the result.
+#[derive(Clone, PartialEq, Eq)]
+struct Affine {
+    constant: i128,
+    terms: BTreeMap<mir::ValueId, i128>,
+    exact: bool,
 }
 
-fn join<K: Ord>(left: &mut BTreeMap<K, Range>, right: &BTreeMap<K, Range>) {
+impl Affine {
+    fn scale(mut self, range: Range) -> Option<Self> {
+        let factor = range.hi as i128;
+        self.exact &= range.lo == range.hi;
+        self.constant = self.constant.checked_mul(factor)?;
+        for coeff in self.terms.values_mut() {
+            *coeff = coeff.checked_mul(factor)?;
+        }
+        Some(self)
+    }
+
+    fn combine(mut self, rhs: &Self, subtract: bool) -> Option<Self> {
+        if subtract && !rhs.exact {
+            return None;
+        }
+        let sign = if subtract { -1 } else { 1 };
+        self.exact &= rhs.exact;
+        self.constant = self.constant.checked_add(rhs.constant.checked_mul(sign)?)?;
+        for (&base, &coeff) in &rhs.terms {
+            let sum = self
+                .terms
+                .get(&base)
+                .copied()
+                .unwrap_or(0)
+                .checked_add(coeff.checked_mul(sign)?)?;
+            if sum == 0 {
+                self.terms.remove(&base);
+            } else {
+                self.terms.insert(base, sum);
+            }
+        }
+        (self.terms.len() <= 8).then_some(self)
+    }
+
+    fn upper(&self, values: &[Option<Fact>]) -> Option<u128> {
+        let mut total = self.constant;
+        for (&base, &coeff) in &self.terms {
+            let r = values[base.index()].as_ref()?.range;
+            let endpoint = if coeff < 0 { r.lo } else { r.hi };
+            total = total.checked_add(coeff.checked_mul(endpoint as i128)?)?;
+        }
+        total.try_into().ok()
+    }
+}
+
+#[derive(Clone)]
+struct Fact {
+    range: Range,
+    // Keep both tied product bounds: either factor might cancel in a later sum.
+    forms: Vec<Affine>,
+}
+
+impl Fact {
+    fn interval(range: Range) -> Self {
+        Self {
+            range,
+            forms: Vec::new(),
+        }
+    }
+
+    fn ensure_base(&mut self, v: mir::ValueId) {
+        if self.forms.is_empty() {
+            let fixed = self.range.lo == self.range.hi;
+            self.forms.push(Affine {
+                constant: if fixed { self.range.hi as i128 } else { 0 },
+                terms: if fixed {
+                    BTreeMap::new()
+                } else {
+                    BTreeMap::from([(v, 1)])
+                },
+                exact: true,
+            });
+        }
+    }
+
+    fn join(&mut self, other: &Self) {
+        self.range = self.range.join(other.range);
+        self.forms.retain(|f| other.forms.contains(f));
+    }
+
+    fn binary(
+        &self,
+        op: BinaryOp,
+        rhs: &Self,
+        bits: u32,
+        values: &[Option<Fact>],
+    ) -> std::result::Result<Self, String> {
+        // Correlation refines a successful operation, never excuses a failed check.
+        let mut out = Self::interval(self.range.binary(op, rhs.range, bits)?);
+        if out.range.lo == out.range.hi {
+            return Ok(out);
+        }
+        let mut consider = |candidate: Option<Affine>| {
+            let Some(form) = candidate else { return };
+            let Some(hi) = form.upper(values) else { return };
+            if hi < out.range.hi {
+                out.range.hi = hi;
+                out.forms.clear();
+            }
+            if hi == out.range.hi && out.forms.len() < 2 && !out.forms.contains(&form) {
+                out.forms.push(form);
+            }
+        };
+        match op {
+            BinaryOp::Add | BinaryOp::Sub => {
+                for a in &self.forms {
+                    for b in &rhs.forms {
+                        consider(a.clone().combine(b, op == BinaryOp::Sub));
+                    }
+                }
+            }
+            BinaryOp::Mul => {
+                for (a, b) in [(self, rhs), (rhs, self)] {
+                    // For a constant factor, scaling the other operand is exact
+                    // and preserves its terms instead of replacing it by its max.
+                    if a.range.lo == a.range.hi {
+                        continue;
+                    }
+                    for form in &a.forms {
+                        consider(form.clone().scale(b.range));
+                    }
+                }
+            }
+            _ => (),
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Default)]
+struct Flow {
+    locals: BTreeMap<mir::LocalId, Fact>,
+    params: BTreeMap<mir::ValueId, Fact>,
+}
+
+fn join<K: Ord>(left: &mut BTreeMap<K, Fact>, right: &BTreeMap<K, Fact>) {
     left.retain(|key, a| {
         let Some(b) = right.get(key) else {
             return false;
         };
-        *a = a.join(*b);
+        a.join(b);
         true
     });
 }
@@ -120,7 +284,7 @@ fn analyze(body: &Body) -> Checks {
         .map(|v| {
             v.ty.as_value()
                 .and_then(Type::unsigned_lane_bits)
-                .map(Range::full)
+                .map(|bits| Fact::interval(Range::full(bits)))
         })
         .collect();
     for &bb in dom.reverse_postorder() {
@@ -137,7 +301,11 @@ fn analyze(body: &Body) -> Checks {
         let mut locals = flow.locals;
         let block = &body.blocks[bb];
         for inst in &block.instructions {
-            let get = |v: mir::ValueId| values[v.index()];
+            let get = |v: mir::ValueId| {
+                let mut fact = values[v.index()].clone()?;
+                fact.ensure_base(v);
+                Some(fact)
+            };
             match inst.kind {
                 I::Store(id) => {
                     let store = &t.stores[id];
@@ -178,6 +346,7 @@ fn analyze(body: &Body) -> Checks {
                     ) =>
                 {
                     locals.remove(&body.places[t.accesses[id].place].root);
+                    continue;
                 }
                 I::Call(id) => {
                     for arg in &t.calls[id].args {
@@ -199,23 +368,26 @@ fn analyze(body: &Body) -> Checks {
                 continue;
             };
             let full = Range::full(bits);
-            let mut prove = |outcome: std::result::Result<Range, String>| {
-                let range = outcome.as_ref().ok().copied();
-                checks.insert(inst.id, outcome.map(|_| ()));
-                range
+            let mut prove = |outcome: std::result::Result<Fact, String>| {
+                checks.insert(inst.id, outcome.as_ref().map(|_| ()).map_err(Clone::clone));
+                outcome.ok()
             };
             let result = match inst.kind {
                 I::Constant(c) => match t.constants[c].value {
-                    MirConstantValue::Int(x) if (0..=full.hi as i128).contains(&x) => Some(Range {
-                        lo: x as u128,
-                        hi: x as u128,
-                    }),
+                    MirConstantValue::Int(x) if (0..=full.hi as i128).contains(&x) => {
+                        Some(Fact::interval(Range {
+                            lo: x as u128,
+                            hi: x as u128,
+                        }))
+                    }
                     _ => None,
                 },
                 I::Acquire(id) => {
                     let p = &body.places[t.accesses[id].place];
                     if p.projections.is_empty() {
-                        locals.get(&p.root).copied()
+                        let fact = locals.entry(p.root).or_insert_with(|| Fact::interval(full));
+                        fact.ensure_base(v);
+                        Some(fact.clone())
                     } else {
                         None
                     }
@@ -232,7 +404,7 @@ fn analyze(body: &Body) -> Checks {
                     b,
                 ) => get(a)
                     .zip(get(b))
-                    .and_then(|(a, b)| prove(a.binary(op, b, bits))),
+                    .and_then(|(a, b)| prove(a.binary(op, &b, bits, &values))),
                 I::Call(id) => {
                     let call = &t.calls[id];
                     let MirCallTarget::Builtin(MirBuiltinOp::Checked(BuiltinOp::Simd(op))) =
@@ -242,14 +414,21 @@ fn analyze(body: &Body) -> Checks {
                     };
                     match op {
                         SimdOp::Splat | SimdOp::Widen => get(call.args[0].value),
-                        SimdOp::Select => get(call.args[1].value)
-                            .zip(get(call.args[2].value))
-                            .map(|(a, b)| a.join(b)),
+                        SimdOp::Select => get(call.args[1].value).zip(get(call.args[2].value)).map(
+                            |(mut a, b)| {
+                                a.join(&b);
+                                a
+                            },
+                        ),
                         SimdOp::ExactOrTrap => prove(match get(call.args[0].value) {
-                            Some(a) if a.hi <= full.hi => Ok(a),
+                            Some(a) if a.range.hi <= full.hi => Ok(a),
+                            Some(a) if a.range.lo == a.range.hi => Err(format!(
+                                "exact conversion to u{bits}: value {} exceeds {}",
+                                a.range, full.hi
+                            )),
                             Some(a) => Err(format!(
-                                "exact conversion to u{bits} requires at most {}, got {a}",
-                                full.hi
+                                "cannot prove exact conversion to u{bits}: {} does not fit in {full}",
+                                a.range.evidence()
                             )),
                             None => Err(format!(
                                 "exact conversion to u{bits} requires a proven input in {full}"
@@ -260,7 +439,7 @@ fn analyze(body: &Body) -> Checks {
                 }
                 _ => None,
             };
-            values[v.index()] = Some(result.unwrap_or(full));
+            values[v.index()] = Some(result.unwrap_or_else(|| Fact::interval(full)));
         }
         for edge in block.terminator.edges(t) {
             if visited.contains(&edge.target) {
@@ -270,7 +449,7 @@ fn analyze(body: &Body) -> Checks {
                 .params
                 .iter()
                 .zip(&edge.arguments)
-                .filter_map(|(&p, &arg)| values[arg.index()].map(|r| (p, r)))
+                .filter_map(|(&p, &arg)| values[arg.index()].clone().map(|r| (p, r)))
                 .collect();
             incoming
                 .entry(edge.target)

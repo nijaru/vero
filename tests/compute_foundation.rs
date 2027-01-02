@@ -66,6 +66,106 @@ fn main() {
     }
 }
 
+const BLEND: &str = r#"portable fn blend(a: u8, b: u8, weight: u8) -> u8 {
+    let src = a.widen.[u32]()
+    let dst = b.widen.[u32]()
+    let w = weight.widen.[u32]()
+    let inv = 255u32 - w
+    let result = (src * w + dst * inv) / 255u32
+    return result.exact.[u8]().or_trap()
+}
+"#;
+
+#[test]
+fn complementary_weights_prove_scalar_symbolic_and_kernel_lanes() {
+    let stencil = BLEND
+        .replace("255u32", "256u32")
+        .replace("src * w + dst * inv", "src * inv + dst * w");
+    for (scalar, scale) in [(BLEND, 255), (stencil.as_str(), 256)] {
+        let vector = scalar
+            .replace("blend(", "vector[const N: int](")
+            .replace(": u8", ": Simd[u8, N]")
+            .replace("-> u8", "-> Simd[u8, N]")
+            .replace(
+                &format!("{scale}u32"),
+                &format!("Simd.[u32, N].splat({scale}u32)"),
+            );
+        let kernel = scalar
+            .replace(
+                "portable fn blend(",
+                "kernel[gpu] fn pixel(grid: gpu.Grid[1, 1], ",
+            )
+            .replace(" -> u8", "")
+            .replace("return result", "let _ = result");
+        let source = format!("import std.gpu\nimport std.simd.Simd\n{scalar}{vector}{kernel}");
+        expect_success(invoke("check", &source, &[]));
+    }
+    for source in [
+        BLEND.replace("a.widen.[u32]()", "a.widen.[u32]() % 201"),
+        BLEND.replace("src * w", "w * src"),
+        BLEND.replace("255u32 - w", "(255u8 - weight).widen.[u32]()"),
+    ] {
+        expect_success(invoke("check", &source, &[]));
+    }
+}
+
+#[test]
+fn complementary_weights_require_each_proof_and_the_same_weight() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let check = |options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(dir.path())
+            .args(["check", "main.vro", "--message-format", "json"])
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    let file = dir.path().join("main.vro");
+    fs::write(&file, BLEND).unwrap();
+    expect_success(check(&[]));
+    for (from, to, reason) in [
+        ("/ 255u32", "/ 254u32", "conservative range 0..=256"),
+        (
+            "let inv = 255u32 - w",
+            "var inv = 255u32 - w; inv = dst",
+            "exact conversion",
+        ),
+        (
+            "let inv = 255u32 - w",
+            "var inv = 255u32 - w; if a == b { inv = dst }",
+            "exact conversion",
+        ),
+        (
+            "255u32 - w",
+            "if a == b { 255u32 - w } else { dst }",
+            "exact conversion",
+        ),
+        // The product is bounded above by w, but subtracting that estimate
+        // would lose the case where src is even and inv remains 255.
+        ("255u32 - w", "255u32 - w * (src & 1)", "exact conversion"),
+        ("src * w", "(a * weight).widen.[u32]()", "u8 multiplication"),
+        ("/ 255u32", "/ w", "divisor"),
+        ("255u32 - w", "254u32 - w", "subtraction"),
+        ("return result.", "return 256u32.", "value 256 exceeds 255"),
+    ] {
+        fs::write(&file, BLEND.replace(from, to)).unwrap();
+        let cached = check(&[]);
+        let fresh = check(&["--no-cache"]);
+        assert_eq!(cached.stderr, fresh.stderr);
+        let err = String::from_utf8_lossy(&cached.stderr);
+        assert!(
+            !cached.status.success() && err.contains("V1010") && err.contains(reason),
+            "{err}"
+        );
+        assert!(
+            !["truncat", "wrapp", "saturat"]
+                .iter()
+                .any(|word| err.contains(word)),
+            "{err}"
+        );
+    }
+}
+
 #[test]
 fn portable_integer_proofs_check_every_lane_before_selection() {
     let source = r#"import std.simd.Simd
